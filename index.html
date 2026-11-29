@@ -120,7 +120,7 @@ header select{width:auto;max-width:84px}header .seg button{padding:5px 6px}.wh-s
 .frow.wh{grid-template-columns:minmax(0,1.4fr) 1fr 62px;cursor:pointer}.frow.wh .wh-2{grid-column:1/-1;margin-top:-2px}.frow.wh a{text-decoration:none}.frow.wh:hover{background:var(--panel2)}
 .wh-feed{flex:1;overflow:auto}.pn[data-p=whale]{display:flex;flex-direction:column;height:100%}.pn[data-p=whale][hidden]{display:none}
 header>*{flex:none}
-#errBar{position:fixed;left:0;right:0;bottom:0;z-index:99;background:#f0616d;color:#fff;padding:10px 14px;font-size:13px;display:none;white-space:pre-wrap}
+#errBar{position:fixed;left:0;right:0;bottom:0;z-index:99;background:#f0616d;color:#fff;padding:10px 40px 10px 14px;font-size:13px;display:none;max-height:40vh;overflow:auto}#errBar .eb-r{padding:2px 0}#errBar i{font-style:normal;background:rgba(0,0,0,.2);padding:0 6px;border-radius:8px;margin-left:4px}#errBar .eb-x{position:absolute;right:10px;top:8px;background:none;border:0;color:#fff;font-size:15px;cursor:pointer}#errBar details{display:inline}#errBar summary{display:inline;cursor:pointer;text-decoration:underline;margin-left:8px}#errBar pre{white-space:pre-wrap;font-size:11px;margin:4px 0 6px;opacity:.9}
 .sym{font-weight:600;font-size:15px}.last{font-size:17px;font-weight:500}.chg{font-size:13px}
 .sep{width:1px;height:22px;background:var(--line)}
 .seg{display:flex;gap:1px}
@@ -175,7 +175,7 @@ header select{width:auto;max-width:84px}header .seg button{padding:5px 6px}.wh-s
 .frow.wh{grid-template-columns:minmax(0,1.4fr) 1fr 62px;cursor:pointer}.frow.wh .wh-2{grid-column:1/-1;margin-top:-2px}.frow.wh a{text-decoration:none}.frow.wh:hover{background:var(--panel2)}
 .wh-feed{flex:1;overflow:auto}.pn[data-p=whale]{display:flex;flex-direction:column;height:100%}.pn[data-p=whale][hidden]{display:none}
 header>*{flex:none}
-#errBar{position:fixed;left:0;right:0;bottom:0;z-index:99;background:#f0616d;color:#fff;padding:10px 14px;font-size:13px;display:none;white-space:pre-wrap}
+#errBar{position:fixed;left:0;right:0;bottom:0;z-index:99;background:#f0616d;color:#fff;padding:10px 40px 10px 14px;font-size:13px;display:none;max-height:40vh;overflow:auto}#errBar .eb-r{padding:2px 0}#errBar i{font-style:normal;background:rgba(0,0,0,.2);padding:0 6px;border-radius:8px;margin-left:4px}#errBar .eb-x{position:absolute;right:10px;top:8px;background:none;border:0;color:#fff;font-size:15px;cursor:pointer}#errBar details{display:inline}#errBar summary{display:inline;cursor:pointer;text-decoration:underline;margin-left:8px}#errBar pre{white-space:pre-wrap;font-size:11px;margin:4px 0 6px;opacity:.9}
 .sym{font-weight:600;font-size:15px}.last{font-size:17px;font-weight:500}.chg{font-size:13px}
 .sep{width:1px;height:22px;background:var(--line)}
 .seg{display:flex;gap:1px}
@@ -630,8 +630,16 @@ kbd{font:inherit;font-size:11.5px;padding:1px 6px;border:1px solid var(--line2);
 <body>
 <div id="errBar"></div>
 <script>/* 문제가 생기면 화면 아래에 바로 보여 줘요 */
-window.addEventListener("error",function(e){var b=document.getElementById("errBar");if(!b)return;if(e.target&&e.target!==window&&e.target.tagName!=="SCRIPT")return;b.style.display="block";b.textContent+="문제가 생겼어요: "+(e.message||"스크립트를 못 불러왔어요")+(e.filename?" ("+e.filename.split("/").pop()+":"+e.lineno+")":"")+"\n"},true);
-window.addEventListener("unhandledrejection",function(e){var b=document.getElementById("errBar");if(!b)return;b.style.display="block";b.textContent+="문제가 생겼어요: "+(e.reason&&e.reason.message||e.reason)+"\n"});
+(function(){var seen={},order=[];
+function show(msg,where,stack){var b=document.getElementById("errBar");if(!b)return;var k=msg+"|"+where;
+  if(!seen[k]){seen[k]={n:0,msg:msg,where:where,stack:stack||""};order.push(k);if(order.length>4)delete seen[order.shift()]}
+  seen[k].n++;b.style.display="block";
+  b.innerHTML='<button class="eb-x" title="닫기">✕</button>'+order.map(function(x){var o=seen[x];return '<div class="eb-r"><b>문제가 생겼어요:</b> '+o.msg.replace(/[<>&]/g,"")+(o.where?" ("+o.where+")":"")+(o.n>1?' <i>×'+o.n+'</i>':"")+(o.stack?'<details><summary>자세히</summary><pre>'+o.stack.replace(/[<>&]/g,"")+'</pre></details>':"")+'</div>'}).join("");
+  b.querySelector(".eb-x").onclick=function(){b.style.display="none";seen={};order=[]};
+  try{var L=JSON.parse(localStorage.getItem("lc_errLog")||"[]");if(seen[k].n===1){L.unshift({t:Date.now(),msg:msg,where:where,stack:(stack||"").slice(0,1500)});localStorage.setItem("lc_errLog",JSON.stringify(L.slice(0,10)))}}catch(_){}}
+window.addEventListener("error",function(e){if(e.target&&e.target!==window&&e.target.tagName!=="SCRIPT")return;
+  show(e.message||"스크립트를 못 불러왔어요",e.filename?e.filename.split("/").pop()+":"+e.lineno:"",e.error&&e.error.stack?String(e.error.stack).split("\n").slice(0,8).join("\n"):"")},true);
+window.addEventListener("unhandledrejection",function(e){var r=e.reason;show(String(r&&r.message||r),"",r&&r.stack?String(r.stack).split("\n").slice(0,8).join("\n"):"")});})();
 </script>
 <div class="app">
   <div class="topbar">
@@ -1995,12 +2003,14 @@ class ChartView {
     else { let bnOk = false;
       this.kws = LC.openWS(`${LC.EP[this.market].ws}/${this.sym.toLowerCase()}@kline_${this.tf}`, m => {
         if(tok !== this.tok || !m.k) return; const k = m.k;
-        this.onBar({time:Math.floor(k.t/1000), open:+k.o, high:+k.h, low:+k.l, close:+k.c, volume:+k.v, tbv:+k.V});
+        this.queueBar({time:Math.floor(k.t/1000), open:+k.o, high:+k.h, low:+k.l, close:+k.c, volume:+k.v, tbv:+k.V});
       }, ok => { bnOk = ok; if(!ok) this._down = true; else if(this._down){ this._down = false; this.backfill(tok) }
         if(ok){ clearTimeout(this.bkT); this.bkT = null; this.stopBackup() } else if(!this.bkT && !this.bkws) this.bkT = setTimeout(() => { this.bkT = null; this.startBackup(tok) }, 8000);
         this.app.setConn(this, ok || this.bkOk, ok ? '' : this.bkOk ? 'bybit' : '') });
       /* 처음 8초 안에 바이낸스가 안 열리면(막힌 지역 등) 바로 바이비트로 */
-      clearTimeout(this.bkT); this.bkT = setTimeout(() => { this.bkT = null; if(!bnOk) this.startBackup(tok) }, 8000) }
+      clearTimeout(this.bkT); this.bkT = setTimeout(() => { this.bkT = null; if(!bnOk) this.startBackup(tok) }, 8000);
+      /* 체결마다 마지막 봉을 바로 움직여요 (현물 봉 스트림은 2초에 한 번이라 느려요). 봉 스트림 값이 오면 그걸로 바로잡아요 */
+      this.tws = LC.openWS(`${LC.EP[this.market].ws}/${this.sym.toLowerCase()}@aggTrade`, m => { if(tok === this.tok && m && m.p) this.onTrade(+m.p, +m.q, +m.T, !!m.m) }) }
     this.inds.filter(i => i.def.async).forEach(i => this.fetchAsync(i));
     clearInterval(this.asyncTimer); this.asyncTimer = setInterval(() => this.inds.filter(i => i.def.async).forEach(i => this.fetchAsync(i)), 60000);
     this.app.onViewLoaded(this);
@@ -2010,7 +2020,7 @@ class ChartView {
   resetView(full){ try{ this.chart.priceScale('right').applyOptions({ autoScale:true }); this.chart.priceScale('left') && this.chart.priceScale('left').applyOptions({ autoScale:true }) }catch(e){}
     const ts = this.chart.timeScale(); if(full){ ts.applyOptions({ barSpacing: 6 }) } else { const bs = ts.options().barSpacing; if(!(bs >= 2.5 && bs <= 40)) ts.applyOptions({ barSpacing: 6 }) }
     ts.applyOptions({ rightOffset: 8 }); ts.scrollToRealTime(); this.zoomStack = [] }
-  closeStreams(){ this.kws && this.kws.close(); this.kws = null; clearInterval(this.asyncTimer); clearTimeout(this.bkT); this.bkT = null; this.stopBackup() }
+  closeStreams(){ this.kws && this.kws.close(); this.kws = null; this.tws && this.tws.close(); this.tws = null; if(this._pend) this._pend.clear(); clearInterval(this.asyncTimer); clearTimeout(this.bkT); this.bkT = null; this.stopBackup() }
   /* 예비 실시간 시세: 바이낸스 봉 스트림이 8초 넘게 끊기면 바이비트 봉으로 잠시 이어 그려요 */
   startBackup(tok){
     const iv = {'1m':'1','3m':'3','5m':'5','15m':'15','30m':'30','1h':'60','2h':'120','4h':'240','6h':'360','12h':'720','1d':'D','1w':'W'}[this.tf];
@@ -2040,6 +2050,22 @@ class ChartView {
   set(sym, market){ this.sym = sym; if(market) this.market = market; this.load(); this.app.save() }
   setTf(tf){ this.tf = tf; this.inds.forEach(i => this.applyIndStyle(i)); this.renderLegendInds(); this.load(); this.app.save() }
 
+  /* 체결 한 건을 마지막 봉에 반영해요. 아직 그리기 전인 값이 있으면 그 위에 이어서 */
+  onTrade(p, q, T, sellTaker){
+    if(!(p > 0) || this.replay) return; const pend = this._pend, c = this.candles; let cur = c[c.length-1]; if(!cur) return;
+    if(pend && pend.size){ const k = Math.max(...pend.keys()); if(k >= cur.time) cur = pend.get(k) }
+    const ms = LC.TFMS[this.tf], t0 = cur.time * 1000; if(!ms || T < t0) return;
+    let b;
+    if(T >= t0 + ms){ if(this.tf === '1w') return; b = { time: Math.floor(T / ms) * ms / 1000, open:p, high:p, low:p, close:p, volume:q, tbv: sellTaker ? 0 : q } }
+    else b = { ...cur, close:p, high:Math.max(cur.high, p), low:Math.min(cur.low, p), volume:(cur.volume || 0) + q, tbv:(cur.tbv || 0) + (sellTaker ? 0 : q) };
+    this.queueBar(b);
+  }
+  /* 들어온 봉은 모아 뒀다가 화면 한 프레임에 한 번만 그려요. 탭이 숨어 있으면 프레임이 멈추니 타이머로 (가격 알림은 계속 돼요) */
+  queueBar(b){
+    (this._pend = this._pend || new Map()).set(b.time, b); if(this._flushT) return;
+    const go = () => { this._flushT = 0; const arr = [...this._pend.values()].sort((x, y) => x.time - y.time); this._pend.clear(); arr.forEach(x => this.onBar(x)) };
+    this._flushT = document.hidden ? setTimeout(go, 250) : requestAnimationFrame(go);
+  }
   onBar(b){
     const c = this.candles, last = c[c.length-1];
     if(last && last.time === b.time) c[c.length-1] = b; else if(!last || b.time > last.time) c.push(b); else return;
@@ -2118,8 +2144,10 @@ class ChartView {
   }
   updateInds(full){
     if(full){ this.inds.forEach(i => this.computeInd(i, true)); this.lastIndCalc = Date.now(); this.renderLegendInds(); return }
-    if(Date.now() - (this.lastIndCalc||0) < 400) return;
-    this.lastIndCalc = Date.now(); this.inds.forEach(i => this.computeInd(i, false));
+    /* 지표 계산이 가벼우면(4ms 미만) 0.1초마다, 무거우면 0.4초마다 다시 계산해요 */
+    if(Date.now() - (this.lastIndCalc||0) < ((this.indCost || 0) < 4 ? 100 : 400)) return;
+    const t0 = performance.now(); this.lastIndCalc = Date.now(); this.inds.forEach(i => this.computeInd(i, false));
+    this.indCost = (this.indCost || 0) * 0.7 + (performance.now() - t0) * 0.3;
   }
   async fetchAsync(ind){
     if(ind.def.futuresOnly && this.market !== 'futures'){ ind.series.forEach(s => s.setData([])); return }
@@ -2281,8 +2309,7 @@ class ChartView {
   /* 남은 시간 이름표: 오른쪽 가격 눈금의 현재가 이름표 바로 아래, 같은 색으로 붙여요 */
   placeCd(){
     const el = this.q('.cv-cd'), b = this.shown[this.shown.length-1]; if(!el || !b || this.replay){ if(el) el.hidden = true; return }
-    let y = null, w = 0; try{ y = this.series.priceToCoordinate(b.close); w = this.chart.priceScale('right').width() }catch(e){}
-    const H = this.chart.panes && this.chart.panes()[0] ? this.chart.panes()[0].getHeight() : 0;
+    let y = null, w = 0, H = 0; try{ y = this.series.priceToCoordinate(b.close); w = this.chart.priceScale('right').width(); H = this.chart.panes()[0].getHeight() }catch(e){}
     if(y == null || !w || y < 0 || y > H - 8){ el.hidden = true; return }
     const S = LC.chartStyle.get(); el.hidden = false;
     el.style.background = b.close >= b.open ? S.borderUp : S.borderDown; el.style.width = w + 'px'; el.style.top = Math.round(y + 9) + 'px';
