@@ -211,11 +211,11 @@ header>*{flex:none}
 .lg1 b{font-weight:600}.lg1 i{font-style:normal;color:var(--dim);margin-right:2px}
 .lgr{display:flex;gap:8px;align-items:center;pointer-events:auto;width:max-content;max-width:100%;padding:0 4px;margin-left:-4px;border-radius:4px}
 .lgr:hover{background:rgba(24,32,43,.85)}
-.lgr.off{opacity:.45}.lgr .vals{color:var(--ink)}
+.lgr.off{opacity:.45}.lgr.al .nm::after{content:' 🔔';font-size:10px}.lgr .vals{color:var(--ink)}
 .lgr .act{display:none;gap:2px}.lgr:hover .act{display:flex}
 .lgr .act button{width:20px;height:20px;border-radius:3px;color:var(--dim);font-size:12px}
 .lgr .act button:hover{background:var(--line);color:var(--ink)}
-.cv-cd{position:absolute;right:0;top:0;z-index:3;font-size:11px;line-height:17px;height:17px;text-align:center;color:#0b0c0f;font-weight:600;pointer-events:none;box-sizing:border-box;border-radius:0 0 2px 2px}
+.cv-lat{position:absolute;left:46px;bottom:36px;z-index:3;font-size:11px;color:var(--dim);display:flex;align-items:center;gap:5px;padding:2px 7px;border-radius:9px;background:rgba(127,127,127,.08);cursor:default}.cv-lat[hidden]{display:none}.cv-lat i{width:6px;height:6px;border-radius:50%;background:#8b8f98}.cv-lat.ok i{background:#2ebd85}.cv-lat.warn i{background:#f0b90b}.cv-lat.bad i{background:#f0616d}.cv-lat.bad{color:#f0616d}.cv-cd{position:absolute;right:0;top:0;z-index:3;font-size:11px;line-height:17px;height:17px;text-align:center;color:#0b0c0f;font-weight:600;pointer-events:none;box-sizing:border-box;border-radius:0 0 2px 2px}
 .cv-load{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim);z-index:3;pointer-events:none}
 .cv-load[hidden]{display:none}
 .sel-bar{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:6;display:none;gap:4px;align-items:center;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px}
@@ -759,6 +759,10 @@ function tradeHub(mkt, sym, fn){
   h.fns.add(fn); let done = false;
   return { close(){ if(done) return; done = true; h.fns.delete(fn); if(!h.fns.size){ try{ h.ws.close() }catch(e){} if(TH[k] === h) delete TH[k] } }, send(){}, keepAlive(){} };
 }
+const SKEW = {};
+async function clockSkew(mkt){
+  const s = SKEW[mkt]; if(s && Date.now() - s.t < 6e5) return s.v; if(!EP[mkt] || !EP[mkt].rest) return 0;
+  try{ const a = Date.now(), r = await getJSON(`${EP[mkt].rest}/time`, 4000), b = Date.now(); const v = r.serverTime - (a + b)/2; SKEW[mkt] = { t: Date.now(), v }; return v }catch(e){ return s ? s.v : 0 } }
 function openWS(url, onMsg, onState, onOpen){
   if(!/^wss?:\/\/[a-z]/i.test(url)) return { close(){}, send(){}, keepAlive(){} };   /* 하이퍼리퀴드 종목처럼 바이낸스 주소가 없는 경우 */
   let ws, closed = false, retry = 0, ping, last = Date.now();
@@ -840,7 +844,7 @@ LC.LG_ICON = { eye: ic('<path d="M1.5 9S4.3 4 9 4s7.5 5 7.5 5-2.8 5-7.5 5S1.5 9 
   up: ic('<path d="M5 11l4-4 4 4"/>'), down: ic('<path d="M5 7l4 4 4-4"/>') };
 /* 불러오는 동안 보여 줄 회색 줄 */
 const skel = (n = 6, cls = '') => `<div class="skel-wrap ${cls}">${'<div class="skel-row"></div>'.repeat(n)}</div>`;
-Object.assign(LC, { tradeHub, idb, fetchT, bigAlert, chime, skel, $, esc, store, TF, TFMS, EP, autoPrec, fmtN, fmtPx, fmtBig, fmtPct, fmtChg, pad, fmtClock, fmtDur, getJSON, openWS, beep, toast, notify, modal, download });
+Object.assign(LC, { clockSkew, tradeHub, idb, fetchT, bigAlert, chime, skel, $, esc, store, TF, TFMS, EP, autoPrec, fmtN, fmtPx, fmtBig, fmtPct, fmtChg, pad, fmtClock, fmtDur, getJSON, openWS, beep, toast, notify, modal, download });
 })();
 
 </script>
@@ -1258,10 +1262,15 @@ const DEFS = {
         if(up!=null && pc > up) nu = Math.max(nu, up); if(dn!=null && pc < dn) nd = Math.min(nd, dn);
         if(trend===1 && b.close < (up ?? nu)) trend = -1; else if(trend===-1 && b.close > (dn ?? nd)) trend = 1;
         up = nu; dn = nd; out.push({time:b.time, value: trend===1 ? up : dn, color: trend===1 ? U(1) : D(1)}) });
-      return { s: out } } },
+      return { s: out } },
+    alert:(r, p, c) => { const s = r.s, n = s.length, m = c.length; if(n < 3 || m < 3) return null; const up = k => s[n-k].value < c[m-k].close;
+      return up(2) !== up(3) ? { t: s[n-2].time, up: up(2), msg: up(2) ? '슈퍼트렌드가 상승으로 바뀌었어요' : '슈퍼트렌드가 하락으로 바뀌었어요' } : null } },
   RSI:{ label:'RSI', overlay:false, params:{period:14, ma:14}, colors:['#b38cff','#f0b90b'], series:[{key:'r',type:'line',name:'RSI'},{key:'m',type:'line',name:'RSI 이동평균'}], levels:[70,50,30],
     fill:{kind:'levels', a:0, b:2, color:'rgba(126,87,194,0.10)'}, title:p=>`RSI ${p.period}${+p.ma ? ' · MA ' + p.ma : ''}`,
-    calc:(c,p) => { const r = rsiCalc(src(c,'close'), +p.period); return { r: toSeries(c, r), m: +p.ma > 0 ? toSeries(c, smaN(r, +p.ma)) : [] } } },
+    calc:(c,p) => { const r = rsiCalc(src(c,'close'), +p.period); return { r: toSeries(c, r), m: +p.ma > 0 ? toSeries(c, smaN(r, +p.ma)) : [] } },
+    alert:(r) => { const s = r.r, n = s.length; if(n < 3) return null; const a = s[n-3].value, b = s[n-2].value, t = s[n-2].time;
+      if(a < 70 && b >= 70) return { t, up:true, msg:`RSI ${b.toFixed(1)} · 과매수 구간(70) 진입` }; if(a > 30 && b <= 30) return { t, up:false, msg:`RSI ${b.toFixed(1)} · 과매도 구간(30) 진입` };
+      if(a >= 70 && b < 70) return { t, up:false, msg:`RSI ${b.toFixed(1)} · 과매수 구간에서 내려왔어요` }; if(a <= 30 && b > 30) return { t, up:true, msg:`RSI ${b.toFixed(1)} · 과매도 구간에서 올라왔어요` }; return null } },
   VWT:{ label:'거래량 가중 추세 (VWT)', overlay:true, params:{period:100, mult:1.5, preset:'직접', theme:'네온'},
     selects:{ preset:['직접','빠르게','기본','느리게'], theme:['네온','클래식','차트색','직접'] },
     colors:['#00ffbb','#00ffbb','#00ffbb','#00ffbb','#00ffbb'],
@@ -1282,7 +1291,9 @@ const DEFS = {
         o.m.push({time:t, value:w, color: j ? be : bu}); o.u.push({time:t, value:hi, color:fu[j]}); o.l.push({time:t, value:lo, color:fu[j]});
         o.um.push({time:t, value:w + a/2, color:fm[j]}); o.lm.push({time:t, value:w - a/2, color:fm[j]});
         o._vwt.push({time:t, m:w, u:hi, l:lo, um:w + a/2, lm:w - a/2, t:tr}) });
-      o._vwt.cols = [bu, be]; return o } },
+      o._vwt.cols = [bu, be]; return o },
+    alert:(r) => { const V = r._vwt, n = V.length; if(n < 3 || V[n-2].t === V[n-3].t) return null; const up = V[n-2].t > 0;
+      return { t: V[n-2].time, up, msg: up ? 'VWT 추세가 상승(위 띠 돌파)으로 바뀌었어요' : 'VWT 추세가 하락(아래 띠 이탈)으로 바뀌었어요' } } },
   VP:{ label:'매물대 (고정 범위)', overlay:true, params:{bars:180, rows:28, va:60}, colors:['#ffd400'], width:1,
     series:[{key:'poc',type:'line',name:'POC 선'}],
     opts:[{k:'vaUp',t:'color',label:'가치 영역 상승',v:'rgba(0,200,160,0.55)'},{k:'vaDn',t:'color',label:'가치 영역 하락',v:'rgba(255,82,82,0.55)'},
@@ -1441,6 +1452,7 @@ const FIB_COL = ['#8a94a6','#f0616d','#f0a33b','#5b9cf6','#2ec4b6','#5b9cf6','#8
 const COLORS = ['#f0b90b','#5b9cf6','#26c6a0','#f0616d','#e05bd6','#ffffff'];
 const TWO = ['trend','ray','ext','arrow','rect','ellipse','fib','pos','measure','prange','channel','xabcd','zoom'];
 const ONE = ['hline','hray','vline','text','alert'];
+const ALARM = ['trend','ray','ext','hline','hray','channel'];   /* 알림을 걸 수 있는 선 */
 const NEED = { channel:3, xabcd:5 };                       /* 몇 번 눌러야 완성되는지 (나머지는 2번) */
 const NAMES = { trend:'추세선', ray:'반직선', ext:'연장선', arrow:'화살표', hline:'수평선', hray:'수평 반직선', vline:'수직선', rect:'사각형', ellipse:'원',
   fib:'피보나치 되돌림', pos:'포지션', measure:'재기', prange:'가격 범위', channel:'평행 채널', xabcd:'XABCD 패턴', text:'글자', alert:'가격 알림선' };
@@ -1653,11 +1665,12 @@ class Drawings {
       else if(a === 'jr') LC.journal.fromPos(it, this.v);
       else if(a === 'lock'){ it.locked = !it.locked; this.save(); this.updateBar() }
       else if(a === 'del') this.remove(it);
-      else if(a === 'more') LC.ctxMenu(r.right - 190, r.bottom + 4, [['복제', () => this.clone(it)], ['맨 앞으로', () => this.order(it, 1)], ['맨 뒤로', () => this.order(it, -1)],
+      else if(a === 'more') LC.ctxMenu(r.right - 190, r.bottom + 4, [...(ALARM.includes(it.type) ? [[it.alarm && !it.alarmFired ? '🔔 알림 끄기' : '🔔 가격이 닿으면 알림', () => { const on = !(it.alarm && !it.alarmFired); this.change(it, x => { x.alarm = on; x.alarmFired = false });
+          LC.toast(on ? '켰어요. 가격이 이 선을 넘으면 한 번 소리와 함께 알려요 (추세선은 오른쪽으로 이어서 봐요)' : '알림을 껐어요', 'ok') }], '-'] : []), ['복제', () => this.clone(it)], ['맨 앞으로', () => this.order(it, 1)], ['맨 뒤로', () => this.order(it, -1)],
         ['숨기기', () => { it.hidden = true; this.sel = null; this.save(); this.updateBar() }], '-', ['작도 목록…', () => this.listModal()], ['이 종목 작도 모두 지우기', () => this.clear()]]);
     };
   }
-  clone(it){ const c = JSON.parse(JSON.stringify(it)), sh = 5 * this.tfSec(); c.id = null; c.fired = false; delete c.dir; c.pts.forEach(p => p.t += sh); this.add(c) }
+  clone(it){ const c = JSON.parse(JSON.stringify(it)), sh = 5 * this.tfSec(); c.id = null; c.fired = false; c.alarmFired = false; delete c.dir; c.pts.forEach(p => p.t += sh); this.add(c) }
   order(it, d){ this.snapshot(); this.items = this.items.filter(x => x !== it); d > 0 ? this.items.push(it) : this.items.unshift(it); this.save() }
   /* 확대 도구: 끌어서 고른 시간만큼 크게. 축소 버튼은 바로 전 화면으로 돌아가요 */
   zoomTo(d){ const ts = this.v.chart.timeScale(), a = this.tToL(d.pts[0].t), b = this.tToL(d.pts[1].t); if(a == null || b == null || Math.abs(b - a) < 3) return;
@@ -1798,6 +1811,7 @@ class Drawings {
     ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = lw; ctx.setLineDash(dash);
     const line = (x1,y1,x2,y2) => { ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke() };
     const lab = (txt, x, y, al) => { if(!it.noLabel) this.label(ctx, txt, x, y, col, '#0b0c0f', al) };
+    if(it.alarm && !it.alarmFired){ ctx.save(); ctx.font = '12px sans-serif'; ctx.textBaseline = 'bottom'; ctx.fillText('🔔', a.x + 4, a.y - 4); ctx.restore() }   /* 알림 걸린 선 표시 */
     switch(it.type){
       case 'trend': line(a.x,a.y,b.x,b.y); break;
       case 'arrow': { line(a.x,a.y,b.x,b.y); const ang = Math.atan2(b.y-a.y, b.x-a.x), hl = 9 + lw*2; ctx.setLineDash([]); ctx.beginPath();
@@ -1883,7 +1897,7 @@ class ChartView {
     const box = this.box = document.createElement('div'); box.className = 'cv';
     box.innerHTML = `<div class="cv-chart"></div>
       <div class="lg"><div class="lg1"><b class="lg-t"></b><span class="lg-mk"></span><span class="lg-o"></span></div><div class="lg-i"></div></div><div class="lg-p"></div>
-      <div class="cv-cd num"></div><div class="cv-load"><div class="cv-sk"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+      <div class="cv-cd num"></div><div class="cv-lat" hidden><i></i><span></span></div><div class="cv-load"><div class="cv-sk"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
       <div class="cv-replay" hidden><span class="rp-t">리플레이</span><button data-r="play" title="재생/멈춤">▶</button><button data-r="step" title="한 봉 앞으로 (Shift+→)">⏭</button>
         <select data-r="speed" aria-label="속도"><option value="1000">1x</option><option value="333">3x</option><option value="100">10x</option></select><span class="rp-time num"></span><button data-r="exit">실시간으로</button></div>`;
     host.appendChild(box);
@@ -1992,7 +2006,7 @@ class ChartView {
     /* 떠나는 봉 묶음은 잠깐 기억해 둬요 (분봉을 오갈 때 바로 보이게) */
     if(this.loadedSym && this._ck && this.candles && this.candles.length && !this.replay){ KC.delete(this._ck); KC.set(this._ck, { t: Date.now(), c: this.candles, noMore: this.noMore }); while(KC.size > 8) KC.delete(KC.keys().next().value) }
     const tok = this.tok = Math.random(), ck = `${this.sym}|${this.market}|${this.tf}`, hit = KC.get(ck), fresh = hit && Date.now() - hit.t < 30 * 6e4;
-    this.closeStreams(); this.replayExit(true); this.noMore = false; this.loadedSym = null;
+    this.closeStreams(); this.replayExit(true); this.noMore = false; this.loadedSym = null; this._lastMsg = 0; this._lag = null; this.inds.forEach(i => { i._alReady = false });
     const ld = this.q('.cv-load'); ld.hidden = false; ld.innerHTML = '<div class="cv-sk"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>';
     this.q('.lg-t').textContent = this.market === 'hl' ? `${this.sym.split(':')[1] || this.sym} · ${(LC.TF.find(x=>x[0]===this.tf)||[,''])[1]} · HYPERLIQUID ${(this.sym.split(':')[0] || '').toUpperCase()}` : `${this.sym}${this.market==='futures'?'.P':''} · ${(LC.TF.find(x=>x[0]===this.tf)||[,''])[1]} · BINANCE`;
     this.q('.lg-mk').innerHTML = LC.session ? LC.session.badge(this.sym, this.market) : '';
@@ -2064,6 +2078,8 @@ class ChartView {
 
   /* 체결 한 건을 마지막 봉에 반영해요. 아직 그리기 전인 값이 있으면 그 위에 이어서 */
   onTrade(p, q, T, sellTaker){
+    /* 지연: 거래소가 체결한 시각 → 내 화면에 온 시각 (시계 차이는 빼요). 튀는 값은 부드럽게 */
+    const now = Date.now(); this._lastMsg = now; if(T > 0){ const d = now + (this._skew || 0) - T; if(d > -2000 && d < 6e4) this._lag = this._lag == null ? d : this._lag * 0.8 + d * 0.2 }
     if(!(p > 0) || this.replay) return; const pend = this._pend, c = this.candles; let cur = c[c.length-1]; if(!cur) return;
     if(pend && pend.size){ const k = Math.max(...pend.keys()); if(k >= cur.time) cur = pend.get(k) }
     const ms = LC.TFMS[this.tf], t0 = cur.time * 1000; if(!ms || T < t0) return;
@@ -2150,10 +2166,18 @@ class ChartView {
   computeInd(ind, full){
     if(ind.def.async || !this.shown.length || ind.hidden || ind.tfOff) return;
     const r = ind.def.calc(this.shown, ind.params, ind.style);
+    if(ind.style.alert && ind.def.alert && !this.replay) this.indAlert(ind, r);
     Object.keys(r).forEach(k => { if(k[0] === '_') ind.data[k] = r[k] });
     ind.def.series.forEach((s, i) => { const arr = r[s.key] || []; ind.data[s.key] = arr;
       if(ind.hidden) return;
       if(full) ind.series[i].setData(arr); else if(arr.length) ind.series[i].update(arr[arr.length-1]) });
+  }
+  /* 지표 알림: 처음 계산할 땐 기준만 잡고, 그 뒤 새로 마감된 봉에서 바뀌면 알려요 */
+  indAlert(ind, r){
+    let a = null; try{ a = ind.def.alert(r, ind.params, this.shown) }catch(e){} const lt = this.shown.length > 1 ? this.shown[this.shown.length-2].time : null;
+    if(!ind._alReady){ ind._alReady = true; ind._alT = a ? a.t : null; return }
+    if(a && a.t === lt && a.t !== ind._alT){ ind._alT = a.t; const tfN = (LC.TF.find(x => x[0] === this.tf) || [,''])[1];
+      LC.notify(`${this.sym} · ${tfN}`, a.msg, { tag: ind.def.label + ' 알림', dir: a.up ? 'up' : 'down', dirText: a.up ? '▲ 상승' : '▼ 하락', tone: a.up ? 'up' : 'down' }) }
   }
   updateInds(full){
     if(full){ this.inds.forEach(i => this.computeInd(i, true)); this.lastIndCalc = Date.now(); this.renderLegendInds(); return }
@@ -2185,7 +2209,7 @@ class ChartView {
   indPane(ind){ try{ return ind.series[0].getPane().paneIndex() }catch(e){ return ind.def.overlay ? 0 : 1 } }
   renderLegendInds(){
     const I = LC.LG_ICON, title = i => LC.esc(i.def.title ? i.def.title(i.params) : i.def.label);
-    const row = i => `<div class="lgr ${i.hidden || i.tfOff ? 'off' : ''}" data-id="${i.id}"${i.tfOff ? ' title="이 분봉에선 숨겨 둔 지표예요 (설정 → 보임)"' : ''}><span class="nm">${title(i)}</span><span class="vals num"></span>
+    const row = i => `<div class="lgr ${i.hidden || i.tfOff ? 'off' : ''}${i.style.alert ? ' al' : ''}" data-id="${i.id}"${i.tfOff ? ' title="이 분봉에선 숨겨 둔 지표예요 (설정 → 보임)"' : ''}><span class="nm">${title(i)}</span><span class="vals num"></span>
       ${i.hidden ? `<button class="hid" data-a="eye" title="다시 보이기">${I.eyeOff}</button>` : ''}
       <span class="act"><button data-a="eye" title="${i.hidden ? '보이기' : '숨기기'}">${i.hidden ? I.eyeOff : I.eye}</button><button data-a="set" title="설정">${I.gear}</button><button data-a="del" title="지우기">${I.trash}</button><button data-a="more" title="더 보기">${I.more}</button></span></div>`;
     const by = {}; this.inds.forEach(i => { const p = this.indPane(i); (by[p] = by[p] || []).push(i) });
@@ -2211,6 +2235,8 @@ class ChartView {
     if(b.dataset.a === 'set') this.editInd(ind);
     if(b.dataset.a === 'more'){ const r = b.getBoundingClientRect();
       LC.ctxMenu(r.left, r.bottom + 4, [['설정…', () => this.editInd(ind)], [ind.hidden ? '보이기' : '숨기기', eye],
+        ...(ind.def.alert ? [[ind.style.alert ? '🔔 알림 끄기' : '🔔 알림 켜기 (마감된 봉 기준)', () => { ind.style.alert = !ind.style.alert; ind._alReady = false; this.renderLegendInds(); this.app.save();
+          LC.toast(ind.style.alert ? `${ind.def.label} 알림을 켰어요. 봉이 마감될 때 신호가 바뀌면 소리와 함께 알려요` : '알림을 껐어요', 'ok') }]] : []),
         ['같은 지표 하나 더', () => { const n = this.addInd(ind.key, ind.params, null, false, false, JSON.parse(JSON.stringify(ind.style))); if(n) this.renderLegendInds() }], '-',
         ['지우기', () => this.removeInd(ind)], ['지표 모두 지우기', () => { [...this.inds].forEach(i => i.series.forEach(s => this.chart.removeSeries(s))); this.inds = []; this.layoutPanes(); this.renderLegendInds(); this.app.save() }]]) }
   }
@@ -2284,9 +2310,20 @@ class ChartView {
     if(this.replayPick && p.time){ this.replayPick = false; this.app.hint(''); const i = this.candles.findIndex(b => b.time === p.time); if(i > 5) this.replayStart(i) }
   }
   /* 알림 */
+  /* 추세선·수평선 알림: 지금 시각에서 선이 지나는 가격을 구해, 가격이 그 선을 넘으면 한 번 알려요 */
+  linePrice(it, t){
+    const [a, b] = it.pts; if(['hline','hray'].includes(it.type)) return a.p; if(!b || b.t === a.t) return null;
+    const at = k => k.p + (b.p - a.p) * (t - a.t) / (b.t - a.t);
+    if(it.type === 'channel'){ const c = it.pts[2]; return c ? [at(a), at(a) + (c.p - (a.p + (b.p - a.p) * (c.t - a.t) / (b.t - a.t)))] : at(a) }
+    return at(a);
+  }
   checkAlerts(price){
     const prev = this.prevPrice; this.prevPrice = price; if(prev == null) return;
-    let changed = false;
+    let changed = false; const now = Math.floor(Date.now() / 1000);
+    this.drawings.items.forEach(it => { if(!it.alarm || it.alarmFired || it.hidden) return; let lv = this.linePrice(it, now); if(lv == null) return;
+      (Array.isArray(lv) ? lv : [lv]).some(l => { if(!((prev < l && price >= l) || (prev > l && price <= l))) return false;
+        it.alarmFired = true; changed = true; const up = price >= l, nm = { trend:'추세선', ray:'반직선', ext:'연장선', hline:'수평선', hray:'수평 반직선', channel:'평행 채널' }[it.type] || '선';
+        LC.notify(`${this.sym} ${nm} 알림`, `${nm} ${up ? '위로 돌파' : '아래로 이탈'} · 선 ${LC.fmtN(l, this.prec)} · 지금 ${LC.fmtN(price, this.prec)}`, { tag:'추세선 알림', dir: up ? 'up' : 'down', dirText: up ? '▲ 돌파' : '▼ 이탈', tone: up ? 'up' : 'down' }); return true }) });
     this.drawings.items.forEach(it => { if(it.type !== 'alert' || it.fired) return; const lv = it.pts[0].p;
       if((prev < lv && price >= lv) || (prev > lv && price <= lv)){ it.fired = true; changed = true;
         LC.notify(`${this.sym} 가격 알림`, `${LC.fmtN(lv, this.prec)} ${price >= lv ? '위로 돌파' : '아래로 이탈'} · 지금 ${LC.fmtN(price, this.prec)}`) } });
@@ -2316,9 +2353,23 @@ class ChartView {
   }
 
   tick(){ /* 1초마다 */
+    this.showLat();
     const ms = LC.TFMS[this.tf], now = Date.now(); const b = this.last;
     const left = this.tf === '1w' && b ? b.time*1000 + ms - now : ms - (now % ms);
     const el = this.q('.cv-cd'); el.textContent = this.replay ? '' : cdFmt(left); this.placeCd();
+  }
+  /* 데이터 상태 표시: 초록 = 실시간 (지연 초), 노랑 = 예비 거래소, 회색 = 체결이 뜸함, 빨강 = 끊김 */
+  showLat(){
+    const el = this.q('.cv-lat'); if(!el) return; if(this.replay || this.market === 'hl' || !this.loadedSym){ el.hidden = true; return }
+    if(this._skewMkt !== this.market){ this._skewMkt = this.market; LC.clockSkew(this.market).then(v => { this._skew = v }) }
+    const c = this._conn || { ok:true }, age = this._lastMsg ? Date.now() - this._lastMsg : null, lag = this._lag;
+    let cls, txt;
+    if(!c.ok){ cls = 'bad'; txt = '끊김 · 다시 연결 중' }
+    else if(c.via === 'bybit'){ cls = 'warn'; txt = '예비(바이비트) 시세' }
+    else if(age == null || age > 15000){ cls = 'idle'; txt = age == null ? '체결 기다리는 중' : `최근 체결 ${Math.round(age/1000)}초 전` }
+    else { cls = lag != null && lag > 1500 ? 'warn' : 'ok'; txt = `실시간 · 지연 ${lag == null ? '-' : lag < 1000 ? (Math.max(0, lag)/1000).toFixed(2) : (lag/1000).toFixed(1)}초` }
+    el.hidden = false; el.className = 'cv-lat ' + cls; el.querySelector('span').textContent = txt;
+    el.title = '거래소가 체결한 순간부터 이 화면에 뜨기까지 걸린 시간이에요. 1.5초가 넘으면 노란색, 연결이 끊기면 빨간색으로 바뀌어요.';
   }
   /* 남은 시간 이름표: 오른쪽 가격 눈금의 현재가 이름표 바로 아래, 같은 색으로 붙여요 */
   placeCd(){
@@ -4824,7 +4875,7 @@ const app = LC.app = {
     if(this.symLink && this.views.length > 1) this.views.forEach(o => { if(o === v) return; if(market) o.market = market; if(o.sym !== sym) o.set(sym) });
     v.set(sym); this.syncHeader(); this.panels.forEach(p => p.onSymbol && p.onSymbol(v));
   },
-  setConn(v, ok, via){ if(v === this.active){ const bk = ok && via === 'bybit'; $('dot').classList.toggle('ok', ok && !bk); $('dot').classList.toggle('bk', bk); $('connTxt').textContent = bk ? '예비' : ok ? '' : '재연결'; $('connTxt').parentNode.title = bk ? '바이낸스 연결이 끊겨 바이비트 시세로 잠시 이어 그리는 중이에요 (값이 조금 다를 수 있어요)' : ok ? '실시간 연결됨' : '연결이 끊겨 다시 잇는 중이에요' } },
+  setConn(v, ok, via){ v._conn = { ok, via: ok ? via || '' : '' }; if(v === this.active){ const bk = ok && via === 'bybit'; $('dot').classList.toggle('ok', ok && !bk); $('dot').classList.toggle('bk', bk); $('connTxt').textContent = bk ? '예비' : ok ? '' : '재연결'; $('connTxt').parentNode.title = bk ? '바이낸스 연결이 끊겨 바이비트 시세로 잠시 이어 그리는 중이에요 (값이 조금 다를 수 있어요)' : ok ? '실시간 연결됨' : '연결이 끊겨 다시 잇는 중이에요' } },
   hint(t){ const h = $('hint'); h.textContent = t; h.classList.toggle('show', !!t) },
 
   applyInfo(m, map){ this.info[m] = map; this.views.forEach(v => { if(v.market === m){ const p = this.precOf(v.sym, m); if(p != null && p !== v.prec){ v.prec = p; v.applyPrec() } } }); if(LC.bus) LC.bus.emit('info', m) },
