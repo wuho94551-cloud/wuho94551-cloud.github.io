@@ -751,6 +751,14 @@ async function getJSON(u, ms){ let host = ''; try{ host = new URL(u).host }catch
 
 /* 자동 재연결 웹소켓. onOpen(ws)에서 구독 메시지를 보낼 수 있어요 */
 let visAt = 0; document.addEventListener('visibilitychange', () => { if(!document.hidden) visAt = Date.now() });
+/* 체결(aggTrade) 연결은 같은 시장·종목이면 하나만 열고 여럿이 같이 들어요. close()는 내 몫만 빼고, 아무도 안 들으면 닫아요 */
+const TH = {};
+function tradeHub(mkt, sym, fn){
+  const k = mkt + '|' + sym.toLowerCase(); let h = TH[k];
+  if(!h){ h = TH[k] = { fns:new Set() }; h.ws = openWS(`${EP[mkt].ws}/${sym.toLowerCase()}@aggTrade`, m => h.fns.forEach(f => { try{ f(m) }catch(e){} })) }
+  h.fns.add(fn); let done = false;
+  return { close(){ if(done) return; done = true; h.fns.delete(fn); if(!h.fns.size){ try{ h.ws.close() }catch(e){} if(TH[k] === h) delete TH[k] } }, send(){}, keepAlive(){} };
+}
 function openWS(url, onMsg, onState, onOpen){
   if(!/^wss?:\/\/[a-z]/i.test(url)) return { close(){}, send(){}, keepAlive(){} };   /* 하이퍼리퀴드 종목처럼 바이낸스 주소가 없는 경우 */
   let ws, closed = false, retry = 0, ping, last = Date.now();
@@ -832,7 +840,7 @@ LC.LG_ICON = { eye: ic('<path d="M1.5 9S4.3 4 9 4s7.5 5 7.5 5-2.8 5-7.5 5S1.5 9 
   up: ic('<path d="M5 11l4-4 4 4"/>'), down: ic('<path d="M5 7l4 4 4-4"/>') };
 /* 불러오는 동안 보여 줄 회색 줄 */
 const skel = (n = 6, cls = '') => `<div class="skel-wrap ${cls}">${'<div class="skel-row"></div>'.repeat(n)}</div>`;
-Object.assign(LC, { idb, fetchT, bigAlert, chime, skel, $, esc, store, TF, TFMS, EP, autoPrec, fmtN, fmtPx, fmtBig, fmtPct, fmtChg, pad, fmtClock, fmtDur, getJSON, openWS, beep, toast, notify, modal, download });
+Object.assign(LC, { tradeHub, idb, fetchT, bigAlert, chime, skel, $, esc, store, TF, TFMS, EP, autoPrec, fmtN, fmtPx, fmtBig, fmtPct, fmtChg, pad, fmtClock, fmtDur, getJSON, openWS, beep, toast, notify, modal, download });
 })();
 
 </script>
@@ -1039,10 +1047,14 @@ const DEF = theme => { const light = theme === 'light';
     crossMode:'0', crossColor: light ? '#8a8e96' : '#6b6f78', crossStyle:'3',
     textColor: light ? '#5f636b' : '#8b8f98', fontSize:11, lastLine:true, lastLabel:true,
     watermark:false, legendOHLC:true, legendVals:true, countdown:true, prevClose:false, precision:'auto', legendTitle:true, legendChange:true, scaleLabels:true, indLabels:true } };
+/* 예전에 한 종목에만 저장하던 정밀도는 종목별 목록으로 옮겨요 */
+const CS0 = store.get('chartStyle', {}); if(CS0.precSym && CS0.precision && CS0.precision !== 'auto'){ CS0.precBy = { ...(CS0.precBy || {}), [CS0.precSym]: CS0.precision } } delete CS0.precSym; delete CS0.precision;
 const CS = LC.chartStyle = {
-  user: store.get('chartStyle', {}),
-  get(){ return { ...DEF(LC.app && LC.app.theme), ...this.user } },
-  set(k, v){ this.user[k] = v; if(k === 'precision') this.user.precSym = LC.app && LC.app.v ? LC.app.v.sym : null; store.set('chartStyle', this.user); this.applyAll() },
+  user: CS0,
+  get(){ const o = { ...DEF(LC.app && LC.app.theme), ...this.user }, sym = LC.app && LC.app.v ? LC.app.v.sym : null; o.precision = (this.user.precBy || {})[sym] || 'auto'; return o },
+  precFor(sym){ return (this.user.precBy || {})[sym] || 'auto' },
+  set(k, v){ if(k === 'precision'){ const sym = LC.app && LC.app.v ? LC.app.v.sym : null; const P = this.user.precBy = { ...(this.user.precBy || {}) }; if(sym){ if(v === 'auto') delete P[sym]; else P[sym] = v } }
+    else this.user[k] = v; store.set('chartStyle', this.user); this.applyAll() },
   reset(){ this.user = {}; store.set('chartStyle', {}); this.applyAll() },
   applyAll(){ (LC.app ? LC.app.views : []).forEach(v => this.apply(v)) },
   mainOpts(type){ const S = this.get(), o = { priceLineVisible:S.lastLine, lastValueVisible:S.lastLabel };
@@ -1066,7 +1078,7 @@ const CS = LC.chartStyle = {
     v.series.applyOptions(this.mainOpts(v.type)); v.lastLabel && v.lastLabel();
     const ck = S.borderUp + S.borderDown + S.upColor + S.downColor + S.borderVisible; if(v.indColorKey !== ck){ const first = v.indColorKey == null; v.indColorKey = ck; if(!first && v.shown && v.shown.length) v.updateInds(true) }
     /* 정밀도는 바꿀 때 보던 종목에만 써요 (BTC에서 1로 맞춘 게 0.08짜리 코인에 가면 눈금이 전부 0이 돼요) */
-    const fixed = S.precision !== 'auto' && S.precSym && S.precSym === v.sym, pr = fixed ? +S.precision : (v.autoPrec ?? v.prec); if(v.prec !== pr){ v.autoPrec = v.autoPrec ?? v.prec; v.prec = pr; v.applyPrec ? v.applyPrec() : v.series.applyOptions({ priceFormat:{ type:'price', precision:pr, minMove:1/10**pr } }) }
+    const pv = this.precFor(v.sym), fixed = pv !== 'auto', pr = fixed ? +pv : (v.autoPrec ?? v.prec); if(v.prec !== pr){ v.autoPrec = v.autoPrec ?? v.prec; v.prec = pr; v.applyPrec ? v.applyPrec() : v.series.applyOptions({ priceFormat:{ type:'price', precision:pr, minMove:1/10**pr } }) }
     if(v.prevCloseOn !== S.prevClose){ v.prevCloseOn = S.prevClose; if(v.shown && v.shown.length) v.renderAll() }
     v.inds.forEach(i => i.series.forEach(se => { try{ se.applyOptions({ lastValueVisible: !i.def.overlay && S.indLabels }) }catch(e){} }));
     v.box.classList.toggle('no-title', !S.legendTitle); v.box.classList.toggle('no-chg', !S.legendChange);
@@ -2010,7 +2022,7 @@ class ChartView {
       /* 처음 8초 안에 바이낸스가 안 열리면(막힌 지역 등) 바로 바이비트로 */
       clearTimeout(this.bkT); this.bkT = setTimeout(() => { this.bkT = null; if(!bnOk) this.startBackup(tok) }, 8000);
       /* 체결마다 마지막 봉을 바로 움직여요 (현물 봉 스트림은 2초에 한 번이라 느려요). 봉 스트림 값이 오면 그걸로 바로잡아요 */
-      this.tws = LC.openWS(`${LC.EP[this.market].ws}/${this.sym.toLowerCase()}@aggTrade`, m => { if(tok === this.tok && m && m.p) this.onTrade(+m.p, +m.q, +m.T, !!m.m) }) }
+      this.tws = LC.tradeHub(this.market, this.sym, m => { if(tok === this.tok && m && m.p) this.onTrade(+m.p, +m.q, +m.T, !!m.m) }) }
     this.inds.filter(i => i.def.async).forEach(i => this.fetchAsync(i));
     clearInterval(this.asyncTimer); this.asyncTimer = setInterval(() => this.inds.filter(i => i.def.async).forEach(i => this.fetchAsync(i)), 60000);
     this.app.onViewLoaded(this);
@@ -2068,7 +2080,8 @@ class ChartView {
   }
   onBar(b){
     const c = this.candles, last = c[c.length-1];
-    if(last && last.time === b.time) c[c.length-1] = b; else if(!last || b.time > last.time) c.push(b); else return;
+    if(last && last.time === b.time) c[c.length-1] = b; else if(!last || b.time > last.time) c.push(b);
+    else { const i = c.length - 2; if(i >= 0 && c[i].time === b.time){ c[i] = b; if(!this.replay && this.type !== 'ha'){ try{ this.series.update(this.toMain(c.slice(Math.max(0, i-1), i+1)).pop(), true) }catch(e){} } } return }
     this.checkAlerts(b.close);
     if(this.replay) return;
     this.shown = c;
@@ -2135,7 +2148,7 @@ class ChartView {
   removeInd(ind){ ind.series.forEach(s => this.chart.removeSeries(s)); this.inds = this.inds.filter(i => i !== ind); this.layoutPanes(); this.renderLegendInds(); this.app.save() }
   layoutPanes(){ try{ this.chart.panes().forEach((p, i) => p.setStretchFactor(i === 0 ? 4 : 1)) }catch(e){} }
   computeInd(ind, full){
-    if(ind.def.async || !this.shown.length) return;
+    if(ind.def.async || !this.shown.length || ind.hidden || ind.tfOff) return;
     const r = ind.def.calc(this.shown, ind.params, ind.style);
     Object.keys(r).forEach(k => { if(k[0] === '_') ind.data[k] = r[k] });
     ind.def.series.forEach((s, i) => { const arr = r[s.key] || []; ind.data[s.key] = arr;
@@ -2151,6 +2164,7 @@ class ChartView {
   }
   async fetchAsync(ind){
     if(ind.def.futuresOnly && this.market !== 'futures'){ ind.series.forEach(s => s.setData([])); return }
+    if(ind.hidden || ind.tfOff) return;
     /* 받는 사이 종목이나 분봉을 바꿨으면 버려요 (예전 분봉 값이 섞이면 봉 간격이 깨져요) */
     const tok = this.tok, key = this.sym + '|' + this.market + '|' + this.tf;
     try{ const r = await ind.def.fetch({sym:this.sym, tf:this.tf}); if(tok !== this.tok || key !== this.sym + '|' + this.market + '|' + this.tf || !this.inds.includes(ind)) return;
@@ -2311,7 +2325,7 @@ class ChartView {
     const el = this.q('.cv-cd'), b = this.shown[this.shown.length-1]; if(!el || !b || this.replay){ if(el) el.hidden = true; return }
     let y = null, w = 0, H = 0; try{ y = this.series.priceToCoordinate(b.close); w = this.chart.priceScale('right').width(); H = this.chart.panes()[0].getHeight() }catch(e){}
     if(y == null || !w || y < 0 || y > H - 8){ el.hidden = true; return }
-    const S = LC.chartStyle.get(); el.hidden = false;
+    const S = LC.chartStyle.get(); if(!S.lastLabel){ el.hidden = true; return } el.hidden = false;
     el.style.background = b.close >= b.open ? S.borderUp : S.borderDown; el.style.width = w + 'px'; el.style.top = Math.round(y + 9) + 'px';
   }
   setLog(on){ this.log = on; this.chart.priceScale('right').applyOptions({ mode: on ? L.PriceScaleMode.Logarithmic : L.PriceScaleMode.Normal }) }
@@ -2687,7 +2701,7 @@ const FLOW = {
     if(mkt === 'hl'){ this.ws = LC.openWS('wss://api.hyperliquid.xyz/ws', m => { if(m.channel !== 'trades' || !Array.isArray(m.data)) return;
         m.data.forEach(t => { if(t.coin === sym) onTrade(+t.time, +t.px, +t.sz, t.side === 'B') }) }, null,
       ws => ws.send(JSON.stringify({ method:'subscribe', subscription:{ type:'trades', coin:sym } }))); this.ws.keepAlive({ method:'ping' }, 45000); return }
-    this.ws = LC.openWS(`${LC.EP[mkt].ws}/${s}@aggTrade`, m => {
+    this.ws = LC.tradeHub(mkt, s, m => {
       if(sym !== this.sym) return; const p = +m.p, q = +m.q, usd = p*q, buy = !m.m;
       if(usd >= this.cfg.bubbleMin) this.app.views.forEach(x => { if(x.sym === sym && x.market === mkt) x.bubbles.add({t:Math.floor(m.T/1000), p, usd, buy}) });
       if(usd < this.cfg.tradeMin) return;
@@ -3839,7 +3853,9 @@ const HL = LC.hl = {
     if(this.started) return; this.started = true;
     try{ await this.loadWhales() }catch(e){ this.err = '하이퍼리퀴드 순위표를 못 불러왔어요'; LC.bus.emit('hl', 'err'); return }
     this.loadMarks(); setInterval(() => { if(!document.hidden) this.loadMarks() }, 15000);
-    this.poll(); setInterval(() => { if(!document.hidden || Date.now() - this.lastPoll > 180000) this.poll() }, POLL_MS);
+    /* 고래 패널을 보고 있을 때만 45초마다, 패널이 닫혔거나 탭을 안 볼 땐 3분에 한 번 (청산 지도·알림용) */
+    this.poll(); setInterval(() => { const P = LC.panels && LC.panels.find(p => p.id === 'whale'), open = P && P.el && !P.el.hidden && !document.hidden;
+      if(open || Date.now() - (this.lastPoll || 0) > 180000) this.poll() }, POLL_MS);
     /* 탭을 다시 보면 밀린 조회를 바로 해요 */
     document.addEventListener('visibilitychange', () => { if(!document.hidden){ this.loadMarks(); if(Date.now() - this.lastPoll > POLL_MS) this.poll() } });
   },
@@ -3915,12 +3931,13 @@ const MAP = {
     const bins = 60, step = (top - bot) / bins, buck = new Array(bins).fill(null).map(() => ({l:0, s:0}));
     list.forEach(p => { const i = Math.floor((top - p.liq) / step); if(i >= 0 && i < bins) buck[i][p.szi > 0 ? 'l' : 's'] += p.val });
     const max = Math.max(...buck.map(b => b.l + b.s)); if(!max) return;
-    const h = A.h / bins, W = Math.min(160, A.w * 0.25);
+    const long = /^(4h|6h|12h|1d|3d|1w)$/.test(v.tf), h = A.h / bins, W = long ? Math.min(70, A.w * 0.1) : Math.min(160, A.w * 0.25);
+    const lblMin = long ? [...buck].map(b => b.l + b.s).sort((a, b) => b - a)[1] || max : max * 0.35;   /* 긴 봉에선 큰 것 두 개만 금액 표시 */
     buck.forEach((b, i) => { if(!b.l && !b.s) return; const y = i * h;
       const wl = b.l / max * W, ws = b.s / max * W;
       ctx.fillStyle = 'rgba(240,97,109,.55)'; ctx.fillRect(A.w - wl, y + 1, wl, h - 2);
       ctx.fillStyle = 'rgba(91,156,246,.55)'; ctx.fillRect(A.w - wl - ws, y + 1, ws, h - 2);
-      if(b.l + b.s >= max * 0.35){ ctx.font = '10px  "Noto Sans KR", sans-serif'; ctx.fillStyle = '#e8eef6'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      if(b.l + b.s >= lblMin && b.l + b.s > 0){ ctx.font = '10px  "Noto Sans KR", sans-serif'; ctx.fillStyle = '#e8eef6'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
         ctx.fillText('$' + LC.fmtBig(b.l + b.s), A.w - wl - ws - 4, y + h/2); ctx.textAlign = 'left' } });
     if(P.cfg.entries) list.slice(0, 12).forEach(p => { const y = dr.pToY(p.entry); if(y == null) return;
       ctx.strokeStyle = p.szi > 0 ? 'rgba(91,156,246,.8)' : 'rgba(240,97,109,.8)'; ctx.setLineDash([2,3]); ctx.beginPath(); ctx.moveTo(A.w - 220, y); ctx.lineTo(A.w, y); ctx.stroke(); ctx.setLineDash([]);

@@ -199,6 +199,14 @@ async function getJSON(u, ms){ let host = ''; try{ host = new URL(u).host }catch
 
 /* 자동 재연결 웹소켓. onOpen(ws)에서 구독 메시지를 보낼 수 있어요 */
 let visAt = 0; document.addEventListener('visibilitychange', () => { if(!document.hidden) visAt = Date.now() });
+/* 체결(aggTrade) 연결은 같은 시장·종목이면 하나만 열고 여럿이 같이 들어요. close()는 내 몫만 빼고, 아무도 안 들으면 닫아요 */
+const TH = {};
+function tradeHub(mkt, sym, fn){
+  const k = mkt + '|' + sym.toLowerCase(); let h = TH[k];
+  if(!h){ h = TH[k] = { fns:new Set() }; h.ws = openWS(`${EP[mkt].ws}/${sym.toLowerCase()}@aggTrade`, m => h.fns.forEach(f => { try{ f(m) }catch(e){} })) }
+  h.fns.add(fn); let done = false;
+  return { close(){ if(done) return; done = true; h.fns.delete(fn); if(!h.fns.size){ try{ h.ws.close() }catch(e){} if(TH[k] === h) delete TH[k] } }, send(){}, keepAlive(){} };
+}
 function openWS(url, onMsg, onState, onOpen){
   if(!/^wss?:\/\/[a-z]/i.test(url)) return { close(){}, send(){}, keepAlive(){} };   /* 하이퍼리퀴드 종목처럼 바이낸스 주소가 없는 경우 */
   let ws, closed = false, retry = 0, ping, last = Date.now();
@@ -280,7 +288,7 @@ LC.LG_ICON = { eye: ic('<path d="M1.5 9S4.3 4 9 4s7.5 5 7.5 5-2.8 5-7.5 5S1.5 9 
   up: ic('<path d="M5 11l4-4 4 4"/>'), down: ic('<path d="M5 7l4 4 4-4"/>') };
 /* 불러오는 동안 보여 줄 회색 줄 */
 const skel = (n = 6, cls = '') => `<div class="skel-wrap ${cls}">${'<div class="skel-row"></div>'.repeat(n)}</div>`;
-Object.assign(LC, { idb, fetchT, bigAlert, chime, skel, $, esc, store, TF, TFMS, EP, autoPrec, fmtN, fmtPx, fmtBig, fmtPct, fmtChg, pad, fmtClock, fmtDur, getJSON, openWS, beep, toast, notify, modal, download });
+Object.assign(LC, { tradeHub, idb, fetchT, bigAlert, chime, skel, $, esc, store, TF, TFMS, EP, autoPrec, fmtN, fmtPx, fmtBig, fmtPct, fmtChg, pad, fmtClock, fmtDur, getJSON, openWS, beep, toast, notify, modal, download });
 })();
 
 </script>
