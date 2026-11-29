@@ -483,6 +483,9 @@ const S = LC.srv = {
         <div class="row"><b class="num" id="sv-code">${esc(this.code || '아직 없음')}</b><button class="btn" id="sv-up">이 기기 설정 올리기</button><button class="btn" id="sv-dn">서버에서 가져오기</button></div>
         <div class="row"><input id="sv-in" placeholder="다른 기기의 코드 10자리" maxlength="10"><button class="btn" id="sv-use">이 코드로 가져오기</button></div>
         <div class="row"><label><input type="checkbox" id="sv-auto" ${store.get('srvAuto', true) ? 'checked' : ''}> 자동 동기화 (바꾸면 1분 안에 올리고, 열 때 다른 기기 설정을 받아요)</label></div><div id="sv-sy" class="st"></div></section>
+      <section><h4>파일로 백업</h4><p class="dim">서버 없이 이 기기의 즐겨찾기·지표·지표 묶음·그림·알림선·레이아웃·일지를 파일 하나로 내려받아요. 다른 브라우저에서 불러오면 그대로 옮겨져요.</p>
+        <div class="row"><button class="btn" id="bk-out">파일로 내보내기</button><label><input type="checkbox" id="bk-img" checked> 일지 차트 그림도 넣기</label></div>
+        <div class="row"><button class="btn" id="bk-in">파일에서 불러오기…</button><input type="file" id="bk-file" accept=".json,application/json" hidden><span id="bk-st" class="st"></span></div></section>
       <section><h4>텔레그램 가격 알림</h4><p class="dim">차트에 그은 가격 알림선(Alt+A)이 서버로 올라가서, 사이트를 꺼 둬도 1분마다 확인하고 텔레그램으로 알려 줘요.</p>
         <div class="row"><label><input type="checkbox" id="sv-tg" ${store.get('srvTg', false) ? 'checked' : ''}> 알림선을 서버로 보내기</label></div>
         <div class="row"><label><input type="checkbox" id="sv-up1"> 업비트 상장·유의 공지</label><label><input type="checkbox" id="sv-nw"> ★★★ 중요 뉴스</label><label title="매주 월요일 오전 9시, 지난 7일 매매 일지 요약"><input type="checkbox" id="sv-wk"> 주간 복기</label><label title="FOMC·CPI 같은 큰 발표 30분 전"><input type="checkbox" id="sv-cal"> 경제 발표 30분 전</label><button class="btn" id="sv-al">알림 목록 열기</button></div>
@@ -490,6 +493,22 @@ const S = LC.srv = {
       <section><h4>뉴스 번역</h4><div class="row"><label><input type="checkbox" id="sv-tr" ${store.get('srvTr', true) ? 'checked' : ''}> 영어 뉴스 제목을 한국어로 보기</label><span id="sv-trst" class="st"></span></div></section>
     </div>`, (mb) => {
       const $ = s => mb.querySelector(s), say = (id, t, bad) => { const e = $(id); e.textContent = t; e.classList.toggle('bad', !!bad) };
+      /* 백업: lc_로 시작하는 저장값 전부(오류 기록 빼고) + 원하면 일지 그림 */
+      $('#bk-out').onclick = async () => { const data = {};
+        for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(k.startsWith('lc_') && k !== 'lc_errLog') data[k] = localStorage.getItem(k) }
+        let imgs = null; if($('#bk-img').checked){ try{ imgs = await LC.idb.get('jrImg') }catch(e){} }
+        const d = new Date(), name = `wuho-backup-${d.getFullYear()}${LC.pad(d.getMonth()+1)}${LC.pad(d.getDate())}.json`;
+        const url = URL.createObjectURL(new Blob([JSON.stringify({ app:'wuho', v:1, t:Date.now(), data, imgs })], { type:'application/json' }));
+        LC.download(name, url); setTimeout(() => URL.revokeObjectURL(url), 5000); say('#bk-st', `${Object.keys(data).length}개 항목${imgs ? ` · 그림 ${Object.keys(imgs).length}장` : ''} 내보냈어요`) };
+      $('#bk-in').onclick = () => $('#bk-file').click();
+      $('#bk-file').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if(!f) return;
+        try{ const j = JSON.parse(await f.text()); if(!j || j.app !== 'wuho' || typeof j.data !== 'object') throw new Error('우호 백업 파일이 아니에요');
+          const n = Object.keys(j.data).filter(k => k.startsWith('lc_')).length;
+          if(!confirm(`백업(${new Date(j.t).toLocaleString()})의 ${n}개 항목으로 지금 설정을 바꿀까요? 이 파일에 없는 설정은 그대로 둬요. 바꾼 뒤 새로 고쳐요.`)) return;
+          Object.entries(j.data).forEach(([k, v]) => { if(k.startsWith('lc_') && typeof v === 'string') localStorage.setItem(k, v) });
+          if(j.imgs && typeof j.imgs === 'object'){ const cur = await LC.idb.get('jrImg').catch(() => null); await LC.idb.set('jrImg', { ...(cur || {}), ...j.imgs }) }
+          say('#bk-st', '불러왔어요. 새로 고칠게요'); setTimeout(() => location.reload(), 800) }
+        catch(err){ say('#bk-st', /quota/i.test(err.message) ? '저장 공간이 모자라요' : err.message, true) } };
       const paint = () => { const i = this.info; $('#sv-code').textContent = this.code || '아직 없음';
         say('#sv-st', !this.on ? '주소를 넣고 연결 확인을 눌러 주세요' : !i ? '확인 전' : `연결됨 · 서버 v${esc(String(i.v || '?'))} · 텔레그램 ${i.tg ? '✓' : '✗ (TG_TOKEN 없음)'} · 번역 ${i.ai ? '✓' : '✗ (번역 연결 없음)'} · 저장소 ${i.kv ? '✓' : '✗'}`
           + (oldV(i) ? ` · ⚠ 서버 코드가 옛 버전이에요. GitHub의 worker/wuho-api.js(v${NEED_V})를 Cloudflare에 붙여넣으면 경제 일정·주간 복기·무료 번역이 켜져요` : ''), this.on && i && (!(i.kv && i.tg) || oldV(i)));
