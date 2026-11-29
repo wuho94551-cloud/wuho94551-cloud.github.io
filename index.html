@@ -1010,7 +1010,7 @@ class IndFill {
           for(let i = s; i <= e; i++){ const p = pts[i], y = p.m + (p.u - p.m) * f; i === s ? ctx.moveTo(p.x, y) : ctx.lineTo(p.x, y) }
           for(let i = e; i >= s; i--){ const p = pts[i]; ctx.lineTo(p.x, p.m + (p.l - p.m) * f) } ctx.closePath(); ctx.fillStyle = col; ctx.fill() };
         let i0 = 0; const run = (s, e) => { const hex = parseColor(pts[s].t > 0 ? cols[0] : cols[1]).hex;
-          if(o.rib && alpha > 0){ const a = Math.min(.5, alpha * 1.1); [[1, .35], [.72, .5], [.45, .7], [.22, .9]].forEach(([f, k]) => band(s, e, f, mkColor(hex, a * k))) }
+          if(o.rib && alpha > 0){ const a = Math.min(.6, alpha * 2.4);   /* 투명도 90 → 리본 가장자리 약 8%, 선 가까이 약 45% */ [[1, .35], [.72, .5], [.45, .7], [.22, .9]].forEach(([f, k]) => band(s, e, f, mkColor(hex, a * k))) }
           if(o.glow && ind.style.plots[0].visible){ line(s, e, mkColor(hex, .05), 16); line(s, e, mkColor(hex, .09), 10); line(s, e, mkColor(hex, .18), 5) } };
         for(let i = 1; i <= pts.length; i++) if(i === pts.length || pts[i].t !== pts[i0].t){ run(i0, Math.min(i, pts.length - 1)); i0 = i }
         return;
