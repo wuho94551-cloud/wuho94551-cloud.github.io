@@ -1005,12 +1005,12 @@ class IndFill {
         const area = (s, e, k1, k2, col) => { ctx.beginPath(); for(let i = s; i <= e; i++) i === s ? ctx.moveTo(pts[i].x, pts[i][k1]) : ctx.lineTo(pts[i].x, pts[i][k1]);
           for(let i = e; i >= s; i--) ctx.lineTo(pts[i].x, pts[i][k2]); ctx.closePath(); ctx.fillStyle = col; ctx.fill() };
         const line = (s, e, col, w) => { ctx.beginPath(); for(let i = s; i <= e; i++) i === s ? ctx.moveTo(pts[i].x, pts[i].m) : ctx.lineTo(pts[i].x, pts[i].m); ctx.strokeStyle = col; ctx.lineWidth = w * hr; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke() };
-        /* 선을 감싸는 리본: 선에서 중간선(ATR 띠의 절반)까지를 네 겹으로, 선 가까이는 진하고 바깥으로 갈수록 옅게 (트레이딩뷰처럼 가장자리 없이) */
+        /* 선을 감싸는 리본: 선에서 ATR 띠 끝까지를 네 겹으로, 선 가까이는 진하고 바깥으로 갈수록 옅게 (트레이딩뷰처럼 가장자리 없이) */
         const band = (s, e, f, col) => { ctx.beginPath();
-          for(let i = s; i <= e; i++){ const p = pts[i], y = p.m + (p.um - p.m) * f; i === s ? ctx.moveTo(p.x, y) : ctx.lineTo(p.x, y) }
-          for(let i = e; i >= s; i--){ const p = pts[i]; ctx.lineTo(p.x, p.m + (p.lm - p.m) * f) } ctx.closePath(); ctx.fillStyle = col; ctx.fill() };
+          for(let i = s; i <= e; i++){ const p = pts[i], y = p.m + (p.u - p.m) * f; i === s ? ctx.moveTo(p.x, y) : ctx.lineTo(p.x, y) }
+          for(let i = e; i >= s; i--){ const p = pts[i]; ctx.lineTo(p.x, p.m + (p.l - p.m) * f) } ctx.closePath(); ctx.fillStyle = col; ctx.fill() };
         let i0 = 0; const run = (s, e) => { const hex = parseColor(pts[s].t > 0 ? cols[0] : cols[1]).hex;
-          if(o.rib && alpha > 0){ const a = Math.min(.5, alpha * 1.1); [[1, .45], [.75, .55], [.5, .7], [.28, .9]].forEach(([f, k]) => band(s, e, f, mkColor(hex, a * k))) }
+          if(o.rib && alpha > 0){ const a = Math.min(.5, alpha * 1.1); [[1, .35], [.72, .5], [.45, .7], [.22, .9]].forEach(([f, k]) => band(s, e, f, mkColor(hex, a * k))) }
           if(o.glow && ind.style.plots[0].visible){ line(s, e, mkColor(hex, .05), 16); line(s, e, mkColor(hex, .09), 10); line(s, e, mkColor(hex, .18), 5) } };
         for(let i = 1; i <= pts.length; i++) if(i === pts.length || pts[i].t !== pts[i0].t){ run(i0, Math.min(i, pts.length - 1)); i0 = i }
         return;
