@@ -189,20 +189,34 @@ const SKEW = {};
 async function clockSkew(mkt){
   const s = SKEW[mkt]; if(s && Date.now() - s.t < 6e5) return s.v; if(!EP[mkt] || !EP[mkt].rest) return 0;
   try{ const a = Date.now(), r = await getJSON(`${EP[mkt].rest}/time`, 4000), b = Date.now(); const v = r.serverTime - (a + b)/2; SKEW[mkt] = { t: Date.now(), v }; return v }catch(e){ return s ? s.v : 0 } }
-function openWS(url, onMsg, onState, onOpen){
+/* 열려 있는 실시간 연결 모음: 인터넷이 다시 붙거나 탭으로 돌아오면 기다리지 않고 바로 다시 연결해요 */
+const LIVE = new Set();
+const kick = () => LIVE.forEach(s => s.kick());
+window.addEventListener('online', kick);
+window.addEventListener('offline', () => LIVE.forEach(s => s.drop()));
+document.addEventListener('visibilitychange', () => { if(!document.hidden) LIVE.forEach(s => s.check()) });
+function openWS(url, onMsg, onState, onOpen, opt = {}){
   if(!/^wss?:\/\/[a-z]/i.test(url)) return { close(){}, send(){}, keepAlive(){} };   /* 하이퍼리퀴드 종목처럼 바이낸스 주소가 없는 경우 */
-  let ws, closed = false, retry = 0, ping, last = Date.now();
-  /* 연결은 살아 있는데 90초 넘게 아무 소식이 없으면 멈춘 것으로 보고 다시 연결해요 (탭을 안 볼 땐 건너뛰어요) */
-  const dog = setInterval(() => { if(closed){ clearInterval(dog); return } if(!document.hidden && ws && ws.readyState === 1 && Date.now() - Math.max(last, visAt) > 90000){ last = Date.now(); try{ ws.close() }catch(e){} } }, 15000);
+  let ws, closed = false, retry = 0, ping, last = Date.now(), timer = null;
+  /* 연결은 살아 있는데 한동안(기본 90초, 봉 스트림은 20초) 아무 소식이 없으면 멈춘 것으로 보고 다시 연결해요 (탭을 안 볼 땐 건너뛰어요) */
+  const stale = opt.stale || 90000;
+  const dog = setInterval(() => { if(closed){ clearInterval(dog); return } if(!document.hidden && ws && ws.readyState === 1 && Date.now() - Math.max(last, visAt) > stale){ last = Date.now(); try{ ws.close() }catch(e){} } }, Math.min(15000, stale / 2));
   const go = () => {
+    clearTimeout(timer); timer = null; if(closed) return;
     ws = new WebSocket(url); last = Date.now();
     ws.onopen = () => { retry = 0; last = Date.now(); onState && onState(true); onOpen && onOpen(ws) };
     ws.onmessage = e => { last = Date.now(); try{ onMsg(JSON.parse(e.data)) }catch(x){ console.error(x) } };
-    ws.onclose = () => { if(closed) return; onState && onState(false); if(!closed) setTimeout(go, Math.min(1e4, 1000 * 2 ** retry++)) };
-    ws.onerror = () => ws.close();
+    ws.onclose = () => { if(closed) return; onState && onState(false); clearTimeout(timer);
+      /* 오프라인이면 다시 붙을 때(online)까지 기다려요. 아니면 1·2·4·8·10초 간격으로 */
+      if(navigator.onLine !== false) timer = setTimeout(go, Math.min(1e4, 1000 * 2 ** retry++)) };
+    ws.onerror = () => { try{ ws.close() }catch(e){} };
   };
-  go();
-  return { close(){ closed = true; clearInterval(ping); clearInterval(dog); try{ ws.close() }catch(e){} },
+  const me = {
+    kick(){ if(closed || (ws && ws.readyState <= 1)) return; retry = 0; go() },
+    drop(){ if(closed || !ws) return; try{ ws.close() }catch(e){} },
+    check(){ if(closed || !ws) return; if(ws.readyState > 1){ retry = 0; go() } else if(ws.readyState === 1 && Date.now() - last > stale){ last = Date.now(); try{ ws.close() }catch(e){} } } };
+  LIVE.add(me); go();
+  return { close(){ closed = true; LIVE.delete(me); clearTimeout(timer); clearInterval(ping); clearInterval(dog); try{ ws.close() }catch(e){} },
            send(m){ try{ ws.readyState === 1 && ws.send(typeof m === 'string' ? m : JSON.stringify(m)) }catch(e){} },
            keepAlive(msg, ms){ ping = setInterval(() => this.send(msg), ms) } };
 }
