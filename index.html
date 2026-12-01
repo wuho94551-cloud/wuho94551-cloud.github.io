@@ -367,6 +367,18 @@ input[type=range]{accent-color:var(--accent);width:100%}
 .toast{background:var(--panel2);border:1px solid var(--line);border-left:3px solid var(--blue);padding:9px 12px;border-radius:6px;font-size:13px;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.4)}
 .toast.alert{border-left-color:var(--accent)}.toast.up{border-left-color:var(--up)}.toast.down{border-left-color:var(--down)}
 
+/* 아이콘 크기 (오른쪽 줄 ⋯ 더보기 → 아이콘 크기): 보통 / 크게(기본) / 아주 크게 */
+@media(min-width:1001px){
+  :root[data-ic=l] .app{grid-template-columns:52px minmax(0,1fr) var(--asideW,340px) 54px}
+  :root[data-ic=l] #tools button{width:42px;height:38px}:root[data-ic=l] #tools svg{width:21px;height:21px}
+  :root[data-ic=l] #rail button{width:48px;height:52px;font-size:11.5px}:root[data-ic=l] #rail svg{width:23px;height:23px}
+  :root[data-ic=xl] .app{grid-template-columns:60px minmax(0,1fr) var(--asideW,340px) 62px}
+  :root[data-ic=xl] #tools button{width:50px;height:44px}:root[data-ic=xl] #tools svg{width:25px;height:25px}
+  :root[data-ic=xl] #rail button{width:56px;height:60px;font-size:12.5px}:root[data-ic=xl] #rail svg{width:27px;height:27px}
+}
+@media(max-width:1000px){
+  :root[data-ic=l] #rail svg{width:22px;height:22px}:root[data-ic=xl] #rail svg{width:25px;height:25px}:root[data-ic=xl] #rail button{font-size:12px}
+}
 @media(max-width:1000px){
   .app{grid-template-columns:0 minmax(0,1fr) 44px;grid-template-rows:34px 42px minmax(0,1fr) 30px 42vh}
   #tools{display:none}#bbar{grid-column:1/3}#rail{grid-row:5;grid-column:3}
@@ -1494,13 +1506,15 @@ LC.IND = { DEFS, META, PARAM_LABEL, sma, ema, smaN, rsiCalc };
 (() => {
 const FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.272, 1.618];
 const FIB_COL = ['#8a94a6','#f0616d','#f0a33b','#5b9cf6','#2ec4b6','#5b9cf6','#8a94a6','#b38cff','#e05bd6'];
+/* 피보나치 확장 (추세 기반): A→B 길이를 C에서 다시 재요 */
+const FIBX = [0, 0.382, 0.618, 1, 1.272, 1.618, 2, 2.618], FIBX_COL = ['#8a94a6','#f0a33b','#2ec4b6','#5b9cf6','#b38cff','#e05bd6','#f0616d','#f0b90b'];
 const COLORS = ['#f0b90b','#5b9cf6','#26c6a0','#f0616d','#e05bd6','#ffffff'];
-const TWO = ['trend','ray','ext','arrow','rect','ellipse','fib','pos','measure','prange','channel','xabcd','zoom'];
+const TWO = ['trend','ray','ext','arrow','rect','ellipse','fib','fibext','pos','measure','prange','channel','xabcd','zoom'];
 const ONE = ['hline','hray','vline','text','alert'];
 const ALARM = ['trend','ray','ext','hline','hray','channel'];   /* 알림을 걸 수 있는 선 */
-const NEED = { channel:3, xabcd:5 };                       /* 몇 번 눌러야 완성되는지 (나머지는 2번) */
+const NEED = { channel:3, fibext:3, xabcd:5 };                       /* 몇 번 눌러야 완성되는지 (나머지는 2번) */
 const NAMES = { trend:'추세선', ray:'반직선', ext:'연장선', arrow:'화살표', hline:'수평선', hray:'수평 반직선', vline:'수직선', rect:'사각형', ellipse:'원',
-  fib:'피보나치 되돌림', pos:'포지션', measure:'재기', prange:'가격 범위', channel:'평행 채널', xabcd:'XABCD 패턴', text:'글자', alert:'가격 알림선' };
+  fib:'피보나치 되돌림', fibext:'피보나치 확장', pos:'포지션', measure:'재기', prange:'가격 범위', channel:'평행 채널', xabcd:'XABCD 패턴', text:'글자', alert:'가격 알림선' };
 const DEFAULT_COLOR = {alert:'#ff9f1c', pos:'#5b9cf6', text:'#e6e8ec', prange:'#5b9cf6'};
 const WIDTHS = [1, 1.5, 2, 3, 4], DASHES = [[], [1.5, 3], [5, 4], [10, 6]], DASH_N = ['실선', '점선', '파선', '긴 파선'], SIZES = [11, 13, 16, 20, 24, 32];
 const FILLED = ['rect','ellipse','channel','prange','xabcd'];
@@ -1726,7 +1740,7 @@ class Drawings {
   /* 작도 설정 창: 모양 / 좌표 (바꾸면 바로 보여요, 취소하면 되돌려요) */
   settings(it){
     const C = LC.color, snap = JSON.stringify(it), prec = this.v.prec, txt = it.type === 'text', W = it.width || 1.5, Dd = +it.dash || 0;
-    const PN = it.type === 'pos' ? ['진입','손절','목표'] : it.type === 'xabcd' ? ['X','A','B','C','D'] : it.type === 'channel' ? ['점 1','점 2','폭'] : it.pts.length > 1 ? ['시작','끝'] : ['가격'];
+    const PN = it.type === 'pos' ? ['진입','손절','목표'] : it.type === 'xabcd' ? ['X','A','B','C','D'] : it.type === 'channel' ? ['점 1','점 2','폭'] : it.type === 'fibext' ? ['A (시작)','B (끝)','C (되돌림)'] : it.pts.length > 1 ? ['시작','끝'] : ['가격'];
     const tstr = t => new Date(t * 1000).toLocaleString('ko-KR', { timeZone:'Asia/Seoul', hour12:false, month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' });
     const html = `<div class="sub-tabs st-tabs"><button data-t="0" class="on">모양</button>${it.type === 'vline' ? '' : '<button data-t="1">좌표</button>'}</div>
       <div class="st-pane ds" data-t="0">
@@ -1812,6 +1826,8 @@ class Drawings {
         case 'hray': hit = Math.abs(y-a.y) < TOL && x >= a.x - TOL; break;
         case 'vline': hit = Math.abs(x-a.x) < TOL; break;
         case 'rect': { const l = Math.min(a.x,b.x), r = Math.max(a.x,b.x), t = Math.min(a.y,b.y), bo = Math.max(a.y,b.y); hit = x>=l-TOL && x<=r+TOL && y>=t-TOL && y<=bo+TOL; break }
+        case 'fibext': { const c = P[2]; if(segD(x,y,a.x,a.y,b.x,b.y) < TOL || (c && segD(x,y,b.x,b.y,c.x,c.y) < TOL)) { hit = true; break } if(!c) break; const d = it.pts[1].p - it.pts[0].p;
+          hit = x >= c.x-TOL && FIBX.some(f => Math.abs(y - this.pToY(it.pts[2].p + d*f)) < TOL); break }
         case 'fib': { const l = Math.min(a.x,b.x); hit = x >= l-TOL && FIB.some(f => Math.abs(y - this.pToY(it.pts[1].p + (it.pts[0].p-it.pts[1].p)*f)) < TOL); break }
         case 'pos': { const c = P[2]; const l = Math.min(a.x,b.x), r = Math.max(a.x,b.x); const ys = [a.y,b.y,c.y]; hit = x>=l && x<=r && y>=Math.min(...ys)-TOL && y<=Math.max(...ys)+TOL; break }
         case 'text': { const fs = it.size || 13; this.ctx.font = fs + 'px  "Noto Sans KR", sans-serif'; const w = this.ctx.measureText(it.text||'').width; hit = x>=a.x-4 && x<=a.x+w+8 && y>=a.y-fs-5 && y<=a.y+6; break }
@@ -1888,6 +1904,12 @@ class Drawings {
         this.label(ctx, (fired ? '✓ ' : '🔔 ') + LC.fmtN(it.pts[0].p, prec), A.w-2, a.y, fired ? '#5d6069' : col, '#0b0c0f', 'right'); break }
       case 'rect': { ctx.globalAlpha = fa; ctx.fillRect(Math.min(a.x,b.x), Math.min(a.y,b.y), Math.abs(b.x-a.x), Math.abs(b.y-a.y)); ctx.globalAlpha = 1;
         ctx.strokeRect(Math.min(a.x,b.x), Math.min(a.y,b.y), Math.abs(b.x-a.x), Math.abs(b.y-a.y)); break }
+      case 'fibext': { const c = P[2]; ctx.setLineDash([4,3]); ctx.strokeStyle = '#8a94a6'; ctx.lineWidth = 1; line(a.x,a.y,b.x,b.y); if(c) line(b.x,b.y,c.x,c.y); ctx.setLineDash(dash); ctx.lineWidth = lw;
+        [['A',a],['B',b],['C',c]].forEach(([n, q], i) => { if(!q) return; const up = i === 1 ? b.y <= a.y : i === 0 ? a.y >= b.y : c.y >= b.y; this.label(ctx, n, q.x, q.y + (up ? 14 : -14), col, '#0b0c0f', 'center') });
+        if(!c) break; const d = it.pts[1].p - it.pts[0].p, l = c.x, c0 = it.pts[2].p;
+        FIBX.forEach((f, i) => { const pr = c0 + d*f, y = this.pToY(pr); if(y == null) return;
+          ctx.strokeStyle = FIBX_COL[i]; line(l, y, A.w, y); ctx.font = '11px "Noto Sans KR", sans-serif'; ctx.fillStyle = FIBX_COL[i]; ctx.textBaseline = 'bottom';
+          ctx.fillText(`${f} (${LC.fmtN(pr, prec)})`, l + 4, y - 2) }); break }
       case 'fib': { const l = Math.min(a.x,b.x); const p0 = it.pts[0].p, p1 = it.pts[1].p;
         ctx.setLineDash([4,3]); ctx.strokeStyle = '#5d6069'; ctx.lineWidth = 1; line(a.x,a.y,b.x,b.y); ctx.setLineDash(dash); ctx.lineWidth = lw;
         FIB.forEach((f,i) => { const pr = p1 + (p0-p1)*f; const y = this.pToY(pr); if(y == null) return;
@@ -2570,6 +2592,7 @@ const P = {
   id:'list', label:'목록', tab:'fav', market:null, ws:null, sortKey:'q', sortDir:-1, col4:store.get('lsCol4', 'cap'), lastFl:{}, CH:60, nShow:60,
   mount(el, app){
     this.el = el; this.app = app; this.top = store.get('lsTop', 'fav'); this.cat = store.get('lsCat', 'coin'); this.sub = store.get('lsSub', {});
+    Object.assign(this, { favKey:'', favDir:-1 }, store.get('lsFavSort', {}));
     if(store.get('lsSort2', null) == null){ this.sortKey = 'q'; this.sortDir = -1 } else Object.assign(this, store.get('lsSort2'));
     el.innerHTML = `<div class="ls-top"><div class="ls-tabs"><button data-top="fav">내 목록</button><button data-top="all">전체 종목</button></div><span class="ls-n num"></span></div>
       <div class="ls-cats"></div><div class="ls-subs"></div>
@@ -2590,7 +2613,11 @@ const P = {
     el.querySelector('#q').oninput = () => this.render();
     el.querySelector('.lhead').onclick = e => { if(e.target.closest('[data-col4]')){ this.col4 = this.col4 === 'spark' ? 'cap' : 'spark'; store.set('lsCol4', this.col4); this.render(); return }
       const d = e.target.closest('[data-s]'); if(!d) return;
-      if(this.sortKey === d.dataset.s) this.sortDir *= -1; else { this.sortKey = d.dataset.s; this.sortDir = d.dataset.s === 's' ? 1 : -1 } store.set('lsSort2', { sortKey:this.sortKey, sortDir:this.sortDir }); this.render() };
+      const k = d.dataset.s, d0 = k === 's' ? 1 : -1;
+      if(this.top === 'fav' && !(this.el.querySelector('#q').value || '').trim()){
+        if(this.favKey !== k){ this.favKey = k; this.favDir = d0 } else if(this.favDir === d0) this.favDir = -d0; else this.favKey = '';
+        store.set('lsFavSort', { favKey:this.favKey, favDir:this.favDir }); this.render(); return }
+      if(this.sortKey === k) this.sortDir *= -1; else { this.sortKey = k; this.sortDir = d0 } store.set('lsSort2', { sortKey:this.sortKey, sortDir:this.sortDir }); this.render() };
     this.list.onclick = e => {
       if(e.target.closest('.ls-more')){ this.showThin = !this.showThin; this.render(); return }
       const st = e.target.closest('[data-star]');
@@ -2649,7 +2676,8 @@ const P = {
     const A = LC.assets, TK = this.app.tickers, q = (this.el.querySelector('#q').value || '').trim().toUpperCase(), mk = this.market;
     const T = TK[mk] || {}, H = TK.hl || {};
     let L; this.thinN = 0;
-    if(this.top === 'fav' && !q){ L = this.favs().map(s => [s, mk]).concat(mk === 'futures' ? this.favs('hl').map(s => [s, 'hl']) : []); return L }
+    /* 내 목록: 기본은 담은 순서. 머리줄을 누르면 그 기준으로 정렬하고, 같은 칸을 세 번째 누르면 다시 내 순서로 */
+    if(this.top === 'fav' && !q){ L = this.favs().map(s => [s, mk]).concat(mk === 'futures' ? this.favs('hl').map(s => [s, 'hl']) : []); return this.favKey ? this.sortL(L, this.favKey, this.favDir) : L }
     if(this.cat === 'coin' && !q) L = Object.keys(T).filter(k => A.group(k, mk) === 'coin').map(k => [k, mk]);
     else {
       /* 주식·원자재: 바이낸스 선물과 하이퍼리퀴드를 합치고, 같은 종목은 거래가 더 많은 곳 하나만 */
@@ -2663,9 +2691,11 @@ const P = {
       if(!q && !this.showThin){ const n = L.length; L = L.filter(([k, m]) => ((TK[m][k] || {}).q || 0) >= this.THIN); this.thinN = n - L.length }
       if(this.sortKey === 'm' && this.cat !== 'coin'){ this.sortKey = 'q' }
     }
-    const k = this.sortKey, d = this.sortDir, mc = x => A.info(x[0], x[1])[1] || 0, tv = x => ((TK[x[1]] || {})[x[0]] || {});
-    L.sort((a, b) => k === 's' ? d*(A.base(a[0]) < A.base(b[0]) ? -1 : 1) : k === 'm' ? d*(mc(a) - mc(b)) : d*((tv(a)[k] || 0) - (tv(b)[k] || 0)));
-    return L.slice(0, 400);
+    return this.sortL(L, this.sortKey, this.sortDir).slice(0, 400);
+  },
+  sortL(L, k, d){
+    const A = LC.assets, TK = this.app.tickers, mc = x => A.info(x[0], x[1])[1] || ((TK[x[1]] || {})[x[0]] || {}).q || 0, tv = x => ((TK[x[1]] || {})[x[0]] || {});
+    return L.slice().sort((a, b) => k === 's' ? d*(A.base(a[0]).localeCompare(A.base(b[0]))) : k === 'm' ? d*(mc(a) - mc(b)) : d*((tv(a)[k] || 0) - (tv(b)[k] || 0)));
   },
   row(s, m){
     const t = (this.app.tickers[m] || {})[s] || {}, fav = this.favs(m).includes(s), cls = (t.P||0) >= 0 ? 'up' : 'down', A = LC.assets, [nm, mc] = A.info(s, m);
@@ -2704,9 +2734,9 @@ const P = {
     if(all){ el.querySelector('.ls-cats').innerHTML = this.CATS.map(c => `<button data-cat="${c[0]}" class="${this.cat === c[0] ? 'on' : ''}">${c[1]}</button>`).join('');
       const C = this.CATS.find(x => x[0] === this.cat), cur = this.subOf(this.cat);
       el.querySelector('.ls-subs').innerHTML = C[2].map(([k, n]) => `<button data-sub="${k}" class="${cur === k ? 'on' : ''}">${n}</button>`).join('') }
-    const s = this.syms(), ar = k => this.sortKey === k ? (this.sortDir > 0 ? ' ▲' : ' ▼') : '';
+    const s = this.syms(), favMode = this.top === 'fav' && !(el.querySelector('#q').value || '').trim(), sk = favMode ? this.favKey : this.sortKey, sd = favMode ? this.favDir : this.sortDir, ar = k => sk === k ? (sd > 0 ? ' ▲' : ' ▼') : '';
     const isCap = !all || this.cat === 'coin', mk = isCap && this.sortKey !== 'q' ? 'm' : 'q';
-    el.querySelector('.lhead').innerHTML = `<div data-s="s" style="grid-column:1/3">종목${ar('s')}</div><div data-s="c">현재가${ar('c')}</div><div data-s="P">일봉${ar('P')}</div>${this.col4 === 'spark' ? `<div class="col4" data-col4="1" title="눌러서 ${isCap ? '시총' : '거래대금'} 보기로 바꾸기">24시간 ▾</div>` : `<div class="col4"><span data-s="${isCap ? 'm' : 'q'}" title="${isCap ? '시가총액 (없으면 하루 거래대금)' : '하루 거래대금'}">${isCap ? '시총' : '거래대금'}${ar(isCap ? 'm' : 'q')}</span><span class="c4b" data-col4="1" title="24시간 흐름 보기로 바꾸기">▾</span></div>`}`;
+    el.querySelector('.lhead').innerHTML = `<div data-s="s" style="grid-column:1/3" title="${favMode ? '머리줄을 눌러 정렬 · 같은 칸을 세 번 누르면 담은 순서로' : '이름순'}">종목${ar('s')}${favMode && !sk ? '<small class="dim"> · 담은 순서</small>' : ''}</div><div data-s="c">현재가${ar('c')}</div><div data-s="P">일봉${ar('P')}</div>${this.col4 === 'spark' ? `<div class="col4" data-col4="1" title="눌러서 ${isCap ? '시총' : '거래대금'} 보기로 바꾸기">24시간 ▾</div>` : `<div class="col4"><span data-s="${isCap ? 'm' : 'q'}" title="${isCap ? '시가총액 (없으면 하루 거래대금)' : '하루 거래대금'}">${isCap ? '시총' : '거래대금'}${ar(isCap ? 'm' : 'q')}</span><span class="c4b" data-col4="1" title="24시간 흐름 보기로 바꾸기">▾</span></div>`}`;
     el.querySelector('.ls-n').textContent = s.length + '개';
     const loading = all && this.cat !== 'coin' && !LC.hlm.ready ? '<div class="ls-note">하이퍼리퀴드 종목도 불러오는 중…</div>' : '';
     const more = this.thinN || this.showThin ? `<button class="ls-more">${this.showThin ? '거래 적은 종목 접기' : `하루 거래대금 $300K 안 되는 ${this.thinN}개 더 보기`}</button>` : '';
@@ -5185,6 +5215,7 @@ const TOOLS = [
   ['zoom','확대 (끌어서 고른 구간을 크게)','<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M10.5 7.5v6M7.5 10.5h6"/>'],
   ['rect','사각형','<rect x="4" y="6" width="16" height="12" rx="1"/>'],
   ['fib','피보나치 되돌림 (Alt+F)','<path d="M3 5h18M3 9.5h18M3 14h18M3 19h18"/>'],
+  ['fibext','피보나치 확장 (A → B → C 세 점을 차례로)','<path d="M3 20l5-9 4 5"/><path d="M12 6h9M12 10h9M12 14h9" stroke-dasharray="2 2"/><path d="M14 3h7"/>'],
   ['pos','롱/숏 포지션 (진입 → 손절 순서로 클릭)','<rect x="5" y="4" width="14" height="8" fill="rgba(91,156,246,.35)"/><rect x="5" y="12" width="14" height="7" fill="rgba(240,97,109,.35)"/>'],
   ['measure','재기 (가격·% ·봉 수)','<path d="M3 17L17 3l4 4L7 21z"/><path d="M7.5 12.5l2 2M10.5 9.5l2 2M13.5 6.5l2 2"/>'],
   ['text','글자','<path d="M5 6h14M12 6v13"/>'],
@@ -5229,7 +5260,7 @@ const app = LC.app = {
 
   init(){
     this.buildHeader(); this.buildTools(); this.buildMobileDraw();
-    document.documentElement.dataset.theme = this.theme = store.get('theme', 'dark');
+    document.documentElement.dataset.theme = this.theme = store.get('theme', 'dark'); document.documentElement.dataset.ic = store.get('iconSize', 'l');
     const saved = store.get('views', null);
     const cfgs = saved && saved.length ? saved : [{ sym:store.get('sym','BTCUSDT'), market:store.get('market','futures'), tf:store.get('tf','1m') }];
     /* 주소로 차트 열기: ?s=BTCUSDT&m=futures · ?s=xyz:TSLA&m=hl (텔레그램 알림의 "차트 열기") */
@@ -5439,7 +5470,7 @@ const app = LC.app = {
   /* 작도 도구 막대: 트레이딩뷰처럼 묶음별로, 오른쪽 작은 화살표를 누르면 묶음 안 도구가 펼쳐져요 */
   buildTools(){
     const svg = p => `<svg viewBox="0 0 24 24">${p}</svg>`, T = Object.fromEntries(TOOLS.map(t => [t[0], t]));
-    const GROUPS = [['cross',['cross']], ['line',['trend','ray','ext','arrow','hline','hray','vline']], ['chan',['channel','fib']], ['pat',['xabcd']], ['range',['prange']],
+    const GROUPS = [['cross',['cross']], ['line',['trend','ray','ext','arrow','hline','hray','vline']], ['chan',['channel','fib','fibext']], ['pat',['xabcd']], ['range',['prange']],
       ['shape',['rect','ellipse']], ['text',['text']], ['pos',['pos']], ['measure',['measure']], ['zoom',['zoom']], ['zoomOut',[]], ['alert',['alert']]];
     this.groupPick = store.get('toolPick', {});
     const btn = ([g, list]) => { if(g === 'zoomOut') return `<button data-act="zoomOut" title="축소 (확대 전 화면으로)" aria-label="축소">${svg('<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.5 10.5h6"/>')}</button>`; const k = this.groupPick[g] && list.includes(this.groupPick[g]) ? this.groupPick[g] : list[0], t = T[k];
@@ -5476,7 +5507,7 @@ const app = LC.app = {
   buildMobileDraw(){
     const main = document.querySelector('.main'); if(!main || $('mDraw')) return;
     const svg = p => `<svg viewBox="0 0 24 24">${p}</svg>`, T = Object.fromEntries(TOOLS.map(t => [t[0], t]));
-    const LIST = ['trend','ray','hline','vline','channel','fib','rect','ellipse','pos','measure','prange','text','alert','arrow'];
+    const LIST = ['trend','ray','hline','vline','channel','fib','fibext','rect','ellipse','pos','measure','prange','text','alert','arrow'];
     const b = document.createElement('button'); b.id = 'mDraw'; b.setAttribute('aria-label', '그리기 도구'); main.appendChild(b);
     this.mDrawSync = () => { const on = this.tool && this.tool !== 'cross'; b.classList.toggle('on', on); if(!on && this._mOn) this.hint(''); this._mOn = on;
       b.innerHTML = on ? `${svg(T[this.tool] ? T[this.tool][2] : '')}<span>끝내기</span>` : `${svg('<path d="M4 20l1.2-4.6L16 4.6 19.4 8 8.6 18.8z"/><path d="M14 6.6l3.4 3.4"/>')}<span>그리기</span>` };
@@ -5515,7 +5546,7 @@ const app = LC.app = {
       ['알림선은 남기고 지우기', () => { D.snapshot(); D.items = D.items.filter(i => i.type === 'alert'); D.sel = null; D.save(); D.updateBar() }],
       ['되돌리기  Ctrl+Z', () => D.undo()]]) },
   setTool(t){
-    const G = {trend:'line',ray:'line',ext:'line',arrow:'line',hline:'line',hray:'line',vline:'line',channel:'chan',fib:'chan',rect:'shape',ellipse:'shape'};
+    const G = {trend:'line',ray:'line',ext:'line',arrow:'line',hline:'line',hray:'line',vline:'line',channel:'chan',fib:'chan',fibext:'chan',rect:'shape',ellipse:'shape'};
     if(G[t] && this.groupPick && this.groupPick[G[t]] !== t && document.querySelector(`#tools .tg[data-g="${G[t]}"]`)){ this.groupPick[G[t]] = t; store.set('toolPick', this.groupPick); this.buildTools() }
     this.tool = t; this.views.forEach(v => { v.drawings.draft = null; v.box.classList.toggle('tool-on', t !== 'cross') }); this.syncTools() },
 
@@ -5583,7 +5614,7 @@ const app = LC.app = {
     this.panels.forEach(p => p.mount(body.querySelector(`.pn[data-p="${p.id}"]`), this));
     rail.onclick = e => { const b = e.target.closest('button'); if(!b) return; if(b.dataset.href){ const v = this.v; location.href = b.dataset.href + (v ? '?s=' + encodeURIComponent(v.sym) : ''); return } if(b.dataset.x === 'market') return LC.widgets.menu(b);
       if(b.dataset.x === 'more'){ const r = b.getBoundingClientRect(), hid = this.panels.filter(p => this.railHide.includes(p.id));
-        return LC.ctxMenu(r.left - 210, r.top, [...hid.map(p => [p.label, () => { this.toggleAside(false); this.showPanel(p.id) }]), ...(hid.length ? ['-'] : []), ['아이콘 고르기…', pickIcons], ['알림 목록…', () => LC.srv.alerts()], ['내 서버 · 텔레그램 · 동기화…', () => LC.srv.open()], ['단축키 보기  ?', () => this.keysHelp()], ['처음 안내 다시 보기', () => this.tour(true)], [this.asideHidden ? '오른쪽 창 열기' : '오른쪽 창 닫기', () => this.toggleAside(!this.asideHidden)]]) }
+        return LC.ctxMenu(r.left - 210, r.top, [...hid.map(p => [p.label, () => { this.toggleAside(false); this.showPanel(p.id) }]), ...(hid.length ? ['-'] : []), ['아이콘 고르기…', pickIcons], ['알림 목록…', () => LC.srv.alerts()], ['내 서버 · 텔레그램 · 동기화…', () => LC.srv.open()], ['아이콘 크기: ' + ({ m:'보통', l:'크게', xl:'아주 크게' })[store.get('iconSize', 'l')] + ' → ' + ({ m:'크게', l:'아주 크게', xl:'보통' })[store.get('iconSize', 'l')], () => { const n = ({ m:'l', l:'xl', xl:'m' })[store.get('iconSize', 'l')]; store.set('iconSize', n); document.documentElement.dataset.ic = n; LC.toast('아이콘 크기: ' + ({ m:'보통', l:'크게', xl:'아주 크게' })[n]) }], ['단축키 보기  ?', () => this.keysHelp()], ['처음 안내 다시 보기', () => this.tour(true)], [this.asideHidden ? '오른쪽 창 열기' : '오른쪽 창 닫기', () => this.toggleAside(!this.asideHidden)]]) }
       if(b.dataset.p === this.panelId && !this.asideHidden) return this.toggleAside(true); this.toggleAside(false); this.showPanel(b.dataset.p) };
     /* 왼쪽 가장자리를 끌어 너비 조절 */
     const app = document.querySelector('.app'), grip = $('asideGrip');
