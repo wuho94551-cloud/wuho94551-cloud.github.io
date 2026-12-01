@@ -367,6 +367,7 @@ input[type=range]{accent-color:var(--accent);width:100%}
 .toast{background:var(--panel2);border:1px solid var(--line);border-left:3px solid var(--blue);padding:9px 12px;border-radius:6px;font-size:13px;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.4)}
 .toast.alert{border-left-color:var(--accent)}.toast.up{border-left-color:var(--up)}.toast.down{border-left-color:var(--down)}
 
+#tools.tight button{height:30px!important}#tools.tight2 button{height:26px!important}#tools.tight2 svg{width:17px!important;height:17px!important}#rail.tight button{height:40px!important;gap:1px}#rail.tight .tsep{margin:2px 0}#rail.tight2 button{height:34px!important}#rail.tight2 button span{display:none}#rail.tight2 .tsep{margin:1px 0}
 /* 아이콘 크기 (오른쪽 줄 ⋯ 더보기 → 아이콘 크기): 보통 / 크게(기본) / 아주 크게 */
 @media(min-width:1001px){
   :root[data-ic=l] .app{grid-template-columns:52px minmax(0,1fr) var(--asideW,340px) 54px}
@@ -5605,8 +5606,14 @@ const app = LC.app = {
         + '<button data-href="news.html" title="뉴스 화면 (새 페이지)">' + svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h10M7 16h6"/>') + '<span>뉴스판</span></button>'
         + '<button data-x="market" title="위젯 · 시장 자료">' + svg('<rect x="3" y="3" width="8" height="8"/><rect x="13" y="3" width="8" height="5"/><rect x="13" y="10" width="8" height="11"/><rect x="3" y="13" width="8" height="8"/>') + '<span>위젯</span></button>';
       rail.querySelectorAll('[data-p]').forEach(b => b.classList.toggle('on', b.dataset.p === this.panelId && !this.asideHidden));
-      const mb = rail.querySelector('[data-x=more]'); mb.classList.toggle('on', this.railHide.includes(this.panelId) && !this.asideHidden) };
-    this.drawRail();
+      const mb = rail.querySelector('[data-x=more]'); mb.classList.toggle('on', this.railHide.includes(this.panelId) && !this.asideHidden); fitRail() };
+    /* 화면이 낮아서 오른쪽 아이콘이 다 안 들어가면, 칸 높이를 줄이고 그래도 넘치면 글자를 숨겨요 (아래쪽 아이콘이 잘려 안 보이지 않게) */
+    const fit1 = el => { if(!el) return; el.classList.remove('tight', 'tight2'); if(getComputedStyle(el).flexDirection === 'row' || el.offsetParent === null) return;
+      if(el.scrollHeight <= el.clientHeight + 1) return; el.classList.add('tight');
+      if(el.scrollHeight > el.clientHeight + 1){ el.classList.remove('tight'); el.classList.add('tight2') } };
+    const fitRail = () => { fit1(rail); fit1($('tools')) };
+    window.addEventListener('resize', () => { clearTimeout(this._fitT); this._fitT = setTimeout(fitRail, 150) });
+    this.drawRail(); setTimeout(fitRail, 600);
     const pickIcons = () => LC.modal('오른쪽 아이콘 고르기', `<p class="muted">줄에 늘 보일 칸을 골라요. 뺀 칸은 "더보기"에서 열 수 있어요.</p>${this.panels.map(p => `<label class="srow"><span><input type="checkbox" data-rp="${p.id}" ${this.railHide.includes(p.id) ? '' : 'checked'}> ${esc(p.label)}</span></label>`).join('')}`, mb => {
       mb.addEventListener('change', e => { const c = e.target.closest('[data-rp]'); if(!c) return; const id = c.dataset.rp;
         this.railHide = c.checked ? this.railHide.filter(x => x !== id) : [...this.railHide, id]; store.set('railHide', this.railHide); this.drawRail() }) });
@@ -5614,7 +5621,7 @@ const app = LC.app = {
     this.panels.forEach(p => p.mount(body.querySelector(`.pn[data-p="${p.id}"]`), this));
     rail.onclick = e => { const b = e.target.closest('button'); if(!b) return; if(b.dataset.href){ const v = this.v; location.href = b.dataset.href + (v ? '?s=' + encodeURIComponent(v.sym) : ''); return } if(b.dataset.x === 'market') return LC.widgets.menu(b);
       if(b.dataset.x === 'more'){ const r = b.getBoundingClientRect(), hid = this.panels.filter(p => this.railHide.includes(p.id));
-        return LC.ctxMenu(r.left - 210, r.top, [...hid.map(p => [p.label, () => { this.toggleAside(false); this.showPanel(p.id) }]), ...(hid.length ? ['-'] : []), ['아이콘 고르기…', pickIcons], ['알림 목록…', () => LC.srv.alerts()], ['내 서버 · 텔레그램 · 동기화…', () => LC.srv.open()], ['아이콘 크기: ' + ({ m:'보통', l:'크게', xl:'아주 크게' })[store.get('iconSize', 'l')] + ' → ' + ({ m:'크게', l:'아주 크게', xl:'보통' })[store.get('iconSize', 'l')], () => { const n = ({ m:'l', l:'xl', xl:'m' })[store.get('iconSize', 'l')]; store.set('iconSize', n); document.documentElement.dataset.ic = n; LC.toast('아이콘 크기: ' + ({ m:'보통', l:'크게', xl:'아주 크게' })[n]) }], ['단축키 보기  ?', () => this.keysHelp()], ['처음 안내 다시 보기', () => this.tour(true)], [this.asideHidden ? '오른쪽 창 열기' : '오른쪽 창 닫기', () => this.toggleAside(!this.asideHidden)]]) }
+        return LC.ctxMenu(r.left - 210, r.top, [...hid.map(p => [p.label, () => { this.toggleAside(false); this.showPanel(p.id) }]), ...(hid.length ? ['-'] : []), ['아이콘 고르기…', pickIcons], ['알림 목록…', () => LC.srv.alerts()], ['내 서버 · 텔레그램 · 동기화…', () => LC.srv.open()], ['아이콘 크기: ' + ({ m:'보통', l:'크게', xl:'아주 크게' })[store.get('iconSize', 'l')] + ' → ' + ({ m:'크게', l:'아주 크게', xl:'보통' })[store.get('iconSize', 'l')], () => { const n = ({ m:'l', l:'xl', xl:'m' })[store.get('iconSize', 'l')]; store.set('iconSize', n); document.documentElement.dataset.ic = n; this.drawRail(); LC.toast('아이콘 크기: ' + ({ m:'보통', l:'크게', xl:'아주 크게' })[n]) }], ['단축키 보기  ?', () => this.keysHelp()], ['처음 안내 다시 보기', () => this.tour(true)], [this.asideHidden ? '오른쪽 창 열기' : '오른쪽 창 닫기', () => this.toggleAside(!this.asideHidden)]]) }
       if(b.dataset.p === this.panelId && !this.asideHidden) return this.toggleAside(true); this.toggleAside(false); this.showPanel(b.dataset.p) };
     /* 왼쪽 가장자리를 끌어 너비 조절 */
     const app = document.querySelector('.app'), grip = $('asideGrip');
