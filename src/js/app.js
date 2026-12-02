@@ -446,7 +446,22 @@ const app = LC.app = {
     let tick = Date.now(); setInterval(() => { const now = Date.now(); if(now - tick > 60000) this.views.forEach(v => v.backfill());
       /* 실시간이 끊긴 동안에도 15초마다 봉을 받아와 차트가 멈춰 보이지 않게 해요 */
       else if(!document.hidden) this.views.forEach(v => { if(v._conn && !v._conn.ok && v.loadedSym) v.backfill() }); tick = now }, 15000);
-    window.addEventListener('online', () => setTimeout(() => this.views.forEach(v => v.backfill()), 800)) },
+    window.addEventListener('online', () => setTimeout(() => this.views.forEach(v => v.backfill()), 800));
+    /* 봉을 기기에 저장: 3분마다, 그리고 탭을 떠날 때 */
+    setInterval(() => { if(!document.hidden) this.views.forEach(v => v.saveDisk()) }, 18e4); window.addEventListener('pagehide', () => this.views.forEach(v => v.saveDisk()));
+    this.healthBar() },
+  /* 아래 상태줄: 실시간 연결과 바깥 데이터(거래소·뉴스 등)의 상태를 한 칸에 보여 주고, 누르면 어디가 느린지 나와요 */
+  healthBar(){
+    const el = $('hStat'); if(!el) return;
+    const rows = () => Object.entries(LC.health).map(([host, h]) => ({ host, h, st: h.streak >= 2 ? 2 : h.streak === 1 || h.ms > 2500 ? 1 : 0 })).sort((a, b) => b.st - a.st || a.host.localeCompare(b.host));
+    const draw = () => { const R = rows(), bad = R.filter(r => r.st === 2).length, slow = R.filter(r => r.st === 1).length, c = this.v && this.v._conn, live = !c || c.ok, off = navigator.onLine === false;
+      el.className = 'hb hstat ' + (off || !live || bad ? 'bad' : slow ? 'slow' : 'ok');
+      el.innerHTML = `<i></i>${off ? '인터넷 끊김' : !live ? '실시간 다시 연결 중' : bad ? `데이터 ${bad}곳 실패` : slow ? `데이터 ${slow}곳 느림` : '연결 정상'}` };
+    el.onclick = () => { const R = rows(), nm = ['정상', '느림', '실패'], c = this.v && this.v._conn;
+      LC.modal('연결 상태', `<p class="muted">실시간 시세: <b>${!c || c.ok ? (c && c.via === 'bybit' ? '예비(바이비트)로 연결됨' : '연결됨') : '다시 연결 중'}</b>${this.v && this.v._lag != null ? ` · 지연 ${(this.v._lag / 1000).toFixed(2)}초` : ''}</p>
+        <div class="hs-l">${R.map(r => `<div class="hs-r s${r.st}"><i></i><b>${esc(r.host)}</b><span class="num dim">${r.h.ms ? Math.round(r.h.ms) + 'ms' : '-'}</span><span class="dim">${r.h.n}번 중 ${r.h.fail}번 실패${r.st === 2 && r.h.err ? ' · ' + esc(r.h.err) : ''}</span><em>${nm[r.st]}</em></div>`).join('') || '<div class="empty">아직 기록이 없어요</div>'}</div>
+        <p class="muted" style="margin-top:10px">이 탭을 연 뒤부터의 기록이에요. 한 곳이 실패해도 차트 시세는 따로 들어와요.</p>`) };
+    draw(); setInterval(draw, 4000); window.addEventListener('online', draw); window.addEventListener('offline', draw) },
   showPanel(id){
     if(!this.panels.find(p => p.id === id)) id = this.panels[0].id;
     this.panelId = id; const P = this.panels.find(p => p.id === id);

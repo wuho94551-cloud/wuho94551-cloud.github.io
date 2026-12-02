@@ -40,8 +40,13 @@ const fmtClock = ms => { const d = new Date(ms); return `${pad(d.getHours())}:${
 const fmtDur = ms => { ms = Math.max(0, ms); const h = Math.floor(ms/36e5), m = Math.floor(ms%36e5/6e4), s = Math.floor(ms%6e4/1e3);
   return h>0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}` };
 /* 응답이 멈춰도 로딩이 끝없이 이어지지 않게 시간 제한을 둬요 */
-function fetchT(u, opt = {}, ms = 12000){ const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
-  return fetch(u, { ...opt, signal: c.signal }).catch(e => { throw e && e.name === 'AbortError' ? new Error('응답이 너무 늦어요') : e }).finally(() => clearTimeout(t)) }
+/* 데이터 건강 기록: 바깥 주소(호스트)마다 마지막 응답 시간과 연속 실패 횟수를 적어 둬요. 아래 상태줄이 이걸 보여 줘요 */
+const health = {};
+const hmark = (u, ok, ms, err) => { let host = ''; try{ host = new URL(u, location.href).host }catch(e){ return } if(!host || host === location.host) return;
+  const h = health[host] || (health[host] = { n:0, fail:0, streak:0, ms:0 }); h.n++; h.t = Date.now();
+  if(ok){ h.streak = 0; h.ms = h.ms ? h.ms * .6 + ms * .4 : ms; h.okAt = h.t } else { h.fail++; h.streak++; h.err = String(err || '').slice(0, 80) } };
+function fetchT(u, opt = {}, ms = 12000){ const c = new AbortController(), t = setTimeout(() => c.abort(), ms), t0 = Date.now();
+  return fetch(u, { ...opt, signal: c.signal }).then(r => { hmark(u, r.ok, Date.now() - t0, r.status); return r }, e => { const slow = e && e.name === 'AbortError'; hmark(u, false, 0, slow ? '응답 없음' : (e && e.message) || '연결 실패'); throw slow ? new Error('응답이 너무 늦어요') : e }).finally(() => clearTimeout(t)) }
 /* 거래소가 요청이 너무 많다고(429) 하거나 잠깐 막으면(418), 그 거래소에는 정한 시간 동안 요청을 쉬어요 */
 const coolUntil = {}, coolMsg = {};
 async function getJSON(u, ms){ let host = ''; try{ host = new URL(u).host }catch(e){}
@@ -161,5 +166,5 @@ LC.LG_ICON = { eye: ic('<path d="M1.5 9S4.3 4 9 4s7.5 5 7.5 5-2.8 5-7.5 5S1.5 9 
   up: ic('<path d="M5 11l4-4 4 4"/>'), down: ic('<path d="M5 7l4 4 4-4"/>') };
 /* 불러오는 동안 보여 줄 회색 줄 */
 const skel = (n = 6, cls = '') => `<div class="skel-wrap ${cls}">${'<div class="skel-row"></div>'.repeat(n)}</div>`;
-Object.assign(LC, { clockSkew, tradeHub, idb, fetchT, bigAlert, chime, skel, $, esc, store, TF, TFMS, EP, autoPrec, fmtN, fmtPx, fmtBig, fmtPct, fmtChg, pad, fmtClock, fmtDur, getJSON, openWS, beep, toast, notify, modal, download });
+Object.assign(LC, { health, hmark, clockSkew, tradeHub, idb, fetchT, bigAlert, chime, skel, $, esc, store, TF, TFMS, EP, autoPrec, fmtN, fmtPx, fmtBig, fmtPct, fmtChg, pad, fmtClock, fmtDur, getJSON, openWS, beep, toast, notify, modal, download });
 })();

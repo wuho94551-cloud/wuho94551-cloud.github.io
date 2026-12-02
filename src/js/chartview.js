@@ -113,6 +113,10 @@ class ChartView {
     const rows = await LC.getJSON(`${this.rest}/klines?symbol=${this.sym}&interval=${this.tf}&limit=1000${since ? '&startTime=' + since * 1000 : ''}`);
     return rows.map(k => ({time:Math.floor(k[0]/1000), open:+k[1], high:+k[2], low:+k[3], close:+k[4], volume:+k[5], tbv:+k[9]})) }
   /* 연결이 끊겼다 다시 붙거나 잠자기에서 깨면, 끊긴 동안의 봉을 받아 채워요. 마지막 봉도 다시 받아서 덜 반영된 값을 고쳐요 */
+  /* 지금 봉 묶음을 기기에 저장해요 (최근 1500봉, 종목·분봉 조합 40개까지) */
+  saveDisk(){ if(!this.loadedSym || !this._ck || this.market === 'hl' || this.replay || !this.candles || this.candles.length < 50) return;
+    const ck = this._ck, c = this.candles.slice(-1500); LC.idb.set('kc:' + ck, { t: Date.now(), c, noMore: this.candles.length <= 1500 && !!this.noMore }).then(() => LC.idb.get('kcIdx')).then(ix => { ix = (ix || []).filter(k => k !== ck); ix.push(ck);
+      const drop = ix.splice(0, Math.max(0, ix.length - 40)); drop.forEach(k => LC.idb.del('kc:' + k).catch(() => {})); return LC.idb.set('kcIdx', ix) }).catch(() => {}) }
   async backfill(tok = this.tok){
     if(this._bfBusy || !this.candles || !this.candles.length || !this.loadedSym) return; this._bfBusy = true;
     try{ const last = this.candles[this.candles.length - 1], rows = await this.fetchK(last.time); if(tok !== this.tok || !rows.length) return;
@@ -122,17 +126,20 @@ class ChartView {
       if(!n || this.replay) return; this.shown = c;
       if(n <= 1){ const b = c[c.length - 1]; this.series.update(this.mainLast(b)); this.lastLabel(); this.updateInds(false) } else { const r = this.chart.timeScale().getVisibleLogicalRange(); this.renderAll(); if(r) this.chart.timeScale().setVisibleLogicalRange({ from: r.from + n - 1, to: r.to + n - 1 }) }
       this.setLegend(c[c.length - 1]);
-    }catch(e){} finally{ this._bfBusy = false } }
+    }catch(e){} finally{ this._bfBusy = false; if(tok === this.tok) this.saveDisk() } }
   async load(){
     /* 떠나는 봉 묶음은 잠깐 기억해 둬요 (분봉을 오갈 때 바로 보이게) */
-    if(this.loadedSym && this._ck && this.candles && this.candles.length && !this.replay){ KC.delete(this._ck); KC.set(this._ck, { t: Date.now(), c: this.candles, noMore: this.noMore }); while(KC.size > 8) KC.delete(KC.keys().next().value) }
-    const tok = this.tok = Math.random(), ck = `${this.sym}|${this.market}|${this.tf}`, hit = KC.get(ck), fresh = hit && Date.now() - hit.t < 30 * 6e4;
+    if(this.loadedSym && this._ck && this.candles && this.candles.length && !this.replay){ KC.delete(this._ck); KC.set(this._ck, { t: Date.now(), c: this.candles, noMore: this.noMore }); while(KC.size > 8) KC.delete(KC.keys().next().value); this.saveDisk() }
+    const tok = this.tok = Math.random(), ck = `${this.sym}|${this.market}|${this.tf}`; let hit = KC.get(ck), fresh = hit && Date.now() - hit.t < 30 * 6e4;
     this.closeStreams(); this.replayExit(true); this.noMore = false; this.loadedSym = null; this._lastMsg = 0; this._lag = null; this.inds.forEach(i => { i._alReady = false });
     const ld = this.q('.cv-load'); ld.hidden = false; ld.innerHTML = '<div class="cv-sk"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>';
     this.q('.lg-t').textContent = this.market === 'hl' ? `${this.sym.split(':')[1] || this.sym} · ${(LC.TF.find(x=>x[0]===this.tf)||[,''])[1]} · HYPERLIQUID ${(this.sym.split(':')[0] || '').toUpperCase()}` : `${this.sym}${this.market==='futures'?'.P':''} · ${(LC.TF.find(x=>x[0]===this.tf)||[,''])[1]} · BINANCE`;
     this.q('.lg-mk').innerHTML = LC.session ? LC.session.badge(this.sym, this.market) : '';
     this.drawings.load(); if(this.bubbles) this.bubbles.items = []; if(this.wm) LC.chartStyle.apply(this);
     try{
+      /* 기기에 저장해 둔 봉이 있으면 그걸 먼저 그리고, 빈 구간만 받아 채워요 (끊긴 구간이 900봉을 넘으면 통째로 다시 받아요) */
+      if(!fresh && this.market !== 'hl'){ const d = await LC.idb.get('kc:' + ck).catch(() => null); if(tok !== this.tok) return;
+        const ms = LC.TFMS[this.tf] || 6e4; if(d && d.c && d.c.length > 50 && Date.now() - d.c[d.c.length - 1].time * 1000 < 900 * ms){ hit = d; fresh = true; this._fromDisk = true } }
       if(fresh){ this.candles = hit.c.slice(); this.noMore = !!hit.noMore }
       else { const r = await this.fetchK(); if(tok !== this.tok) return; this.candles = r }
       this.autoPrec = null; this.prec = this.app.precOf(this.sym, this.market) ?? LC.autoPrec(this.candles.length ? this.candles[this.candles.length-1].close : 1);

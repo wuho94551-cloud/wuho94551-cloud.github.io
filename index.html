@@ -8,7 +8,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%3Crect width=%2224%22 height=%2224%22 rx=%226%22 fill=%22%235b9cf6%22/%3E%3Cpath d=%22M5 16l4-5 3 3 5-7%22 stroke=%22%23111%22 stroke-width=%222.2%22 fill=%22none%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%2217%22 cy=%227%22 r=%221.6%22 fill=%22%23111%22/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap">
-<link rel="stylesheet" href="css/index.css?v=790d968665">
+<link rel="stylesheet" href="css/index.css?v=b3d7b45a82">
 </head>
 <body>
 <div id="errBar"></div>
@@ -59,6 +59,7 @@ window.addEventListener("unhandledrejection",function(e){var r=e.reason;show(Str
     <span class="sep"></span>
     <button class="hb" id="btnReplay2" title="과거 봉부터 한 봉씩 다시 보기">⏪ 리플레이</button><button class="hb" id="btnBt2" title="지금 차트 봉으로 매매 규칙 시험해 보기">🧪 백테스트</button>
     <span class="sep"></span><button class="hb cal-chip" id="calChip" title="이번 주 미국 경제 일정">📅 경제 일정</button>
+    <span class="sep"></span><button class="hb hstat ok" id="hStat" title="연결 상태 자세히 보기"><i></i>연결 정상</button>
     <div class="right">
       <div class="stat"><span>고가</span><b class="num" id="sHigh">-</b></div>
       <div class="stat"><span>저가</span><b class="num" id="sLow">-</b></div>
@@ -76,11 +77,11 @@ window.addEventListener("unhandledrejection",function(e){var r=e.reason;show(Str
 <script src="lib/lightweight-charts-5.0.9.js?v=3089555085"></script>
 <script>if(!window.LightweightCharts) document.write('<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.9/dist/lightweight-charts.standalone.production.js"><\/script>');</script>
 <script>if(!window.LightweightCharts){var b=document.getElementById("errBar");b.style.display="block";b.textContent="차트 라이브러리를 못 불러왔어요. 인터넷 연결을 확인하고 새로 고침(F5) 해 주세요.";}</script>
-<script src="js/util.js?v=f2ebab71b8"></script>
+<script src="js/util.js?v=d4e7501fc8"></script>
 <script src="js/style.js?v=a91bed0738"></script>
 <script src="js/indicators.js?v=0503f88a27"></script>
 <script src="js/drawings.js?v=8ff6ca3f67"></script>
-<script src="js/chartview.js?v=fb52ebaf85"></script>
+<script src="js/chartview.js?v=d4772ce0e5"></script>
 <script src="js/assets.js?v=bae9be825c"></script>
 <script src="js/session.js?v=448e7e58d4"></script>
 <script src="js/panel-list.js?v=cd165b9c38"></script>
@@ -93,14 +94,14 @@ window.addEventListener("unhandledrejection",function(e){var r=e.reason;show(Str
 <script src="js/mtf.js?v=a4c88bd5c7"></script>
 <script src="js/brief.js?v=68c931e53a"></script>
 <script src="js/hl.js?v=fcdd9c6ffd"></script>
-<script src="js/hlmarket.js?v=6b6a03e4c2"></script>
+<script src="js/hlmarket.js?v=87e7e93198"></script>
 <script src="js/server.js?v=10c0cb66b3"></script>
 <script src="js/calendar.js?v=2672a3a11c"></script>
 <script src="js/newscore.js?v=8c3fb034c5"></script>
 <script src="js/feeds.js?v=38d5859278"></script>
 <script src="js/widgets.js?v=1f4f8bab9f"></script>
 <script src="js/indpick.js?v=522a35dc60"></script>
-<script src="js/app.js?v=1b56250d87"></script>
+<script src="js/app.js?v=ebb6dedb0e"></script>
 <script>if('serviceWorker' in navigator && location.protocol === 'https:') addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));</script>
 </body>
 </html>

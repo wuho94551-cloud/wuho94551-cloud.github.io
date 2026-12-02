@@ -53,6 +53,13 @@ test('오른쪽 줄: 스캘핑·뉴스 버튼이 있고 모든 패널이 열린�
 test('연결 복구: 끊겼다 붙어도 오류가 없다', async p => {
   await p.evaluate(() => { window.dispatchEvent(new Event('offline')); window.dispatchEvent(new Event('online')) }); await p.waitForTimeout(1500);
   ok(await p.evaluate(() => LC.app.v.candles.length > 0)) });
+test('봉 저장: 다시 열면 기기에 저장한 봉을 먼저 쓰고 최신 봉까지 채운다', async p => {
+  await p.evaluate(() => LC.app.v.saveDisk()); await p.waitForTimeout(400); await p.reload(); await p.waitForTimeout(3500);
+  const r = await p.evaluate(() => { const v = LC.app.v, c = v.candles; let gap = 0; for(let i = 1; i < c.length; i++) if(c[i].time - c[i-1].time !== 60) gap++; return { disk: !!v._fromDisk, n: c.length, gap, age: Date.now()/1000 - c[c.length-1].time } });
+  ok(r.disk, '저장한 봉을 안 씀'); ok(r.n >= 500, '봉 ' + r.n); eq(r.gap, 0, '봉 사이 빈 칸'); ok(r.age < 120, '마지막 봉이 ' + Math.round(r.age) + '초 전') });
+test('상태줄: 연결 상태 칸이 있고 누르면 목록이 뜬다', async p => {
+  ok(/정상|느림|실패|연결/.test(await p.$eval('#hStat', e => e.textContent))); await p.click('#hStat'); await p.waitForTimeout(200);
+  ok((await p.$$('.hs-r')).length >= 1, '데이터 목록이 비었어요'); await p.click('.modal .x') });
 test('낮은 화면: 아이콘 줄이 잘리지 않는다', async p => {
   await p.setViewportSize({ width:1300, height:640 }); await p.waitForTimeout(500);
   const r = await p.evaluate(() => ['rail', 'tools'].map(id => { const e = document.getElementById(id); return e.scrollHeight - e.clientHeight }));
