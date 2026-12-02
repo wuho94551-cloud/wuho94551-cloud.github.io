@@ -1,0 +1,461 @@
+/* 화면 전체: 헤더, 작도 도구 막대, 차트 칸 배치, 오른쪽 창 */
+(() => {
+const { $, esc, store } = LC;
+const TOOLS = [
+  ['cross','십자선 (Esc)','<path d="M12 3v18M3 12h18"/>'],
+  ['trend','추세선 (Alt+T)','<path d="M4 19L20 5"/><circle cx="4" cy="19" r="1.6"/><circle cx="20" cy="5" r="1.6"/>'],
+  ['ray','반직선','<path d="M4 18L21 6"/><circle cx="4" cy="18" r="1.6"/>'],
+  ['ext','연장선','<path d="M2 20L22 4"/>'],
+  ['hline','수평선 (Alt+H)','<path d="M2 12h20"/><circle cx="12" cy="12" r="1.6"/>'],
+  ['hray','수평 반직선','<path d="M8 12h14"/><circle cx="8" cy="12" r="1.6"/>'],
+  ['vline','수직선 (Alt+V)','<path d="M12 2v20"/>'],
+  ['arrow','화살표','<path d="M4 20L19 5"/><path d="M11 5h8v8"/>'],
+  ['channel','평행 채널 (점 두 개로 선, 세 번째로 폭)','<path d="M3 14L15 4M9 20L21 10"/><circle cx="3" cy="14" r="1.4"/><circle cx="21" cy="10" r="1.4"/>'],
+  ['xabcd','XABCD 패턴 (다섯 점을 차례로)','<path d="M3 18l5-11 4 7 5-10 4 12"/>'],
+  ['prange','가격 범위','<path d="M12 5v14M8.5 8.5L12 5l3.5 3.5M8.5 15.5L12 19l3.5-3.5M5 4h14M5 20h14"/>'],
+  ['ellipse','원','<ellipse cx="12" cy="12" rx="8.5" ry="6.5"/>'],
+  ['zoom','확대 (끌어서 고른 구간을 크게)','<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M10.5 7.5v6M7.5 10.5h6"/>'],
+  ['rect','사각형','<rect x="4" y="6" width="16" height="12" rx="1"/>'],
+  ['fib','피보나치 되돌림 (Alt+F)','<path d="M3 5h18M3 9.5h18M3 14h18M3 19h18"/>'],
+  ['fibext','피보나치 확장 (A → B → C 세 점을 차례로)','<path d="M3 20l5-9 4 5"/><path d="M12 6h9M12 10h9M12 14h9" stroke-dasharray="2 2"/><path d="M14 3h7"/>'],
+  ['pos','롱/숏 포지션 (진입 → 손절 순서로 클릭)','<rect x="5" y="4" width="14" height="8" fill="rgba(91,156,246,.35)"/><rect x="5" y="12" width="14" height="7" fill="rgba(240,97,109,.35)"/>'],
+  ['measure','재기 (가격·% ·봉 수)','<path d="M3 17L17 3l4 4L7 21z"/><path d="M7.5 12.5l2 2M10.5 9.5l2 2M13.5 6.5l2 2"/>'],
+  ['text','글자','<path d="M5 6h14M12 6v13"/>'],
+  ['alert','가격 알림선 (Alt+A)','<path d="M6 16V11a6 6 0 0112 0v5l2 2H4zM10 20a2 2 0 004 0"/>']
+];
+const EXTRA = [
+  ['magnet','자석 (봉의 시가·고가·저가·종가에 붙임)','<path d="M6 4v8a6 6 0 0012 0V4h-4v8a2 2 0 01-4 0V4z"/>'],
+  ['keepTool','그리기 유지 (도구가 계속 선택돼 있음)','<path d="M5 19l4-1 10-10-3-3L6 15z"/><path d="M14 5l3 3"/>'],
+  ['drawLocked','모든 작도 잠그기','<rect x="5" y="11" width="14" height="9" rx="1"/><path d="M8 11V8a4 4 0 018 0v3"/>'],
+  ['drawHidden','모든 작도 숨기기','<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'],
+  ['hideInd','지표 모두 숨기기','<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><path d="M7.5 13l2.5-3 3 3.5 3-4"/>'],
+  ['objList','작도 목록 (숨기기·잠그기·지우기·되돌리기)','<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/>', 1]
+];
+const EXTRA2 = [
+  ['memo','종목 메모','<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h5"/>', 1],
+  ['clear','지우개 (누른 작도 지우기 · 오른쪽 클릭: 모두 지우기)','<path d="M15.5 4.5l4 4L10 18H6l-2-2z"/><path d="M10.5 9.5l4 4M6 18h14"/>', 1]
+];
+const CHART_TYPES = [['candle','캔들'],['hollow','속 빈 캔들'],['ha','하이킨 아시'],['bar','바'],['line','라인'],['area','영역']];
+const LAYOUTS = [['1','1칸'],['2h','좌우 2칸'],['2v','위아래 2칸'],['4','4칸']];
+const DEFAULT_SYMS = ['BTCUSDT','ETHUSDT','SOLUSDT','XRPUSDT'];
+const RANGES = [['1일','1m'],['5일','5m'],['1개월','30m'],['3개월','1h'],['1년','1d'],['전체','1w']];
+const RAIL = {
+  list:['목록','<path d="M4 6h16M4 12h16M4 18h16"/>'],
+  flow:['체결','<path d="M4 18l5-6 4 3 7-9"/><path d="M15 6h5v5"/>'],
+  book:['호가','<path d="M4 5h9M4 9h12M4 13h7M4 17h14M4 21h5"/>'],
+  move:['급변','<path d="M12 3l4 6h-3v6h-2V9H8zM5 21h14"/>'],
+  journal:['일지','<path d="M6 3h11a1 1 0 011 1v16a1 1 0 01-1 1H6z"/><path d="M6 3a2 2 0 00-2 2v14a2 2 0 002 2"/><path d="M9 8h6M9 12h6M9 16h3"/>'],
+  paper:['매매','<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 15l3-3 2 2 4-4"/>'],
+  pf:['자산','<circle cx="12" cy="12" r="8"/><path d="M12 4v8l6 4"/>'],
+  whale:['고래', null],
+  ind:['지표','<path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/>'],
+  arb:['차익','<path d="M7 7h11l-3-3M17 17H6l3 3"/>'],
+  news:['뉴스','<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/>'],
+  x:['X','<path d="M5 4l14 16M19 4L5 20"/>']
+};
+const ORDER = ['list','ind','flow','book','move','journal','arb','news','x','whale','paper','pf'];
+
+const app = LC.app = {
+  views: [], active: null, tool: 'cross',
+  magnet: store.get('magnet', false), keepTool: false, drawHidden: false, drawLocked: false,
+  layout: store.get('layout', '1'), tickers: { futures:{}, spot:{}, hl:{} }, info: { futures:null, spot:null, hl:{} }, panels: LC.panels || [],
+
+  init(){
+    this.buildHeader(); this.buildTools(); this.buildMobileDraw();
+    document.documentElement.dataset.theme = this.theme = store.get('theme', 'dark'); document.documentElement.dataset.ic = store.get('iconSize', 'l');
+    const saved = store.get('views', null);
+    const cfgs = saved && saved.length ? saved : [{ sym:store.get('sym','BTCUSDT'), market:store.get('market','futures'), tf:store.get('tf','1m') }];
+    /* 주소로 차트 열기: ?s=BTCUSDT&m=futures · ?s=xyz:TSLA&m=hl (텔레그램 알림의 "차트 열기") */
+    const Q = new URLSearchParams(location.search), qs = Q.get('s'), qm = ['futures','spot','hl'].includes(Q.get('m')) ? Q.get('m') : (qs && qs.includes(':') ? 'hl' : 'futures');
+    if(qs && /^[A-Za-z0-9]{1,12}:?[A-Za-z0-9]{1,24}$/.test(qs)){ cfgs[0] = { ...cfgs[0], sym:qs, market:qm }; history.replaceState(null, '', location.pathname) }
+    this.applyLayout(this.layout, cfgs);
+    this.buildAside();
+    { const qp = Q.get('panel'); if(qp && this.panels.some(p => p.id === qp)){ setTimeout(() => { this.toggleAside && this.asideHidden && this.toggleAside(false); this.showPanel(qp) }, 300); history.replaceState(null, '', location.pathname) } }
+    this.loadInfo('futures'); this.loadInfo('spot'); this.watchWake(); LC.brief && LC.brief.auto();
+    setInterval(() => { this.views.forEach(v => v.tick()); this.updateHeader(); this.updateFunding() }, 1000);
+    document.addEventListener('keydown', e => this.onKey(e));
+    if('Notification' in window && Notification.permission === 'default') document.addEventListener('click', () => { try{ Notification.requestPermission() }catch(e){} }, {once:true});
+  },
+  save(){ store.set('views', this.views.map(v => v.cfg())); store.set('layout', this.layout) },
+  get v(){ return this.active },
+
+  /* 칸 배치 */
+  applyLayout(lay, cfgs){
+    this.layout = lay; const n = lay === '1' ? 1 : lay === '4' ? 4 : 2;
+    const host = $('views'); host.className = 'views l' + lay;
+    cfgs = cfgs || this.views.map(v => v.cfg());
+    while(this.views.length > n){ const v = this.views.pop(); v.destroy() }
+    for(let i = 0; i < n; i++){
+      if(this.views[i]) continue;
+      const v0 = this.views[0]; const base = cfgs[i] || { sym: DEFAULT_SYMS.find(x => !this.views.some(v => v.sym === x)) || DEFAULT_SYMS[i], market: v0 ? v0.market : 'futures', tf: v0 ? v0.tf : '1m' };
+      this.views.push(new LC.ChartView(this, host, base));
+    }
+    if(!this.views.includes(this.active)) this.setActive(this.views[0]);
+    if(this.theme) this.setTheme(this.theme);
+    host.classList.toggle('multi', n > 1); $('btnSync').hidden = n < 2; $('btnSymLink').hidden = n < 2;
+    $('laySel').value = lay; this.save();
+  },
+  /* 분할 화면 연동: 십자선 시간, 보이는 시간 범위 */
+  syncCross(src, p){
+    if(!this.syncOn || this.views.length < 2 || this.syncing) return; this.syncing = true;
+    try{ this.views.forEach(v => { if(v === src) return;
+      if(!p.time || !p.point){ v.chart.clearCrosshairPosition(); return }
+      const t = p.time, c = v.shown; if(!c.length) return; let lo = 0, hi = c.length - 1;
+      while(lo < hi){ const m = (lo + hi + 1) >> 1; if(c[m].time <= t) lo = m; else hi = m - 1 }
+      const b = c[lo]; if(b.time > t) return; v.chart.setCrosshairPosition(b.close, b.time, v.series) }) }catch(e){}
+    this.syncing = false },
+  syncRange(src, r){
+    if(!this.syncOn || this.views.length < 2 || !r || this.syncingR || src !== this.active) return; this.syncingR = true;
+    try{ this.views.forEach(v => { if(v !== src && v.shown.length) v.chart.timeScale().setVisibleRange(r) }) }catch(e){}
+    setTimeout(() => this.syncingR = false, 0) },
+  setActive(v){
+    if(this.active === v) return;
+    this.active = v; this.views.forEach(o => o.box.classList.toggle('active', o === v));
+    this.syncHeader(); if(this.asideReady) this.panels.forEach(p => p.onSymbol && p.onSymbol(v));
+  },
+  onViewLoaded(v){ if(v === this.active && this.asideReady){ this.syncHeader(); this.panels.forEach(p => p.onSymbol && p.onSymbol(v)) } this.loadFunding(); LC.paper && LC.paper.lines(); if(v === this.active && LC.walls) setTimeout(() => LC.walls.poll(), 300) },
+  openSymbol(sym, market){
+    const v = this.active; if(!v) return;
+    if(market && market !== v.market) v.market = market;
+    if(this.symLink && this.views.length > 1) this.views.forEach(o => { if(o === v) return; if(market) o.market = market; if(o.sym !== sym) o.set(sym) });
+    v.set(sym); this.syncHeader(); this.panels.forEach(p => p.onSymbol && p.onSymbol(v));
+  },
+  setConn(v, ok, via){ v._conn = { ok, via: ok ? via || '' : '' }; if(v === this.active){ const bk = ok && via === 'bybit'; $('dot').classList.toggle('ok', ok && !bk); $('dot').classList.toggle('bk', bk); $('connTxt').textContent = bk ? '예비' : ok ? '' : '재연결'; $('connTxt').parentNode.title = bk ? '바이낸스 연결이 끊겨 바이비트 시세로 잠시 이어 그리는 중이에요 (값이 조금 다를 수 있어요)' : ok ? '실시간 연결됨' : '연결이 끊겨 다시 잇는 중이에요' } },
+  hint(t){ const h = $('hint'); h.textContent = t; h.classList.toggle('show', !!t) },
+
+  applyInfo(m, map){ this.info[m] = map; this.views.forEach(v => { if(v.market === m){ const p = this.precOf(v.sym, m); if(p != null && p !== v.prec){ v.prec = p; v.applyPrec() } } }); if(LC.bus) LC.bus.emit('info', m) },
+  /* 거래소 종목 정보 (가격 소수점) */
+  async loadInfo(m){
+    /* 하루 안에 받아 둔 게 있으면 그걸 써요 (현물 원본은 17MB가 넘어서 필요한 것만 받아요) */
+    try{ const c = await LC.idb.get('info_' + m); if(c && c.map && Date.now() - c.t < 864e5){ this.applyInfo(m, c.map); if(Date.now() - c.t < 6 * 36e5) return } }catch(e){}   /* 6시간 지났으면 쓰면서 뒤에서 새로 받아요 */
+    try{ const d = await LC.getJSON(`${LC.EP[m].rest}/exchangeInfo${m === 'spot' ? '?permissions=SPOT&symbolStatus=TRADING&showPermissionSets=false' : ''}`, 20000); const map = {};
+      d.symbols.forEach(s => { if(m === 'futures' && (!/PERPETUAL$/.test(s.contractType) || s.status !== 'TRADING')) return; if(m === 'spot' && s.status !== 'TRADING') return;
+        const f = (s.filters||[]).find(x => x.filterType === 'PRICE_FILTER'); const ts = f ? f.tickSize : '0.01';
+        map[s.symbol] = { prec: Math.max(0, (ts.replace(/0+$/,'').split('.')[1]||'').length), base:s.baseAsset, ut:s.underlyingType || 'COIN' } });
+      LC.idb.set('info_' + m, { t: Date.now(), map }).catch(() => {}); this.applyInfo(m, map);
+    }catch(e){}
+  },
+  precOf(sym, m){ const i = this.info[m] && this.info[m][sym]; return i ? i.prec : null },
+
+  tfPick(){ const fav = store.get('tfFav', ['1m','5m','15m','1h','4h','1d']);
+    LC.modal('위에 보일 시간 단위', `<div class="tfp">${LC.TF.map(([k,n]) => `<label><input type="checkbox" value="${k}" ${fav.includes(k) ? 'checked' : ''}> ${n}</label>`).join('')}</div>`, mb => {
+      mb.onchange = () => { store.set('tfFav', [...mb.querySelectorAll('input:checked')].map(i => i.value)); this.drawTfs() } }) },
+  /* 헤더 */
+  buildHeader(){
+    /* 시간 단위: 자주 쓰는 것만 보이고 나머지는 ▾ 안에 */
+    this.drawTfs = () => { const fav = store.get('tfFav', ['1m','5m','15m','1h','4h','1d']), cur = this.v && this.v.tf;
+      const show = LC.TF.filter(([k]) => fav.includes(k) || k === cur);
+      $('tfs').innerHTML = show.map(([k,n]) => `<button data-tf="${k}" class="${k === cur ? 'on' : ''}">${n}</button>`).join('') + '<button data-x="more" class="tf-more" title="다른 시간 단위">▾</button>' };
+    this.drawTfs();
+    $('tfs').onclick = e => { const b = e.target.closest('button'); if(!b || !this.v) return;
+      if(b.dataset.x === 'more'){ const r = b.getBoundingClientRect(), fav = store.get('tfFav', ['1m','5m','15m','1h','4h','1d']);
+        return LC.ctxMenu(r.left, r.bottom + 4, [...LC.TF.map(([k,n]) => [(k === this.v.tf ? '✓ ' : '') + n, () => { this.v.setTf(k); this.syncHeader() }, fav.includes(k) ? '위에 보임' : '']), '-', ['위에 보일 단위 고르기…', () => this.tfPick()]]) }
+      this.v.setTf(b.dataset.tf); this.syncHeader() };
+    $('typeSel').innerHTML = CHART_TYPES.map(([k,n]) => `<option value="${k}">${n}</option>`).join('');
+    $('typeSel').onchange = e => this.v && this.v.setType(e.target.value);
+    $('laySel').innerHTML = LAYOUTS.map(([k,n]) => `<option value="${k}">${n}</option>`).join('');
+    $('laySel').onchange = e => this.applyLayout(e.target.value);
+    this.symLink = store.get('symLink', false); $('btnSymLink').classList.toggle('on', this.symLink);
+    $('btnSymLink').onclick = () => { this.symLink = !this.symLink; store.set('symLink', this.symLink); $('btnSymLink').classList.toggle('on', this.symLink);
+      LC.toast(this.symLink ? '한 칸에서 종목을 바꾸면 다른 칸도 같은 종목으로 바뀌어요 (시간 단위는 칸마다 그대로)' : '칸마다 따로 종목을 골라요', '', 3500); if(this.symLink && this.v) this.openSymbol(this.v.sym, this.v.market) };
+    this.syncOn = store.get('syncOn', true); $('btnSync').classList.toggle('on', this.syncOn);
+    $('btnSync').onclick = () => { this.syncOn = !this.syncOn; store.set('syncOn', this.syncOn); $('btnSync').classList.toggle('on', this.syncOn); LC.toast(this.syncOn ? '분할 화면 십자선·시간 범위를 같이 움직여요' : '분할 화면 연동을 껐어요') };
+    $('mkt').onclick = e => { const b = e.target.closest('button'); if(!b || !this.v || b.dataset.m === this.v.market) return; if(this.v.market === 'hl') return LC.toast('하이퍼리퀴드 종목은 무기한 선물만 있어요');
+      const m = b.dataset.m, sym = this.v.sym; this.v.market = m; this.v.set(sym, m); this.syncHeader(); this.panels.forEach(p => p.onMarket && p.onMarket(m)) };
+    setInterval(() => { this.v && ($('hMk').innerHTML = LC.session.badge(this.v.sym, this.v.market)); this.views.forEach(v => { const e = v.q('.lg-mk'); if(e) e.innerHTML = LC.session.badge(v.sym, v.market) }) }, 30000);
+    $('btnInd').onclick = () => this.indModal();
+    $('btnWg').onclick = e => LC.widgets.menu(e.currentTarget);
+    $('btnAl').onclick = () => LC.srv.alerts();
+    $('btnReplay').onclick = () => this.v && (this.v.replay ? this.v.replayExit() : this.v.replayBegin());
+    $('btnLog').onclick = () => { if(!this.v) return; this.v.setLog(!this.v.log); $('btnLog').classList.toggle('on', this.v.log); $('btnPct').classList.remove('on') };
+    $('btnPct').onclick = () => { if(!this.v) return; const on = !$('btnPct').classList.contains('on'); this.v.setPercent(on); this.v.log = false; $('btnPct').classList.toggle('on', on); $('btnLog').classList.remove('on') };
+    $('btnShot').onclick = () => this.v && this.v.screenshot();
+    $('btnSet').onclick = () => LC.chartStyle.modal();
+    $('hTemp').onclick = () => LC.market.open('temp');
+    $('btnTheme').onclick = () => this.setTheme(this.theme === 'light' ? 'dark' : 'light');
+    $('btnFull').onclick = () => { try{ document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen() }catch(e){} };
+    $('btnReplay2').onclick = $('btnReplay').onclick;
+    $('btnBt').onclick = $('btnBt2').onclick = () => LC.bt && LC.bt.open();
+
+    $('btnSym').onclick = () => this.symSearch();
+    $('ranges').innerHTML = RANGES.map(([n,tf]) => `<button data-tf="${tf}" title="${n} 보기 (${tf} 봉)">${n}</button>`).join('');
+    $('ranges').onclick = e => { const b = e.target.closest('button'); if(b && this.v){ this.v.setTf(b.dataset.tf); this.syncHeader() } };
+    $('ctabAdd').onclick = () => { const v = this.v; if(!v) return; this.ctabs.push({ sym:v.sym, market:v.market, tf:v.tf }); this.ctabOn = this.ctabs.length - 1; this.saveTabs() };
+    $('ctabs').onclick = e => { const t = e.target.closest('.ctab'); if(!t) return; const i = +t.dataset.i;
+      if(e.target.closest('.x')){ if(this.ctabs.length < 2) return; this.ctabs.splice(i, 1); if(this.ctabOn >= this.ctabs.length) this.ctabOn = this.ctabs.length - 1; this.saveTabs(); this.goTab(this.ctabOn); return }
+      this.goTab(i) };
+    setTimeout(() => this.tour(), 1800);
+    const clk = () => { $('clock').textContent = new Date().toLocaleTimeString('ko-KR', { timeZone:'Asia/Seoul', hour12:false }) + ' KST' }; clk(); setInterval(clk, 1000);
+  },
+  /* 위쪽 차트 탭: 종목·시장·봉 묶음을 저장해 두고 눌러서 바꿔요 */
+  ctabs: store.get('ctabs', null) || [{ sym:'BTCUSDT', market:'futures', tf:'1m' }], ctabOn: store.get('ctabOn', 0),
+  saveTabs(){ store.set('ctabs', this.ctabs); store.set('ctabOn', this.ctabOn); this.renderTabs() },
+  renderTabs(){ $('ctabs').innerHTML = this.ctabs.map((t, i) => `<div class="ctab ${i === this.ctabOn ? 'on' : ''}" data-i="${i}"><b>${esc(LC.assets.base(t.sym))}</b><span class="dim">${t.market === 'futures' ? '선물' : t.market === 'hl' ? 'HL' : '현물'} · ${esc(t.tf)}</span>${this.ctabs.length > 1 ? '<span class="x" title="탭 닫기">✕</span>' : ''}</div>`).join('') },
+  goTab(i){ const t = this.ctabs[i], v = this.v; if(!t || !v) return; this.ctabOn = i; this.saveTabs();
+    if(v.tf !== t.tf) v.tf = t.tf; this.openSymbol(t.sym, t.market) },
+  tabSync(){ const t = this.ctabs[this.ctabOn], v = this.v; if(!t || !v) return; if(t.sym !== v.sym || t.market !== v.market || t.tf !== v.tf){ Object.assign(t, { sym:v.sym, market:v.market, tf:v.tf }); this.saveTabs() } },
+  /* 종목 찾기 창 */
+  symSearch(){
+    const v = this.v; if(!v) return; const A = LC.assets; LC.hlm.start();
+    let cat = store.get('srCat', 'all');
+    const CATS = [['all','전체'],['coin','코인 선물'],['spot','코인 현물'],['stock','주식·지수'],['cmd','원자재·외환']];
+    const html = `<div class="sr-cats" id="srM">${CATS.map(c => `<button data-c="${c[0]}">${c[1]}</button>`).join('')}</div>
+      <input class="sr-in" id="srQ" placeholder="종목 이름 (예: BTC, 삼성전자, 금, NVDA)" autocomplete="off"><div class="sr-list" id="srL"></div>`;
+    LC.modal('종목 찾기', html, (mb, close) => {
+      const q = mb.querySelector('#srQ'), L = mb.querySelector('#srL'); let sel = 0, rows = [];
+      const loadSpot = async () => { if(Object.keys(this.tickers.spot || {}).length || this.spotBusy) return; this.spotBusy = true;
+        try{ const r = await LC.getJSON(`${LC.EP.spot.rest}/ticker/24hr`); const T = this.tickers.spot = {}; r.forEach(x => { if(x.symbol.endsWith('USDT') && +x.quoteVolume > 0) T[x.symbol] = { c:+x.lastPrice, P:+x.priceChangePercent, q:+x.quoteVolume, h:+x.highPrice, l:+x.lowPrice } }) }catch(e){}
+        this.spotBusy = false; if(document.body.contains(L)) draw() };
+      const draw = () => { mb.querySelectorAll('#srM button').forEach(b => b.classList.toggle('on', b.dataset.c === cat));
+        const k = q.value.trim().toUpperCase(), all = [];
+        const push = (m, T) => Object.keys(T || {}).forEach(s => { const g = A.group(s, m), c = m === 'spot' ? 'spot' : g === 'coin' ? 'coin' : (g === 'cmd' || g === 'fx') ? 'cmd' : 'stock';
+          if(cat !== 'all' && cat !== c) return; if(cat === 'all' && m === 'spot' && !k) return;
+          const base = A.base(s).toUpperCase(), nm = (A.info(s, m)[0] || '').toUpperCase(), key = A.key(s).toUpperCase();
+          let sc = 0; if(k){ if(base === k || key === k || nm === k) sc = 3; else if(base.startsWith(k) || nm.startsWith(k) || key.startsWith(k)) sc = 2; else if(base.includes(k) || nm.includes(k) || s.toUpperCase().includes(k)) sc = 1; else return }
+          all.push({ s, m, sc, q:(T[s] || {}).q || 0 }) });
+        push('futures', this.tickers.futures); push('hl', this.tickers.hl); push('spot', this.tickers.spot);
+        rows = all.sort((x, y) => y.sc - x.sc || y.q - x.q).slice(0, 80);
+        sel = Math.min(sel, Math.max(0, rows.length - 1));
+        L.innerHTML = rows.map((r, i) => { const t = (this.tickers[r.m] || {})[r.s] || {}, [nm] = A.info(r.s, r.m), g = A.group(r.s, r.m);
+          const ex = r.m === 'hl' ? LC.hlm.label(r.s) : r.m === 'spot' ? 'BINANCE 현물' : 'BINANCE 무기한';
+          return `<div class="sr-row ${i === sel ? 'on' : ''}" data-i="${i}">${A.icon(r.s, r.m, 22)}<div class="sr-nm"><b>${esc(g === 'kr' || g === 'cmd' || g === 'fx' ? nm : A.base(r.s))}</b><small>${esc(g === 'kr' || g === 'cmd' || g === 'fx' ? A.base(r.s) : nm)} · ${ex}</small></div>
+          <span class="num">${t.c ? LC.fmtPx(t.c) : '-'}</span><span class="num ${(t.P||0) >= 0 ? 'up' : 'down'}">${t.P != null ? LC.fmtChg(t.P) : ''}</span><span class="num dim">${t.q ? LC.fmtBig(t.q) : ''}</span></div>` }).join('')
+          || (k ? '<div class="empty">찾는 종목이 없어요</div>' : LC.skel(8));
+        const on = L.querySelector('.sr-row.on'); on && on.scrollIntoView({ block:'nearest' }) };
+      const pick = r => { close(); this.openSymbol(r.s, r.m) };
+      q.oninput = () => { sel = 0; draw() };
+      q.onkeydown = e => { if(e.key === 'ArrowDown'){ sel = Math.min(sel + 1, rows.length - 1); draw(); e.preventDefault() } else if(e.key === 'ArrowUp'){ sel = Math.max(sel - 1, 0); draw(); e.preventDefault() } else if(e.key === 'Enter' && rows[sel]) pick(rows[sel]) };
+      L.onclick = e => { const r = e.target.closest('[data-i]'); if(r) pick(rows[+r.dataset.i]) };
+      mb.querySelector('#srM').onclick = e => { const b = e.target.closest('button'); if(b){ cat = b.dataset.c; store.set('srCat', cat); sel = 0; if(cat === 'spot') loadSpot(); draw(); q.focus() } };
+      if(cat === 'spot') loadSpot();
+      const tick = () => { if(!document.body.contains(L)) return LC.bus.h.hlTick = (LC.bus.h.hlTick || []).filter(f => f !== tick); draw() }; LC.bus.on('hlTick', tick);
+      draw(); q.focus();
+    }, 'mid');
+  },
+  setTheme(t){
+    this.theme = t; store.set('theme', t); document.documentElement.dataset.theme = t;
+    const light = t === 'light', grid = light ? 'rgba(0,0,0,.06)' : 'rgba(255,255,255,.045)', border = light ? '#d6dce4' : 'rgba(255,255,255,0.08)';
+    LC.chartStyle.applyAll();
+  },
+  syncHeader(){
+    this.syncTools && this.syncTools();
+    const v = this.v; if(!v) return;
+    $('hSym').textContent = v.market === 'hl' ? (v.sym.split(':')[1] || v.sym) + ' · ' + LC.hlm.label(v.sym) : v.sym + (v.market === 'futures' ? '.P' : '');
+    if(v.market === 'hl') LC.hlm.start();
+    $('hMk').innerHTML = LC.session.badge(v.sym, v.market);
+    this.drawTfs();
+    [...$('ranges').children].forEach(b => b.classList.toggle('on', b.dataset.tf === v.tf));
+    this.tabSync();
+    [...$('mkt').children].forEach(b => b.classList.toggle('on', b.dataset.m === v.market));
+    $('typeSel').value = v.type; $('btnLog').classList.toggle('on', v.log);
+    $('fundBox').style.display = v.market === 'futures' ? '' : 'none';
+    this.updateHeader();
+  },
+  updateHeader(){
+    const v = this.v; if(!v) return;
+    const t = (this.tickers[v.market] || {})[v.sym], last = v.last, pr = v.prec;
+    if(last && v.loadedSym === v.sym){ const hl = $('hLast'), nv = last.close; if(this._hlv != null && this._hlsym === v.sym && nv !== this._hlv && Date.now() - (this._hlT || 0) > 1000){ this._hlT = Date.now(); hl.classList.remove('fl-up','fl-dn'); void hl.offsetWidth; hl.classList.add(nv > this._hlv ? 'fl-up' : 'fl-dn') } this._hlv = nv; this._hlsym = v.sym; hl.textContent = LC.fmtN(nv, pr); document.title = `${v.sym} ${LC.fmtN(last.close, pr)} · 우호` }
+    if(t && v.market === 'hl' && v.loadedSym === v.sym && last){ const d = v.candles.filter(b => b.time >= Date.now()/1000 - 86400); if(d.length){ t.h = Math.max(...d.map(b => b.high)); t.l = Math.min(...d.map(b => b.low)) } }
+    if(t){ const cls = t.P >= 0 ? 'up' : 'down'; $('hLast').classList.remove('up','down'); $('hLast').classList.add('last','num',cls); $('hChg').textContent = LC.fmtChg(t.P); $('hChg').className = 'chg num ' + cls;
+      $('sHigh').textContent = LC.fmtN(t.h, pr); $('sLow').textContent = LC.fmtN(t.l, pr); $('sVol').textContent = LC.fmtBig(t.q) + ' USDT' }
+  },
+  async loadFunding(){
+    const v = this.v; if(!v || v.market !== 'futures') return;
+    try{ const d = await LC.getJSON(`${LC.EP.futures.rest}/premiumIndex?symbol=${v.sym}`); this.fund = { sym:v.sym, rate:+d.lastFundingRate, next:+d.nextFundingTime, mark:+d.markPrice } }catch(e){}
+  },
+  updateFunding(){
+    const f = this.fund, v = this.v; if(!f || !v || f.sym !== v.sym) return;
+    const left = f.next - Date.now(); if(left <= 0){ this.fund = null; this.loadFunding(); return }
+    $('sFund').innerHTML = `<span class="${f.rate>=0?'up':'down'}">${(f.rate*100).toFixed(4)}%</span> · ${LC.fmtDur(left)}`;
+  },
+
+  /* 작도 도구 막대: 트레이딩뷰처럼 묶음별로, 오른쪽 작은 화살표를 누르면 묶음 안 도구가 펼쳐져요 */
+  buildTools(){
+    const svg = p => `<svg viewBox="0 0 24 24">${p}</svg>`, T = Object.fromEntries(TOOLS.map(t => [t[0], t]));
+    const GROUPS = [['cross',['cross']], ['line',['trend','ray','ext','arrow','hline','hray','vline']], ['chan',['channel','fib','fibext']], ['pat',['xabcd']], ['range',['prange']],
+      ['shape',['rect','ellipse']], ['text',['text']], ['pos',['pos']], ['measure',['measure']], ['zoom',['zoom']], ['zoomOut',[]], ['alert',['alert']]];
+    this.groupPick = store.get('toolPick', {});
+    const btn = ([g, list]) => { if(g === 'zoomOut') return `<button data-act="zoomOut" title="축소 (확대 전 화면으로)" aria-label="축소">${svg('<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.5 10.5h6"/>')}</button>`; const k = this.groupPick[g] && list.includes(this.groupPick[g]) ? this.groupPick[g] : list[0], t = T[k];
+      return `<div class="tg" data-g="${g}"><button data-tool="${k}" title="${t[1]}" aria-label="${t[1]}">${svg(t[2])}</button>${list.length > 1 ? `<button class="fly" data-fly="${g}" title="더 보기" aria-label="${t[1]} 묶음 펼치기"><svg viewBox="0 0 8 8"><path d="M2 1l3 3-3 3"/></svg></button>` : ''}</div>` };
+    const draw = () => { $('tools').innerHTML = GROUPS.map(btn).join('')
+      + '<span class="tsep"></span>' + EXTRA.map(([k,t,p,act]) => `<button data-${act ? 'act' : 'x'}="${k}" title="${t}" aria-label="${t}">${svg(p)}</button>`).join('')
+      + '<span class="tsep"></span>' + EXTRA2.map(([k,t,p]) => `<button data-act="${k}" title="${t}" aria-label="${t}">${svg(p)}</button>`).join(''); this.syncTools() };
+    draw();
+    $('tools').oncontextmenu = e => { const b = e.target.closest('[data-act="clear"]'); if(!b) return; e.preventDefault(); const r = b.getBoundingClientRect(); this.clearMenu(r.right + 6, r.top) };
+    $('tools').onclick = e => { const f = e.target.closest('[data-fly]');
+      if(f){ const g = f.dataset.fly, list = GROUPS.find(x => x[0] === g)[1], r = f.closest('.tg').getBoundingClientRect();
+        document.querySelectorAll('.tfly').forEach(m => m.remove());
+        const m = document.createElement('div'); m.className = 'tfly'; m.style.left = (r.right + 4) + 'px'; m.style.top = r.top + 'px';
+        m.innerHTML = list.map(k => `<button data-k="${k}" class="${k === this.tool ? 'on' : ''}">${svg(T[k][2])}<span>${T[k][1]}</span></button>`).join('');
+        document.body.appendChild(m);
+        const off = ev => { if(!m.contains(ev.target)){ m.remove(); document.removeEventListener('mousedown', off, true) } }; setTimeout(() => document.addEventListener('mousedown', off, true));
+        m.onclick = ev => { const b = ev.target.closest('[data-k]'); if(!b) return; this.groupPick[g] = b.dataset.k; store.set('toolPick', this.groupPick); m.remove(); draw(); this.setTool(b.dataset.k) };
+        return }
+      const b = e.target.closest('button'); if(!b) return;
+      if(b.dataset.tool) return this.setTool(this.tool === b.dataset.tool && b.dataset.tool !== 'cross' ? 'cross' : b.dataset.tool);
+      const act = b.dataset.act, D = this.v && this.v.drawings;
+      if(act){ if(!D) return; const r = b.getBoundingClientRect();
+        if(act === 'zoomOut') return D.zoomOut();
+        if(act === 'objList') return D.listModal();
+        if(act === 'memo') return this.memo();
+        if(act === 'clear') return this.eraser(this.tool !== 'eraser');
+        return }
+      const x = b.dataset.x;
+      this[x] = !this[x]; if(x === 'magnet') store.set('magnet', this.magnet);
+      if(x === 'hideInd') this.views.forEach(v => v.setIndsHidden(this.hideInd));
+      this.syncTools() };
+  },
+  /* 휴대폰: 차트 왼쪽 아래 연필 단추 → 도구 고르기 */
+  buildMobileDraw(){
+    const main = document.querySelector('.main'); if(!main || $('mDraw')) return;
+    const svg = p => `<svg viewBox="0 0 24 24">${p}</svg>`, T = Object.fromEntries(TOOLS.map(t => [t[0], t]));
+    const LIST = ['trend','ray','hline','vline','channel','fib','fibext','rect','ellipse','pos','measure','prange','text','alert','arrow'];
+    const b = document.createElement('button'); b.id = 'mDraw'; b.setAttribute('aria-label', '그리기 도구'); main.appendChild(b);
+    this.mDrawSync = () => { const on = this.tool && this.tool !== 'cross'; b.classList.toggle('on', on); if(!on && this._mOn) this.hint(''); this._mOn = on;
+      b.innerHTML = on ? `${svg(T[this.tool] ? T[this.tool][2] : '')}<span>끝내기</span>` : `${svg('<path d="M4 20l1.2-4.6L16 4.6 19.4 8 8.6 18.8z"/><path d="M14 6.6l3.4 3.4"/>')}<span>그리기</span>` };
+    b.onclick = () => {
+      if(this.tool && this.tool !== 'cross'){ this.setTool('cross'); this.hint(''); return }
+      const sh = document.createElement('div'); sh.className = 'msheet';
+      sh.innerHTML = `<div class="ms-in"><div class="ms-h"><b>그리기</b><small class="dim">고른 뒤 차트를 눌러 점을 찍거나 끌어서 그려요</small></div>
+        <div class="ms-g">${LIST.map(k => `<button data-k="${k}">${svg(T[k][2])}<span>${esc(T[k][1].replace(/ \(.*$/, ''))}</span></button>`).join('')}</div>
+        <div class="ms-f"><button data-a="magnet" class="${this.magnet ? 'on' : ''}">자석 ${this.magnet ? '켬' : '끔'}</button><button data-a="erase">지우개</button><button data-a="undo">되돌리기</button><button data-a="list">작도 목록</button><button data-a="close">닫기</button></div></div>`;
+      document.body.appendChild(sh);
+      sh.onclick = e => { const k = e.target.closest('[data-k]'), a = e.target.closest('[data-a]');
+        if(e.target === sh || (a && a.dataset.a === 'close')) return sh.remove();
+        if(k){ sh.remove(); this.setTool(k.dataset.k); this.hint('차트를 눌러 점을 찍거나, 손가락으로 끌어서 그려요'); return }
+        if(!a || !this.v) return; const D = this.v.drawings;
+        if(a.dataset.a === 'magnet'){ this.magnet = !this.magnet; store.set('magnet', this.magnet); this.syncTools(); a.classList.toggle('on', this.magnet); a.textContent = '자석 ' + (this.magnet ? '켬' : '끔') }
+        if(a.dataset.a === 'undo') D.undo();
+        if(a.dataset.a === 'erase'){ sh.remove(); this.eraser(true); this.hint('지울 작도를 누르거나 손가락으로 지나가세요') }
+        if(a.dataset.a === 'list'){ sh.remove(); D.listModal() } };
+    };
+    this.mDrawSync();
+  },
+  syncTools(){
+    this.mDrawSync && this.mDrawSync(); document.querySelectorAll('#tools [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === this.tool));
+    document.querySelectorAll('#tools [data-x]').forEach(b => b.classList.toggle('on', !!this[b.dataset.x]));
+    const eb = document.querySelector('#tools [data-act="clear"]'); if(eb) eb.classList.toggle('on', this.tool === 'eraser');
+    if(this.tool !== 'eraser' && this._erOn) this.hint(''); this._erOn = this.tool === 'eraser';
+    const mb = document.querySelector('#tools [data-act="memo"]'); if(mb && this.v) mb.classList.toggle('has', !!store.get('memo_' + this.v.sym, '')) },
+  /* 종목 메모: 종목마다 한 장씩, 적어 두면 버튼에 점이 생겨요 */
+  memo(){ const v = this.v; if(!v) return; const k = 'memo_' + v.sym;
+    LC.modal(`메모 · ${v.sym}`, `<textarea class="inp memo-ta" id="memoTa" maxlength="4000" placeholder="이 종목에 대한 생각, 진입 계획, 주의할 점…">${esc(store.get(k, ''))}</textarea><p class="muted" style="margin:6px 0 0">적는 대로 저장돼요. 동기화를 켜 두면 다른 기기에서도 보여요.</p>`, mb => {
+      const ta = mb.querySelector('#memoTa'); ta.focus(); ta.oninput = () => { store.set(k, ta.value); this.syncTools() } }, 'mid') },
+  /* 지우개: 켜면 누르는 작도가 지워져요. 다시 누르거나 Esc로 꺼요 */
+  eraser(on){ this.setTool(on ? 'eraser' : 'cross'); if(on){ this.hint('지울 작도를 누르거나 끌어서 지나가세요 · 다 지우려면 지우개를 오른쪽 클릭 · Esc 끝') } else this.hint('') },
+  clearMenu(x, y){ const D = this.v && this.v.drawings; if(!D) return;
+    LC.ctxMenu(x, y, [[this.tool === 'eraser' ? '지우개 끄기' : '지우개 켜기', () => this.eraser(this.tool !== 'eraser'), '누른 작도만 지워요'], '-', ['이 종목 작도 모두 지우기', () => D.clear()],
+      ['알림선은 남기고 지우기', () => { D.snapshot(); D.items = D.items.filter(i => i.type === 'alert'); D.sel = null; D.save(); D.updateBar() }],
+      ['되돌리기  Ctrl+Z', () => D.undo()]]) },
+  setTool(t){
+    const G = {trend:'line',ray:'line',ext:'line',arrow:'line',hline:'line',hray:'line',vline:'line',channel:'chan',fib:'chan',fibext:'chan',rect:'shape',ellipse:'shape'};
+    if(G[t] && this.groupPick && this.groupPick[G[t]] !== t && document.querySelector(`#tools .tg[data-g="${G[t]}"]`)){ this.groupPick[G[t]] = t; store.set('toolPick', this.groupPick); this.buildTools() }
+    this.tool = t; this.views.forEach(v => { v.drawings.draft = null; v.box.classList.toggle('tool-on', t !== 'cross') }); this.syncTools() },
+
+  onKey(e){
+    const tag = (e.target.tagName || '').toLowerCase(); if(tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    const v = this.v;
+    if(e.key === 'Escape'){ this.setTool('cross'); this.hint(''); if(v){ v.replayPick = false; v.drawings.sel = null; v.drawings.updateBar() } }
+    else if((e.key === 'Delete' || e.key === 'Backspace') && v && v.drawings.sel){ v.drawings.remove(v.drawings.sel); e.preventDefault() }
+    else if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && v){ /* 방금(30초 안) 지표 묶음을 바꿨으면 그것부터 되돌려요 */ if(!(this._indUndo && Date.now() - this._indUndo.t < 3e4 && this.indUndo && this.indUndo())) v.drawings.undo(); e.preventDefault() }
+    else if(e.altKey && !e.ctrlKey){ const m = {t:'trend', h:'hline', v:'vline', f:'fib', a:'alert', r:'rect'}[e.key.toLowerCase()]; if(m){ this.setTool(m); e.preventDefault() } }
+    else if(e.shiftKey && e.key === 'ArrowRight' && v && v.replay){ v.replayStep(); e.preventDefault() }
+    else if(e.key === '/' && !e.ctrlKey){ this.symSearch(); e.preventDefault() }
+    else if(e.key === '?' && !e.ctrlKey && !document.querySelector('.modal-bg')){ this.keysHelp(); e.preventDefault() }
+    else if(/^[1-9]$/.test(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey && v && !document.querySelector('.modal-bg')){
+      const f = store.get('tfFav', ['1m','5m','15m','1h','4h','1d']), tf = f[+e.key - 1]; if(tf){ v.setTf(tf); this.syncHeader(); e.preventDefault() } }
+  },
+  keysHelp(){
+    const K = [['/', '종목 찾기'], ['?', '이 단축키 안내'], ['Esc', '그리기 취소 · 선택 풀기 · 창 닫기'], ['1 ~ 9', '위에 보이는 시간 단위 차례로 (1분, 5분…)'], ['Del', '고른 그림 지우기'], ['Ctrl + Z', '그리기 되돌리기'],
+      ['Alt + T', '추세선'], ['Alt + H', '수평선'], ['Alt + V', '수직선'], ['Alt + R', '네모'], ['Alt + F', '피보나치'], ['Alt + A', '가격 알림선'],
+      ['Shift + →', '리플레이에서 한 봉 앞으로'], ['마우스 휠', '차트 확대·축소'], ['오른쪽 클릭', '차트 설정']];
+    LC.modal('단축키', `<div class="kh">${K.map(([k, d]) => `<div><span>${k.split(' + ').map(x => `<kbd>${esc(x)}</kbd>`).join(' + ')}</span><em>${d}</em></div>`).join('')}</div>`);
+  },
+  /* 처음 온 사람에게 3단계로 화면을 짚어 줘요 */
+  tour(force){
+    if(!force && store.get('tourDone', false)) return;
+    const S = [['#tfs', '시간 단위', '자주 쓰는 시간 단위가 여기 있어요. ▾를 누르면 다른 단위를 고르고 즐겨찾기를 바꿀 수 있어요. 지표는 옆의 지표 버튼에서 넣어요.'],
+      ['aside', '종목 목록', '오른쪽 목록에서 종목을 눌러 차트를 바꿔요. ☆을 누르면 내 목록에 담겨요. 키보드 / 를 눌러도 찾을 수 있어요.'],
+      ['#btnAl', '알림', '가격선, 급등락, 펀딩비, 거래대금 알림을 한곳에서 관리해요. 텔레그램을 이어 두면 창을 닫아도 휴대폰으로 받아요.']];
+    let i = 0; const ov = document.createElement('div'); ov.className = 'tour'; document.body.appendChild(ov);
+    const end = () => { ov.remove(); store.set('tourDone', true); removeEventListener('resize', show) };
+    const show = () => { const [sel, t, d] = S[i], el = document.querySelector(sel), r = el && el.offsetParent ? el.getBoundingClientRect() : null;
+      const hole = r ? `left:${r.left-6}px;top:${r.top-6}px;width:${r.width+12}px;height:${r.height+12}px` : 'left:50%;top:40%;width:0;height:0';
+      const bw = 300, bx = r ? Math.max(12, Math.min(innerWidth - bw - 12, r.left + r.width/2 - bw/2)) : innerWidth/2 - bw/2;
+      const by = r ? (r.bottom + 180 < innerHeight ? r.bottom + 14 : Math.max(12, r.top - 170)) : innerHeight * .4;
+      ov.innerHTML = `<div class="tour-hole" style="${hole}"></div><div class="tour-box" style="left:${bx}px;top:${by}px;width:${bw}px"><small>${i+1} / ${S.length}</small><b>${t}</b><p>${d}</p>
+        <div class="tour-b"><button class="tour-skip">건너뛰기</button><button class="tour-next">${i < S.length-1 ? '다음' : '시작하기'}</button></div></div>`;
+      ov.querySelector('.tour-skip').onclick = end; ov.querySelector('.tour-next').onclick = () => { if(++i >= S.length) end(); else show() } };
+    addEventListener('resize', show); show();
+  },
+
+  /* 지표 고르기 */
+  /* 지표 찾기 창: 검색, 분류, 즐겨찾기, 지금 차트에 있는 지표 */
+  indModal(){ if(this.v) LC.indPick.open(this) },
+
+  /* 오른쪽 창 */
+  buildAside(){
+    this.panels.sort((a, b) => { const i = ORDER.indexOf(a.id), j = ORDER.indexOf(b.id); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j) });
+    const body = $('asideBody'), rail = $('rail'), svg = p => `<svg viewBox="0 0 24 24">${p}</svg>`;
+    this.railHide = store.get('railHide', ['paper','pf']);
+    const GRP = { list:0, ind:0, flow:1, book:1, move:1, journal:1, arb:2, news:2, x:2, whale:3, paper:3, pf:3 };
+    const btn = p => { const r = RAIL[p.id] || [p.label, null]; return `<button data-p="${p.id}" title="${esc(p.label)}">${svg(p.icon || r[1] || '<circle cx="12" cy="12" r="6"/>')}<span>${esc(r[0])}</span></button>` };
+    this.drawRail = () => { let g = -1, h = '';
+      this.panels.filter(p => !this.railHide.includes(p.id)).forEach(p => { const k = GRP[p.id] ?? 4; if(g >= 0 && k !== g) h += '<span class="tsep"></span>'; g = k; h += btn(p) });
+      rail.innerHTML = h + '<span class="tsep"></span><button data-x="more" title="더 보기 · 아이콘 고르기">' + svg('<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>') + '<span>더보기</span></button>'
+        + '<button data-href="scalp.html" title="스캘핑 화면 (새 페이지)">' + svg('<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>') + '<span>스캘핑</span></button>'
+        + '<button data-href="news.html" title="뉴스 화면 (새 페이지)">' + svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h10M7 16h6"/>') + '<span>뉴스판</span></button>'
+        + '<button data-x="market" title="위젯 · 시장 자료">' + svg('<rect x="3" y="3" width="8" height="8"/><rect x="13" y="3" width="8" height="5"/><rect x="13" y="10" width="8" height="11"/><rect x="3" y="13" width="8" height="8"/>') + '<span>위젯</span></button>';
+      rail.querySelectorAll('[data-p]').forEach(b => b.classList.toggle('on', b.dataset.p === this.panelId && !this.asideHidden));
+      const mb = rail.querySelector('[data-x=more]'); mb.classList.toggle('on', this.railHide.includes(this.panelId) && !this.asideHidden); fitRail() };
+    /* 화면이 낮아서 오른쪽 아이콘이 다 안 들어가면, 칸 높이를 줄이고 그래도 넘치면 글자를 숨겨요 (아래쪽 아이콘이 잘려 안 보이지 않게) */
+    const fit1 = el => { if(!el) return; el.classList.remove('tight', 'tight2'); if(getComputedStyle(el).flexDirection === 'row' || el.offsetParent === null) return;
+      if(el.scrollHeight <= el.clientHeight + 1) return; el.classList.add('tight');
+      if(el.scrollHeight > el.clientHeight + 1){ el.classList.remove('tight'); el.classList.add('tight2') } };
+    const fitRail = () => { fit1(rail); fit1($('tools')) };
+    window.addEventListener('resize', () => { clearTimeout(this._fitT); this._fitT = setTimeout(fitRail, 150) });
+    this.drawRail(); setTimeout(fitRail, 600);
+    const pickIcons = () => LC.modal('오른쪽 아이콘 고르기', `<p class="muted">줄에 늘 보일 칸을 골라요. 뺀 칸은 "더보기"에서 열 수 있어요.</p>${this.panels.map(p => `<label class="srow"><span><input type="checkbox" data-rp="${p.id}" ${this.railHide.includes(p.id) ? '' : 'checked'}> ${esc(p.label)}</span></label>`).join('')}`, mb => {
+      mb.addEventListener('change', e => { const c = e.target.closest('[data-rp]'); if(!c) return; const id = c.dataset.rp;
+        this.railHide = c.checked ? this.railHide.filter(x => x !== id) : [...this.railHide, id]; store.set('railHide', this.railHide); this.drawRail() }) });
+    body.innerHTML = this.panels.map(p => `<div class="pn" data-p="${p.id}" hidden></div>`).join('');
+    this.panels.forEach(p => p.mount(body.querySelector(`.pn[data-p="${p.id}"]`), this));
+    rail.onclick = e => { const b = e.target.closest('button'); if(!b) return; if(b.dataset.href){ const v = this.v; location.href = b.dataset.href + (v ? '?s=' + encodeURIComponent(v.sym) : ''); return } if(b.dataset.x === 'market') return LC.widgets.menu(b);
+      if(b.dataset.x === 'more'){ const r = b.getBoundingClientRect(), hid = this.panels.filter(p => this.railHide.includes(p.id));
+        return LC.ctxMenu(r.left - 210, r.top, [...hid.map(p => [p.label, () => { this.toggleAside(false); this.showPanel(p.id) }]), ...(hid.length ? ['-'] : []), ['아이콘 고르기…', pickIcons], ['알림 목록…', () => LC.srv.alerts()], ['내 서버 · 텔레그램 · 동기화…', () => LC.srv.open()], ['아이콘 크기: ' + ({ m:'보통', l:'크게', xl:'아주 크게' })[store.get('iconSize', 'l')] + ' → ' + ({ m:'크게', l:'아주 크게', xl:'보통' })[store.get('iconSize', 'l')], () => { const n = ({ m:'l', l:'xl', xl:'m' })[store.get('iconSize', 'l')]; store.set('iconSize', n); document.documentElement.dataset.ic = n; this.drawRail(); LC.toast('아이콘 크기: ' + ({ m:'보통', l:'크게', xl:'아주 크게' })[n]) }], ['단축키 보기  ?', () => this.keysHelp()], ['처음 안내 다시 보기', () => this.tour(true)], [this.asideHidden ? '오른쪽 창 열기' : '오른쪽 창 닫기', () => this.toggleAside(!this.asideHidden)]]) }
+      if(b.dataset.p === this.panelId && !this.asideHidden) return this.toggleAside(true); this.toggleAside(false); this.showPanel(b.dataset.p) };
+    /* 왼쪽 가장자리를 끌어 너비 조절 */
+    const app = document.querySelector('.app'), grip = $('asideGrip');
+    const setW = w => { w = Math.max(260, Math.min(720, w)); app.style.setProperty('--asideW', w + 'px'); return w };
+    setW(store.get('asideW', 340));
+    grip.onmousedown = e => { e.preventDefault(); grip.classList.add('on'); const x0 = e.clientX, w0 = $('asideBody').offsetWidth; let w = w0;
+      const mv = ev => { w = setW(w0 + x0 - ev.clientX); this.views.forEach(v => v.resize && v.resize()) };
+      const up = () => { grip.classList.remove('on'); store.set('asideW', w); document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); window.dispatchEvent(new Event('resize')) };
+      document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up) };
+    this.asideReady = true;
+    this.showPanel(store.get('panel', this.panels[0] && this.panels[0].id));
+    if(store.get('asideHidden', false)) this.toggleAside(true);
+    if(this.v) this.panels.forEach(p => p.onSymbol && p.onSymbol(this.v));
+    this.renderTabs();
+  },
+  toggleAside(hide){ this.asideHidden = hide; store.set('asideHidden', hide); document.querySelector('aside').style.display = hide ? 'none' : ''; document.querySelector('.app').classList.toggle('aside-off', hide);
+    document.querySelector('.app').style.setProperty('--asideW', hide ? '0px' : store.get('asideW', 340) + 'px');
+    this.drawRail && this.drawRail(); window.dispatchEvent(new Event('resize')) },
+  /* 탭을 30초 넘게 안 봤다가 다시 보면, 그 사이 빠졌을 수 있는 봉을 채워요 */
+  watchWake(){ let hidAt = 0; document.addEventListener('visibilitychange', () => { if(document.hidden){ hidAt = Date.now(); return } if(hidAt && Date.now() - hidAt > 30000) this.views.forEach(v => v.backfill()) });
+    let tick = Date.now(); setInterval(() => { const now = Date.now(); if(now - tick > 60000) this.views.forEach(v => v.backfill());
+      /* 실시간이 끊긴 동안에도 15초마다 봉을 받아와 차트가 멈춰 보이지 않게 해요 */
+      else if(!document.hidden) this.views.forEach(v => { if(v._conn && !v._conn.ok && v.loadedSym) v.backfill() }); tick = now }, 15000);
+    window.addEventListener('online', () => setTimeout(() => this.views.forEach(v => v.backfill()), 800)) },
+  showPanel(id){
+    if(!this.panels.find(p => p.id === id)) id = this.panels[0].id;
+    this.panelId = id; const P = this.panels.find(p => p.id === id);
+    $('asideHead').innerHTML = `<span>${esc(P.label)}</span><button class="hb" title="창 접기" id="asideClose">›</button>`;
+    $('asideClose').onclick = () => this.toggleAside(true);
+    this.drawRail && this.drawRail();
+    document.querySelectorAll('#asideBody .pn').forEach(el => el.hidden = el.dataset.p !== id);
+    this.panels.forEach(p => p.onShow && p.onShow(p.id === id)); store.set('panel', id);
+  }
+};
+window.addEventListener('DOMContentLoaded', () => app.init());
+})();

@@ -1,0 +1,78 @@
+/* 우호 자동 테스트. 쓰는 법: python3 tools/build.py && node tests/run.js   (하나만: node tests/run.js 정렬)
+   dist/ 를 가짜 거래소(tests/mock.js)에 붙여 열고, 자주 깨졌던 것들을 하나씩 확인해요. 하나라도 틀리면 종료 코드 1 */
+let pw; try{ pw = require('playwright') }catch(e){ pw = require('/opt/node22/lib/node_modules/playwright') }
+const path = require('path'), mock = require('./mock.js');
+const DIST = 'file://' + path.join(__dirname, '..', 'dist') + '/';
+const only = process.argv[2];
+const T = [];
+const test = (name, fn, opt = {}) => T.push({ name, fn, opt });
+const eq = (a, b, msg) => { if(JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${msg || '값이 달라요'}: ${JSON.stringify(a)} ≠ ${JSON.stringify(b)}`) };
+const ok = (v, msg) => { if(!v) throw new Error(msg || '조건이 거짓이에요') };
+const keys = p => p.evaluate(() => LC.app.v.inds.map(i => i.key).join(','));
+const box = p => p.$eval('.draw-layer', c => { const r = c.getBoundingClientRect(); return { x:r.left, y:r.top, w:r.width, h:r.height } });
+const clicks = async (p, pts) => { const b = await box(p); for(const [fx, fy] of pts){ await p.mouse.move(b.x + b.w*fx, b.y + b.h*fy); await p.mouse.down(); await p.mouse.up(); await p.waitForTimeout(120) } };
+
+test('첫 화면: 봉이 그려지고 오류가 없다', async p => {
+  const r = await p.evaluate(() => ({ n: LC.app.v.candles.length, inds: LC.app.v.inds.length, err: document.getElementById('errBar').innerText }));
+  ok(r.n >= 500, '봉 개수 ' + r.n); eq(r.err, '', '오류 막대') });
+test('분봉 바꾸기: 1시간·4시간·1일에서도 봉과 지표가 맞는다', async p => {
+  for(const tf of ['1h', '4h', '1d', '1m']){ await p.evaluate(tf => { LC.app.v.setTf(tf); LC.app.syncHeader() }, tf); await p.waitForTimeout(900);
+    const r = await p.evaluate(() => { const v = LC.app.v; return { tf: v.tf, n: v.candles.length, bad: v.inds.filter(i => !i.def.async).some(i => Object.values(i.data).some(a => Array.isArray(a) && a.some(d => d.time < v.candles[0].time))) } });
+    eq(r.tf, tf); ok(r.n > 100, tf + ' 봉 ' + r.n); ok(!r.bad, tf + ' 지표 시각이 봉 범위를 벗어남') } });
+test('모든 지표: 넣고 계산해도 오류가 없다', async p => {
+  const n = await p.evaluate(() => { const v = LC.app.v, D = LC.IND.DEFS; Object.keys(D).forEach(k => { if(!v.inds.some(i => i.key === k)) v.addInd(k) }); return v.inds.length });
+  await p.waitForTimeout(1500); ok(n >= 40, '지표 수 ' + n);
+  await p.evaluate(() => { const v = LC.app.v; [...v.inds].forEach(i => { if(i.key !== 'VOL') v.removeInd(i) }) }) });
+test('지표 창: 뜻으로 찾기, 묶음 바꾸기, 되돌리기', async p => {
+  await p.click('#btnInd'); await p.waitForTimeout(300);
+  await p.fill('#ixQ', '청산'); await p.waitForTimeout(150);
+  ok((await p.$$eval('.ixn-row', r => r.map(x => x.dataset.k))).includes('OI'), '"청산"으로 미결제약정이 안 나옴');
+  await p.fill('#ixQ', ''); const before = await keys(p);
+  await p.click('.ixn-row.set >> nth=1'); await p.click('[data-sa="load"]'); await p.waitForTimeout(500);
+  eq(await keys(p), 'VWT,ST,ADX,MACD', '묶음 적용');
+  await p.keyboard.press('Control+z'); await p.waitForTimeout(400); eq(await keys(p), before, '되돌리기');
+  await p.click('.ixn-row[data-k="RSI"] [data-sw]'); await p.waitForTimeout(200); ok((await keys(p)).includes('RSI'), '스위치로 켜기');
+  await p.click('.ixn-row[data-k="RSI"] [data-sw]'); await p.waitForTimeout(200); eq(await keys(p), before, '스위치로 끄기');
+  await p.click('.modal .x') });
+test('작도: 피보나치 확장(세 점)과 포지션 도구', async p => {
+  await p.evaluate(() => LC.app.setTool('fibext')); await clicks(p, [[.3,.7],[.5,.3],[.6,.5]]);
+  await p.evaluate(() => LC.app.setTool('pos')); await clicks(p, [[.7,.45],[.8,.6]]);
+  eq(await p.evaluate(() => LC.app.v.drawings.items.map(i => i.type + i.pts.length)), ['fibext3', 'pos3']);
+  await p.keyboard.press('Control+z'); await p.keyboard.press('Control+z'); await p.waitForTimeout(200);
+  eq(await p.evaluate(() => LC.app.v.drawings.items.length), 0, '작도 되돌리기') });
+test('목록 정렬: 내 목록도 머리줄로 정렬되고 세 번째에 담은 순서로', async p => {
+  const r = await p.evaluate(async () => { const P = LC.app.panels.find(x => x.id === 'list'); LC.app.showPanel('list'); P.top = 'fav'; P.favKey = ''; P.render(); const el = document.querySelector('.pn[data-p=list]');
+    const rd = () => [...el.querySelectorAll('.wrow')].map(x => x.dataset.s.replace('USDT', '')).join(','); const o = [rd()];
+    for(let i = 0; i < 3; i++){ el.querySelector('.lhead [data-s="s"]').click(); o.push(rd()) } return o });
+  eq(r[1], r[0].split(',').sort().join(','), '이름순'); eq(r[2], r[0].split(',').sort().reverse().join(','), '이름 역순'); eq(r[3], r[0], '담은 순서로 복귀') });
+test('오른쪽 줄: 스캘핑·뉴스 버튼이 있고 모든 패널이 열린다', async p => {
+  eq(await p.$$eval('#rail [data-href]', r => r.map(x => x.dataset.href)), ['scalp.html', 'news.html']);
+  const ids = await p.evaluate(() => LC.app.panels.map(x => x.id));
+  for(const id of ids){ await p.evaluate(id => { LC.app.toggleAside(false); LC.app.showPanel(id) }, id); await p.waitForTimeout(250) }
+  await p.evaluate(() => LC.app.showPanel('list')) });
+test('연결 복구: 끊겼다 붙어도 오류가 없다', async p => {
+  await p.evaluate(() => { window.dispatchEvent(new Event('offline')); window.dispatchEvent(new Event('online')) }); await p.waitForTimeout(1500);
+  ok(await p.evaluate(() => LC.app.v.candles.length > 0)) });
+test('낮은 화면: 아이콘 줄이 잘리지 않는다', async p => {
+  await p.setViewportSize({ width:1300, height:640 }); await p.waitForTimeout(500);
+  const r = await p.evaluate(() => ['rail', 'tools'].map(id => { const e = document.getElementById(id); return e.scrollHeight - e.clientHeight }));
+  ok(r[0] <= 1, '오른쪽 줄이 ' + r[0] + 'px 넘침');
+  await p.setViewportSize({ width:1400, height:850 }) });
+test('휴대폰 화면: 열리고 지표 창이 뜬다', async p => {
+  await p.evaluate(() => LC.app.indModal()); await p.waitForTimeout(300); ok(await p.$('.ixn'), '지표 창'); await p.click('.modal .x') }, { viewport:{ width:390, height:800 } });
+test('스캘핑 페이지: 오류 없이 열린다', async p => { ok((await p.evaluate(() => document.body.innerText.length)) > 50) }, { page:'scalp.html' });
+test('뉴스 페이지: 오류 없이 열린다', async p => { ok((await p.evaluate(() => document.body.innerText.length)) > 50) }, { page:'news.html' });
+
+(async () => {
+  const b = await pw.chromium.launch({ args:['--no-sandbox'] }); let fail = 0; const t0 = Date.now();
+  for(const t of T){ if(only && !t.name.includes(only)) continue;
+    const p = await b.newPage({ viewport: t.opt.viewport || { width:1400, height:850 } }); const errs = [];
+    p.on('pageerror', e => errs.push('오류: ' + e.message + ' @ ' + ((e.stack || '').split('\n')[1] || '').trim()));
+    p.on('console', m => { if(m.type() === 'error' && !/WebSocket|ERR_FAILED|ERR_INTERNET_DISCONNECTED/.test(m.text())) errs.push('콘솔: ' + m.text().slice(0, 200)) });
+    await mock(p);
+    await p.addInitScript(() => { try{ localStorage.setItem('lc_tourDone', 'true'); localStorage.setItem('lc_briefDay', JSON.stringify(new Date(Date.now() + 9*36e5).toISOString().slice(0, 10))) }catch(e){} });
+    let msg = '';
+    try{ await p.goto(DIST + (t.opt.page || 'index.html')); await p.waitForTimeout(3500); await t.fn(p); if(errs.length) throw new Error(errs.join('\n    ')) }catch(e){ msg = e.message }
+    console.log((msg ? '✗ ' : '✓ ') + t.name + (msg ? '\n    ' + msg : '')); if(msg) fail++; await p.close() }
+  await b.close(); console.log(`\n${fail ? fail + '개 실패' : '모두 통과'} · ${((Date.now() - t0)/1000).toFixed(0)}초`); process.exit(fail ? 1 : 0);
+})();

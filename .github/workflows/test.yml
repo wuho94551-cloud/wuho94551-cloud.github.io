@@ -1,0 +1,15 @@
+name: 자동 테스트
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --no-save playwright && npx playwright install --with-deps chromium
+      - run: python3 src/tools/build.py && node src/tests/run.js

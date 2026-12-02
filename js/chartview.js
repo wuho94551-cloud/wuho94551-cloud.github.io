@@ -1,0 +1,522 @@
+/* 차트 한 칸: 캔들, 지표, 작도, 알림, 리플레이 */
+(() => {
+/* 봉 마감까지 남은 시간: 59:12, 3:05:09, 2일 4시간 */
+const cdFmt = ms => { ms = Math.max(0, ms); const s = Math.floor(ms/1000), d = Math.floor(s/86400), h = Math.floor(s%86400/3600), m = Math.floor(s%3600/60), x = s%60, P = n => String(n).padStart(2, '0');
+  return d ? `${d}일 ${h}시간` : h ? `${h}:${P(m)}:${P(x)}` : `${P(m)}:${P(x)}` };
+const KC = new Map();   /* 최근 본 봉 묶음: 종목|시장|분봉 → { t, c } */
+const L = LightweightCharts;
+const SERIES_BY_TYPE = { candle:L.CandlestickSeries, hollow:L.CandlestickSeries, ha:L.CandlestickSeries, bar:L.BarSeries, line:L.LineSeries, area:L.AreaSeries };
+const UP = '#5b9cf6', DN = '#f0616d';
+let seq = 0;
+
+class ChartView {
+  constructor(app, host, cfg){
+    this.app = app; this.id = ++seq;
+    this.sym = cfg.sym || 'BTCUSDT'; this.market = cfg.market || 'futures'; this.tf = cfg.tf || '1m'; this.type = cfg.type || 'candle';
+    this.candles = []; this.shown = []; this.inds = []; this.prec = 2; this.replay = null; this.log = false;
+    const box = this.box = document.createElement('div'); box.className = 'cv';
+    box.innerHTML = `<div class="cv-chart"></div>
+      <div class="lg"><div class="lg1"><b class="lg-t"></b><span class="lg-mk"></span><span class="lg-o"></span></div><div class="lg-i"></div></div><div class="lg-p"></div>
+      <div class="cv-cd num"></div><div class="cv-lat" hidden><i></i><span></span></div><div class="cv-load"><div class="cv-sk"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+      <div class="cv-replay" hidden><span class="rp-t">리플레이</span><button data-r="play" title="재생/멈춤">▶</button><button data-r="step" title="한 봉 앞으로 (Shift+→)">⏭</button>
+        <select data-r="speed" aria-label="속도"><option value="1000">1x</option><option value="333">3x</option><option value="100">10x</option></select><span class="rp-time num"></span><button data-r="exit">실시간으로</button></div>`;
+    host.appendChild(box);
+    this.q = s => box.querySelector(s);
+    this.chart = L.createChart(this.q('.cv-chart'), {
+      autoSize:true,
+      layout:{ background:{color:'transparent'}, textColor:'#8b8f98', fontFamily:LC.FONT, fontSize:11, panes:{separatorColor:'rgba(255,255,255,0.08)', separatorHoverColor:'rgba(255,255,255,0.2)'} },
+      grid:{ vertLines:{color:'rgba(255,255,255,.045)'}, horzLines:{color:'rgba(255,255,255,.045)'} },
+      crosshair:{ mode:L.CrosshairMode.Normal },
+      rightPriceScale:{ borderColor:'rgba(255,255,255,0.08)', scaleMargins:{top:0.12, bottom:0.14} },
+      timeScale:{ borderColor:'rgba(255,255,255,0.08)', timeVisible:true, secondsVisible:false, rightOffset:8, barSpacing:4, minBarSpacing:0.5,
+        tickMarkFormatter:(t, type) => { const d = new Date(t*1000); return type===0 ? String(d.getFullYear()) : type===1 ? (d.getMonth()+1)+'월' : type===2 ? (d.getMonth()+1)+'/'+d.getDate() : LC.pad(d.getHours())+':'+LC.pad(d.getMinutes()) } },
+      localization:{ locale:'ko-KR', timeFormatter:t => { const d = new Date(t*1000); return `${d.getFullYear()}-${LC.pad(d.getMonth()+1)}-${LC.pad(d.getDate())} ${LC.pad(d.getHours())}:${LC.pad(d.getMinutes())}` } }
+    });
+    this.makeMain();
+    this.bubbles = LC.Bubbles ? new LC.Bubbles() : null;
+    this.drawings = new LC.Drawings(this);
+    this.chart.subscribeCrosshairMove(p => { this.onCross(p); if(p.sourceEvent !== undefined || p.point) this.app.syncCross(this, p) });
+    this.chart.timeScale().subscribeVisibleTimeRangeChange(r => this.app.syncRange(this, r));
+    this.chart.subscribeClick(p => this.onClick(p));
+    this.chart.timeScale().subscribeVisibleLogicalRangeChange(r => { if(r && r.from < 15 && !this.replay) this.loadMore() });
+    this.q('.cv-replay').addEventListener('click', e => { const b = e.target.closest('button'); if(!b) return;
+      ({play:() => this.replayToggle(), step:() => this.replayStep(), exit:() => this.replayExit()})[b.dataset.r]() });
+    this.q('.cv-replay select').onchange = e => { if(this.replay){ this.replay.speed = +e.target.value; if(this.replay.timer){ this.replayToggle(); this.replayToggle() } } };
+    box.addEventListener('click', e => { if(e.target.closest('.lg-tg')){ this.lgCol = !this.lgCol; LC.store.set('lgCol', this.lgCol); this.renderLegendInds(); return }
+      if(e.target.closest('.lgr')) this.onLegendClick(e) });
+    box.addEventListener('dblclick', e => { const row = e.target.closest('.lgr'); if(!row || e.target.closest('button')) return; const ind = this.inds.find(i => i.id === row.dataset.id); if(ind) this.editInd(ind) });
+    this.lgCol = LC.store.get('lgCol', false);
+    /* 아래 칸 지표 이름은 각 칸 왼쪽 위에 붙여요. 칸 높이가 바뀌면 다시 맞춰요 */
+    this.lgTimer = setInterval(() => this.placePaneLegends(), 700);
+    box.addEventListener('dblclick', e => { if(e.target.closest('.lg,.cv-replay,.sel-bar,button') || (this.app.tool && this.app.tool !== 'cross')) return; this.resetView(true) });
+    box.addEventListener('contextmenu', e => { if(e.target.closest('.lg,.cv-replay')) return; e.preventDefault(); this.app.setActive(this);
+      const D = this.drawings, rc = D.cv.getBoundingClientRect(), hit = D.hitTest(e.clientX - rc.left, e.clientY - rc.top);
+      const top = hit ? [[`이 작도 지우기`, () => D.remove(hit.item), ''], ['이 작도 설정…', () => { D.sel = hit.item; D.updateBar(); D.settings(hit.item) }], '-'] : [];
+      LC.ctxMenu(e.clientX, e.clientY, [...top, ['차트 설정…', () => LC.chartStyle.modal(), '모양·색'], ['지표 추가…', () => this.app.indModal()], '-',
+        [(LC.mtf && LC.mtf.on ? '✓ ' : '　') + '여러 분봉 요약 (오른쪽 위)', () => LC.mtf && LC.mtf.toggle()],
+        [(LC.walls && LC.walls.cfg().on ? '✓ ' : '　') + '호가 벽 표시', () => { const c = LC.walls.cfg(); c.on = !c.on; LC.store.set('wallCfg', c); LC.walls.poll() }], ['호가 벽 · 알림 설정…', () => LC.walls.modal()], '-',
+        ['차트 그림 저장', () => this.screenshot()], ['리플레이', () => this.replayBegin()], ['처음 화면으로', () => this.resetView(true), '더블클릭'], ['오른쪽 끝으로', () => this.scrollNow()], ['가격 눈금 자동 맞춤', () => this.chart.priceScale('right').applyOptions({autoScale:true})], '-',
+        ['이 종목 작도 모두 지우기', () => this.drawings.clear()]]) });
+    /* 예전에 따로 넣은 이동평균선 여러 개는 '이동평균선 묶음' 하나로 합쳐요 */
+    let inds = cfg.inds || [{key:'VOL'}, {key:'MAS'}]; const mas = inds.filter(x => x.key === 'MA');
+    if(mas.length >= 2){ const P = { ...LC.IND.DEFS.MAS.params }, plots = []; for(let i = 1; i <= 8; i++) P['p'+i] = 0;
+      mas.slice(0, 8).forEach((x, i) => { const q = x.params || {}; P['t'+(i+1)] = q.type || 'SMA'; P['p'+(i+1)] = +q.period || 20; plots[i] = (x.style && x.style.plots && x.style.plots[0]) || (x.color ? { color:x.color } : undefined) });
+      const at = inds.indexOf(mas[0]); inds = inds.filter(x => x.key !== 'MA'); inds.splice(Math.min(at, inds.length), 0, { key:'MAS', params:P, style:{ plots:plots.map(p => p || {}) } }) }
+    inds
+      .forEach(c => this.addInd(c.key, c.params, c.color, c.hidden, true, c.style));
+    LC.chartStyle.apply(this);
+    this.load();
+  }
+  cfg(){ return { sym:this.sym, market:this.market, tf:this.tf, type:this.type, inds:this.inds.map(i => ({key:i.key, params:i.params, color:i.color, hidden:i.hidden && !(this._indHid || []).includes(i.id), style:i.style})) } }
+  destroy(){ this.closeStreams(); this.replayExit(true); this.drawings.destroy(); this.chart.remove(); this.box.remove() }
+
+  makeMain(){
+    if(this.series) this.chart.removeSeries(this.series);
+    const t = this.type, opts = { priceFormat:{type:'price', precision:this.prec, minMove:1/10**this.prec}, ...LC.chartStyle.mainOpts(t) };
+    this.series = this.chart.addSeries(SERIES_BY_TYPE[t], opts, 0); this.lastPL = null;
+    if(this.drawings) this.drawings.v = this;
+  }
+  /* 몸통을 비운 캔들은 현재가 라벨이 투명해져서, 경계선 색으로 직접 그려요 */
+  lastLabel(){ requestAnimationFrame(() => this.placeCd && this.placeCd());
+    const S = LC.chartStyle.get(), b = this.shown[this.shown.length-1], need = (this.type === 'candle' || this.type === 'ha') && !S.bodyVisible;
+    if(!need || !b){ if(this.lastPL){ try{ this.series.removePriceLine(this.lastPL) }catch(e){} this.lastPL = null } return }
+    const o = { price:b.close, color: b.close >= b.open ? S.borderUp : S.borderDown, lineWidth:1, lineStyle:2, lineVisible:S.lastLine, axisLabelVisible:S.lastLabel, axisLabelTextColor:'#0b0c0f' };
+    if(this.lastPL) this.lastPL.applyOptions(o); else this.lastPL = this.series.createPriceLine(o);
+  }
+  setType(t){ this.type = t; this.makeMain(); this.renderAll(); this.app.save(); LC.paper && LC.paper.lines() }
+  toMain(bars){
+    if(this.type === 'line' || this.type === 'area') return bars.map(b => ({time:b.time, value:b.close}));
+    if(this.type !== 'ha'){ const S = LC.chartStyle.get();
+      if(S.prevClose && this.type !== 'hollow') return bars.map((b, i) => { const up = b.close >= (i ? bars[i-1].close : b.open), c = up ? S.upColor : S.downColor;
+        return {time:b.time, open:b.open, high:b.high, low:b.low, close:b.close, color: S.bodyVisible ? c : 'rgba(0,0,0,0)', borderColor: up ? S.borderUp : S.borderDown, wickColor: up ? S.wickUp : S.wickDown} });
+      return bars.map(b => ({time:b.time, open:b.open, high:b.high, low:b.low, close:b.close})) }
+    const out = []; bars.forEach((b, i) => { const c = (b.open+b.high+b.low+b.close)/4; const o = i ? (out[i-1].open + out[i-1].close)/2 : (b.open+b.close)/2;
+      out.push({time:b.time, open:o, high:Math.max(b.high,o,c), low:Math.min(b.low,o,c), close:c}) }); this.ha = out; return out;
+  }
+  mainLast(b){
+    if(this.type === 'line' || this.type === 'area') return {time:b.time, value:b.close};
+    if(this.type !== 'ha'){ const S = LC.chartStyle.get(), c = this.candles, pc = c.length > 1 ? c[c.length-2].close : b.open;
+      if(S.prevClose && this.type !== 'hollow'){ const up = b.close >= pc; return {time:b.time, open:b.open, high:b.high, low:b.low, close:b.close, color: S.bodyVisible ? (up ? S.upColor : S.downColor) : 'rgba(0,0,0,0)', borderColor: up ? S.borderUp : S.borderDown, wickColor: up ? S.wickUp : S.wickDown} }
+      return {time:b.time, open:b.open, high:b.high, low:b.low, close:b.close} }
+    const prev = this.ha && this.ha.length > 1 ? this.ha[this.ha.length - (this.ha[this.ha.length-1].time === b.time ? 2 : 1)] : null;
+    const c = (b.open+b.high+b.low+b.close)/4, o = prev ? (prev.open+prev.close)/2 : (b.open+b.close)/2;
+    const h = {time:b.time, open:o, high:Math.max(b.high,o,c), low:Math.min(b.low,o,c), close:c};
+    if(this.ha){ if(this.ha.length && this.ha[this.ha.length-1].time === b.time) this.ha[this.ha.length-1] = h; else this.ha.push(h) }
+    return h;
+  }
+
+  /* 데이터 */
+  get rest(){ return LC.EP[this.market].rest }
+  /* 거래소에서 봉 받기. since(초)를 주면 그 봉부터 지금까지만 */
+  async fetchK(since){
+    if(this.market === 'hl'){ const r = await LC.hlm.klines(this.sym, this.tf); return since ? r.filter(b => b.time >= since) : r }
+    const rows = await LC.getJSON(`${this.rest}/klines?symbol=${this.sym}&interval=${this.tf}&limit=1000${since ? '&startTime=' + since * 1000 : ''}`);
+    return rows.map(k => ({time:Math.floor(k[0]/1000), open:+k[1], high:+k[2], low:+k[3], close:+k[4], volume:+k[5], tbv:+k[9]})) }
+  /* 연결이 끊겼다 다시 붙거나 잠자기에서 깨면, 끊긴 동안의 봉을 받아 채워요. 마지막 봉도 다시 받아서 덜 반영된 값을 고쳐요 */
+  async backfill(tok = this.tok){
+    if(this._bfBusy || !this.candles || !this.candles.length || !this.loadedSym) return; this._bfBusy = true;
+    try{ const last = this.candles[this.candles.length - 1], rows = await this.fetchK(last.time); if(tok !== this.tok || !rows.length) return;
+      if(this.market !== 'hl' && rows.length >= 1000){ KC.delete(this._ck); return this.load() }   /* 너무 오래 끊겼으면 통째로 다시 */
+      const c = this.candles; let n = 0;
+      rows.forEach(b => { const L = c[c.length - 1]; if(L.time === b.time){ c[c.length - 1] = b; n++ } else if(b.time > L.time){ c.push(b); n++ } });
+      if(!n || this.replay) return; this.shown = c;
+      if(n <= 1){ const b = c[c.length - 1]; this.series.update(this.mainLast(b)); this.lastLabel(); this.updateInds(false) } else { const r = this.chart.timeScale().getVisibleLogicalRange(); this.renderAll(); if(r) this.chart.timeScale().setVisibleLogicalRange({ from: r.from + n - 1, to: r.to + n - 1 }) }
+      this.setLegend(c[c.length - 1]);
+    }catch(e){} finally{ this._bfBusy = false } }
+  async load(){
+    /* 떠나는 봉 묶음은 잠깐 기억해 둬요 (분봉을 오갈 때 바로 보이게) */
+    if(this.loadedSym && this._ck && this.candles && this.candles.length && !this.replay){ KC.delete(this._ck); KC.set(this._ck, { t: Date.now(), c: this.candles, noMore: this.noMore }); while(KC.size > 8) KC.delete(KC.keys().next().value) }
+    const tok = this.tok = Math.random(), ck = `${this.sym}|${this.market}|${this.tf}`, hit = KC.get(ck), fresh = hit && Date.now() - hit.t < 30 * 6e4;
+    this.closeStreams(); this.replayExit(true); this.noMore = false; this.loadedSym = null; this._lastMsg = 0; this._lag = null; this.inds.forEach(i => { i._alReady = false });
+    const ld = this.q('.cv-load'); ld.hidden = false; ld.innerHTML = '<div class="cv-sk"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>';
+    this.q('.lg-t').textContent = this.market === 'hl' ? `${this.sym.split(':')[1] || this.sym} · ${(LC.TF.find(x=>x[0]===this.tf)||[,''])[1]} · HYPERLIQUID ${(this.sym.split(':')[0] || '').toUpperCase()}` : `${this.sym}${this.market==='futures'?'.P':''} · ${(LC.TF.find(x=>x[0]===this.tf)||[,''])[1]} · BINANCE`;
+    this.q('.lg-mk').innerHTML = LC.session ? LC.session.badge(this.sym, this.market) : '';
+    this.drawings.load(); if(this.bubbles) this.bubbles.items = []; if(this.wm) LC.chartStyle.apply(this);
+    try{
+      if(fresh){ this.candles = hit.c.slice(); this.noMore = !!hit.noMore }
+      else { const r = await this.fetchK(); if(tok !== this.tok) return; this.candles = r }
+      this.autoPrec = null; this.prec = this.app.precOf(this.sym, this.market) ?? LC.autoPrec(this.candles.length ? this.candles[this.candles.length-1].close : 1);
+      this.applyPrec(); LC.chartStyle.apply(this);
+      this.shown = this.candles; this.renderAll();
+      /* 종목이 바뀌면 가격 눈금을 새 종목에 맞추고 지금 봉이 보이게 해요 (시간 단위만 바뀌면 확대 정도는 그대로) */
+      if(this._vSym !== this.sym + this.market) this.resetView(false); else this.scrollNow(); this._vSym = this.sym + this.market; this.loadedSym = this.sym; this._ck = ck;
+      ld.hidden = true; if(fresh) this.backfill(tok);
+    }catch(e){ if(tok !== this.tok) return;
+      ld.innerHTML = `<div class="cv-err">${/늦어요/.test(e.message) ? '거래소 응답이 너무 늦어요.' : '데이터를 못 불러왔어요. 종목이나 인터넷 연결을 확인해 주세요.'}<button class="btn sm" data-retry>다시 시도</button></div>`;
+      ld.querySelector('[data-retry]').onclick = () => this.load();
+      /* 저절로도 다시 시도해요: 5초, 10초, 20초… (최대 1분 간격). 인터넷이 다시 붙으면 바로 */
+      this._loadTry = (this._loadTry || 0) + 1; clearTimeout(this._loadT); const again = () => { clearTimeout(this._loadT); window.removeEventListener('online', again); if(tok === this.tok) this.load() };
+      this._loadT = setTimeout(again, Math.min(6e4, 5000 * 2 ** (this._loadTry - 1))); window.addEventListener('online', again, { once:true }); return }
+    this._loadTry = 0;
+    this.prevPrice = this.last && this.last.close;
+    this._down = false;
+    if(this.market === 'hl') this.kws = LC.hlm.stream(this.sym, this.tf, b => { if(tok === this.tok) this.onBar(b) }, ok => { this.app.setConn(this, ok); if(!ok) this._down = true; else if(this._down){ this._down = false; this.backfill(tok) } });
+    else { let bnOk = false;
+      this.kws = LC.openWS(`${LC.EP[this.market].ws}/${this.sym.toLowerCase()}@kline_${this.tf}`, m => {
+        if(tok !== this.tok || !m.k) return; const k = m.k;
+        this.queueBar({time:Math.floor(k.t/1000), open:+k.o, high:+k.h, low:+k.l, close:+k.c, volume:+k.v, tbv:+k.V});
+      }, ok => { bnOk = ok; if(!ok) this._down = true; else if(this._down){ this._down = false; this.backfill(tok) }
+        if(ok){ clearTimeout(this.bkT); this.bkT = null; this.stopBackup() } else if(!this.bkT && !this.bkws) this.bkT = setTimeout(() => { this.bkT = null; this.startBackup(tok) }, 8000);
+        this.app.setConn(this, ok || this.bkOk, ok ? '' : this.bkOk ? 'bybit' : '') }, null, { stale:20000 });
+      /* 처음 8초 안에 바이낸스가 안 열리면(막힌 지역 등) 바로 바이비트로 */
+      clearTimeout(this.bkT); this.bkT = setTimeout(() => { this.bkT = null; if(!bnOk) this.startBackup(tok) }, 8000);
+      /* 체결마다 마지막 봉을 바로 움직여요 (현물 봉 스트림은 2초에 한 번이라 느려요). 봉 스트림 값이 오면 그걸로 바로잡아요 */
+      this.tws = LC.tradeHub(this.market, this.sym, m => { if(tok === this.tok && m && m.p) this.onTrade(+m.p, +m.q, +m.T, !!m.m) }) }
+    this.inds.filter(i => i.def.async).forEach(i => this.fetchAsync(i));
+    clearInterval(this.asyncTimer); this.asyncTimer = setInterval(() => this.inds.filter(i => i.def.async).forEach(i => this.fetchAsync(i)), 60000);
+    this.app.onViewLoaded(this);
+  }
+  scrollNow(){ this.chart.timeScale().scrollToRealTime() }
+  /* 처음 화면: 가격 눈금 자동, 지금 봉이 오른쪽에 보이게. full이면 봉 간격도 기본으로 */
+  resetView(full){ try{ this.chart.priceScale('right').applyOptions({ autoScale:true }); this.chart.priceScale('left') && this.chart.priceScale('left').applyOptions({ autoScale:true }) }catch(e){}
+    const ts = this.chart.timeScale(); if(full){ ts.applyOptions({ barSpacing: 6 }) } else { const bs = ts.options().barSpacing; if(!(bs >= 2.5 && bs <= 40)) ts.applyOptions({ barSpacing: 6 }) }
+    ts.applyOptions({ rightOffset: 8 }); ts.scrollToRealTime(); this.zoomStack = [] }
+  closeStreams(){ this.kws && this.kws.close(); this.kws = null; this.tws && this.tws.close(); this.tws = null; if(this._pend) this._pend.clear(); clearInterval(this.asyncTimer); clearTimeout(this.bkT); this.bkT = null; this.stopBackup() }
+  /* 예비 실시간 시세: 바이낸스 봉 스트림이 8초 넘게 끊기면 바이비트 봉으로 잠시 이어 그려요 */
+  startBackup(tok){
+    const iv = {'1m':'1','3m':'3','5m':'5','15m':'15','30m':'30','1h':'60','2h':'120','4h':'240','6h':'360','12h':'720','1d':'D','1w':'W'}[this.tf];
+    if(this.bkws || tok !== this.tok || !iv || this.market === 'hl') return;
+    const topic = `kline.${iv}.${this.sym}`;
+    this.bkws = LC.openWS(`wss://stream.bybit.com/v5/public/${this.market === 'spot' ? 'spot' : 'linear'}`, m => {
+      if(tok !== this.tok || m.topic !== topic || !Array.isArray(m.data)) return;
+      m.data.forEach(k => { const t = Math.floor(k.start/1000), l = this.candles[this.candles.length-1];
+        this.onBar({time:t, open:+k.open, high:+k.high, low:+k.low, close:+k.close, volume:+k.volume, tbv: l && l.time === t ? l.tbv : null}) });
+    }, ok => { this.bkOk = ok; if(this.kws) this.app.setConn(this, ok, ok ? 'bybit' : '') }, ws => ws.send(JSON.stringify({op:'subscribe', args:[topic]})), { stale:30000 });
+    this.bkws.keepAlive({op:'ping'}, 20000);
+  }
+  stopBackup(){ if(this.bkws){ this.bkws.close(); this.bkws = null } this.bkOk = false }
+  async loadMore(){
+    if(this.loadingMore || this.noMore || !this.candles.length) return;
+    this.loadingMore = true; const tok = this.tok;
+    try{
+      const end = this.candles[0].time*1000 - 1;
+      const more = this.market === 'hl' ? await LC.hlm.klines(this.sym, this.tf, end)
+        : (await LC.getJSON(`${this.rest}/klines?symbol=${this.sym}&interval=${this.tf}&limit=1000&endTime=${end}`)).map(k => ({time:Math.floor(k[0]/1000), open:+k[1], high:+k[2], low:+k[3], close:+k[4], volume:+k[5], tbv:+k[9]}));
+      if(tok !== this.tok) return; const old = more.filter(b => b.time < this.candles[0].time); if(!old.length){ this.noMore = true; return }
+      this.candles = old.concat(this.candles);
+      this.shown = this.candles; this.renderAll();
+    }catch(e){} finally{ this.loadingMore = false }
+  }
+  get last(){ return this.candles[this.candles.length-1] }
+  set(sym, market){ this.sym = sym; if(market) this.market = market; this.load(); this.app.save() }
+  setTf(tf){ this.tf = tf; this.inds.forEach(i => this.applyIndStyle(i)); this.renderLegendInds(); this.load(); this.app.save() }
+
+  /* 체결 한 건을 마지막 봉에 반영해요. 아직 그리기 전인 값이 있으면 그 위에 이어서 */
+  onTrade(p, q, T, sellTaker){
+    /* 지연: 거래소가 체결한 시각 → 내 화면에 온 시각 (시계 차이는 빼요). 튀는 값은 부드럽게 */
+    const now = Date.now(); this._lastMsg = now; if(T > 0){ const d = now + (this._skew || 0) - T; if(d > -2000 && d < 6e4) this._lag = this._lag == null ? d : this._lag * 0.8 + d * 0.2 }
+    if(!(p > 0) || this.replay) return; const pend = this._pend, c = this.candles; let cur = c[c.length-1]; if(!cur) return;
+    if(pend && pend.size){ const k = Math.max(...pend.keys()); if(k >= cur.time) cur = pend.get(k) }
+    const ms = LC.TFMS[this.tf], t0 = cur.time * 1000; if(!ms || T < t0) return;
+    let b;
+    if(T >= t0 + ms){ if(this.tf === '1w') return; b = { time: Math.floor(T / ms) * ms / 1000, open:p, high:p, low:p, close:p, volume:q, tbv: sellTaker ? 0 : q } }
+    else b = { ...cur, close:p, high:Math.max(cur.high, p), low:Math.min(cur.low, p), volume:(cur.volume || 0) + q, tbv:(cur.tbv || 0) + (sellTaker ? 0 : q) };
+    this.queueBar(b);
+  }
+  /* 들어온 봉은 모아 뒀다가 화면 한 프레임에 한 번만 그려요. 탭이 숨어 있으면 프레임이 멈추니 타이머로 (가격 알림은 계속 돼요) */
+  queueBar(b){
+    (this._pend = this._pend || new Map()).set(b.time, b); if(this._flushT) return;
+    const go = () => { this._flushT = 0; const arr = [...this._pend.values()].sort((x, y) => x.time - y.time); this._pend.clear(); arr.forEach(x => this.onBar(x)) };
+    this._flushT = document.hidden ? setTimeout(go, 250) : requestAnimationFrame(go);
+  }
+  onBar(b){
+    const c = this.candles, last = c[c.length-1];
+    if(last && last.time === b.time) c[c.length-1] = b; else if(!last || b.time > last.time) c.push(b);
+    else { const i = c.length - 2; if(i >= 0 && c[i].time === b.time){ c[i] = b; if(!this.replay && this.type !== 'ha'){ try{ this.series.update(this.toMain(c.slice(Math.max(0, i-1), i+1)).pop(), true) }catch(e){} } } return }
+    this.checkAlerts(b.close);
+    if(this.replay) return;
+    this.shown = c;
+    this.series.update(this.mainLast(b)); this.lastLabel();
+    this.updateInds(false);
+    if(!this.hovering) this.setLegend(b);
+  }
+  renderAll(){
+    /* 현재가 선은 새로 그리기 전에 꼭 떼요. 안 떼면 분봉을 바꿀 때마다 쌓여요 */
+    if(this.lastPL){ try{ this.series.removePriceLine(this.lastPL) }catch(e){} this.lastPL = null }
+    this.series.setData(this.toMain(this.shown)); this.lastLabel();
+    this.updateInds(true);
+    this.setLegend(this.shown[this.shown.length-1]);
+  }
+
+  /* 지표 */
+  /* 지표 모양 기본값: 선마다 색·굵기·모양·보이기, 기준선, 띠 채우기 */
+  defStyle(def, color){
+    return { plots: def.series.map((s, i) => ({ color: (i === 0 && color) || (def.colors||[])[i] || '#888888', width: s.type === 'hist' ? 1 : s.w || def.width || (def.overlay ? 1 : 1.5), dash: s.dash ? 2 : 0, visible:!s.hide })),
+      opts: def.opts ? Object.fromEntries(def.opts.map(o => [o.k, o.v])) : null, tfs: [], ver: def.ver || 1,
+      levels: (def.levels||[]).map(v => ({ v, color:'rgba(120,134,156,0.6)', dash:2, show:true })),
+      fill: def.fill ? { show:true, color:def.fill.color, color2:def.fill.color2 } : null };
+  }
+  addInd(key, params, color, hidden, silent, style){
+    const def = LC.IND.DEFS[key]; if(!def) return;
+    const ds = this.defStyle(def, color);
+    if(style){ ds.plots.forEach((p, i) => style.plots && style.plots[i] && Object.assign(p, style.plots[i]));
+      if(style.levels && style.levels.length === ds.levels.length) ds.levels = style.levels; if(style.fill && ds.fill) Object.assign(ds.fill, style.fill)
+      if(style.opts && ds.opts) Object.keys(ds.opts).forEach(k => { if(k in style.opts) ds.opts[k] = style.opts[k] }); if(Array.isArray(style.tfs)) ds.tfs = style.tfs.slice()
+      if(def.ver && (style.ver || 1) < def.ver && def.migrate) def.migrate(ds); ds.ver = def.ver || 1 }
+    const ind = { id:Math.random().toString(36).slice(2,8), key, def, params:{...def.params, ...(params||{})}, hidden:!!hidden, series:[], data:{}, style:ds, lines:[] };
+    ind.color = ds.plots[0].color;
+    const pane = def.overlay ? 0 : this.chart.panes().length;
+    def.series.forEach((s, i) => {
+      const base = { priceLineVisible:false, lastValueVisible:!def.overlay };
+      let se;
+      if(s.type === 'hist') se = this.chart.addSeries(L.HistogramSeries, {...base, priceScaleId: s.scale || 'right', priceFormat:{type: key==='VOL' ? 'volume' : 'price', precision:4, minMove:0.0001}, lastValueVisible:false}, pane);
+      else if(s.type === 'area') se = this.chart.addSeries(L.AreaSeries, {...base, priceFormat:{type:'volume'}}, pane);
+      else se = this.chart.addSeries(L.LineSeries, {...base, crosshairMarkerVisible:!def.overlay, ...(s.type === 'dots' ? {lineVisible:false, pointMarkersVisible:true, pointMarkersRadius:1.6} : s.type === 'step' ? {lineType:1} : {}),
+                 priceFormat: def.overlay ? {type:'price', precision:this.prec, minMove:1/10**this.prec} : {type:'price', precision:2, minMove:0.01}}, pane);
+      if(s.scale) se.priceScale().applyOptions({ scaleMargins:{top: s.scale === 'vol' ? 0.88 : 0.6, bottom:0} });
+      ind.series.push(se);
+    });
+    if(def.fill){ ind.fillP = new LC.IndFill(this, ind); ind.series[0].attachPrimitive(ind.fillP) }
+    this.applyIndStyle(ind);
+    this.inds.push(ind); this.layoutPanes();
+    if(!silent){ this.computeInd(ind, true); if(def.async) this.fetchAsync(ind); this.renderLegendInds(); this.app.save() }
+    return ind;
+  }
+  /* 왼쪽 막대의 '지표 모두 숨기기': 켜 둔 지표만 기억했다가 그대로 다시 보여요 (저장은 안 해요) */
+  setIndsHidden(on){
+    if(on){ this._indHid = this.inds.filter(i => !i.hidden).map(i => i.id); this.inds.forEach(i => { if(this._indHid.includes(i.id)){ i.hidden = true; this.applyIndStyle(i) } }) }
+    else { (this._indHid || []).forEach(id => { const i = this.inds.find(x => x.id === id); if(i){ i.hidden = false; this.applyIndStyle(i); i.def.async ? this.fetchAsync(i) : this.computeInd(i, true) } }); this._indHid = null }
+    this.renderLegendInds() }
+  applyIndStyle(ind){
+    const st = ind.style; ind.color = st.plots[0].color; ind.tfOff = (st.tfs || []).includes(this.tf);
+    ind.def.series.forEach((s, i) => { const p = st.plots[i], se = ind.series[i], vis = !ind.hidden && !ind.tfOff && p.visible;
+      if(s.type === 'hist') se.applyOptions({ color:p.color, visible:vis });
+      else if(s.type === 'area'){ const c = LC.color.parseColor(p.color); se.applyOptions({ lineColor:p.color, topColor:LC.color.mkColor(c.hex, .3), bottomColor:LC.color.mkColor(c.hex, .02), lineWidth:+p.width, lineStyle:+p.dash, visible:vis }) }
+      else se.applyOptions({ color:p.color, lineWidth:+p.width, lineStyle:+p.dash, visible:vis }) });
+    ind.lines.forEach(l => { try{ ind.series[0].removePriceLine(l) }catch(e){} });
+    ind.lines = st.levels.filter(l => l.show).map(l => ind.series[0].createPriceLine({ price:+l.v, color:l.color, lineWidth:1, lineStyle:+l.dash, axisLabelVisible:false }));
+    if(this.chart) this.chart.applyOptions({});
+  }
+  removeInd(ind){ ind.series.forEach(s => this.chart.removeSeries(s)); this.inds = this.inds.filter(i => i !== ind); this.layoutPanes(); this.renderLegendInds(); this.app.save() }
+  layoutPanes(){ try{ this.chart.panes().forEach((p, i) => p.setStretchFactor(i === 0 ? 4 : 1)) }catch(e){} }
+  computeInd(ind, full){
+    if(ind.def.async || !this.shown.length || ind.hidden || ind.tfOff) return;
+    const r = ind.def.calc(this.shown, ind.params, ind.style);
+    if(ind.style.alert && ind.def.alert && !this.replay) this.indAlert(ind, r);
+    Object.keys(r).forEach(k => { if(k[0] === '_') ind.data[k] = r[k] });
+    ind.def.series.forEach((s, i) => { const arr = r[s.key] || []; ind.data[s.key] = arr;
+      if(ind.hidden) return;
+      if(full) ind.series[i].setData(arr); else if(arr.length) ind.series[i].update(arr[arr.length-1]) });
+  }
+  /* 지표 알림: 처음 계산할 땐 기준만 잡고, 그 뒤 새로 마감된 봉에서 바뀌면 알려요 */
+  indAlert(ind, r){
+    let a = null; try{ a = ind.def.alert(r, ind.params, this.shown) }catch(e){} const lt = this.shown.length > 1 ? this.shown[this.shown.length-2].time : null;
+    if(!ind._alReady){ ind._alReady = true; ind._alT = a ? a.t : null; return }
+    if(a && a.t === lt && a.t !== ind._alT){ ind._alT = a.t; const tfN = (LC.TF.find(x => x[0] === this.tf) || [,''])[1];
+      LC.notify(`${this.sym} · ${tfN}`, a.msg, { tag: ind.def.label + ' 알림', dir: a.up ? 'up' : 'down', dirText: a.up ? '▲ 상승' : '▼ 하락', tone: a.up ? 'up' : 'down' }) }
+  }
+  updateInds(full){
+    if(full){ this.inds.forEach(i => this.computeInd(i, true)); this.lastIndCalc = Date.now(); this.renderLegendInds(); return }
+    /* 지표 계산이 가벼우면(4ms 미만) 0.1초마다, 무거우면 0.4초마다 다시 계산해요 */
+    if(Date.now() - (this.lastIndCalc||0) < ((this.indCost || 0) < 4 ? 100 : 400)) return;
+    const t0 = performance.now(); this.lastIndCalc = Date.now(); this.inds.forEach(i => this.computeInd(i, false));
+    this.indCost = (this.indCost || 0) * 0.7 + (performance.now() - t0) * 0.3;
+  }
+  async fetchAsync(ind){
+    if(ind.def.futuresOnly && this.market !== 'futures'){ ind.series.forEach(s => s.setData([])); return }
+    if(ind.hidden || ind.tfOff) return;
+    /* 받는 사이 종목이나 분봉을 바꿨으면 버려요 (예전 분봉 값이 섞이면 봉 간격이 깨져요) */
+    const tok = this.tok, key = this.sym + '|' + this.market + '|' + this.tf;
+    try{ const r = await ind.def.fetch({sym:this.sym, tf:this.tf}); if(tok !== this.tok || key !== this.sym + '|' + this.market + '|' + this.tf || !this.inds.includes(ind)) return;
+      ind.def.series.forEach((s, i) => { r[s.key] = this.snapToBars(r[s.key] || []); ind.data[s.key] = r[s.key]; if(!ind.hidden) ind.series[i].setData(r[s.key]) }) }catch(e){}
+  }
+  /* 바깥 데이터(미결제약정 등)의 시각을 차트 봉 시각에 맞춰요. 봉 사이에 시각이 끼면 차트에 빈 칸이 생겨 봉이 띄엄띄엄 그려져요 */
+  snapToBars(arr){
+    const c = this.candles; if(!c.length) return []; const out = new Map(); let j = 0;
+    [...arr].sort((a, b) => a.time - b.time).forEach(d => { if(d.time < c[0].time) return; while(j + 1 < c.length && c[j+1].time <= d.time) j++; out.set(c[j].time, {...d, time:c[j].time}) });
+    return [...out.values()];
+  }
+  /* 가격 소수점 자리를 본 차트와 위에 겹친 지표 모두에 맞춰요 (예전 종목 자리수가 남으면 눈금이 0으로만 보여요) */
+  applyPrec(){
+    const pf = { type:'price', precision:this.prec, minMove:1/10**this.prec };
+    try{ this.series.applyOptions({ priceFormat:pf }) }catch(e){}
+    this.inds.forEach(i => { if(i.def.overlay) i.def.series.forEach((s, k) => { if(s.type !== 'hist' && s.type !== 'area') try{ i.series[k].applyOptions({ priceFormat:pf }) }catch(e){} }) });
+  }
+  indPane(ind){ try{ return ind.series[0].getPane().paneIndex() }catch(e){ return ind.def.overlay ? 0 : 1 } }
+  renderLegendInds(){
+    const I = LC.LG_ICON, title = i => LC.esc(i.def.title ? i.def.title(i.params) : i.def.label);
+    const row = i => `<div class="lgr ${i.hidden || i.tfOff ? 'off' : ''}${i.style.alert ? ' al' : ''}" data-id="${i.id}"${i.tfOff ? ' title="이 분봉에선 숨겨 둔 지표예요 (설정 → 보임)"' : ''}><span class="nm">${title(i)}</span><span class="vals num"></span>
+      ${i.hidden ? `<button class="hid" data-a="eye" title="다시 보이기">${I.eyeOff}</button>` : ''}
+      <span class="act"><button data-a="eye" title="${i.hidden ? '보이기' : '숨기기'}">${i.hidden ? I.eyeOff : I.eye}</button><button data-a="set" title="설정">${I.gear}</button><button data-a="del" title="지우기">${I.trash}</button><button data-a="more" title="더 보기">${I.more}</button></span></div>`;
+    const by = {}; this.inds.forEach(i => { const p = this.indPane(i); (by[p] = by[p] || []).push(i) });
+    const main = by[0] || [];
+    this.q('.lg-i').innerHTML = (this.lgCol ? '' : main.map(row).join(''))
+      + (main.length ? `<button class="lg-tg" title="${this.lgCol ? '지표 이름 펼치기' : '지표 이름 접기'}">${this.lgCol ? I.down + `<span class="num">${main.length}</span>` : I.up}</button>` : '');
+    this.q('.lg-p').innerHTML = Object.keys(by).filter(k => +k > 0).map(k => `<div class="lgp" data-pane="${k}">${by[k].map(row).join('')}</div>`).join('');
+    this.lgSig = null; this.placePaneLegends();
+    this.setLegend(this.hoverBar || this.shown[this.shown.length-1]);
+  }
+  placePaneLegends(){
+    if(!this.box.isConnected){ clearInterval(this.lgTimer); return }
+    let panes; try{ panes = this.chart.panes() }catch(e){ return }
+    const tops = []; let y = 0; panes.forEach((p, i) => { tops[i] = y; y += p.getHeight() + 1 });
+    const sig = tops.join(','); if(sig === this.lgSig) return; this.lgSig = sig;
+    this.q('.lg-p').querySelectorAll('.lgp').forEach(d => { const t = tops[+d.dataset.pane]; d.hidden = t == null; if(t != null) d.style.top = (t + 4) + 'px' });
+  }
+  onLegendClick(e){
+    const b = e.target.closest('button'); if(!b) return; const row = b.closest('.lgr'); if(!row) return; const ind = this.inds.find(i => i.id === row.dataset.id); if(!ind) return;
+    const eye = () => { ind.hidden = !ind.hidden; this.applyIndStyle(ind); if(!ind.hidden){ ind.def.async ? this.fetchAsync(ind) : this.computeInd(ind, true) } this.renderLegendInds(); this.app.save() };
+    if(b.dataset.a === 'del') this.removeInd(ind);
+    if(b.dataset.a === 'eye') eye();
+    if(b.dataset.a === 'set') this.editInd(ind);
+    if(b.dataset.a === 'more'){ const r = b.getBoundingClientRect();
+      LC.ctxMenu(r.left, r.bottom + 4, [['설정…', () => this.editInd(ind)], [ind.hidden ? '보이기' : '숨기기', eye],
+        ...(ind.def.alert ? [[ind.style.alert ? '🔔 알림 끄기' : '🔔 알림 켜기 (마감된 봉 기준)', () => { ind.style.alert = !ind.style.alert; ind._alReady = false; this.renderLegendInds(); this.app.save();
+          LC.toast(ind.style.alert ? `${ind.def.label} 알림을 켰어요. 봉이 마감될 때 신호가 바뀌면 소리와 함께 알려요` : '알림을 껐어요', 'ok') }]] : []),
+        ['같은 지표 하나 더', () => { const n = this.addInd(ind.key, ind.params, null, false, false, JSON.parse(JSON.stringify(ind.style))); if(n) this.renderLegendInds() }], '-',
+        ['지우기', () => this.removeInd(ind)], ['지표 모두 지우기', () => { [...this.inds].forEach(i => i.series.forEach(s => this.chart.removeSeries(s))); this.inds = []; this.layoutPanes(); this.renderLegendInds(); this.app.save() }]]) }
+  }
+  /* 지표 설정 창: 입력값 / 모양 (바꾸면 바로 차트에 보여요) */
+  editInd(ind){
+    const P = ind.params, keys = Object.keys(P), st = ind.style, C = LC.color, D = ind.def;
+    const old = { params:{...P}, style:JSON.parse(JSON.stringify(st)) };
+    const field = k => (k === 'type' || /^t\d$/.test(k)) ? `<select class="inp" data-k="${k}">${['SMA','EMA','WMA','HMA','RMA'].map(t => `<option ${P[k]===t?'selected':''}>${t}</option>`).join('')}</select>`
+      : k === 'reset' ? `<select class="inp" data-k="reset">${['없음','일간'].map(s => `<option ${P.reset===s?'selected':''}>${s}</option>`).join('')}</select>`
+      : D.selects && D.selects[k] ? `<select class="inp" data-k="${k}">${D.selects[k].map(s => `<option ${P[k]===s?'selected':''}>${s}</option>`).join('')}</select>`
+      : k === 'source' ? `<select class="inp" data-k="source">${['close','open','high','low','hl2','hlc3'].map(s => `<option ${P.source===s?'selected':''}>${s}</option>`).join('')}</select>`
+      : `<input class="inp" type="number" step="any" min="0" data-k="${k}" value="${LC.esc(P[k])}">`;
+    const dashSel = (attr, v) => `<select ${attr} title="선 모양">${LC.DASH.map(([k, n]) => `<option value="${k}" ${String(v) === k ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
+    const plots = D.series.map((s, i) => { const p = st.plots[i];
+      return `<div class="srow"><label><input type="checkbox" data-pv="${i}" ${p.visible ? 'checked' : ''}> ${LC.esc(s.name || (D.series.length > 1 ? '선 ' + (i+1) : D.label))}</label><span class="sctl">${s.trend ? '<span class="muted" style="font-size:11px">추세 색</span>' : C.colorField('p' + i, p.color)}
+        ${s.type === 'hist' ? '' : `<select data-pw="${i}" title="굵기">${[1,1.5,2,3,4].map(w => `<option ${+p.width === w ? 'selected' : ''}>${w}</option>`).join('')}</select>${dashSel(`data-pd="${i}"`, p.dash)}`}</span></div>` }).join('');
+    const levels = st.levels.map((l, i) => `<div class="srow"><label><input type="checkbox" data-lv="${i}" ${l.show ? 'checked' : ''}> 기준선 <input class="inp sm" type="number" step="any" data-lval="${i}" value="${l.v}"></label><span class="sctl">${C.colorField('l' + i, l.color)}${dashSel(`data-ld="${i}"`, l.dash)}</span></div>`).join('');
+    const fill = st.fill && !D.fill.hideUi ? `<div class="srow"><label><input type="checkbox" data-fill ${st.fill.show ? 'checked' : ''}> ${D.fill.name || (D.fill.kind === 'band' ? '띠 (상승 / 하락)' : '사이 채우기')}</label><span class="sctl">${C.colorField('f1', st.fill.color)}${D.fill.color2 ? C.colorField('f2', st.fill.color2) : ''}</span></div>` : '';
+    const opts = (D.opts || []).map(o => { const v = st.opts[o.k];
+      return `<div class="srow">${o.t === 'bool' ? `<label><input type="checkbox" data-ok="${o.k}" ${v ? 'checked' : ''}> ${LC.esc(o.label)}</label>`
+        : `<label>${LC.esc(o.label)}</label><span class="sctl">${o.t === 'color' ? C.colorField('o_' + o.k, v) : `<input class="inp sm" type="number" step="any" data-ok="${o.k}" value="${LC.esc(v)}">`}</span>`}</div>` }).join('');
+    const tfs = `<p class="muted" style="font-size:12px;margin:4px 0 8px">체크를 끈 분봉에선 이 지표를 숨겨요.</p>` + LC.TF.map(([k, n]) => `<div class="srow"><label><input type="checkbox" data-tf="${k}" ${(st.tfs || []).includes(k) ? '' : 'checked'}> ${n}</label></div>`).join('');
+    const html = `<div class="sub-tabs st-tabs"><button data-t="0" class="on">입력값</button><button data-t="1">모양</button><button data-t="2">보임</button></div>
+      <div class="st-pane" data-t="0"><div class="form">${ind.key === 'MAS' ? `<label>기준값${field('source')}</label><div class="mas-h"><span></span><span>종류</span><span>기간 (0이면 끔)</span></div>${[1,2,3,4,5,6,7,8].map(i => `<div class="mas-r"><i style="background:${LC.color.parseColor(st.plots[i-1].color).hex}"></i>${field('t'+i)}${field('p'+i)}</div>`).join('')}` : keys.length ? keys.map(k => `<label>${LC.IND.PARAM_LABEL[k]||k}${field(k)}</label>`).join('') : '<p class="muted">바꿀 입력값이 없는 지표예요. 모양 탭에서 색과 선을 바꿀 수 있어요.</p>'}</div></div>
+      <div class="st-pane" data-t="1" hidden>${plots}${levels ? '<h6>기준선</h6>' + levels : ''}${fill ? '<h6>채우기</h6>' + fill : ''}${opts ? '<h6>옵션</h6>' + opts : ''}</div>
+      <div class="st-pane" data-t="2" hidden>${tfs}</div>
+      <div class="row-end"><button class="btn" id="indDef">기본값으로</button><button class="btn" id="indCancel">취소</button><button class="btn pri" id="indOk">확인</button></div>`;
+    let done = false;
+    const close = LC.modal(D.label + ' 설정', html, (mb, close) => {
+      mb.querySelector('.st-tabs').onclick = e => { const b = e.target.closest('button'); if(!b) return;
+        mb.querySelectorAll('.st-tabs button').forEach(x => x.classList.toggle('on', x === b)); mb.querySelectorAll('.st-pane').forEach(p => p.hidden = p.dataset.t !== b.dataset.t) };
+      const read = () => {
+        mb.querySelectorAll('[data-k]').forEach(el => { const k = el.dataset.k; P[k] = el.type === 'number' ? (el.value === '' ? old.params[k] : Math.max(/^(ma|p\d|fib)$/.test(k) ? 0 : 1, +el.value)) : el.value });
+        D.series.forEach((s, i) => { const p = st.plots[i]; p.visible = mb.querySelector(`[data-pv="${i}"]`).checked; const ck = mb.querySelector(`[data-ck="p${i}"]`); if(ck) p.color = C.readColor(ck);
+          const w = mb.querySelector(`[data-pw="${i}"]`); if(w){ p.width = +w.value; p.dash = +mb.querySelector(`[data-pd="${i}"]`).value } });
+        st.levels.forEach((l, i) => { l.show = mb.querySelector(`[data-lv="${i}"]`).checked; const v = mb.querySelector(`[data-lval="${i}"]`).value; if(v !== '') l.v = +v;
+          l.color = C.readColor(mb.querySelector(`[data-ck="l${i}"]`)); l.dash = +mb.querySelector(`[data-ld="${i}"]`).value });
+        (D.opts || []).forEach(o => { if(o.t === 'color') st.opts[o.k] = C.readColor(mb.querySelector(`[data-ck="o_${o.k}"]`));
+          else { const el = mb.querySelector(`[data-ok="${o.k}"]`); st.opts[o.k] = o.t === 'bool' ? el.checked : (el.value === '' ? o.v : +el.value) } });
+        st.tfs = [...mb.querySelectorAll('[data-tf]')].filter(x => !x.checked).map(x => x.dataset.tf);
+        if(st.fill && mb.querySelector('[data-fill]')){ st.fill.show = mb.querySelector('[data-fill]').checked; st.fill.color = C.readColor(mb.querySelector('[data-ck="f1"]')); const f2 = mb.querySelector('[data-ck="f2"]'); if(f2) st.fill.color2 = C.readColor(f2) }
+        this.applyIndStyle(ind); ind.def.async ? this.fetchAsync(ind) : this.computeInd(ind, true); this.renderLegendInds() };
+      mb.addEventListener('input', read); mb.addEventListener('change', read);
+      mb.querySelector('#indDef').onclick = () => { Object.assign(P, D.params); Object.assign(st, this.defStyle(D)); this.applyIndStyle(ind); this.computeInd(ind, true); this.renderLegendInds(); done = true; close(); this.editInd(ind) };
+      mb.querySelector('#indCancel').onclick = () => close();
+      mb.querySelector('#indOk').onclick = () => { done = true; this.app.save(); close() };
+    }, false, () => { if(done) return; Object.keys(P).forEach(k => delete P[k]); Object.assign(P, old.params); Object.assign(st, old.style);
+      this.applyIndStyle(ind); ind.def.async ? this.fetchAsync(ind) : this.computeInd(ind, true); this.renderLegendInds() });
+  }
+
+  /* 범례 */
+  onCross(p){
+    this.hovering = !!(p && p.time);
+    const b = p && p.time ? this.shown.find(x => x.time === p.time) : null;
+    this.hoverBar = b; this.setLegend(b || this.shown[this.shown.length-1]);
+  }
+  setLegend(b){
+    if(!b) return; const pr = this.prec, cls = b.close >= b.open ? 'up' : 'down', d = b.close - b.open;
+    this.q('.lg-o').innerHTML = ['시','고','저','종'].map((k, i) => `<i>${k}</i><span class="num ${cls}">${LC.fmtN([b.open,b.high,b.low,b.close][i], pr)}</span>`).join('')
+      + `<span class="num lg-chg ${cls}">${d>=0?'+':''}${LC.fmtN(d, pr)} (${LC.fmtPct(b.open ? d/b.open*100 : 0)})</span>`;
+    this.box.querySelectorAll('.lgr').forEach(row => { const ind = this.inds.find(i => i.id === row.dataset.id); if(!ind) return;
+      const vals = ind.def.series.map((s, si) => { const p = ind.style.plots[si]; if((p && !p.visible) || !(ind.data[s.key] || []).length || ind.key === 'EW') return ''; const arr = ind.data[s.key] || []; let v = null;
+        for(let i = arr.length-1; i >= 0 && i >= arr.length-1500; i--) if(arr[i].time <= b.time){ if(arr[i].time === b.time || ind.def.async) v = arr[i].value; break }
+        const t = v == null ? '-' : ['VOL','OBV','OI','CVD'].includes(ind.key) ? LC.fmtBig(v) : ind.def.overlay ? LC.fmtN(v, pr) : LC.fmtN(v, 2);
+        return `<span style="color:${LC.color.parseColor(p ? p.color : ind.color || '#cccccc').hex}">${t}</span>` });
+      row.querySelector('.vals').innerHTML = ind.hidden ? '' : vals.join('') });
+  }
+
+  /* 클릭: 리플레이 시작점 고르기 */
+  onClick(p){
+    if(this.replayPick && p.time){ this.replayPick = false; this.app.hint(''); const i = this.candles.findIndex(b => b.time === p.time); if(i > 5) this.replayStart(i) }
+  }
+  /* 알림 */
+  /* 추세선·수평선 알림: 지금 시각에서 선이 지나는 가격을 구해, 가격이 그 선을 넘으면 한 번 알려요 */
+  linePrice(it, t){
+    const [a, b] = it.pts; if(['hline','hray'].includes(it.type)) return a.p; if(!b || b.t === a.t) return null;
+    const at = k => k.p + (b.p - a.p) * (t - a.t) / (b.t - a.t);
+    if(it.type === 'channel'){ const c = it.pts[2]; return c ? [at(a), at(a) + (c.p - (a.p + (b.p - a.p) * (c.t - a.t) / (b.t - a.t)))] : at(a) }
+    return at(a);
+  }
+  checkAlerts(price){
+    const prev = this.prevPrice; this.prevPrice = price; if(prev == null) return;
+    let changed = false; const now = Math.floor(Date.now() / 1000);
+    this.drawings.items.forEach(it => { if(!it.alarm || it.alarmFired || it.hidden) return; let lv = this.linePrice(it, now); if(lv == null) return;
+      (Array.isArray(lv) ? lv : [lv]).some(l => { if(!((prev < l && price >= l) || (prev > l && price <= l))) return false;
+        it.alarmFired = true; changed = true; const up = price >= l, nm = { trend:'추세선', ray:'반직선', ext:'연장선', hline:'수평선', hray:'수평 반직선', channel:'평행 채널' }[it.type] || '선';
+        LC.notify(`${this.sym} ${nm} 알림`, `${nm} ${up ? '위로 돌파' : '아래로 이탈'} · 선 ${LC.fmtN(l, this.prec)} · 지금 ${LC.fmtN(price, this.prec)}`, { tag:'추세선 알림', dir: up ? 'up' : 'down', dirText: up ? '▲ 돌파' : '▼ 이탈', tone: up ? 'up' : 'down' }); return true }) });
+    this.drawings.items.forEach(it => { if(it.type !== 'alert' || it.fired) return; const lv = it.pts[0].p;
+      if((prev < lv && price >= lv) || (prev > lv && price <= lv)){ it.fired = true; changed = true;
+        LC.notify(`${this.sym} 가격 알림`, `${LC.fmtN(lv, this.prec)} ${price >= lv ? '위로 돌파' : '아래로 이탈'} · 지금 ${LC.fmtN(price, this.prec)}`) } });
+    if(changed) this.drawings.save();
+  }
+
+  /* 리플레이 */
+  replayBegin(){ this.replayPick = true; this.app.hint('차트에서 리플레이를 시작할 봉을 누르세요 (Esc 취소)') }
+  replayStart(i){
+    this.replay = { idx:i, speed:+this.q('.cv-replay select').value, timer:null };
+    this.q('.cv-replay').hidden = false; this.shown = this.candles.slice(0, i+1); this.renderAll(); this.replayLabel();
+  }
+  replayStep(){
+    const r = this.replay; if(!r) return; if(r.idx >= this.candles.length-1){ this.replayExit(); return }
+    r.idx++; const b = this.candles[r.idx]; this.shown = this.candles.slice(0, r.idx+1);
+    this.series.update(this.mainLast(b)); this.inds.forEach(i => this.computeInd(i, false)); this.setLegend(b); this.replayLabel();
+  }
+  replayToggle(){ const r = this.replay; if(!r) return;
+    if(r.timer){ clearInterval(r.timer); r.timer = null } else r.timer = setInterval(() => this.replayStep(), r.speed);
+    this.q('[data-r=play]').textContent = r.timer ? '⏸' : '▶' }
+  replayLabel(){ const b = this.shown[this.shown.length-1]; const d = new Date(b.time*1000);
+    this.q('.rp-time').textContent = `${d.getMonth()+1}/${d.getDate()} ${LC.pad(d.getHours())}:${LC.pad(d.getMinutes())} · 남은 봉 ${this.candles.length-1-this.replay.idx}` }
+  replayExit(silent){
+    if(this.replayPick && this.app) this.app.hint(''); this.replayPick = false;
+    if(!this.replay) return; clearInterval(this.replay.timer); this.replay = null; this.q('.cv-replay').hidden = true; this.q('[data-r=play]').textContent = '▶';
+    if(!silent){ this.shown = this.candles; this.renderAll(); this.chart.timeScale().scrollToRealTime() }
+  }
+
+  tick(){ /* 1초마다 */
+    this.showLat();
+    const ms = LC.TFMS[this.tf], now = Date.now(); const b = this.last;
+    const left = this.tf === '1w' && b ? b.time*1000 + ms - now : ms - (now % ms);
+    const el = this.q('.cv-cd'); el.textContent = this.replay ? '' : cdFmt(left); this.placeCd();
+  }
+  /* 데이터 상태 표시: 초록 = 실시간 (지연 초), 노랑 = 예비 거래소, 회색 = 체결이 뜸함, 빨강 = 끊김 */
+  showLat(){
+    const el = this.q('.cv-lat'); if(!el) return; if(this.replay || this.market === 'hl' || !this.loadedSym){ el.hidden = true; return }
+    if(this._skewMkt !== this.market){ this._skewMkt = this.market; LC.clockSkew(this.market).then(v => { this._skew = v }) }
+    const c = this._conn || { ok:true }, age = this._lastMsg ? Date.now() - this._lastMsg : null, lag = this._lag;
+    let cls, txt;
+    if(!c.ok){ cls = 'bad'; txt = '끊김 · 다시 연결 중' }
+    else if(c.via === 'bybit'){ cls = 'warn'; txt = '예비(바이비트) 시세' }
+    else if(age == null || age > 15000){ cls = 'idle'; txt = age == null ? '체결 기다리는 중' : `최근 체결 ${Math.round(age/1000)}초 전` }
+    else { cls = lag != null && lag > 1500 ? 'warn' : 'ok'; txt = `실시간 · 지연 ${lag == null ? '-' : lag < 1000 ? (Math.max(0, lag)/1000).toFixed(2) : (lag/1000).toFixed(1)}초` }
+    el.hidden = false; el.className = 'cv-lat ' + cls; el.querySelector('span').textContent = txt;
+    el.title = '거래소가 체결한 순간부터 이 화면에 뜨기까지 걸린 시간이에요. 1.5초가 넘으면 노란색, 연결이 끊기면 빨간색으로 바뀌어요.';
+  }
+  /* 남은 시간 이름표: 오른쪽 가격 눈금의 현재가 이름표 바로 아래, 같은 색으로 붙여요 */
+  placeCd(){
+    const el = this.q('.cv-cd'), b = this.shown[this.shown.length-1]; if(!el || !b || this.replay){ if(el) el.hidden = true; return }
+    let y = null, w = 0, H = 0; try{ y = this.series.priceToCoordinate(b.close); w = this.chart.priceScale('right').width(); H = this.chart.panes()[0].getHeight() }catch(e){}
+    if(y == null || !w || y < 0 || y > H - 8){ el.hidden = true; return }
+    const S = LC.chartStyle.get(); if(!S.lastLabel){ el.hidden = true; return } el.hidden = false;
+    el.style.background = b.close >= b.open ? S.borderUp : S.borderDown; el.style.width = w + 'px'; el.style.top = Math.round(y + 9) + 'px';
+  }
+  setLog(on){ this.log = on; this.chart.priceScale('right').applyOptions({ mode: on ? L.PriceScaleMode.Logarithmic : L.PriceScaleMode.Normal }) }
+  setPercent(on){ this.chart.priceScale('right').applyOptions({ mode: on ? L.PriceScaleMode.Percentage : L.PriceScaleMode.Normal }) }
+  snapCanvas(){
+    const c = this.chart.takeScreenshot(); const ctx = c.getContext('2d');
+    ctx.drawImage(this.drawings.cv, 0, 0, this.drawings.cv.width, this.drawings.cv.height, 0, 0, c.width, c.height);
+    ctx.font = '600 14px  "Noto Sans KR", sans-serif'; ctx.fillStyle = '#e6e8ec'; ctx.fillText(this.q('.lg-t').textContent, 12, 22);
+    return c;
+  }
+  screenshot(){
+    const c = this.snapCanvas();
+    const d = new Date(); LC.download(`${this.sym}_${this.tf}_${d.getFullYear()}${LC.pad(d.getMonth()+1)}${LC.pad(d.getDate())}_${LC.pad(d.getHours())}${LC.pad(d.getMinutes())}.png`, c.toDataURL('image/png'));
+  }
+}
+LC.ChartView = ChartView;
+})();

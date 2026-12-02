@@ -1,0 +1,252 @@
+/* 오른쪽 창: 체결·청산, 호가, 급등락 알림 + 차트 위 큰 체결 버블 */
+(() => {
+const { esc, store } = LC;
+const AMTS = [[0,'전체'],[1e3,'$1K+'],[1e4,'$10K+'],[5e4,'$50K+'],[1e5,'$100K+'],[5e5,'$500K+']];
+
+/* 차트 위 버블: 큰 시장가 체결을 가격·시간 위치에 원으로 */
+class Bubbles {
+  constructor(){ this.items = [] }
+  add(b){ this.items.push(b); if(this.items.length > 400) this.items.shift() }
+  draw(ctx, dr, A){
+    const P = LC.panels.find(p => p.id === 'flow'); if(!P || !P.cfg.bubbles) return;
+    const base = Math.max(P.cfg.bubbleMin, 1);
+    for(const b of this.items){
+      const x = dr.tToX(b.t), y = dr.pToY(b.p); if(x == null || y == null || x < -20 || x > A.w + 20) continue;
+      const r = Math.min(28, 3 + Math.sqrt(b.usd / base) * 4);
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 7);
+      ctx.fillStyle = b.liq ? 'rgba(240,185,11,.35)' : b.buy ? 'rgba(91,156,246,.28)' : 'rgba(240,97,109,.28)'; ctx.fill();
+      ctx.lineWidth = 1; ctx.strokeStyle = b.liq ? '#f0b90b' : b.buy ? '#5b9cf6' : '#f0616d'; ctx.stroke();
+      if(r > 12){ ctx.font = '10px  "Noto Sans KR", sans-serif'; ctx.fillStyle = '#e8eef6'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(LC.fmtBig(b.usd), x, y); ctx.textAlign = 'left' }
+    }
+  }
+}
+
+/* 체결·청산 */
+const FLOW = {
+  id:'flow', label:'체결·청산', tab:'trades',
+  cfg: Object.assign({ tradeMin:1e4, liqMin:0, liqAll:true, sound:false, bubbles:false, bubbleMin:5e4 }, store.get('flowCfg', {}), store.get('bubOff1', false) ? {} : (store.set('bubOff1', true), { bubbles:false })),
+  trades:[], liqs:[], liqMin:{},
+  mount(el, app){
+    this.el = el; this.app = app;
+    const opt = (sel) => AMTS.map(([v,n]) => `<option value="${v}" ${+sel===v?'selected':''}>${n}</option>`).join('');
+    el.innerHTML = `<div class="sub-tabs"><button data-t="trades" class="on">큰 체결</button><button data-t="liqs">청산</button></div>
+      <div class="flow-ctl">
+        <label>체결 <select data-c="tradeMin">${opt(this.cfg.tradeMin)}</select></label>
+        <label>청산 <select data-c="liqMin">${opt(this.cfg.liqMin)}</select></label>
+        <label class="chk"><input type="checkbox" data-c="liqAll" ${this.cfg.liqAll?'checked':''}>청산 모든 종목</label>
+        <label class="chk"><input type="checkbox" data-c="bubbles" ${this.cfg.bubbles?'checked':''}>차트 버블</label>
+        <label>버블 <select data-c="bubbleMin">${opt(this.cfg.bubbleMin)}</select></label>
+        <label class="chk"><input type="checkbox" data-c="sound" ${this.cfg.sound?'checked':''}>소리</label>
+      </div>
+      <div class="liq-chart"><canvas></canvas><div class="liq-sum num"></div></div>
+      <div class="feed-head"><span>가격</span><span>금액</span><span>시각</span></div>
+      <div class="feed"></div>`;
+    this.feed = el.querySelector('.feed'); this.cv = el.querySelector('.liq-chart canvas');
+    el.querySelector('.sub-tabs').onclick = e => { const b = e.target.closest('button'); if(!b) return; this.tab = b.dataset.t;
+      el.querySelectorAll('.sub-tabs button').forEach(x => x.classList.toggle('on', x === b)); this.renderFeed() };
+    el.querySelector('.flow-ctl').onchange = e => { const k = e.target.dataset.c; if(!k) return;
+      this.cfg[k] = e.target.type === 'checkbox' ? e.target.checked : +e.target.value; store.set('flowCfg', this.cfg); this.renderFeed() };
+    this.feed.onclick = e => { const r = e.target.closest('[data-s]'); if(r && r.dataset.s !== (app.v && app.v.sym)) app.openSymbol(r.dataset.s, 'futures') };
+    this.startLiq();
+    setInterval(() => { if(document.hidden) return; this.drawLiqChart(); if(this.dirty && !this.el.hidden){ this.dirty = false; this.renderFeed() } }, 500);
+  },
+  onSymbol(v){
+    if(this.sym === v.sym && this.market === v.market) return;
+    this.sym = v.sym; this.market = v.market; this.trades = []; this.ws && this.ws.close(); this.bybit && this.bybit.close();
+    this.app.views.forEach(x => { x.bubbles = x.bubbles || new Bubbles() });
+    const s = v.sym.toLowerCase(), sym = v.sym, mkt = v.market;
+    const onTrade = (T, p, q, buy) => { if(sym !== this.sym) return; const usd = p*q;
+      if(usd >= this.cfg.bubbleMin) this.app.views.forEach(x => { if(x.sym === sym && x.market === mkt) x.bubbles.add({t:Math.floor(T/1000), p, usd, buy}) });
+      if(usd < this.cfg.tradeMin) return;
+      this.trades.unshift({T, p, usd, buy, s:sym}); if(this.trades.length > 300) this.trades.pop();
+      if(this.cfg.sound && usd >= Math.max(this.cfg.tradeMin, 5e4)) LC.beep(buy ? 660 : 440, 0.05, 0.08);
+      this.dirty = true };
+    /* 하이퍼리퀴드 종목: 하이퍼리퀴드 실시간 체결 */
+    if(mkt === 'hl'){ this.ws = LC.openWS('wss://api.hyperliquid.xyz/ws', m => { if(m.channel !== 'trades' || !Array.isArray(m.data)) return;
+        m.data.forEach(t => { if(t.coin === sym) onTrade(+t.time, +t.px, +t.sz, t.side === 'B') }) }, null,
+      ws => ws.send(JSON.stringify({ method:'subscribe', subscription:{ type:'trades', coin:sym } }))); this.ws.keepAlive({ method:'ping' }, 45000); return }
+    this.ws = LC.tradeHub(mkt, s, m => {
+      if(sym !== this.sym) return; const p = +m.p, q = +m.q, usd = p*q, buy = !m.m;
+      if(usd >= this.cfg.bubbleMin) this.app.views.forEach(x => { if(x.sym === sym && x.market === mkt) x.bubbles.add({t:Math.floor(m.T/1000), p, usd, buy}) });
+      if(usd < this.cfg.tradeMin) return;
+      this.trades.unshift({T:m.T, p, usd, buy, s:sym}); if(this.trades.length > 300) this.trades.pop();
+      if(this.cfg.sound && usd >= Math.max(this.cfg.tradeMin, 5e4)) LC.beep(buy ? 660 : 440, 0.05, 0.08);
+      this.dirty = true;
+    });
+    if(mkt === 'futures'){
+      this.bybit = LC.openWS('wss://stream.bybit.com/v5/public/linear', m => {
+        if(!m.topic || !m.data) return; (Array.isArray(m.data) ? m.data : [m.data]).forEach(d => this.onLiq({ ex:'Bybit', s:d.s, long: d.S === 'Buy', p:+d.p, usd:+d.p * +d.v, T:+d.T }));
+      }, null, ws => ws.send(JSON.stringify({op:'subscribe', args:[`allLiquidation.${sym}`]})));
+      this.bybit.keepAlive({op:'ping'}, 20000);
+    }
+  },
+  startLiq(){
+    this.liqWS = LC.openWS(`${LC.EP.futures.ws}/!forceOrder@arr`, m => { const o = m.o; if(!o) return;
+      this.onLiq({ ex:'Binance', s:o.s, long: o.S === 'SELL', p:+o.ap || +o.p, usd:(+o.ap || +o.p) * +(o.z || o.q), T:+o.T }) });
+  },
+  onLiq(l){
+    if(!l.usd) return;
+    this.liqs.unshift(l); if(this.liqs.length > 500) this.liqs.pop();
+    const min = Math.floor(l.T / 6e4); const k = this.liqMin[min] = this.liqMin[min] || {long:0, short:0, sym:{}};
+    k[l.long ? 'long' : 'short'] += l.usd;
+    if(this.app.v && l.s === this.app.v.sym){
+      this.app.views.forEach(x => { if(x.sym === l.s && x.market === 'futures' && x.bubbles) x.bubbles.add({t:Math.floor(l.T/1000), p:l.p, usd:l.usd, liq:true}) });
+      if(this.cfg.sound && l.usd >= Math.max(this.cfg.liqMin, 1e4)) LC.beep(l.long ? 300 : 900, 0.12, 0.1);
+    }
+    this.dirty = true;
+  },
+  renderFeed(){
+    if(this.el.hidden) return;
+    const c = this.cfg, cur = this.app.v ? this.app.v.sym : '';
+    let rows;
+    if(this.tab === 'trades'){
+      rows = this.trades.filter(t => t.usd >= c.tradeMin).slice(0, 120).map(t =>
+        `<div class="frow ${t.usd >= 1e5 ? 'big' : ''}"><span class="num ${t.buy?'up':'down'}">${t.buy?'▲':'▼'} ${LC.fmtPx(t.p)}</span><span class="num">$${LC.fmtBig(t.usd)}</span><span class="num dim">${LC.fmtClock(t.T)}</span></div>`);
+      if(this.market === 'spot' && !rows.length) rows = ['<div class="empty">현물 큰 체결을 기다리는 중이에요</div>'];
+    } else {
+      rows = this.liqs.filter(l => l.usd >= c.liqMin && (c.liqAll || l.s === cur)).slice(0, 150).map(l =>
+        `<div class="frow liq ${l.usd >= 1e5 ? 'big' : ''}" data-s="${esc(l.s)}"><span><b class="${l.long?'down':'up'}">${l.long?'롱 청산':'숏 청산'}</b> ${esc(l.s.replace(/USDT$/,''))} <small class="dim">${l.ex}</small></span><span class="num">$${LC.fmtBig(l.usd)}</span><span class="num dim">${LC.fmtClock(l.T)}</span></div>`);
+    }
+    this.feed.innerHTML = rows.length ? rows.join('') : '<div class="empty">조건에 맞는 내역을 기다리는 중이에요</div>';
+  },
+  drawLiqChart(){
+    if(this.el.hidden) return;
+    const cv = this.cv, box = cv.parentElement, W = box.clientWidth, H = 70, dpr = window.devicePixelRatio || 1;
+    if(cv.width !== W*dpr){ cv.width = W*dpr; cv.height = H*dpr; cv.style.width = W+'px'; cv.style.height = H+'px' }
+    const ctx = cv.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,W,H);
+    const now = Math.floor(Date.now()/6e4), mins = []; let max = 1, tl = 0, ts = 0;
+    for(let i = 29; i >= 0; i--){ const k = this.liqMin[now - i] || {long:0, short:0}; mins.push(k); max = Math.max(max, k.long, k.short); tl += k.long; ts += k.short }
+    const bw = W / 30, mid = H / 2;
+    mins.forEach((k, i) => { const hl = k.long / max * (mid - 4), hs = k.short / max * (mid - 4);
+      ctx.fillStyle = '#f0616d'; ctx.fillRect(i*bw + 1, mid, bw - 2, hl); ctx.fillStyle = '#5b9cf6'; ctx.fillRect(i*bw + 1, mid - hs, bw - 2, hs) });
+    ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(0, mid, W, 1);
+    this.el.querySelector('.liq-sum').innerHTML = tl + ts ? `30분 청산 · <span class="down">롱 $${LC.fmtBig(tl)}</span> · <span class="up">숏 $${LC.fmtBig(ts)}</span>` : '<span class="dim">최근 30분 동안 청산이 없어요</span>';
+    Object.keys(this.liqMin).forEach(k => { if(k < now - 60) delete this.liqMin[k] });
+  },
+  onShow(on){ if(on){ this.renderFeed(); this.drawLiqChart() } }
+};
+
+/* 호가창 */
+const BOOK = {
+  id:'book', label:'호가', ex: store.get('bookEx', 'Binance'), group:0, bids:new Map(), asks:new Map(),
+  mount(el, app){
+    this.el = el; this.app = app;
+    el.innerHTML = `<div class="book-ctl"><div class="seg" data-c="ex"><button data-v="Binance">Binance</button><button data-v="Bybit">Bybit</button></div><span class="book-src dim" hidden>Hyperliquid 호가</span>
+      <label>묶음 <select data-c="group"></select></label></div>
+      <div class="book-head"><span>가격</span><span>수량</span><span>누적(USDT)</span></div>
+      <div class="book"><div class="asks"></div><div class="mid num"></div><div class="bids"></div></div>
+      <div class="imb"><div class="imb-bar"><i></i></div><div class="imb-t num"></div></div>`;
+    el.querySelector('[data-c=ex]').onclick = e => { const b = e.target.closest('button'); if(!b) return; this.ex = b.dataset.v; store.set('bookEx', this.ex); this.connect() };
+    el.querySelector('[data-c=group]').onchange = e => { this.group = +e.target.value; this.render() };
+    setInterval(() => { if(!document.hidden && this.vis()) this.render() }, 250);
+    /* 호가는 초당 10번씩 들어와서, 패널이 보일 때만 연결하고 안 보인 지 20초가 지나면 끊어요 */
+    setInterval(() => { const on = this.vis() && !document.hidden; if(on){ this.offAt = 0; if(!this.ws && this.sym) this.connect() } else if(this.ws){ this.offAt = this.offAt || Date.now(); if(Date.now() - this.offAt > 20000){ this.ws.close(); this.ws = null; this.offAt = 0 } } }, 2000);
+  },
+  vis(){ const pn = this.el && (this.el.closest('.pn') || this.el); return !!pn && !pn.hidden && !(this.app && this.app.asideHidden) },
+  onShow(on){ if(on && !this.ws && this.sym) this.connect() },
+  onSymbol(v){ if(this.sym === v.sym && this.market === v.market){ if(this.prec !== v.prec) this.setupGroups(v); return } this.sym = v.sym; this.market = v.market; this.setupGroups(v); if(this.vis()) this.connect(); else { this.ws && this.ws.close(); this.ws = null; this.bids = new Map(); this.asks = new Map() } },
+  setupGroups(v){
+    this.prec = v.prec; const tick = 1 / 10 ** v.prec; const g = [1, 2, 5, 10, 50, 100, 500].map(m => +(tick*m).toFixed(10));
+    this.group = g[0];
+    this.el.querySelector('[data-c=group]').innerHTML = g.map(x => `<option value="${x}">${x}</option>`).join('');
+  },
+  connect(){
+    this.ws && this.ws.close(); this.bids = new Map(); this.asks = new Map();
+    this.el.querySelectorAll('[data-c=ex] button').forEach(b => b.classList.toggle('on', b.dataset.v === this.ex));
+    const s = this.sym, m = this.market;
+    this.el.querySelector('[data-c=ex]').hidden = m === 'hl'; this.el.querySelector('.book-src').hidden = m !== 'hl';
+    if(m === 'hl'){ this.ws = LC.openWS('wss://api.hyperliquid.xyz/ws', d => { if(d.channel !== 'l2Book' || !d.data || d.data.coin !== s) return; const [b, a] = d.data.levels;
+        this.bids = new Map(b.map(x => [+x.px, +x.sz])); this.asks = new Map(a.map(x => [+x.px, +x.sz])) }, null,
+      ws => ws.send(JSON.stringify({ method:'subscribe', subscription:{ type:'l2Book', coin:s } }))); this.ws.keepAlive({ method:'ping' }, 45000); return }
+    if(this.ex === 'Binance'){
+      this.ws = LC.openWS(`${LC.EP[m].wsPub}/${s.toLowerCase()}@depth20@100ms`, d => {
+        const b = d.b || d.bids, a = d.a || d.asks; if(!b) return;
+        this.bids = new Map(b.map(x => [+x[0], +x[1]])); this.asks = new Map(a.map(x => [+x[0], +x[1]])) });
+    } else {
+      const url = m === 'futures' ? 'wss://stream.bybit.com/v5/public/linear' : 'wss://stream.bybit.com/v5/public/spot';
+      this.ws = LC.openWS(url, d => {
+        if(!d.topic || !d.data) return;
+        if(d.type === 'snapshot'){ this.bids = new Map(); this.asks = new Map() }
+        d.data.b.forEach(([p, q]) => +q ? this.bids.set(+p, +q) : this.bids.delete(+p));
+        d.data.a.forEach(([p, q]) => +q ? this.asks.set(+p, +q) : this.asks.delete(+p));
+      }, null, ws => ws.send(JSON.stringify({op:'subscribe', args:[`orderbook.50.${s}`]})));
+      this.ws.keepAlive({op:'ping'}, 20000);
+    }
+  },
+  agg(map, side){
+    const g = this.group || 0, out = new Map();
+    map.forEach((q, p) => { const k = g ? (side === 'bid' ? Math.floor(p/g)*g : Math.ceil(p/g)*g) : p; out.set(+k.toFixed(10), (out.get(+k.toFixed(10)) || 0) + q) });
+    return [...out.entries()].sort((a, b) => side === 'bid' ? b[0] - a[0] : a[0] - b[0]).slice(0, this.depth || 14);
+  },
+  render(){
+    if(this.el.hidden || !this.sym) return;
+    /* 패널 높이에 맞춰 호가 줄 수를 정해요 (한 줄 약 19px) */
+    const bh = this.el.querySelector('.book').clientHeight; if(bh) this.depth = Math.max(6, Math.min(40, Math.floor((bh - 40) / 2 / 19)));
+    const bids = this.agg(this.bids, 'bid'), asks = this.agg(this.asks, 'ask');
+    if(!bids.length || !asks.length){ const sk = '<div class="skel-row"></div>'.repeat(this.depth || 10); this.el.querySelector('.asks').innerHTML = sk; this.el.querySelector('.bids').innerHTML = sk; this.el.querySelector('.mid').innerHTML = '<span class="dim">호가 기다리는 중</span>'; return }
+    const v = this.app.v, pr = v ? Math.max(0, v.prec) : 2;
+    const cum = arr => { let c = 0; return arr.map(([p, q]) => { c += p*q; return [p, q, c] }) };
+    const B = cum(bids), A = cum(asks); const max = Math.max(B[B.length-1][2], A[A.length-1][2]);
+    const row = ([p, q, c], side) => `<div class="brow ${side}"><i style="width:${(c/max*100).toFixed(1)}%"></i><span class="num">${LC.fmtN(p, pr)}</span><span class="num">${q >= 1000 ? LC.fmtBig(q) : q.toFixed(q < 10 ? 3 : 1)}</span><span class="num">${LC.fmtBig(c)}</span></div>`;
+    this.el.querySelector('.asks').innerHTML = A.slice().reverse().map(r => row(r, 'ask')).join('');
+    this.el.querySelector('.bids').innerHTML = B.map(r => row(r, 'bid')).join('');
+    const bb = bids[0][0], ba = asks[0][0], spread = ba - bb;
+    const last = v && v.last ? v.last.close : (bb + ba) / 2;
+    this.el.querySelector('.mid').innerHTML = `<b class="${last >= (this.prevLast||last) ? 'up' : 'down'}">${LC.fmtN(last, pr)}</b> <small class="dim">스프레드 ${LC.fmtN(spread, pr)} (${(spread/ba*1e4).toFixed(2)}bp)</small>`;
+    this.prevLast = last;
+    const bs = B[B.length-1][2], as = A[A.length-1][2], r = bs / (bs + as) * 100;
+    this.el.querySelector('.imb i').style.width = r.toFixed(1) + '%';
+    this.el.querySelector('.imb-t').innerHTML = `<span class="up">매수 ${r.toFixed(1)}%</span><span class="down">매도 ${(100-r).toFixed(1)}%</span>`;
+  }
+};
+
+/* 급등락 알림: 전체 종목 시세 흐름에서 1분·5분 사이 크게 움직인 종목 */
+const MOVE = {
+  id:'move', label:'급등락', events:[], hist:{}, last:{},
+  cfg: Object.assign({ th1:1.5, th5:3, sound:true, toast:true }, store.get('moveCfg', {})),
+  mount(el, app){
+    this.el = el; this.app = app;
+    el.innerHTML = `<div class="flow-ctl"><label>1분 <input type="number" step="0.1" min="0.2" data-c="th1" value="${this.cfg.th1}">%</label>
+      <label>5분 <input type="number" step="0.1" min="0.5" data-c="th5" value="${this.cfg.th5}">%</label>
+      <label class="chk"><input type="checkbox" data-c="sound" ${this.cfg.sound?'checked':''}>소리</label>
+      <label class="chk"><input type="checkbox" data-c="toast" ${this.cfg.toast?'checked':''}>팝업</label><span class="qmark" title="지금 보고 있는 시장(선물/현물)의 모든 USDT 종목을 지켜보다가 1분·5분 사이 기준보다 크게 움직이면 알려 줘요. 같은 종목은 5분에 한 번만 알려요.">?</span></div>
+      <div class="feed"></div>`;
+    this.feed = el.querySelector('.feed');
+    el.querySelector('.flow-ctl').onchange = e => { const k = e.target.dataset.c; if(!k) return;
+      this.cfg[k] = e.target.type === 'checkbox' ? e.target.checked : Math.max(0.1, +e.target.value || this.cfg[k]); store.set('moveCfg', this.cfg) };
+    this.feed.onclick = e => { const r = e.target.closest('[data-s]'); if(r) app.openSymbol(r.dataset.s, r.dataset.m) };
+    LC.bus.on('tickers', d => this.onTickers(d));
+    this.render();
+  },
+  onTickers({market, arr}){
+    const now = Date.now(), sec = Math.floor(now / 5000);
+    if(this.market !== market){ this.market = market; this.hist = {} }
+    arr.forEach(r => {
+      const s = r.s; if(!s.endsWith('USDT')) return; const c = +r.c; const h = this.hist[s] = this.hist[s] || [];
+      if(!h.length || h[h.length-1][0] !== sec) h.push([sec, c]); else h[h.length-1][1] = c;
+      while(h.length && h[0][0] < sec - 62) h.shift();
+      if(+r.q < 5e5) return;
+      const ref = (back) => { for(const x of h) if(x[0] >= sec - back) return x[1]; return null };
+      const p1 = ref(12), p5 = ref(60);
+      const c1 = p1 ? (c - p1) / p1 * 100 : 0, c5 = p5 ? (c - p5) / p5 * 100 : 0;
+      let hit = null;
+      if(Math.abs(c1) >= this.cfg.th1) hit = {w:'1분', ch:c1}; else if(Math.abs(c5) >= this.cfg.th5 && h[0][0] <= sec - 55) hit = {w:'5분', ch:c5};
+      if(hit && (!this.last[s] || now - this.last[s] > 3e5)){
+        this.last[s] = now; const ev = { s, m:market, ...hit, p:c, T:now };
+        this.events.unshift(ev); if(this.events.length > 200) this.events.pop();
+        if(this.cfg.sound) LC.beep(hit.ch > 0 ? 1046 : 330, 0.15, 0.12);
+        if(this.cfg.toast) LC.toast(`${s.replace(/USDT$/,'')} ${hit.w} ${LC.fmtPct(hit.ch)} · ${LC.fmtPx(c)}`, hit.ch > 0 ? 'up' : 'down', 6000);
+        this.render();
+      }
+    });
+  },
+  render(){
+    this.feed.innerHTML = this.events.length ? this.events.map(e => `<div class="frow mv" data-s="${esc(e.s)}" data-m="${e.m}"><span><b>${esc(e.s.replace(/USDT$/,''))}</b> <small class="dim">${e.w}</small></span>
+      <span class="num ${e.ch > 0 ? 'up' : 'down'}">${e.ch > 0 ? '급등' : '급락'} ${LC.fmtPct(e.ch)}</span><span class="num dim">${LC.fmtClock(e.T)}</span></div>`).join('')
+      : '<div class="empty">아직 기준을 넘은 종목이 없어요. 켜 두면 여기 쌓여요.</div>';
+  }
+};
+
+LC.panels.push(FLOW, BOOK, MOVE);
+LC.Bubbles = Bubbles;
+})();

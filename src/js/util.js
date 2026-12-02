@@ -1,0 +1,165 @@
+/* 공용 도구: 저장소, 포맷, 거래소 주소, 웹소켓, 소리, 알림창 */
+window.LC = window.LC || {};
+LC.FONT = "-apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, Ubuntu, 'Noto Sans KR', 'Malgun Gothic', sans-serif";
+LC.panels = LC.panels || [];
+(() => {
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem('lc_'+k); return v ? JSON.parse(v) : d }catch(e){ return d } },
+  set(k, v){ try{ localStorage.setItem('lc_'+k, JSON.stringify(v)); return true }catch(e){ storeFull(k); return false } }
+};
+/* 브라우저 저장 공간(약 5MB)이 차서 저장이 안 되면 30초에 한 번 알려요 */
+let fullAt = 0;
+function storeFull(k){ if(Date.now() - fullAt < 30000) return; fullAt = Date.now();
+  setTimeout(() => LC.toast && LC.toast('저장 공간이 가득 차서 방금 바꾼 내용을 저장하지 못했어요 (' + k + '). 작도 목록이나 일지에서 안 쓰는 것을 지워 주세요.', 'alert', 9000)) }
+/* 큰 자료(일지 차트 그림)는 IndexedDB에 둬요. 용량이 훨씬 커요 */
+const idb = (() => { let p;
+  const open = () => p || (p = new Promise((res, rej) => { if(!window.indexedDB) return rej(new Error('no idb')); const r = indexedDB.open('wuho', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }));
+  const run = (mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction('kv', mode), q = fn(t.objectStore('kv')); t.oncomplete = () => res(q && q.result); t.onerror = t.onabort = () => rej(t.error) }));
+  return { get: k => run('readonly', s => s.get(k)), set: (k, v) => run('readwrite', s => s.put(v, k)), del: k => run('readwrite', s => s.delete(k)) } })();
+const TF = [['1m','1분'],['3m','3분'],['5m','5분'],['15m','15분'],['30m','30분'],['1h','1시간'],['2h','2시간'],['4h','4시간'],['12h','12시간'],['1d','1일'],['1w','1주']];
+const TFMS = {'1m':6e4,'3m':18e4,'5m':3e5,'15m':9e5,'30m':18e5,'1h':36e5,'2h':72e5,'4h':144e5,'12h':432e5,'1d':864e5,'1w':6048e5};
+const EP = {
+  futures:{ rest:'https://fapi.binance.com/fapi/v1', data:'https://fapi.binance.com/futures/data',
+            ws:'wss://fstream.binance.com/market/ws', wsPub:'wss://fstream.binance.com/public/ws' },
+  hl:{ rest:'', ws:'', wsPub:'' },
+  spot:{ rest:'https://api.binance.com/api/v3', ws:'wss://stream.binance.com:9443/ws', wsPub:'wss://stream.binance.com:9443/ws' }
+};
+const autoPrec = v => { v = Math.abs(v); return v>=1000?1 : v>=100?2 : v>=1?3 : v>=0.01?5 : 7 };
+const fmtN = (v, d) => (v==null || isNaN(v)) ? '-' : Number(v).toLocaleString('en-US',{minimumFractionDigits:d, maximumFractionDigits:d});
+const fmtPx = v => fmtN(v, autoPrec(v));
+const fmtBig = v => { v = Number(v); const a = Math.abs(v);
+  return a>=1e9 ? (v/1e9).toFixed(2)+'B' : a>=1e6 ? (v/1e6).toFixed(2)+'M' : a>=1e3 ? (v/1e3).toFixed(1)+'K' : v.toFixed(a<10?2:0) };
+const fmtPct = v => (v>=0?'+':'') + Number(v).toFixed(2) + '%';
+/* 변동률: 색과 함께 ▲▼도 붙여요 (색만으로 구분하지 않게) */
+const fmtChg = v => v == null || isNaN(v) ? '-' : (v > 0 ? '▲ ' : v < 0 ? '▼ ' : '') + Math.abs(+v).toFixed(2) + '%';
+const pad = n => String(n).padStart(2,'0');
+const fmtClock = ms => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}` };
+const fmtDur = ms => { ms = Math.max(0, ms); const h = Math.floor(ms/36e5), m = Math.floor(ms%36e5/6e4), s = Math.floor(ms%6e4/1e3);
+  return h>0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}` };
+/* 응답이 멈춰도 로딩이 끝없이 이어지지 않게 시간 제한을 둬요 */
+function fetchT(u, opt = {}, ms = 12000){ const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
+  return fetch(u, { ...opt, signal: c.signal }).catch(e => { throw e && e.name === 'AbortError' ? new Error('응답이 너무 늦어요') : e }).finally(() => clearTimeout(t)) }
+/* 거래소가 요청이 너무 많다고(429) 하거나 잠깐 막으면(418), 그 거래소에는 정한 시간 동안 요청을 쉬어요 */
+const coolUntil = {}, coolMsg = {};
+async function getJSON(u, ms){ let host = ''; try{ host = new URL(u).host }catch(e){}
+  if(coolUntil[host] > Date.now()) throw new Error('요청을 잠시 쉬는 중이에요');
+  const r = await fetchT(u, {}, ms);
+  if(r.status === 429 || r.status === 418){ const ra = +r.headers.get('retry-after'); const wait = (ra > 0 ? ra * 1000 : r.status === 418 ? 5 * 6e4 : 6e4); coolUntil[host] = Date.now() + Math.min(wait, 30 * 6e4);
+    if(!coolMsg[host] || Date.now() - coolMsg[host] > 5 * 6e4){ coolMsg[host] = Date.now(); setTimeout(() => LC.toast && LC.toast(`${host.split('.').slice(-2, -1)[0] || host} 요청이 너무 많아서 ${Math.ceil(Math.min(wait, 30 * 6e4) / 6e4)}분 쉬어요. 실시간 시세는 계속 들어와요.`, 'alert', 8000)) }
+    throw new Error('요청을 잠시 쉬는 중이에요') }
+  if(!r.ok) throw new Error(r.status); return r.json() }
+
+/* 자동 재연결 웹소켓. onOpen(ws)에서 구독 메시지를 보낼 수 있어요 */
+let visAt = 0; document.addEventListener('visibilitychange', () => { if(!document.hidden) visAt = Date.now() });
+/* 체결(aggTrade) 연결은 같은 시장·종목이면 하나만 열고 여럿이 같이 들어요. close()는 내 몫만 빼고, 아무도 안 들으면 닫아요 */
+const TH = {};
+function tradeHub(mkt, sym, fn){
+  const k = mkt + '|' + sym.toLowerCase(); let h = TH[k];
+  if(!h){ h = TH[k] = { fns:new Set() }; h.ws = openWS(`${EP[mkt].ws}/${sym.toLowerCase()}@aggTrade`, m => h.fns.forEach(f => { try{ f(m) }catch(e){} })) }
+  h.fns.add(fn); let done = false;
+  return { close(){ if(done) return; done = true; h.fns.delete(fn); if(!h.fns.size){ try{ h.ws.close() }catch(e){} if(TH[k] === h) delete TH[k] } }, send(){}, keepAlive(){} };
+}
+const SKEW = {};
+async function clockSkew(mkt){
+  const s = SKEW[mkt]; if(s && Date.now() - s.t < 6e5) return s.v; if(!EP[mkt] || !EP[mkt].rest) return 0;
+  try{ const a = Date.now(), r = await getJSON(`${EP[mkt].rest}/time`, 4000), b = Date.now(); const v = r.serverTime - (a + b)/2; SKEW[mkt] = { t: Date.now(), v }; return v }catch(e){ return s ? s.v : 0 } }
+/* 열려 있는 실시간 연결 모음: 인터넷이 다시 붙거나 탭으로 돌아오면 기다리지 않고 바로 다시 연결해요 */
+const LIVE = new Set();
+const kick = () => LIVE.forEach(s => s.kick());
+window.addEventListener('online', kick);
+window.addEventListener('offline', () => LIVE.forEach(s => s.drop()));
+document.addEventListener('visibilitychange', () => { if(!document.hidden) LIVE.forEach(s => s.check()) });
+function openWS(url, onMsg, onState, onOpen, opt = {}){
+  if(!/^wss?:\/\/[a-z]/i.test(url)) return { close(){}, send(){}, keepAlive(){} };   /* 하이퍼리퀴드 종목처럼 바이낸스 주소가 없는 경우 */
+  let ws, closed = false, retry = 0, ping, last = Date.now(), timer = null;
+  /* 연결은 살아 있는데 한동안(기본 90초, 봉 스트림은 20초) 아무 소식이 없으면 멈춘 것으로 보고 다시 연결해요 (탭을 안 볼 땐 건너뛰어요) */
+  const stale = opt.stale || 90000;
+  const dog = setInterval(() => { if(closed){ clearInterval(dog); return } if(!document.hidden && ws && ws.readyState === 1 && Date.now() - Math.max(last, visAt) > stale){ last = Date.now(); try{ ws.close() }catch(e){} } }, Math.min(15000, stale / 2));
+  const go = () => {
+    clearTimeout(timer); timer = null; if(closed) return;
+    ws = new WebSocket(url); last = Date.now();
+    ws.onopen = () => { retry = 0; last = Date.now(); onState && onState(true); onOpen && onOpen(ws) };
+    ws.onmessage = e => { last = Date.now(); try{ onMsg(JSON.parse(e.data)) }catch(x){ console.error(x) } };
+    ws.onclose = () => { if(closed) return; onState && onState(false); clearTimeout(timer);
+      /* 오프라인이면 다시 붙을 때(online)까지 기다려요. 아니면 1·2·4·8·10초 간격으로 */
+      if(navigator.onLine !== false) timer = setTimeout(go, Math.min(1e4, 1000 * 2 ** retry++)) };
+    ws.onerror = () => { try{ ws.close() }catch(e){} };
+  };
+  const me = {
+    kick(){ if(closed || (ws && ws.readyState <= 1)) return; retry = 0; go() },
+    drop(){ if(closed || !ws) return; try{ ws.close() }catch(e){} },
+    check(){ if(closed || !ws) return; if(ws.readyState > 1){ retry = 0; go() } else if(ws.readyState === 1 && Date.now() - last > stale){ last = Date.now(); try{ ws.close() }catch(e){} } } };
+  LIVE.add(me); go();
+  return { close(){ closed = true; LIVE.delete(me); clearTimeout(timer); clearInterval(ping); clearInterval(dog); try{ ws.close() }catch(e){} },
+           send(m){ try{ ws.readyState === 1 && ws.send(typeof m === 'string' ? m : JSON.stringify(m)) }catch(e){} },
+           keepAlive(msg, ms){ ping = setInterval(() => this.send(msg), ms) } };
+}
+
+let actx;
+function beep(freq = 880, dur = 0.12, vol = 0.15){
+  try{
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.frequency.value = freq; g.gain.value = vol; o.connect(g); g.connect(actx.destination);
+    o.start(); g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + dur); o.stop(actx.currentTime + dur);
+  }catch(e){}
+}
+function toast(msg, cls = '', ms = 5000){
+  let box = $('toasts');
+  if(!box){ box = document.createElement('div'); box.id = 'toasts'; document.body.appendChild(box) }
+  const t = document.createElement('div'); t.className = 'toast ' + cls; t.textContent = msg;
+  t.onclick = () => t.remove();
+  box.prepend(t); setTimeout(() => t.remove(), ms);
+  while(box.children.length > 6) box.lastChild.remove();
+}
+/* 큰 페이지 알림: 위에 작은 꼬리표, 가운데 굵은 제목, 아래 한 줄 설명. 소리도 같이 내요.
+   사이트를 안 보고 있을 땐(다른 탭·다른 프로그램) 윈도우 알림도 띄워요. 탭이 열려 있으면 소리는 나요 */
+const TONES = { up:[[660, .12], [880, .16]], down:[[880, .12], [620, .18]], pull:[[740, .07], [740, .07], [520, .16]], alert:[[990, .16], [1320, .18]] };
+function chime(tone = 'alert'){ const v = Math.max(0, Math.min(1, +(store.get('alertVol', 0.6)))); if(!v) return; let t = 0;
+  (TONES[tone] || TONES.alert).forEach(([f, d]) => { setTimeout(() => beep(f, d + .05, .22 * v), t * 1000); t += d + .04 }) }
+let bigQ = [], bigOn = false;
+function bigAlert(o){
+  chime(o.tone || 'alert');
+  try{ if(document.hidden && 'Notification' in window && Notification.permission === 'granted') new Notification(`${o.tag ? '[' + o.tag + '] ' : ''}${o.title}`, { body: `${o.dirText ? o.dirText + ' · ' : ''}${o.sub || ''}`, tag: 'wuho-' + (o.tag || 'a'), renotify: true }) }catch(e){}
+  bigQ.push(o); if(!bigOn) bigNext() }
+function bigNext(){
+  const o = bigQ.shift(); if(!o){ bigOn = false; return } bigOn = true;
+  const host = document.querySelector('.main') || document.body, el = document.createElement('div'); el.className = 'bigal ' + (o.dir || '');
+  el.innerHTML = `${o.tag ? `<span class="ba-tag">${esc(o.tag)}</span>` : ''}<b class="ba-t">${esc(o.title)}</b><span class="ba-s">${o.dirText ? `<i class="ba-d">${esc(o.dirText)}</i>` : ''}${esc(o.sub || '')}</span>`;
+  el.title = '누르면 닫혀요'; host.appendChild(el); requestAnimationFrame(() => el.classList.add('in'));
+  const end = () => { if(!el.isConnected) return; el.classList.remove('in'); setTimeout(() => { el.remove(); bigNext() }, 250) };
+  el.onclick = end; setTimeout(end, o.ms || 6500) }
+/* 브라우저는 사용자가 한 번 누른 뒤에야 소리를 허락해요. 첫 클릭 때 소리 장치를 깨워 두면, 다른 탭을 볼 때도 알림 소리가 나요 */
+['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { try{ actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if(actx.state === 'suspended') actx.resume() }catch(e){} }, { capture:true, passive:true }));
+function notify(title, body, o = {}){
+  bigAlert({ tag: o.tag || '알림', title, sub: body, dir: o.dir || '', dirText: o.dirText || '', tone: o.tone || 'alert' });
+}
+/* 공용 모달 */
+function modal(title, html, onMount, wide, onClose){
+  const bg = document.createElement('div'); bg.className = 'modal-bg';
+  bg.innerHTML = `<div class="modal ${wide === true ? 'wide' : wide || ''}" role="dialog" aria-label="${esc(title)}"><div class="mh"><b>${esc(title)}</b><button class="x" aria-label="닫기">✕</button></div><div class="mb">${html}</div></div>`;
+  let shut = false; const close = () => { if(shut) return; shut = true; bg.remove(); document.removeEventListener('keydown', onKey); onClose && onClose() };
+  const onKey = e => { if(e.key === 'Escape') close() };
+  bg.addEventListener('mousedown', e => { if(e.target === bg) close() });
+  bg.querySelector('.x').onclick = close;
+  document.addEventListener('keydown', onKey);
+  document.body.appendChild(bg);
+  onMount && onMount(bg.querySelector('.mb'), close);
+  return close;
+}
+function download(name, href){ const a = document.createElement('a'); a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove() }
+
+const ic = p => `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+LC.LG_ICON = { eye: ic('<path d="M1.5 9S4.3 4 9 4s7.5 5 7.5 5-2.8 5-7.5 5S1.5 9 1.5 9z"/><circle cx="9" cy="9" r="2.2"/>'),
+  eyeOff: ic('<path d="M3 3l12 12M7.2 4.3A7 7 0 0 1 9 4c4.7 0 7.5 5 7.5 5a12 12 0 0 1-2 2.6M11 13.6a7 7 0 0 1-2 .4C4.3 14 1.5 9 1.5 9a12 12 0 0 1 2.6-3.1"/><path d="M7.5 7.6a2.2 2.2 0 0 0 3 3"/>'),
+  gear: ic('<circle cx="9" cy="9" r="2.3"/><path d="M9 1.8v2M9 14.2v2M1.8 9h2M14.2 9h2M3.9 3.9l1.4 1.4M12.7 12.7l1.4 1.4M3.9 14.1l1.4-1.4M12.7 5.3l1.4-1.4"/>'),
+  trash: ic('<path d="M3 5h12M7 5V3h4v2M4.5 5l.8 10h7.4l.8-10M7.5 8v4.5M10.5 8v4.5"/>'),
+  more: ic('<circle cx="4" cy="9" r=".9" fill="currentColor"/><circle cx="9" cy="9" r=".9" fill="currentColor"/><circle cx="14" cy="9" r=".9" fill="currentColor"/>'),
+  up: ic('<path d="M5 11l4-4 4 4"/>'), down: ic('<path d="M5 7l4 4 4-4"/>') };
+/* 불러오는 동안 보여 줄 회색 줄 */
+const skel = (n = 6, cls = '') => `<div class="skel-wrap ${cls}">${'<div class="skel-row"></div>'.repeat(n)}</div>`;
+Object.assign(LC, { clockSkew, tradeHub, idb, fetchT, bigAlert, chime, skel, $, esc, store, TF, TFMS, EP, autoPrec, fmtN, fmtPx, fmtBig, fmtPct, fmtChg, pad, fmtClock, fmtDur, getJSON, openWS, beep, toast, notify, modal, download });
+})();
