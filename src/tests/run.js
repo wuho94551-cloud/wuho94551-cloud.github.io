@@ -150,6 +150,14 @@ test('내 지표 나머지: B 스프링 · ATR 추적 · 4H 스윙 · 계수, �
   await p.click('.frow.tb[data-s=ETHUSDT]'); await p.waitForTimeout(2500);
   const o = await p.evaluate(() => ({ sym: LC.app.v.sym, tf: LC.app.v.tf, ind: LC.app.v.inds.some(i => i.key === 'TBREAK') })); eq(o, { sym:'ETHUSDT', tf:'1d', ind:true }, '줄을 누르면 그 코인 일봉과 지표');
   await p.evaluate(() => { const v = LC.app.v; [...v.inds].forEach(i => { if(i.key !== 'VOL') v.removeInd(i) }) }) });
+test('분할 화면 연동: 분봉이 다른 칸의 봉이 작아지지 않는다', async p => {
+  await p.evaluate(() => LC.app.applyLayout('2h')); await p.waitForTimeout(2500);
+  const r = await p.evaluate(async () => { const A = LC.app, a = A.active, o = A.views.find(v => v !== a), W = ms => new Promise(r => setTimeout(r, ms)), bs = v => v.chart.timeScale().options().barSpacing;
+    o.setTf('15m'); await W(1200); a.setTf('1h'); await W(1200); const b0 = bs(o); a.chart.timeScale().scrollToPosition(-40, false); await W(400); a.chart.timeScale().scrollToRealTime(); await W(400); a.chart.timeScale().applyOptions({ barSpacing: 9 }); await W(400);
+    const diff = bs(o); o.setTf('1h'); await W(1200); a.chart.timeScale().applyOptions({ barSpacing: 5 }); await W(500); const ra = a.chart.timeScale().getVisibleRange(), ro = o.chart.timeScale().getVisibleRange();
+    return { n: A.views.length, b0, diff, same: !!ra && !!ro && Math.abs(ra.from - ro.from) <= 7200 } });
+  eq(r.n, 2); ok(Math.abs(r.diff - r.b0) < 0.01 && r.diff >= 2, `분봉이 다른 칸은 확대 정도가 그대로여야 해요: ${r.b0} → ${r.diff}`); ok(r.same, '같은 분봉이면 기간을 같이 맞춰야 해요');
+  await p.evaluate(() => LC.app.applyLayout('1')) });
 test('낮은 화면: 아이콘 줄이 잘리지 않는다', async p => {
   await p.setViewportSize({ width:1300, height:640 }); await p.waitForTimeout(500);
   const r = await p.evaluate(() => ['rail', 'tools'].map(id => { const e = document.getElementById(id); return e.scrollHeight - e.clientHeight }));

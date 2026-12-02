@@ -107,7 +107,14 @@ const app = LC.app = {
     this.syncing = false },
   syncRange(src, r){
     if(!this.syncOn || this.views.length < 2 || !r || this.syncingR || src !== this.active) return; this.syncingR = true;
-    try{ this.views.forEach(v => { if(v !== src && v.shown.length) v.chart.timeScale().setVisibleRange(r) }) }catch(e){}
+    /* 같은 분봉끼리는 보이는 기간을 통째로 맞추고, 분봉이 다르면 확대 정도는 그대로 두고 오른쪽 끝 시각만 맞춰요.
+       (예전에는 12시간봉의 두 달치 기간을 15분봉 칸에 그대로 넣어서 봉이 점처럼 작아졌어요) */
+    try{ this.views.forEach(v => { if(v === src || !v.shown.length) return; const ts = v.chart.timeScale();
+        if(v.tf === src.tf) return ts.setVisibleRange(r);
+        const c = v.shown, cur = ts.getVisibleLogicalRange(); if(!cur || r.to < c[0].time) return; const sl = src.shown[src.shown.length - 1];
+        if(sl && r.to >= sl.time) return ts.scrollToRealTime();   /* 기준 칸이 지금 봉을 보고 있으면 이쪽도 지금 봉으로 */
+        let lo = 0, hi = c.length - 1; while(lo < hi){ const m = (lo + hi + 1) >> 1; if(c[m].time <= r.to) lo = m; else hi = m - 1 }
+        const w = cur.to - cur.from; ts.setVisibleLogicalRange({ from: lo - w, to: lo }) }) }catch(e){}
     setTimeout(() => this.syncingR = false, 0) },
   setActive(v){
     if(this.active === v) return;
