@@ -1921,6 +1921,15 @@ class Drawings {
         ctx.globalAlpha = 0.18; ctx.fillStyle = '#5b9cf6'; ctx.fillRect(l, Math.min(a.y,c.y), w, Math.abs(c.y-a.y));
         ctx.fillStyle = '#f0616d'; ctx.fillRect(l, Math.min(a.y,b.y), w, Math.abs(b.y-a.y)); ctx.globalAlpha = 1;
         ctx.strokeStyle = '#e6e8ec'; ctx.lineWidth = 1; line(l,a.y,l+w,a.y);
+        /* 손절·목표·진입가에 왼쪽으로 가장 최근에 닿았던 봉까지 점선 (그 가격이 예전에 어디서 막혔는지 보이게) */
+        { const cs = this.bars(), t0 = Math.min(it.pts[0].t, it.pts[1].t); let k = cs.length - 1; while(k >= 0 && cs[k].time >= t0) k--;
+          [[s, '#f0616d'], [t, '#5b9cf6'], [e, '#9aa4b2']].forEach(([pr, col]) => { const y = this.pToY(pr); if(y == null) return;
+            /* 바로 앞 봉들이 이미 그 가격을 지나고 있으면(지금 움직임 안) 그 묶음은 건너뛰고, 그 전에 닿았던 봉을 찾아요 */
+            const hit = q => q.low <= pr && q.high >= pr; let j0 = k; while(j0 >= 0 && k - j0 < 600 && hit(cs[j0])) j0--;
+            for(let j = j0, n = k - j0; j >= 0 && n < 900; j--, n++){ const bj = cs[j]; if(hit(bj)){ const x = this.tToX(bj.time); if(x == null || x >= l - 2) return;
+              ctx.save(); ctx.strokeStyle = col; ctx.globalAlpha = .75; ctx.lineWidth = 1; ctx.setLineDash([3, 3]); line(x, y, l, y); ctx.setLineDash([]);
+              ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, 2.6, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = .9;
+              ctx.font = '10px "Noto Sans KR", sans-serif'; ctx.textBaseline = 'bottom'; const lab = `${n + 1}봉 전`; if(l - x > 46){ ctx.textAlign = 'left'; ctx.fillText(lab, x + 5, y - 2) } else { ctx.textAlign = 'right'; ctx.fillText(lab, x - 5, y + 5) } ctx.restore(); return } } }) }
         const rr = Math.abs(t-e)/Math.abs(e-s || 1e-9);
         this.label(ctx, `${long?'롱':'숏'} 목표 ${LC.fmtN(t,prec)} (${LC.fmtPct((t-e)/e*100)})`, l+w/2, c.y + (long?-11:11), '#5b9cf6', '#0b0c0f', 'center');
         this.label(ctx, `손절 ${LC.fmtN(s,prec)} (${LC.fmtPct((s-e)/e*100)})`, l+w/2, b.y + (long?11:-11), '#f0616d', '#fff', 'center');
