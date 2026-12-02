@@ -426,8 +426,9 @@ class Drawings {
               ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, 2.6, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = .9;
               ctx.font = '10px "Noto Sans KR", sans-serif'; ctx.textBaseline = 'bottom'; const lab = `${n + 1}봉 전`; if(l - x > 46){ ctx.textAlign = 'left'; ctx.fillText(lab, x + 5, y - 2) } else { ctx.textAlign = 'right'; ctx.fillText(lab, x - 5, y + 5) } ctx.restore(); return } } }) }
         const rr = Math.abs(t-e)/Math.abs(e-s || 1e-9);
-        this.label(ctx, `${long?'롱':'숏'} 목표 ${LC.fmtN(t,prec)} (${LC.fmtPct((t-e)/e*100)})`, l+w/2, c.y + (long?-11:11), '#5b9cf6', '#0b0c0f', 'center');
-        this.label(ctx, `손절 ${LC.fmtN(s,prec)} (${LC.fmtPct((s-e)/e*100)})`, l+w/2, b.y + (long?11:-11), '#f0616d', '#fff', 'center');
+        const rc = LC.store.get('riskCfg', {}), R1 = rc.acct && rc.pct ? rc.acct * rc.pct / 100 : null, usd = x => '$' + (x >= 1e4 ? LC.fmtBig(x) : x >= 100 ? x.toFixed(0) : x.toFixed(1));
+        this.label(ctx, `${long?'롱':'숏'} 목표 ${LC.fmtN(t,prec)} (${LC.fmtPct((t-e)/e*100)}) · +${rr.toFixed(1)}R${R1 ? ' = +' + usd(R1 * rr) : ''}`, l+w/2, c.y + (long?-11:11), '#5b9cf6', '#0b0c0f', 'center');
+        this.label(ctx, `손절 ${LC.fmtN(s,prec)} (${LC.fmtPct((s-e)/e*100)}) · -1R${R1 ? ' = -' + usd(R1) : ''}`, l+w/2, b.y + (long?11:-11), '#f0616d', '#fff', 'center');
         const sz = LC.riskSize ? LC.riskSize(e, s) : null;
         this.label(ctx, `진입 ${LC.fmtN(e,prec)} · 손익비 ${rr.toFixed(2)}${sz ? ` · 권장 $${sz >= 1e4 ? LC.fmtBig(sz) : sz.toFixed(0)}` : ''}`, l+w/2, a.y, '#e6e8ec', '#0b0c0f', 'center');
         if(this.v.last){ const lp = this.v.last.close; const pnl = (long ? lp-e : e-lp)/e*100;

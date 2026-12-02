@@ -1,7 +1,11 @@
 /* 테스트용 가짜 거래소: 바깥 요청을 모두 가로채 정해진 값을 돌려줘요 (실제 인터넷 없이 돌아요) */
 module.exports = async (p) => {
   const now = Math.floor(Date.now()/60000)*60000;
-  const kl = (n, step=60000) => JSON.stringify(Array.from({length:n},(_,i)=>{const t=now-(n-1-i)*step;const o=58000+Math.sin(i/9)*300;return [t,o+'',o+80+'',o-80+'',o+20+'','12.5',t+step-1,'1000',300,'5','100','0']}));
+  /* WALK=1 이면 사인 곡선 대신 (늘 같은) 무작위 걸음 봉을 줘요. 지표 모양을 눈으로 볼 때 써요 */
+  const walk = (n, step) => { let sd = 7, r = () => (sd = (sd * 16807) % 2147483647) / 2147483647, p = 58000, tr = 0; const out = [];
+    for(let i = 0; i < n; i++){ const t = now - (n - 1 - i) * step; if(i % 40 === 0) tr = (r() - .5) * 30; const o = p, big = r() < .06 ? 4 : 1, c = o + tr + (r() - .5) * 90 * big, h = Math.max(o, c) + r() * 35, l = Math.min(o, c) - r() * 35; p = c;
+      out.push([t, o.toFixed(1), h.toFixed(1), l.toFixed(1), c.toFixed(1), (8 + r() * 20 * big).toFixed(2), t + step - 1, '1000', 300, '5', '100', '0']) } return JSON.stringify(out) };
+  const kl0 = (n, step=60000) => JSON.stringify(Array.from({length:n},(_,i)=>{const t=now-(n-1-i)*step;const o=58000+Math.sin(i/9)*300;return [t,o+'',o+80+'',o-80+'',o+20+'','12.5',t+step-1,'1000',300,'5','100','0']}));
   await p.route('**/*', async r => {
     const u = r.request().url();
     if(u.startsWith('file:')) return r.continue();
@@ -18,7 +22,7 @@ module.exports = async (p) => {
     if(u.includes('ticker/price')) return j([{symbol:'BTCUSDT',price:'58000'},{symbol:'ETHUSDT',price:'3000'},{symbol:'USDCUSDT',price:'1'}]);
     if(u.includes('premiumIndex')&&!u.includes('symbol=')) return j([{symbol:'BTCUSDT',lastFundingRate:'0.0001'},{symbol:'ETHUSDT',lastFundingRate:'0.0002'}]);
     if(u.includes('upbit.com')) return j([{market:'KRW-BTC',trade_price:85000000,acc_trade_price_24h:1e11},{market:'KRW-USDT',trade_price:1450,acc_trade_price_24h:1e10}]);
-    if(u.includes('/klines')) return j(kl(u.includes('limit=64')?64:1000));
+    if(u.includes('/klines')) return j((process.env.WALK ? (n) => walk(n, 60000) : kl0)(u.includes('limit=64')?64:1000));
     if(u.includes('exchangeInfo')) return j({symbols:['BTCUSDT','ETHUSDT','SOLUSDT'].map(s=>({symbol:s,baseAsset:s.slice(0,-4),contractType:'PERPETUAL',status:'TRADING',filters:[{filterType:'PRICE_FILTER',tickSize:'0.10'}]}))});
     if(u.includes('ticker/24hr')) return j(['BTCUSDT','ETHUSDT','SOLUSDT'].map(s=>({symbol:s,lastPrice:'58000',priceChangePercent:'-2.1',quoteVolume:'1000000000',highPrice:'59000',lowPrice:'57000'})));
     if(u.includes('premiumIndex')&&u.includes('symbol=')) return j({symbol:'BTCUSDT',lastFundingRate:'0.0001',nextFundingTime:now+3600000,markPrice:'58000'});

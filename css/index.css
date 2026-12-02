@@ -725,3 +725,10 @@ header #btnWg,header #btnReplay,header #btnBt{display:none}
   header{grid-row:1}.main{grid-row:2}#bbar{grid-row:3}aside{grid-row:4}#rail{grid-row:5}
   #btnFind,#tabAdd2{display:none}
 }
+/* 보는 법 창, 위험(1R) 설정 */
+.ig h5{margin:16px 0 6px;font-size:12px;font-weight:600;color:var(--faint)}.ig p{margin:0;font-size:13.5px;line-height:1.65;color:var(--ink)}.ig .ig-d{color:var(--dim)}
+.ig-c{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}.ig-c li{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;line-height:1.5}.ig-c i{width:14px;height:14px;border-radius:4px;flex:none;margin-top:3px;box-shadow:inset 0 0 0 1px var(--line2)}
+.ig .ig-by{margin-top:14px;font-size:12px;color:var(--faint)}.ig .row-end{margin-top:14px}
+.lgr .act button[data-a=help]{font-size:12px;font-weight:600}
+.ixp-guide{margin-top:8px;font-size:12.5px;color:var(--dim);line-height:1.55}.ixp-guide b{color:var(--ink);font-weight:500;margin-right:6px}.ixp-how{margin-top:8px}
+.rk-out{margin-top:12px;padding:12px 14px;border-radius:10px;background:var(--panel2);display:grid;grid-template-columns:auto 1fr;gap:6px 16px;font-size:13.5px}.rk-out b{font-variant-numeric:tabular-nums}.rk-out span{color:var(--dim)}

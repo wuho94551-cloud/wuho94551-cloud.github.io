@@ -268,7 +268,7 @@ class ChartView {
       let se;
       if(s.type === 'hist') se = this.chart.addSeries(L.HistogramSeries, {...base, priceScaleId: s.scale || 'right', priceFormat:{type: key==='VOL' ? 'volume' : 'price', precision:4, minMove:0.0001}, lastValueVisible:false}, pane);
       else if(s.type === 'area') se = this.chart.addSeries(L.AreaSeries, {...base, priceFormat:{type:'volume'}}, pane);
-      else se = this.chart.addSeries(L.LineSeries, {...base, crosshairMarkerVisible:!def.overlay, ...(s.type === 'dots' ? {lineVisible:false, pointMarkersVisible:true, pointMarkersRadius:1.6} : s.type === 'step' ? {lineType:1} : {}),
+      else se = this.chart.addSeries(L.LineSeries, {...base, crosshairMarkerVisible:!def.overlay, ...(s.type === 'dots' ? {lineVisible:false, pointMarkersVisible:true, pointMarkersRadius:s.r || 1.6} : s.type === 'step' ? {lineType:1} : {}),
                  priceFormat: def.overlay ? {type:'price', precision:this.prec, minMove:1/10**this.prec} : {type:'price', precision:2, minMove:0.01}}, pane);
       if(s.scale) se.priceScale().applyOptions({ scaleMargins:{top: s.scale === 'vol' ? 0.88 : 0.6, bottom:0} });
       ind.series.push(se);
@@ -344,7 +344,7 @@ class ChartView {
     const I = LC.LG_ICON, title = i => LC.esc(i.def.title ? i.def.title(i.params) : i.def.label);
     const row = i => `<div class="lgr ${i.hidden || i.tfOff ? 'off' : ''}${i.style.alert ? ' al' : ''}" data-id="${i.id}"${i.tfOff ? ' title="이 분봉에선 숨겨 둔 지표예요 (설정 → 보임)"' : ''}><span class="nm">${title(i)}</span><span class="vals num"></span>
       ${i.hidden ? `<button class="hid" data-a="eye" title="다시 보이기">${I.eyeOff}</button>` : ''}
-      <span class="act"><button data-a="eye" title="${i.hidden ? '보이기' : '숨기기'}">${i.hidden ? I.eyeOff : I.eye}</button><button data-a="set" title="설정">${I.gear}</button><button data-a="del" title="지우기">${I.trash}</button><button data-a="more" title="더 보기">${I.more}</button></span></div>`;
+      <span class="act"><button data-a="eye" title="${i.hidden ? '보이기' : '숨기기'}">${i.hidden ? I.eyeOff : I.eye}</button><button data-a="help" title="보는 법: 색 뜻 · 신호 · 맞는 분봉">?</button><button data-a="set" title="설정">${I.gear}</button><button data-a="del" title="지우기">${I.trash}</button><button data-a="more" title="더 보기">${I.more}</button></span></div>`;
     const by = {}; this.inds.forEach(i => { const p = this.indPane(i); (by[p] = by[p] || []).push(i) });
     const main = by[0] || [];
     this.q('.lg-i').innerHTML = (this.lgCol ? '' : main.map(row).join(''))
@@ -366,6 +366,7 @@ class ChartView {
     if(b.dataset.a === 'del') this.removeInd(ind);
     if(b.dataset.a === 'eye') eye();
     if(b.dataset.a === 'set') this.editInd(ind);
+    if(b.dataset.a === 'help') LC.indGuide && LC.indGuide(ind.key, ind);
     if(b.dataset.a === 'more'){ const r = b.getBoundingClientRect();
       LC.ctxMenu(r.left, r.bottom + 4, [['설정…', () => this.editInd(ind)], [ind.hidden ? '보이기' : '숨기기', eye],
         ...(ind.def.alert ? [[ind.style.alert ? '🔔 알림 끄기' : '🔔 알림 켜기 (마감된 봉 기준)', () => { ind.style.alert = !ind.style.alert; ind._alReady = false; this.renderLegendInds(); this.app.save();

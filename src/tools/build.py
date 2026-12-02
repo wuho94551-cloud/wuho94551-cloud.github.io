@@ -15,7 +15,9 @@ def build(src, out):
     s = open(src, encoding='utf-8').read(); name = out.split('.')[0]
     def js(m):
         p = m.group(1); c = open(p, 'rb').read(); return f'<script src="{put(p, c)}"></script>'
-    s = re.sub(r'<script src="(js/[a-z\-]+\.js)"></script>', js, s)
+    s = re.sub(r'<script src="(js/[A-Za-z0-9_\-]+\.js)"></script>', js, s)
+    left = re.findall(r'<script src="(js/[^"?]+)"></script>', s)
+    if left: sys.exit('빌드 실패: 처리 못 한 스크립트 ' + ', '.join(left))
     blocks = re.findall(r'<style>(.*?)</style>', s, flags=re.S)
     if blocks:
         css = '\n'.join(blocks).encode('utf-8'); first = [True]

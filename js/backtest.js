@@ -75,7 +75,7 @@ const BT = LC.bt = { run, STRATS,
         <label title="진입·청산 때 각각 빠지는 수수료">수수료 %<input class="inp num" type="number" step="0.01" min="0" id="btFee" value="${c0.fee}"></label></div>
       <p class="dim bt-desc" id="btD"></p>
       <div id="btR"></div>
-      <div class="row-end"><label class="chk"><input type="checkbox" id="btShow" ${c0.show ? 'checked' : ''}> 차트에 진입·청산 표시</label><span style="flex:1"></span><button class="btn" id="btCmp">전략 4개 한 번에 비교</button></div>
+      <div class="row-end"><label class="chk"><input type="checkbox" id="btShow" ${c0.show ? 'checked' : ''}> 차트에 진입·청산 표시</label><span style="flex:1"></span><button class="btn" id="btCmp">전략 모두 한 번에 비교</button></div>
       <p class="muted bt-note">불러온 봉 ${v.candles.length.toLocaleString()}개로 계산해요 (차트를 왼쪽으로 넘기면 더 불러와져요). 레버리지와 미끄러짐은 빼고, 수수료만 넣었어요. 지난 결과가 앞으로도 같다는 뜻은 아니에요.</p></div>`, (mb, close) => {
       const q = s => mb.querySelector(s);
       const params = () => { const s = q('#btS').value, saved = (this.cfg().s === s ? this.cfg().p : {}) || {};

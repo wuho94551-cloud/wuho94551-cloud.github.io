@@ -76,6 +76,17 @@ test('설명 풍선과 업데이트 내역, 차트 탭 줄', async p => {
   await p.click('#tabAdd2'); await p.waitForTimeout(200); ok(await p.evaluate(() => document.querySelector('.app').classList.contains('tabs-on') && document.querySelector('.topbar').offsetHeight > 10), '탭 줄');
   const r = await p.evaluate(() => { const g = id => document.querySelector(id).getBoundingClientRect(); const h = g('header'), m = g('.main'), b = g('#bbar'), a = g('aside'), rl = g('#rail'), t = g('#tools'); return { hm: m.top - h.bottom, mb: b.top - m.bottom, order: t.right <= m.left && m.right <= a.left && a.right <= rl.left, fit: b.bottom <= innerHeight && rl.right <= innerWidth } });
   ok(r.order && r.fit && r.hm > 20 && r.mb >= 0, '배치가 어긋났어요 ' + JSON.stringify(r)) });
+test('새 지표: ICT·단타·커뮤니티 19개가 그려지고 보는 법·백테스트·1R 금액이 된다', async p => {
+  const r = await p.evaluate(() => { const v = LC.app.v, D = LC.IND.DEFS, G = LC.IND.GUIDE, ks = ['SMC','FVG','OB','LIQ','KZ','PDHL','VWAPB','ORB','RVOL','SCALP','UT','HALF','SSL','CE','RF','HULL','ALPHA','SQZ','WT'];
+    const miss = ks.filter(k => !D[k] || !G[k] || !G[k].tf || !G[k].col || !G[k].sig), noTf = Object.keys(D).filter(k => !G[k] || !G[k].tf);
+    const bad = ks.filter(k => { const o = D[k].calc(v.shown, D[k].params, {}); return o._sig && o._sig.length !== v.shown.length });
+    return { miss, noTf, bad, strats: Object.keys(LC.bt.STRATS).filter(k => k.startsWith('i_')).length, run: LC.bt.run(v.shown, { s:'i_UT', p:{}, side:'both', sl:0, tp:0, fee:0.05 }) != null } });
+  eq(r.miss, [], '안내가 빠진 지표'); eq(r.noTf, [], '맞는 분봉이 빠진 지표'); eq(r.bad, [], '신호 길이'); ok(r.strats >= 12 && r.run, '백테스트 전략');
+  await p.evaluate(() => { const v = LC.app.v; ['SMC','FVG','OB','LIQ','SQZ','UT'].forEach(k => v.addInd(k)) }); await p.waitForTimeout(600);
+  await p.evaluate(() => document.querySelector('.lgr [data-a=help]').click()); await p.waitForTimeout(200); ok(await p.$('.ig .ig-c li'), '보는 법 창'); await p.click('.modal .x');
+  await p.evaluate(() => LC.riskModal()); await p.waitForTimeout(150); await p.fill('#rkA', '5000'); await p.fill('#rkP', '1'); await p.waitForTimeout(100);
+  ok(/-\$50/.test(await p.$eval('#rkO', e => e.textContent)), '1R 금액'); await p.click('.modal .x');
+  await p.evaluate(() => { const v = LC.app.v; [...v.inds].forEach(i => v.removeInd(i)) }) });
 test('낮은 화면: 아이콘 줄이 잘리지 않는다', async p => {
   await p.setViewportSize({ width:1300, height:640 }); await p.waitForTimeout(500);
   const r = await p.evaluate(() => ['rail', 'tools'].map(id => { const e = document.getElementById(id); return e.scrollHeight - e.clientHeight }));

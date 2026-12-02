@@ -175,7 +175,7 @@ function open(app){
       const k = selKey && D[selKey] ? selKey : 'RSI', d = D[k], n = count(k), ps = Object.entries(d.params || {}).filter(([, x]) => typeof x !== 'object').slice(0, 5);
       R.innerHTML = `<div class="ixp-cv"><canvas></canvas><span>${d.async ? '실시간 자료라 켜면 바로 받아와요' : '켜면 이렇게 보여요'}</span></div>
         <h3>${esc(d.label)}</h3><div class="ixp-meta">${d.overlay ? ICON.over + ' 차트 위' : ICON.pane + ' 아래 칸'} · ${esc(d.cat || '')}${d.futuresOnly ? ' · 선물 전용' : ''}${d.alert ? ' · 🔔 알림 지원' : ''}</div>
-        <p class="ixp-desc">${esc(d.desc || '')}</p>${HELP[k] ? `<div class="ixp-help"><b>보는 법</b>${esc(HELP[k])}</div>` : ''}
+        <p class="ixp-desc">${esc(d.desc || '')}</p>${HELP[k] || (LC.IND.GUIDE[k] || {}).sig ? `<div class="ixp-help"><b>보는 법</b>${esc(HELP[k] || LC.IND.GUIDE[k].sig)}</div>` : ''}${(LC.IND.GUIDE[k] || {}).tf ? `<div class="ixp-guide"><b>맞는 분봉</b>${esc(LC.IND.GUIDE[k].tf)}</div>` : ''}<div class="ixp-how"><button class="btn" data-ia="how">색 뜻과 신호 자세히 보기</button></div>
         ${ps.length ? `<div class="ixp-lbl">기본값 · 넣은 뒤 ⚙에서 바꿔요</div><div class="ixp-par">${ps.map(([p, x]) => `<span>${esc(LC.IND.PARAM_LABEL[p] || p)} <b>${esc(String(x))}</b></span>`).join('')}</div>` : ''}
         <div class="sp"></div>
         <div class="ixp-btns"><button class="btn pri" data-ia="add">${n ? '하나 더 넣기' : '차트에 넣기'}</button>${n ? `<button class="btn" data-ia="set">⚙ 설정</button><button class="btn" data-ia="off">끄기${n > 1 ? ` (${n}개)` : ''}</button>` : ''}
@@ -205,7 +205,7 @@ function open(app){
     R.onclick = e => {
       const go = e.target.closest('[data-go]'); if(go){ selKey = go.dataset.go; selSet = null; detail(); return }
       const f = e.target.closest('[data-fav]'); if(f){ const k = f.dataset.fav; favs = favs.includes(k) ? favs.filter(y => y !== k) : [...favs, k]; store.set('indFav', favs); draw(); return }
-      const ia = e.target.closest('[data-ia]'); if(ia){ const k = selKey; if(ia.dataset.ia === 'add') addKey(k);
+      const ia = e.target.closest('[data-ia]'); if(ia){ const k = selKey && D[selKey] ? selKey : 'RSI'; if(ia.dataset.ia === 'how') return LC.indGuide(k, v.inds.find(i => i.key === k)); if(ia.dataset.ia === 'add') addKey(k);
         else if(ia.dataset.ia === 'set'){ const ind = v.inds.find(i => i.key === k); if(ind) v.editInd(ind) } else if(ia.dataset.ia === 'off') toggleKey(k); return }
       const sa = e.target.closest('[data-sa]'); if(!sa) return; const s = sets().find(x => x.name === selSet); if(!s) return;
       if(sa.dataset.sa === 'load'){ remember(); apply(s, true); LC.toast(`"${s.name}"(으)로 바꿨어요 · Ctrl+Z로 되돌려요`, 'ok') }
@@ -219,5 +219,5 @@ function open(app){
     draw(); q.focus();
   }, true);
 }
-LC.indPick = { open, PRESETS, TAGS };
+LC.indPick = { open, PRESETS, TAGS, HELP };
 })();

@@ -86,7 +86,7 @@ LC.DASH = DASH;
 /* 지표 띠 채우기 (차트 안쪽, 봉 뒤에 그려요) */
 class IndFill {
   constructor(v, ind){ this.v = v; this.ind = ind; const self = this;
-    this.view = { zOrder(){ return ind.def.fill && ind.def.fill.kind === 'ew' ? 'top' : 'bottom' }, renderer(){ return { draw(t){ try{ self.draw(t) }catch(e){} } } } };
+    this.view = { zOrder(){ return ind.def.fill && (ind.def.fill.kind === 'ew' || ind.def.fill.kind === 'shapes') ? 'top' : 'bottom' }, renderer(){ return { draw(t){ try{ self.draw(t) }catch(e){} } } } };
     this.topView = { zOrder(){ return 'top' }, renderer(){ return { draw(t){ try{ self.drawTop(t) }catch(e){} } } } } }
   attached(p){ this.p = p } detached(){ this.p = null }
   updateAllViews(){} paneViews(){ const k = this.ind.def.fill && this.ind.def.fill.kind; return k === 'vwt' || k === 'vp' ? [this.view, this.topView] : [this.view] }
@@ -120,6 +120,24 @@ class IndFill {
         const lv = ind.style.levels, a = lv[F.a], b = lv[F.b]; if(!a || !b) return;
         const ya = Y(+a.v), yb = Y(+b.v); if(ya == null || yb == null) return;
         ctx.fillStyle = st.color; ctx.fillRect(0, Math.min(ya, yb), W, Math.abs(yb - ya)); return;
+      }
+      if(F.kind === 'shapes'){
+        /* 상자·선·화살표를 그리는 공용 층 (ICT, 신호 지표). 가격 좌표는 캔들 기준이라 선이 없는 지표도 그려져요 */
+        const S = ind.data[F.key]; if(!S) return; const main = this.v.series, Ym = p => { const y = (ind.def.overlay ? main : se).priceToCoordinate(p); return y == null ? null : y * vr };
+        const col = (c, a) => mkColor(parseColor(c === 'u' ? st.color : c === 'd' ? (st.color2 || st.color) : c === 'n' ? '#8d95a5' : c).hex, a);
+        const fs = Math.round(10 * vr); ctx.font = `600 ${fs}px ${LC.FONT}`;
+        (S.boxes || []).forEach(b => { const x1 = X(b.t1), x2 = b.t2 == null ? W : X(b.t2), y1 = Ym(b.hi), y2 = Ym(b.lo); if(x1 == null || x2 == null || y1 == null || y2 == null || x2 < 0 || x1 > W) return;
+          const w = Math.max(x2 - x1, 2 * hr); ctx.fillStyle = col(b.col, b.a ?? .14); ctx.fillRect(x1, y1, w, y2 - y1);
+          if(b.border){ ctx.strokeStyle = col(b.col, .45); ctx.lineWidth = hr; ctx.strokeRect(x1 + hr / 2, y1, w - hr, y2 - y1) }
+          if(b.label && w > 30 * hr){ ctx.fillStyle = col(b.col, .9); ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(b.label, Math.max(x1, 0) + 4 * hr, y1 + 2 * vr) } });
+        (S.lines || []).forEach(l => { const x1 = X(l.t1), x2 = l.t2 == null ? W : X(l.t2), y = Ym(l.p); if(x1 == null || x2 == null || y == null || x2 < 0 || x1 > W) return;
+          ctx.beginPath(); ctx.setLineDash(l.dash ? [4 * hr, 3 * hr] : []); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.strokeStyle = col(l.col, l.a ?? .85); ctx.lineWidth = (l.w || 1.2) * hr; ctx.stroke(); ctx.setLineDash([]);
+          if(l.label){ ctx.fillStyle = col(l.col, .95); ctx.textBaseline = 'bottom'; if(l.t2 == null){ ctx.textAlign = 'right'; ctx.fillText(l.label, W - 6 * hr, y - 2 * vr) } else { ctx.textAlign = 'center'; ctx.fillText(l.label, (Math.max(x1, 0) + Math.min(x2, W)) / 2, y - 2 * vr) } } });
+        (S.dots || []).forEach(d => { const x = X(d.time), y = Ym(d.p || 0); if(x == null || y == null || x < -5 || x > W + 5) return; ctx.fillStyle = d.col; ctx.beginPath(); ctx.arc(x, y, Math.max(1.5 * hr, Math.min(3 * hr, (ts.options().barSpacing || 6) * hr * .32)), 0, 6.3); ctx.fill() });
+        (S.marks || []).forEach(m => { const x = X(m.time), y0 = Ym(m.price); if(x == null || y0 == null || x < -20 || x > W + 20) return; const up = m.d > 0, c = col(up ? 'u' : 'd', 1), s = 5 * hr, y = y0 + (up ? 8 : -8) * vr;
+          ctx.fillStyle = c; ctx.beginPath(); if(up){ ctx.moveTo(x, y); ctx.lineTo(x - s, y + s * 1.5); ctx.lineTo(x + s, y + s * 1.5) } else { ctx.moveTo(x, y); ctx.lineTo(x - s, y - s * 1.5); ctx.lineTo(x + s, y - s * 1.5) } ctx.closePath(); ctx.fill();
+          if(m.text){ ctx.textAlign = 'center'; ctx.textBaseline = up ? 'top' : 'bottom'; ctx.fillText(m.text, x, y + (up ? s * 1.5 + 2 * vr : -s * 1.5 - 2 * vr)) } });
+        return;
       }
       if(F.kind === 'between'){
         const A = ind.data[F.a] || [], B = ind.data[F.b] || []; if(!A.length || A.length !== B.length) return;

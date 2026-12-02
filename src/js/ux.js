@@ -26,6 +26,7 @@ const palette = {
     add('보기', '오른쪽 창 접기/펴기', () => app.toggleAside(!app.asideHidden));
     add('설정', '차트 설정 (색·배경·격자)', () => LC.chartStyle.modal(), '오른쪽 클릭');
     add('설정', '내 서버 · 텔레그램 · 동기화 · 백업', () => LC.srv.open(), '', '파일 백업 복원 내보내기');
+    add('설정', '위험 설정: 1R을 금액으로 (계좌 · 한 번에 잃을 %)', () => LC.riskModal(), '', '리스크 손절 금액 R 달러');
     add('설정', '단축키 보기', () => app.keysHelp(), '?');
     add('설정', '업데이트 내역', () => changelog.open(), '', '새 기능 변경 버전');
     add('설정', '처음 안내 다시 보기', () => app.tour(true));
@@ -88,6 +89,17 @@ const changelog = {
   unseen(){ const L = LC.CHANGELOG || []; return !!L[0] && store.get('clSeen', '') !== L[0].d }
 };
 
+/* ── ④ 1R을 금액으로: R은 "손절에 걸렸을 때 잃는 돈"을 1로 본 단위예요 ── */
+LC.riskModal = () => { const c = Object.assign({ acct:'', pct:1 }, store.get('riskCfg', {}));
+  LC.modal('위험 설정 · 1R을 금액으로', `<div class="ig"><p class="ig-d">R은 한 번 매매에서 <b>손절에 걸리면 잃는 돈</b>을 1로 본 단위예요. 그래서 +2R은 그 돈의 2배를 번 것, -0.05R은 그 돈의 5%만 잃은 것(거의 본전)이에요.</p>
+    <div class="jf-g4" style="margin-top:14px;display:grid;grid-template-columns:1fr 1fr;gap:10px"><label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--dim)">내 계좌 (USDT)<input class="inp num" id="rkA" type="number" min="0" step="any" value="${c.acct || ''}" placeholder="예: 5000"></label>
+    <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--dim)">한 번에 잃어도 되는 %<input class="inp num" id="rkP" type="number" min="0" step="0.1" value="${c.pct || 1}"></label></div>
+    <div class="rk-out" id="rkO"></div>
+    <p class="ig-by">여기서 정한 값은 손절·익절 도구의 이름표(-1R = -$50)와 매매 일지의 권장 진입 규모에 같이 쓰여요. 이 기기에만 저장돼요.</p></div>`, mb => { const q = s => mb.querySelector(s);
+    const draw = () => { const a = +q('#rkA').value || 0, p = +q('#rkP').value || 0, r = a * p / 100, f = x => (x < 0 ? '-' : '+') + '$' + Math.abs(x).toLocaleString('en-US', { maximumFractionDigits: Math.abs(x) < 100 ? 2 : 0 });
+      q('#rkO').innerHTML = r ? [['-1R (손절)', -r], ['+1R', r], ['+2R', 2 * r], ['-0.05R (거의 본전)', -.05 * r]].map(([n, x]) => `<span>${n}</span><b class="${x < 0 ? 'down' : 'up'}">${f(x)}</b>`).join('') : '<span>계좌 금액을 넣으면</span><b>R이 얼마인지 보여 줘요</b>';
+      store.set('riskCfg', { acct: a || null, pct: p || 1 }) };
+    q('#rkA').oninput = q('#rkP').oninput = draw; draw() }) };
 LC.palette = palette; LC.changelog = changelog;
 document.addEventListener('keydown', e => {
   if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k'){ e.preventDefault(); palette.open(); return }
