@@ -744,3 +744,8 @@ header #btnWg,header #btnReplay,header #btnBt{display:none}
 .ah-log{max-height:190px;overflow-y:auto;display:flex;flex-direction:column;gap:2px}.ah-log div{display:flex;gap:10px;font-size:12.5px;padding:5px 4px;border-bottom:1px solid var(--line)}.ah-log time{color:var(--faint);flex:none;width:44px;font-variant-numeric:tabular-nums}.ah-log em{font-style:normal;color:var(--accent);flex:none}.ah-log span{color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #btnAl{position:relative}#btnAl .al-dot{position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--down)}
 @media(max-width:760px){.mtf{top:auto!important;bottom:74px}}
+/* 종목 비교 이름표 */
+.cmp-lg{position:absolute;left:10px;bottom:36px;z-index:4;display:flex;gap:6px;flex-wrap:wrap;max-width:70%}
+.cmp-lg span{display:inline-flex;align-items:center;gap:6px;padding:3px 6px 3px 8px;border-radius:7px;background:rgba(20,24,32,.82);font-size:12px;color:var(--ink)}:root[data-theme=light] .cmp-lg span{background:rgba(255,255,255,.9)}
+.cmp-lg i{width:8px;height:8px;border-radius:50%}.cmp-lg button{color:var(--faint);padding:0 3px}.cmp-lg button:hover{color:var(--down)}
+.cmp-add{display:flex;gap:8px;margin:12px 0}.cmp-add .inp{flex:1}.cmp-sug{display:flex;flex-wrap:wrap;gap:6px}.cmp-sug button{padding:5px 10px;border-radius:7px;background:var(--panel2);font-size:12.5px}.cmp-sug button:hover{background:var(--hover)}

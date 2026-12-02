@@ -12,6 +12,8 @@ const palette = {
     add('기능', '지금 차트를 탭으로 담기', () => $('ctabAdd').click(), '', '차트 탭 추가');
     add('기능', '종목 찾기', () => app.symSearch(), '/');
     add('설정', '알림 설정: 소리 · 팝업 위치 · 종류별 켜고 끄기 · 기록', () => LC.alertHub(), '', '알림 음량 조용히 방해 금지');
+    add('기능', '종목 비교: 다른 종목을 같은 차트에 겹쳐 보기', () => LC.compare.open(), '', '비교 겹치기 상대 강도');
+    add('기능', '지금 화면 링크 복사 (종목 · 분봉)', () => LC.shareLink(), '', '공유 주소');
     add('기능', '날짜로 이동', () => LC.gotoDate(), '', '과거 그날 봉으로 가기');
     add('기능', '알림 목록', () => LC.srv.alerts(), '', '가격 알림 급등락 펀딩');
     add('기능', '리플레이 (과거 봉 다시 보기)', () => $('btnReplay').click(), '', '복기');
@@ -170,6 +172,51 @@ LC.snap = {
         else if(b.id === 'snNow'){ LC.toast(await this.run(true) ? '지금 상태를 오늘 백업으로 담았어요' : '담지 못했어요', 'ok'); close && close(); this.open() } else if(b.id === 'snFile'){ close && close(); LC.srv.open() } } }, 'mid') }
 };
 window.addEventListener('DOMContentLoaded', () => setTimeout(() => LC.snap.run(), 9000));
+/* ── ⑧ 종목 비교: 다른 종목을 선으로 겹치고, 눈금을 퍼센트로 바꿔 같은 출발점에서 견줘요 (이 탭을 닫으면 사라져요) ── */
+LC.compare = { COLS: ['#f0b90b', '#e05bd6', '#2ec4b6', '#ff9f43'],
+  list(v){ return v._cmp = v._cmp || [] },
+  async fetch(v, sym, lim){ const rows = await LC.getJSON(`${LC.EP[v.market].rest}/klines?symbol=${sym}&interval=${v.tf}&limit=${lim || 1000}`); return rows.map(k => ({ time: Math.floor(k[0] / 1000), value: +k[4] })) },
+  async add(sym){ const v = LC.app.v; if(!v) return; if(v.market === 'hl') return LC.toast('하이퍼리퀴드 종목 차트에서는 아직 비교를 못 해요'); sym = sym.toUpperCase(); const L = this.list(v);
+    if(sym === v.sym || L.some(x => x.sym === sym)) return LC.toast('이미 보고 있는 종목이에요'); if(L.length >= 4) return LC.toast('비교는 4개까지 돼요');
+    let data; try{ data = await this.fetch(v, sym) }catch(e){ return LC.toast(sym + ' 봉을 못 받아왔어요. 종목 이름을 확인해 주세요') }
+    const have = new Set(v.candles.map(b => b.time)); data = data.filter(d => have.has(d.time)); if(data.length < 5) return LC.toast('겹치는 구간이 없어요');
+    const color = this.COLS.find(c => !L.some(x => x.color === c)) || this.COLS[0];
+    const se = v.chart.addSeries(LightweightCharts.LineSeries, { color, lineWidth: 2, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false, priceFormat:{ type:'price', precision: LC.autoPrec(data[data.length - 1].value), minMove: 1 / 10 ** LC.autoPrec(data[data.length - 1].value) } }, 0);
+    se.setData(data); L.push({ sym, color, se, ck: v._ck, last: data[data.length - 1].value, first: data[0].value }); if(!v._cmpPct){ v._cmpPct = true; v.setPercent(true) } this.legend(v); this.watch(); LC.toast(LC.assets.base(sym) + ' 겹쳤어요. 눈금이 퍼센트로 바뀌어요', 'ok') },
+  remove(v, sym){ const L = this.list(v), i = L.findIndex(x => x.sym === sym); if(i < 0) return; try{ v.chart.removeSeries(L[i].se) }catch(e){} L.splice(i, 1); if(!L.length && v._cmpPct){ v._cmpPct = false; v.setPercent(false) } this.legend(v) },
+  legend(v){ let el = v.box.querySelector('.cmp-lg'); const L = this.list(v); if(!L.length){ if(el) el.remove(); return } if(!el){ el = document.createElement('div'); el.className = 'cmp-lg'; v.box.appendChild(el); el.onclick = e => { const b = e.target.closest('[data-x]'); if(b) this.remove(v, b.dataset.x) } }
+    el.innerHTML = L.map(x => { const p = (x.last / x.first - 1) * 100; return `<span><i style="background:${x.color}"></i>${esc(LC.assets.base(x.sym))} <b class="num ${p >= 0 ? 'up' : 'down'}">${p >= 0 ? '+' : ''}${p.toFixed(2)}%</b><button data-x="${esc(x.sym)}" title="비교에서 빼기" aria-label="빼기">✕</button></span>` }).join('') },
+  /* 15초마다 마지막 값을 고치고, 종목이나 분봉이 바뀌면 새로 받아요 (종목을 바꾸면 비교는 지워요) */
+  watch(){ if(this._t) return;
+    /* 분봉이나 종목이 바뀌면 예전 시각의 선이 차트 간격을 흐트러뜨리지 않게 바로 비워요 */
+    setInterval(() => (LC.app.views || []).forEach(v => this.list(v).forEach(x => { if(x.ck !== v._ck && !x.cleared && v.loadedSym){ x.cleared = true; try{ x.se.setData([]) }catch(e){} this.tick(v) } })), 400);
+    this._t = setInterval(() => (LC.app.views || []).forEach(v => this.tick(v)), 15000) },
+  async tick(v){ { const L = this.list(v); if(!L.length || document.hidden || !v.loadedSym) return;
+      for(const x of [...L]){ if(x.busy) continue; x.busy = true; try{ if(x.sym === v.sym){ this.remove(v, x.sym); continue }
+          if(x.ck !== v._ck){ const have = new Set(v.candles.map(b => b.time)), d = (await this.fetch(v, x.sym)).filter(q => have.has(q.time)); if(d.length){ x.se.setData(d); x.first = d[0].value; x.last = d[d.length - 1].value } x.ck = v._ck; x.cleared = false }
+          else { const d = await this.fetch(v, x.sym, 2), have = v.candles[v.candles.length - 1].time; d.filter(q => q.time <= have).forEach(q => { try{ x.se.update(q); x.last = q.value }catch(e){} }) } }catch(e){} finally{ x.busy = false } }
+      this.legend(v) } },
+  open(){ const v = LC.app.v; if(!v) return; const T = LC.app.tickers[v.market] || {}, top = Object.keys(T).filter(s => s !== v.sym).sort((a, b) => (T[b].q || 0) - (T[a].q || 0)).slice(0, 10);
+    LC.modal('종목 비교', `<div class="ig"><p class="ig-d">다른 종목의 종가를 선으로 겹쳐서, 같은 출발점에서 누가 더 올랐는지 견줘 봐요. 지금 차트와 같은 시장(${v.market === 'spot' ? '현물' : '선물'}), 같은 분봉으로 그려요. 4개까지 돼요.</p>
+      <div class="cmp-add"><input class="inp" id="cmQ" placeholder="종목 이름 (예: ETH, SOLUSDT)" autocomplete="off" spellcheck="false"><button class="btn pri" id="cmGo">겹치기</button></div>
+      <div class="cmp-sug">${top.map(s => `<button data-s="${esc(s)}">${esc(LC.assets.base(s))}</button>`).join('')}</div>
+      <p class="ig-by">눈금이 퍼센트로 바뀌어요. 비교를 모두 빼면 원래 가격 눈금으로 돌아가요. 차트 왼쪽 아래 이름표의 ✕로 뺄 수 있어요.</p></div>`, (mb, close) => { const q = mb.querySelector('#cmQ');
+      const go = s => { s = (s || '').trim().toUpperCase(); if(!s) return; if(!T[s] && T[s + 'USDT']) s += 'USDT'; close && close(); this.add(s) };
+      mb.querySelector('#cmGo').onclick = () => go(q.value); q.onkeydown = e => { if(e.key === 'Enter') go(q.value) }; mb.querySelector('.cmp-sug').onclick = e => { const b = e.target.closest('[data-s]'); if(b) go(b.dataset.s) }; q.focus() }) } };
+
+/* ── ⑨ 화면 링크: 종목 · 시장 · 분봉을 담은 주소를 복사해요 (그림과 지표는 기기마다 따로라 담지 않아요) ── */
+LC.shareLink = () => { const v = LC.app.v; if(!v) return; const u = location.origin + location.pathname + '?s=' + encodeURIComponent(v.sym) + '&m=' + v.market + '&t=' + v.tf;
+  const done = () => LC.toast('링크를 복사했어요. 열면 ' + LC.assets.base(v.sym) + ' ' + ((LC.TF.find(x => x[0] === v.tf) || [, v.tf])[1]) + '봉이 바로 떠요', 'ok');
+  try{ navigator.clipboard.writeText(u).then(done, () => LC.modal('화면 링크', `<input class="inp" style="width:100%" value="${esc(u)}" readonly onfocus="this.select()">`)) }catch(e){ LC.modal('화면 링크', `<input class="inp" style="width:100%" value="${esc(u)}" readonly onfocus="this.select()">`) } };
+
+/* ── ⑩ 목록 색 표시: 종목 줄을 오른쪽 클릭해 색을 붙여요 (관심 · 보유 · 주의처럼 내 뜻대로) ── */
+LC.flags = { COLS: [['#f0616d', '빨강'], ['#f0a33b', '주황'], ['#3ddc97', '초록'], ['#5b9cf6', '파랑'], ['#b38cff', '보라']],
+  paint(){ const F = store.get('lsFlag', {}); let st = document.getElementById('flagCss'); if(!st){ st = document.createElement('style'); st.id = 'flagCss'; document.head.appendChild(st) }
+    st.textContent = Object.entries(F).filter(([k, c]) => /^[A-Za-z0-9:]+\|[a-z]+$/.test(k) && /^#[0-9a-f]{6}$/i.test(c)).map(([k, c]) => { const [s, m] = k.split('|'); return `.wrow[data-s="${s}"][data-m="${m}"]{box-shadow:inset 4px 0 0 ${c}}` }).join('') },
+  set(s, m, c){ const F = store.get('lsFlag', {}); if(c) F[s + '|' + m] = c; else delete F[s + '|' + m]; store.set('lsFlag', F); this.paint() } };
+document.addEventListener('contextmenu', e => { const r = e.target.closest && e.target.closest('.wrow[data-s]'); if(!r) return; e.preventDefault(); const s = r.dataset.s, m = r.dataset.m, cur = store.get('lsFlag', {})[s + '|' + m];
+  LC.ctxMenu(e.clientX, e.clientY, [...LC.flags.COLS.map(([c, n]) => [(cur === c ? '✓ ' : '') + n + ' 표시', () => LC.flags.set(s, m, c)]), ...(cur ? [['표시 지우기', () => LC.flags.set(s, m, null)]] : []), '-', ['이 종목 겹쳐 비교', () => LC.compare.add(s)], ['새 탭으로 담기', () => { LC.app.openSymbol(s, m); setTimeout(() => $('ctabAdd').click(), 600) }]]) });
+window.addEventListener('DOMContentLoaded', () => LC.flags.paint());
 LC.palette = palette; LC.changelog = changelog;
 document.addEventListener('keydown', e => {
   if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k'){ e.preventDefault(); palette.open(); return }

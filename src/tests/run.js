@@ -117,6 +117,14 @@ test('자동 백업: 담아 두고, 바꾼 설정을 되돌린다', async p => {
   ok(await p.evaluate(async () => { const d = LC.snap.day(); const s = await LC.idb.get('snap:' + d); s.data.lc_testKeep = JSON.stringify('A'); delete s.data.lc_testNew; await LC.idb.set('snap:old', s); const ix = await LC.idb.get('snapIdx'); await LC.idb.set('snapIdx', ['old', ...ix.filter(x => x !== 'old')]); return LC.snap.restore('old') }), '되돌리기');
   eq(await p.evaluate(() => [LC.store.get('testKeep'), LC.store.get('testNew', null)]), ['A', null]);
   await p.evaluate(() => LC.snap.open()); await p.waitForTimeout(400); ok((await p.$$('[data-rs]')).length >= 1, '백업 목록'); await p.click('.modal .x') });
+test('종목 비교 · 목록 색 표시 · 화면 링크', async p => {
+  await p.evaluate(() => LC.compare.add('ETHUSDT')); await p.waitForTimeout(700);
+  ok(await p.evaluate(() => LC.app.v._cmp.length === 1 && !!LC.app.v.box.querySelector('.cmp-lg span') && LC.app.v.chart.priceScale('right').options().mode === 2), '비교 선과 퍼센트 눈금');
+  await p.evaluate(() => LC.app.v.setTf('5m')); await p.waitForTimeout(1800); ok(await p.evaluate(() => { const x = LC.app.v._cmp[0]; return x.ck === LC.app.v._ck && x.se.data().length > 5 }), '분봉을 바꾸면 비교 선도 새로 받아야 해요'); await p.evaluate(() => LC.app.v.setTf('1m')); await p.waitForTimeout(1200);
+  await p.click('.cmp-lg [data-x]'); await p.waitForTimeout(200); ok(await p.evaluate(() => LC.app.v._cmp.length === 0 && !LC.app.v.box.querySelector('.cmp-lg') && LC.app.v.chart.priceScale('right').options().mode === 0), '빼면 원래 눈금');
+  await p.click('.wrow[data-s=ETHUSDT]', { button:'right' }); await p.waitForTimeout(150); await p.click('.ctxm button'); await p.waitForTimeout(150);
+  ok(await p.evaluate(() => getComputedStyle(document.querySelector('.wrow[data-s=ETHUSDT]')).boxShadow.includes('inset')), '색 표시'); await p.evaluate(() => LC.flags.set('ETHUSDT', 'futures', null));
+  ok(await p.evaluate(() => { let u = ''; navigator.clipboard.writeText = t => { u = t; return Promise.resolve() }; LC.shareLink(); return /\?s=BTCUSDT&m=futures&t=1m$/.test(u) }), '링크') });
 test('낮은 화면: 아이콘 줄이 잘리지 않는다', async p => {
   await p.setViewportSize({ width:1300, height:640 }); await p.waitForTimeout(500);
   const r = await p.evaluate(() => ['rail', 'tools'].map(id => { const e = document.getElementById(id); return e.scrollHeight - e.clientHeight }));
