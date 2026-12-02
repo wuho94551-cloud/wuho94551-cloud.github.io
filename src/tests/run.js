@@ -98,6 +98,11 @@ test('알림 설정: 종류별 끄기·조용히·팝업 자리·기록, 날짜�
   await p.evaluate(() => { LC.store.set('alertMute', {}); LC.store.set('alertPos', 'tc'); LC.gotoDate() }); await p.waitForTimeout(200);
   const t = await p.evaluate(() => { const c = LC.app.v.candles, b = c[Math.floor(c.length / 3)], d = new Date(b.time * 1000 + 9 * 36e5), z = n => String(n).padStart(2, '0'); document.querySelector('#gdT').value = `${d.getUTCFullYear()}-${z(d.getUTCMonth() + 1)}-${z(d.getUTCDate())}T${z(d.getUTCHours())}:${z(d.getUTCMinutes())}`; return Math.floor(c.length / 3) });
   await p.click('#gdGo'); await p.waitForTimeout(400); const r = await p.evaluate(() => LC.app.v.chart.timeScale().getVisibleLogicalRange()); ok(!(await p.$('#gdT')) && r.from < t && r.to > t, '그 봉이 화면 안에 와야 해요 ' + JSON.stringify(r) + ' ' + t) });
+test('빠른 불러오기: 먼저 걸어 둔 요청을 쓰고, 다른 분봉을 미리 받아 둔다', async p => {
+  ok(await p.evaluate(() => LC.earlyUsed === true), '먼저 받기가 안 쓰였어요');
+  await p.waitForTimeout(6500); const n0 = await p.evaluate(() => performance.getEntriesByType('resource').filter(r => /klines/.test(r.name)).length);
+  const t0 = Date.now(); await p.evaluate(() => { LC.app.v.setTf('15m') }); await p.waitForFunction(() => LC.app.v.loadedSym && LC.app.v.tf === '15m', null, { timeout: 3000 }); const ms = Date.now() - t0;
+  ok(ms < 600, '미리 받아 둔 분봉은 바로 떠야 해요 (' + ms + 'ms)') });
 test('낮은 화면: 아이콘 줄이 잘리지 않는다', async p => {
   await p.setViewportSize({ width:1300, height:640 }); await p.waitForTimeout(500);
   const r = await p.evaluate(() => ['rail', 'tools'].map(id => { const e = document.getElementById(id); return e.scrollHeight - e.clientHeight }));

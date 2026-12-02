@@ -110,6 +110,8 @@ class ChartView {
   /* 거래소에서 봉 받기. since(초)를 주면 그 봉부터 지금까지만 */
   async fetchK(since){
     if(this.market === 'hl'){ const r = await LC.hlm.klines(this.sym, this.tf); return since ? r.filter(b => b.time >= since) : r }
+    /* 페이지가 뜨자마자(스크립트를 받기도 전에) 미리 걸어 둔 요청이 있으면 그 결과를 써요 */
+    const E = window.__early; if(E && E.k === `${this.sym}|${this.market}|${this.tf}` && Date.now() - E.t < 20000){ window.__early = null; const er = await E.p; if(er && er.length){ const m = er.map(k => ({time:Math.floor(k[0]/1000), open:+k[1], high:+k[2], low:+k[3], close:+k[4], volume:+k[5], tbv:+k[9]})); LC.earlyUsed = true; if(!since) return m; if(m[0].time <= since) return m.filter(b => b.time >= since) } }
     const rows = await LC.getJSON(`${this.rest}/klines?symbol=${this.sym}&interval=${this.tf}&limit=1000${since ? '&startTime=' + since * 1000 : ''}`);
     return rows.map(k => ({time:Math.floor(k[0]/1000), open:+k[1], high:+k[2], low:+k[3], close:+k[4], volume:+k[5], tbv:+k[9]})) }
   /* 연결이 끊겼다 다시 붙거나 잠자기에서 깨면, 끊긴 동안의 봉을 받아 채워요. 마지막 봉도 다시 받아서 덜 반영된 값을 고쳐요 */
@@ -127,9 +129,16 @@ class ChartView {
       if(n <= 1){ const b = c[c.length - 1]; this.series.update(this.mainLast(b)); this.lastLabel(); this.updateInds(false) } else { const r = this.chart.timeScale().getVisibleLogicalRange(); this.renderAll(); if(r) this.chart.timeScale().setVisibleLogicalRange({ from: r.from + n - 1, to: r.to + n - 1 }) }
       this.setLegend(c[c.length - 1]);
     }catch(e){} finally{ this._bfBusy = false; if(tok === this.tok) this.saveDisk() } }
+  /* 자주 쓰는 다른 분봉을 한가할 때 미리 받아 둬요. 분봉을 바꾸면 기다림 없이 바로 떠요 */
+  prefetchTf(){ if(this.market === 'hl' || this.replay) return; const sym = this.sym, m = this.market; if(this._pfKey === sym + m) return; this._pfKey = sym + m; clearTimeout(this._pfT);
+    const favs = LC.store.get('tfFav', ['1m','5m','15m','1h','4h','1d']).filter(tf => tf !== this.tf).slice(0, 5); let i = 0;
+    const next = () => { if(this.dead || this.sym !== sym || this.market !== m || i >= favs.length) return; if(document.hidden || navigator.onLine === false){ this._pfT = setTimeout(next, 5000); return }
+      const tf = favs[i++], ck = `${sym}|${m}|${tf}`; if(KC.has(ck)) return next();
+      LC.getJSON(`${LC.EP[m].rest}/klines?symbol=${sym}&interval=${tf}&limit=1000`).then(rows => { if(!KC.has(ck) && rows && rows.length){ KC.set(ck, { t: Date.now(), c: rows.map(k => ({time:Math.floor(k[0]/1000), open:+k[1], high:+k[2], low:+k[3], close:+k[4], volume:+k[5], tbv:+k[9]})), noMore: false }); while(KC.size > 14) KC.delete(KC.keys().next().value) } }).catch(() => {}).finally(() => { this._pfT = setTimeout(next, 600) }) };
+    this._pfT = setTimeout(next, 2500) }
   async load(){
     /* 떠나는 봉 묶음은 잠깐 기억해 둬요 (분봉을 오갈 때 바로 보이게) */
-    if(this.loadedSym && this._ck && this.candles && this.candles.length && !this.replay){ KC.delete(this._ck); KC.set(this._ck, { t: Date.now(), c: this.candles, noMore: this.noMore }); while(KC.size > 8) KC.delete(KC.keys().next().value); this.saveDisk() }
+    if(this.loadedSym && this._ck && this.candles && this.candles.length && !this.replay){ KC.delete(this._ck); KC.set(this._ck, { t: Date.now(), c: this.candles, noMore: this.noMore }); while(KC.size > 14) KC.delete(KC.keys().next().value); this.saveDisk() }
     const tok = this.tok = Math.random(), ck = `${this.sym}|${this.market}|${this.tf}`; let hit = KC.get(ck), fresh = hit && Date.now() - hit.t < 30 * 6e4;
     this.closeStreams(); this.replayExit(true); this.noMore = false; this.loadedSym = null; this._lastMsg = 0; this._lag = null; this.inds.forEach(i => { i._alReady = false });
     const ld = this.q('.cv-load'); ld.hidden = false; ld.innerHTML = '<div class="cv-sk"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>';
@@ -147,7 +156,7 @@ class ChartView {
       this.shown = this.candles; this.renderAll();
       /* 종목이 바뀌면 가격 눈금을 새 종목에 맞추고 지금 봉이 보이게 해요 (시간 단위만 바뀌면 확대 정도는 그대로) */
       if(this._vSym !== this.sym + this.market) this.resetView(false); else this.scrollNow(); this._vSym = this.sym + this.market; this.loadedSym = this.sym; this._ck = ck;
-      ld.hidden = true; if(fresh) this.backfill(tok);
+      ld.hidden = true; if(fresh) this.backfill(tok); this.prefetchTf();
     }catch(e){ if(tok !== this.tok) return;
       ld.innerHTML = `<div class="cv-err">${/늦어요/.test(e.message) ? '거래소 응답이 너무 늦어요.' : '데이터를 못 불러왔어요. 종목이나 인터넷 연결을 확인해 주세요.'}<button class="btn sm" data-retry>다시 시도</button></div>`;
       ld.querySelector('[data-retry]').onclick = () => this.load();
