@@ -60,6 +60,22 @@ test('봉 저장: 다시 열면 기기에 저장한 봉을 먼저 쓰고 최신 
 test('상태줄: 연결 상태 칸이 있고 누르면 목록이 뜬다', async p => {
   ok(/정상|느림|실패|연결/.test(await p.$eval('#hStat', e => e.textContent))); await p.click('#hStat'); await p.waitForTimeout(200);
   ok((await p.$$('.hs-r')).length >= 1, '데이터 목록이 비었어요'); await p.click('.modal .x') });
+test('무엇이든 찾기: Ctrl+K로 열고 일지·지표·종목을 찾아 실행한다', async p => {
+  await p.keyboard.press('Control+k'); await p.waitForTimeout(200); ok(await p.$('.pal'), '찾기 창이 안 열려요');
+  await p.keyboard.type('일지'); await p.waitForTimeout(150); ok(/일지/.test(await p.$eval('.pal-i.on', e => e.textContent)), '일지가 맨 위가 아니에요');
+  await p.keyboard.press('Enter'); await p.waitForTimeout(300); ok(!(await p.$('.pal')), '실행 뒤 닫혀야 해요'); eq(await p.evaluate(() => LC.app.panelId), 'journal');
+  await p.keyboard.press('Control+k'); await p.keyboard.type('adx'); await p.waitForTimeout(150); await p.keyboard.press('Enter'); await p.waitForTimeout(400);
+  ok((await keys(p)).includes('ADX'), 'ADX가 안 켜졌어요'); await p.evaluate(() => LC.app.v.inds.filter(i => i.key === 'ADX').forEach(i => LC.app.v.removeInd(i)));
+  await p.keyboard.press('Control+k'); await p.keyboard.type('15분'); await p.waitForTimeout(150); await p.keyboard.press('Enter'); await p.waitForTimeout(600); eq(await p.evaluate(() => LC.app.v.tf), '15m');
+  await p.keyboard.press('Control+k'); await p.waitForTimeout(150); await p.keyboard.press('Escape'); await p.waitForTimeout(100); ok(!(await p.$('.pal')), 'Esc로 닫혀야 해요') });
+test('설명 풍선과 업데이트 내역, 차트 탭 줄', async p => {
+  await p.hover('#btnInd'); await p.waitForTimeout(100); await p.hover('#btnSet'); await p.waitForTimeout(600);
+  ok(await p.$eval('#tip', e => e.classList.contains('on') && /차트 설정/.test(e.textContent)), '풍선이 안 떠요');
+  await p.mouse.move(600, 400); await p.click('#btnLog2'); await p.waitForTimeout(200); ok((await p.$$('.cl section')).length >= 3, '업데이트 내역'); await p.click('.modal .x');
+  ok(!(await p.evaluate(() => document.querySelector('.app').classList.contains('tabs-on'))), '탭 하나일 땐 탭 줄이 숨어야 해요');
+  await p.click('#tabAdd2'); await p.waitForTimeout(200); ok(await p.evaluate(() => document.querySelector('.app').classList.contains('tabs-on') && document.querySelector('.topbar').offsetHeight > 10), '탭 줄');
+  const r = await p.evaluate(() => { const g = id => document.querySelector(id).getBoundingClientRect(); const h = g('header'), m = g('.main'), b = g('#bbar'), a = g('aside'), rl = g('#rail'), t = g('#tools'); return { hm: m.top - h.bottom, mb: b.top - m.bottom, order: t.right <= m.left && m.right <= a.left && a.right <= rl.left, fit: b.bottom <= innerHeight && rl.right <= innerWidth } });
+  ok(r.order && r.fit && r.hm > 20 && r.mb >= 0, '배치가 어긋났어요 ' + JSON.stringify(r)) });
 test('낮은 화면: 아이콘 줄이 잘리지 않는다', async p => {
   await p.setViewportSize({ width:1300, height:640 }); await p.waitForTimeout(500);
   const r = await p.evaluate(() => ['rail', 'tools'].map(id => { const e = document.getElementById(id); return e.scrollHeight - e.clientHeight }));
