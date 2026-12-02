@@ -22,7 +22,7 @@ module.exports = async (p) => {
     if(u.includes('ticker/price')) return j([{symbol:'BTCUSDT',price:'58000'},{symbol:'ETHUSDT',price:'3000'},{symbol:'USDCUSDT',price:'1'}]);
     if(u.includes('premiumIndex')&&!u.includes('symbol=')) return j([{symbol:'BTCUSDT',lastFundingRate:'0.0001'},{symbol:'ETHUSDT',lastFundingRate:'0.0002'}]);
     if(u.includes('upbit.com')) return j([{market:'KRW-BTC',trade_price:85000000,acc_trade_price_24h:1e11},{market:'KRW-USDT',trade_price:1450,acc_trade_price_24h:1e10}]);
-    if(u.includes('/klines')){ const iv = (u.match(/interval=(\w+)/) || [])[1], st = process.env.TFSTEP ? ({ '1h':36e5, '12h':432e5, '1d':864e5 })[iv] || 60000 : 60000, n0 = u.includes('limit=64') ? 64 : 1000; if(st === 60000) return j((process.env.WALK ? (n) => walk(n, 60000) : kl0)(n0));
+    if(u.includes('/klines')){ const iv = (u.match(/interval=(\w+)/) || [])[1], st = process.env.TFSTEP || u.includes('limit=400') ? ({ '1h':36e5, '12h':432e5, '1d':864e5 })[iv] || 60000 : 60000, n0 = u.includes('limit=64') ? 64 : 1000; if(st === 60000) return j((process.env.WALK ? (n) => walk(n, 60000) : kl0)(n0));
       /* TFSTEP=1: 1시간·12시간·일봉은 봉 간격도 진짜처럼 맞춰 줘요 (분봉 전용 지표 확인용) */
       const base = Math.floor(now / st) * st; return j(JSON.parse(walk(n0, st)).map((k, i) => { k[0] = base - (n0 - 1 - i) * st; return k })) }
     if(u.includes('exchangeInfo')) return j({symbols:['BTCUSDT','ETHUSDT','SOLUSDT'].map(s=>({symbol:s,baseAsset:s.slice(0,-4),contractType:'PERPETUAL',status:'TRADING',filters:[{filterType:'PRICE_FILTER',tickSize:'0.10'}]}))});

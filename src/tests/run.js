@@ -135,6 +135,21 @@ test('내 지표: 엘리어트 페이드 · 추세 돌파가 맞는 분봉에서
   ok(r.ft >= 3 && r.fr, '페이드 거래 ' + r.ft + ' (손절은 −1R보다 클 수 없어요)'); ok(r.fp >= 4 && r.fs === 5000, '페이드 상태판·신호 배열'); ok(r.tt >= 10 && r.th > 2000, '돌파 거래 ' + r.tt); ok(['보유 중', '매수 신호', '기다림', '쉬는 중', '하락장: 쉬기'].includes(r.tp), '돌파 상태판 ' + r.tp);
   ok(r.bad.includes('1시간봉 전용') && r.bad2.includes('전용') && r.nb === undefined, '안 맞는 분봉에서는 안내만'); eq(r.cat, '내 지표내 지표'); ok(r.g && r.bt, '보는 법·백테스트'); eq(r.on, 2); ok(r.note.includes('전용'), '1분봉 차트에 넣으면 안내'); eq(r.al, 'xtrue');
   await p.waitForTimeout(600); await p.evaluate(() => { const v = LC.app.v; [...v.inds].forEach(i => { if(i.key !== 'VOL') v.removeInd(i) }) }) });
+test('내 지표 나머지: B 스프링 · ATR 추적 · 4H 스윙 · 계수, 추세 돌파 스캐너 창', async p => {
+  const r = await p.evaluate(() => { const D = LC.IND.DEFS, mk = (step, n, k) => { let sd = 7919, r = () => (sd = (sd * 16807) % 2147483647) / 2147483647, p = 100, tr = 0; const c = [];
+      for(let i = 0; i < n; i++){ if(i % 40 === 0) tr = (r() - .5) * .004; const o = p, big = r() < .06 ? 4 : 1, cl = o * (1 + tr + (r() - .5) * .016 * big * k), h = Math.max(o, cl) * (1 + r() * .006 * k), l = Math.min(o, cl) * (1 - r() * .006 * k); c.push({ time: 1728000000 + i * step, open: o, high: h, low: l, close: cl, volume: 8 + r() * 20 * big }); p = cl } return c };
+    const c = mk(3600, 6000, 1.4), run = o => D.EFADE.calc(c, { ...D.EFADE.params, filt: 0, th: 30, ...o }, {}, null), key = o => o._trades.map(t => t.i1 + ':' + t.real.toFixed(4)).join(','), base = run({}), b = run({ useA: 0, useB: 1, thB: 0, volMaxB: 9 }), tr = run({ lastOpt: 1 }), ht = run({ tpSrc: 1 }), cf = [50, 45, 40, 35].map(t => key(run({ coef: 1, th: t })) !== key(run({ th: t }))).some(Boolean);
+    const L = LC.IND.PARAM_LABEL; return { nb: b._trades.length, kb: b._trades.every(t => t.kind === 'B' && isFinite(t.real)), pb: b._sh.panel.some(r => r[0] === 'B 스프링'), d1: key(tr) !== key(base), d2: key(ht) !== key(base), d3: cf, tw: tr._trades.some(t => t.why === '추적 손절'), lab: L.k + '|' + L.max, st: !!D.TBREAK.calc(mk(86400, 400, 2), { ...D.TBREAK.params, reg: 0 }, {}, null)._st } });
+  ok(r.nb >= 2 && r.kb && r.pb, 'B 스프링 거래 ' + r.nb); ok(r.d1 && r.tw, 'ATR 추적이 결과를 바꿔야 해요'); ok(r.d2, '4H 스윙 목표'); ok(r.d3, '전 기간 계수'); eq(r.lab, '%K|최대', '다른 지표의 설정 이름을 덮어쓰면 안 돼요'); ok(r.st, '돌파 상태 내보내기');
+  await p.evaluate(() => { LC.app.toggleAside(false); LC.app.showPanel('tb') }); await p.waitForTimeout(3500);
+  const s = await p.evaluate(() => { const el = document.querySelector('.pn[data-p=tb]'); return { rows: el.querySelectorAll('.frow.tb').length, head: el.querySelector('.tb-sum').innerText, kinds: [...new Set([...el.querySelectorAll('.frow.tb')].map(x => x.children[1].innerText))].join(','), rail: !!document.querySelector('#rail [data-p=tb]') } });
+  eq(s.rows, 34, '코인 줄 수'); ok(/보유 \d+ \/ 최대 5/.test(s.head), '머리줄 ' + s.head); ok(!s.kinds.includes('자료 없음'), '상태 ' + s.kinds); ok(s.rail, '오른쪽 줄 아이콘');
+  await p.fill('.tb-ctl [data-c=max]', '1'); await p.waitForTimeout(200);
+  const held = await p.evaluate(() => LC.tbScan.rows.filter(r => LC.tbScan.kind(r) === 'hold').length); if(held >= 1) ok(await p.evaluate(() => document.querySelector('.tb-sum').classList.contains('full')), '꽉 참 표시');
+  await p.fill('.tb-ctl [data-c=max]', '5');
+  await p.click('.frow.tb[data-s=ETHUSDT]'); await p.waitForTimeout(2500);
+  const o = await p.evaluate(() => ({ sym: LC.app.v.sym, tf: LC.app.v.tf, ind: LC.app.v.inds.some(i => i.key === 'TBREAK') })); eq(o, { sym:'ETHUSDT', tf:'1d', ind:true }, '줄을 누르면 그 코인 일봉과 지표');
+  await p.evaluate(() => { const v = LC.app.v; [...v.inds].forEach(i => { if(i.key !== 'VOL') v.removeInd(i) }) }) });
 test('낮은 화면: 아이콘 줄이 잘리지 않는다', async p => {
   await p.setViewportSize({ width:1300, height:640 }); await p.waitForTimeout(500);
   const r = await p.evaluate(() => ['rail', 'tools'].map(id => { const e = document.getElementById(id); return e.scrollHeight - e.clientHeight }));
