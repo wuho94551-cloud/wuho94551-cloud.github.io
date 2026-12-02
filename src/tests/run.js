@@ -158,6 +158,16 @@ test('분할 화면 연동: 분봉이 다른 칸의 봉이 작아지지 않는�
     return { n: A.views.length, b0, diff, same: !!ra && !!ro && Math.abs(ra.from - ro.from) <= 7200 } });
   eq(r.n, 2); ok(Math.abs(r.diff - r.b0) < 0.01 && r.diff >= 2, `분봉이 다른 칸은 확대 정도가 그대로여야 해요: ${r.b0} → ${r.diff}`); ok(r.same, '같은 분봉이면 기간을 같이 맞춰야 해요');
   await p.evaluate(() => LC.app.applyLayout('1')) });
+test('지표 설정 창: 1보다 작은 값이 1로 바뀌지 않고, 스위치·고르기 칸이 된다', async p => {
+  await p.evaluate(() => { const v = LC.app.v; v.addInd('EFADE'); v.addInd('PSAR'); v.editInd(v.inds.find(x => x.key === 'EFADE')) }); await p.waitForTimeout(400);
+  await p.fill('[data-k=th]', '45'); await p.check('[data-k=useB]'); await p.selectOption('[data-k=lastOpt]', '1'); await p.waitForTimeout(150);
+  const a = await p.evaluate(() => { const P = LC.app.v.inds.find(x => x.key === 'EFADE').params; return [P.th, P.lim, P.r2, P.ext2, P.coef, P.tpSrc, P.useB, P.lastOpt, P.filt, document.querySelectorAll('.p-grp').length] });
+  eq(a, [45, 0.5, 0.9, 0.618, 0, 0, 1, 1, 1, 5]); await p.click('#indOk');
+  await p.evaluate(() => { const v = LC.app.v; v.editInd(v.inds.find(x => x.key === 'PSAR')) }); await p.waitForTimeout(300); await p.fill('[data-k=inc]', '0.03'); await p.waitForTimeout(150);
+  eq(await p.evaluate(() => { const P = LC.app.v.inds.find(x => x.key === 'PSAR').params; return [P.start, P.inc, P.max] }), [0.02, 0.03, 0.2], 'SAR 값'); await p.click('#indOk');
+  await p.evaluate(() => { const v = LC.app.v; v.editInd(v.inds.find(x => x.key === 'VOL')) }); await p.waitForTimeout(300); const pk = await p.evaluate(() => { const el = document.querySelector('.st-pane [data-k]'); return el ? el.dataset.k : null });
+  if(pk){ await p.fill(`[data-k=${pk}]`, '0'); await p.waitForTimeout(150); ok(await p.evaluate(k => LC.app.v.inds.find(x => x.key === 'VOL').params[k] >= 1, pk), '기간은 여전히 1 이상') } await p.click('#indCancel');
+  await p.evaluate(() => { const v = LC.app.v; [...v.inds].forEach(i => { if(i.key !== 'VOL') v.removeInd(i) }) }) });
 test('낮은 화면: 아이콘 줄이 잘리지 않는다', async p => {
   await p.setViewportSize({ width:1300, height:640 }); await p.waitForTimeout(500);
   const r = await p.evaluate(() => ['rail', 'tools'].map(id => { const e = document.getElementById(id); return e.scrollHeight - e.clientHeight }));

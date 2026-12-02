@@ -386,13 +386,19 @@ class ChartView {
   }
   /* 지표 설정 창: 입력값 / 모양 (바꾸면 바로 차트에 보여요) */
   editInd(ind){
-    const P = ind.params, keys = Object.keys(P), st = ind.style, C = LC.color, D = ind.def;
+    const P = ind.params, keys = Object.keys(P), st = ind.style, C = LC.color, D = ind.def, UI = D.ui || {};
     const old = { params:{...P}, style:JSON.parse(JSON.stringify(st)) };
     const field = k => (k === 'type' || /^t\d$/.test(k)) ? `<select class="inp" data-k="${k}">${['SMA','EMA','WMA','HMA','RMA'].map(t => `<option ${P[k]===t?'selected':''}>${t}</option>`).join('')}</select>`
       : k === 'reset' ? `<select class="inp" data-k="reset">${['없음','일간'].map(s => `<option ${P.reset===s?'selected':''}>${s}</option>`).join('')}</select>`
       : D.selects && D.selects[k] ? `<select class="inp" data-k="${k}">${D.selects[k].map(s => `<option ${P[k]===s?'selected':''}>${s}</option>`).join('')}</select>`
       : k === 'source' ? `<select class="inp" data-k="source">${['close','open','high','low','hl2','hlc3'].map(s => `<option ${P.source===s?'selected':''}>${s}</option>`).join('')}</select>`
+      : UI.bool && UI.bool.includes(k) ? `<input type="checkbox" data-k="${k}" ${+P[k] ? 'checked' : ''}>`
+      : UI.sel && UI.sel[k] ? `<select class="inp" data-k="${k}" data-num="1">${UI.sel[k].map(([val, name]) => `<option value="${val}" ${+P[k] === val ? 'selected' : ''}>${LC.esc(name)}</option>`).join('')}</select>`
       : `<input class="inp" type="number" step="any" min="0" data-k="${k}" value="${LC.esc(P[k])}">`;
+    /* 입력 칸 한 줄. 지표가 ui(묶음·스위치·고르기)를 정해 두면 그 모양으로, 아니면 예전처럼 숫자 칸으로 */
+    const prow = k => UI.bool && UI.bool.includes(k) ? `<label class="p-chk">${field(k)}<span>${LC.esc(LC.IND.PARAM_LABEL[k] || k)}</span></label>` : `<label>${LC.IND.PARAM_LABEL[k] || k}${field(k)}</label>`;
+    const pform = () => { if(!UI.groups) return keys.map(prow).join(''); const used = new Set(); let h = UI.groups.map(([name, ks, note]) => { const on = ks.filter(k => k in P); on.forEach(k => used.add(k)); return on.length ? `<h6 class="p-grp">${LC.esc(name)}</h6>${note ? `<p class="muted p-note">${LC.esc(note)}</p>` : ''}${on.map(prow).join('')}` : '' }).join('');
+      return h + keys.filter(k => !used.has(k)).map(prow).join('') };
     const dashSel = (attr, v) => `<select ${attr} title="선 모양">${LC.DASH.map(([k, n]) => `<option value="${k}" ${String(v) === k ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
     const plots = D.series.map((s, i) => { const p = st.plots[i];
       return `<div class="srow"><label><input type="checkbox" data-pv="${i}" ${p.visible ? 'checked' : ''}> ${LC.esc(s.name || (D.series.length > 1 ? '선 ' + (i+1) : D.label))}</label><span class="sctl">${s.trend ? '<span class="muted" style="font-size:11px">추세 색</span>' : C.colorField('p' + i, p.color)}
@@ -404,7 +410,7 @@ class ChartView {
         : `<label>${LC.esc(o.label)}</label><span class="sctl">${o.t === 'color' ? C.colorField('o_' + o.k, v) : `<input class="inp sm" type="number" step="any" data-ok="${o.k}" value="${LC.esc(v)}">`}</span>`}</div>` }).join('');
     const tfs = `<p class="muted" style="font-size:12px;margin:4px 0 8px">체크를 끈 분봉에선 이 지표를 숨겨요.</p>` + LC.TF.map(([k, n]) => `<div class="srow"><label><input type="checkbox" data-tf="${k}" ${(st.tfs || []).includes(k) ? '' : 'checked'}> ${n}</label></div>`).join('');
     const html = `<div class="sub-tabs st-tabs"><button data-t="0" class="on">입력값</button><button data-t="1">모양</button><button data-t="2">보임</button></div>
-      <div class="st-pane" data-t="0"><div class="form">${ind.key === 'MAS' ? `<label>기준값${field('source')}</label><div class="mas-h"><span></span><span>종류</span><span>기간 (0이면 끔)</span></div>${[1,2,3,4,5,6,7,8].map(i => `<div class="mas-r"><i style="background:${LC.color.parseColor(st.plots[i-1].color).hex}"></i>${field('t'+i)}${field('p'+i)}</div>`).join('')}` : keys.length ? keys.map(k => `<label>${LC.IND.PARAM_LABEL[k]||k}${field(k)}</label>`).join('') : '<p class="muted">바꿀 입력값이 없는 지표예요. 모양 탭에서 색과 선을 바꿀 수 있어요.</p>'}</div></div>
+      <div class="st-pane" data-t="0"><div class="form">${ind.key === 'MAS' ? `<label>기준값${field('source')}</label><div class="mas-h"><span></span><span>종류</span><span>기간 (0이면 끔)</span></div>${[1,2,3,4,5,6,7,8].map(i => `<div class="mas-r"><i style="background:${LC.color.parseColor(st.plots[i-1].color).hex}"></i>${field('t'+i)}${field('p'+i)}</div>`).join('')}` : keys.length ? pform() : '<p class="muted">바꿀 입력값이 없는 지표예요. 모양 탭에서 색과 선을 바꿀 수 있어요.</p>'}</div></div>
       <div class="st-pane" data-t="1" hidden>${plots}${levels ? '<h6>기준선</h6>' + levels : ''}${fill ? '<h6>채우기</h6>' + fill : ''}${opts ? '<h6>옵션</h6>' + opts : ''}</div>
       <div class="st-pane" data-t="2" hidden>${tfs}</div>
       <div class="row-end"><button class="btn" id="indDef">기본값으로</button><button class="btn" id="indCancel">취소</button><button class="btn pri" id="indOk">확인</button></div>`;
@@ -413,7 +419,10 @@ class ChartView {
       mb.querySelector('.st-tabs').onclick = e => { const b = e.target.closest('button'); if(!b) return;
         mb.querySelectorAll('.st-tabs button').forEach(x => x.classList.toggle('on', x === b)); mb.querySelectorAll('.st-pane').forEach(p => p.hidden = p.dataset.t !== b.dataset.t) };
       const read = () => {
-        mb.querySelectorAll('[data-k]').forEach(el => { const k = el.dataset.k; P[k] = el.type === 'number' ? (el.value === '' ? old.params[k] : Math.max(/^(ma|p\d|fib)$/.test(k) ? 0 : 1, +el.value)) : el.value });
+        /* 숫자 칸의 최솟값: 기본값이 1보다 작은 값(0.02, 0.5 같은 배수)이나 0을 허용한 지표는 0부터, 나머지(기간 등)는 1부터.
+           예전에는 전부 1부터라서 0.5나 0.02를 넣어 둔 칸이 설정 창을 건드리는 순간 1로 바뀌었어요 */
+        mb.querySelectorAll('[data-k]').forEach(el => { const k = el.dataset.k, lo = /^(ma|p\d|fib)$/.test(k) || D.minAll === 0 || (typeof D.params[k] === 'number' && D.params[k] < 1) ? 0 : 1;
+          P[k] = el.type === 'checkbox' ? (el.checked ? 1 : 0) : el.dataset.num ? +el.value : el.type === 'number' ? (el.value === '' ? old.params[k] : Math.max(lo, +el.value)) : el.value });
         D.series.forEach((s, i) => { const p = st.plots[i]; p.visible = mb.querySelector(`[data-pv="${i}"]`).checked; const ck = mb.querySelector(`[data-ck="p${i}"]`); if(ck) p.color = C.readColor(ck);
           const w = mb.querySelector(`[data-pw="${i}"]`); if(w){ p.width = +w.value; p.dash = +mb.querySelector(`[data-pd="${i}"]`).value } });
         st.levels.forEach((l, i) => { l.show = mb.querySelector(`[data-lv="${i}"]`).checked; const v = mb.querySelector(`[data-lval="${i}"]`).value; if(v !== '') l.v = +v;
