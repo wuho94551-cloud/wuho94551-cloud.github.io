@@ -125,6 +125,16 @@ test('종목 비교 · 목록 색 표시 · 화면 링크', async p => {
   await p.click('.wrow[data-s=ETHUSDT]', { button:'right' }); await p.waitForTimeout(150); await p.click('.ctxm button'); await p.waitForTimeout(150);
   ok(await p.evaluate(() => getComputedStyle(document.querySelector('.wrow[data-s=ETHUSDT]')).boxShadow.includes('inset')), '색 표시'); await p.evaluate(() => LC.flags.set('ETHUSDT', 'futures', null));
   ok(await p.evaluate(() => { let u = ''; navigator.clipboard.writeText = t => { u = t; return Promise.resolve() }; LC.shareLink(); return /\?s=BTCUSDT&m=futures&t=1m$/.test(u) }), '링크') });
+test('내 지표: 엘리어트 페이드 · 추세 돌파가 맞는 분봉에서만 계산되고 상태판·알림·보는 법이 있다', async p => {
+  const r = await p.evaluate(() => { const D = LC.IND.DEFS, mk = (step, n, k) => { let sd = 7919, r = () => (sd = (sd * 16807) % 2147483647) / 2147483647, p = 100, tr = 0; const c = [];
+      for(let i = 0; i < n; i++){ if(i % 40 === 0) tr = (r() - .5) * .004; const o = p, big = r() < .06 ? 4 : 1, cl = o * (1 + tr + (r() - .5) * .016 * big * k), h = Math.max(o, cl) * (1 + r() * .006 * k), l = Math.min(o, cl) * (1 - r() * .006 * k); c.push({ time: 1728000000 + i * step, open: o, high: h, low: l, close: cl, volume: 8 + r() * 20 * big }); p = cl } return c };
+    const f = D.EFADE.calc(mk(3600, 5000, 1.4), { ...D.EFADE.params, filt: 0, th: 30 }, {}, null), t = D.TBREAK.calc(mk(86400, 2500, 2), { ...D.TBREAK.params, reg: 0 }, {}, null), bad = D.EFADE.calc(mk(300, 500, 1), D.EFADE.params, {}, null), bad2 = D.TBREAK.calc(mk(3600, 500, 1), D.TBREAK.params, {}, null);
+    const v = LC.app.v; v.addInd('EFADE'); v.addInd('TBREAK'); const on = v.inds.filter(i => i.key === 'EFADE' || i.key === 'TBREAK');
+    return { ft: f._trades.length, fr: f._trades.every(x => isFinite(x.real) && x.real >= -1.0001), fp: f._sh.panel.length, fs: f._sig.length, tt: t._trades.length, th: t.h.length, tp: t._sh.panel[0][0], bad: bad._sh.panel[0][1], bad2: bad2._sh.panel[0][1], nb: bad._trades, cat: D.EFADE.cat + D.TBREAK.cat, g: !!(LC.IND.GUIDE.EFADE && LC.IND.GUIDE.TBREAK), bt: !!(LC.bt.STRATS.i_EFADE && LC.bt.STRATS.i_TBREAK), on: on.length, note: on.map(i => i.data._sh.panel[0][1]).join('|'),
+      al: D.EFADE.alert({ _ev:{ t: 5, up: true, msg: 'x' } }).msg + (D.TBREAK.alert({ _ev: null }) === null) } });
+  ok(r.ft >= 3 && r.fr, '페이드 거래 ' + r.ft + ' (손절은 −1R보다 클 수 없어요)'); ok(r.fp >= 4 && r.fs === 5000, '페이드 상태판·신호 배열'); ok(r.tt >= 10 && r.th > 2000, '돌파 거래 ' + r.tt); ok(['보유 중', '매수 신호', '기다림', '쉬는 중', '하락장: 쉬기'].includes(r.tp), '돌파 상태판 ' + r.tp);
+  ok(r.bad.includes('1시간봉 전용') && r.bad2.includes('전용') && r.nb === undefined, '안 맞는 분봉에서는 안내만'); eq(r.cat, '내 지표내 지표'); ok(r.g && r.bt, '보는 법·백테스트'); eq(r.on, 2); ok(r.note.includes('전용'), '1분봉 차트에 넣으면 안내'); eq(r.al, 'xtrue');
+  await p.waitForTimeout(600); await p.evaluate(() => { const v = LC.app.v; [...v.inds].forEach(i => { if(i.key !== 'VOL') v.removeInd(i) }) }) });
 test('낮은 화면: 아이콘 줄이 잘리지 않는다', async p => {
   await p.setViewportSize({ width:1300, height:640 }); await p.waitForTimeout(500);
   const r = await p.evaluate(() => ['rail', 'tools'].map(id => { const e = document.getElementById(id); return e.scrollHeight - e.clientHeight }));

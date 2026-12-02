@@ -137,6 +137,17 @@ class IndFill {
         (S.marks || []).forEach(m => { const x = X(m.time), y0 = Ym(m.price); if(x == null || y0 == null || x < -20 || x > W + 20) return; const up = m.d > 0, c = col(up ? 'u' : 'd', 1), s = 5 * hr, y = y0 + (up ? 8 : -8) * vr;
           ctx.fillStyle = c; ctx.beginPath(); if(up){ ctx.moveTo(x, y); ctx.lineTo(x - s, y + s * 1.5); ctx.lineTo(x + s, y + s * 1.5) } else { ctx.moveTo(x, y); ctx.lineTo(x - s, y - s * 1.5); ctx.lineTo(x + s, y - s * 1.5) } ctx.closePath(); ctx.fill();
           if(m.text){ ctx.textAlign = 'center'; ctx.textBaseline = up ? 'top' : 'bottom'; ctx.fillText(m.text, x, y + (up ? s * 1.5 + 2 * vr : -s * 1.5 - 2 * vr)) } });
+        (S.segs || []).forEach(g => { const x1 = X(g.t1), x2 = X(g.t2), y1 = Ym(g.p1), y2 = Ym(g.p2); if(x1 == null || x2 == null || y1 == null || y2 == null || Math.max(x1, x2) < 0 || Math.min(x1, x2) > W) return;
+          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.strokeStyle = col(g.col, g.a ?? .85); ctx.lineWidth = (g.w || 1.2) * hr; ctx.stroke() });
+        (S.texts || []).forEach(t => { const x = X(t.time), y0 = Ym(t.price); if(x == null || y0 == null || x < -30 || x > W + 30) return; const y = y0 + (t.up ? -7 : 7) * vr; ctx.textAlign = 'center'; ctx.textBaseline = t.up ? 'bottom' : 'top';
+          if(t.bg){ const w = ctx.measureText(t.text).width + 8 * hr, h = fs + 4 * vr; ctx.fillStyle = t.bg; ctx.fillRect(x - w / 2, t.up ? y - h + 1 * vr : y - 1 * vr, w, h) }
+          ctx.fillStyle = col(t.col, 1); ctx.fillText(t.text, x, t.up ? y - (t.bg ? 1 * vr : 0) : y + (t.bg ? 1 * vr : 0)) });
+        /* 상태판: 지금 할 일과 가격을 왼쪽 위(지표 이름 줄 아래) 카드로. 오른쪽은 가격표가 쓰니까 비워 둬요. 좁은 화면에서는 글자를 줄이고 긴 값은 잘라요 */
+        if(S.panel && S.panel.length){ const cssW = W / hr, small = cssW < 560, f2 = Math.round((small ? 10 : 11) * vr), lh = f2 + 7 * vr, pad = 8 * hr, rows = small ? S.panel.slice(0, 3) : S.panel; ctx.font = `600 ${f2}px ${LC.FONT}`; ctx.textBaseline = 'middle';
+          const maxW = Math.min(W * (small ? .78 : .5), 430 * hr), kw = Math.max(...rows.map(r => ctx.measureText(r[0]).width)), fit = (s, w) => { if(ctx.measureText(s).width <= w) return s; let t = s; while(t.length > 1 && ctx.measureText(t + '…').width > w) t = t.slice(0, -1); return t + '…' };
+          const vwMax = maxW - kw - pad * 3, vals = rows.map(r => fit(String(r[1]), vwMax)), vw = Math.max(...vals.map(s => ctx.measureText(s).width)), bw = kw + vw + pad * 3, bh = rows.length * lh + pad, x0 = 8 * hr; let y0 = 34 * vr; { try{ const lg = this.v.box.querySelector('.lg'), ch = this.v.box.querySelector('.cv-chart'); if(lg && ch) y0 = Math.max(y0, (lg.getBoundingClientRect().bottom - ch.getBoundingClientRect().top + 4) * vr) }catch(e){} }
+          ctx.fillStyle = 'rgba(16,19,26,.86)'; ctx.fillRect(x0, y0, bw, bh); ctx.strokeStyle = 'rgba(255,255,255,.14)'; ctx.lineWidth = hr; ctx.strokeRect(x0 + hr / 2, y0 + hr / 2, bw - hr, bh - hr);
+          rows.forEach((r, i) => { const y = y0 + pad / 2 + lh * (i + .5); ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(200,206,218,.75)'; ctx.fillText(r[0], x0 + pad, y); ctx.fillStyle = col(r[2] || '#e9ecf2', 1); ctx.fillText(vals[i], x0 + pad * 2 + kw, y) }) }
         return;
       }
       if(F.kind === 'between'){
