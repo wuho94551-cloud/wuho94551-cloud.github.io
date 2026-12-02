@@ -29,6 +29,7 @@ const palette = {
     add('설정', '차트 설정 (색·배경·격자)', () => LC.chartStyle.modal(), '오른쪽 클릭');
     add('설정', '내 서버 · 텔레그램 · 동기화 · 백업', () => LC.srv.open(), '', '파일 백업 복원 내보내기');
     add('설정', '위험 설정: 1R을 금액으로 (계좌 · 한 번에 잃을 %)', () => LC.riskModal(), '', '리스크 손절 금액 R 달러');
+    add('설정', '자동 백업 · 예전 설정으로 되돌리기', () => LC.snap.open(), '', '복원 복구 실수 되돌리기');
     add('설정', '단축키 보기', () => app.keysHelp(), '?');
     add('설정', '업데이트 내역', () => changelog.open(), '', '새 기능 변경 버전');
     add('설정', '처음 안내 다시 보기', () => app.tour(true));
@@ -111,6 +112,11 @@ LC.alertHub = () => { const KIND = [['price', '가격 · 작도선 알림', () =
     const draw = () => { const mute = store.get('alertMute', {}), vol = +store.get('alertVol', 0.6), pos = store.get('alertPos', 'tc'), q = +store.get('alertQuiet', 0), quiet = q > Date.now(), log = store.get('alertLog', []), perm = 'Notification' in window ? Notification.permission : 'none';
       B.innerHTML = `<h5>한눈에 보기</h5>${KIND.map(([k, n, d]) => `<div class="ah-r"><b>${n}</b><span>${esc(d())}</span><button class="ah-sw ${mute[k] ? '' : 'on'}" data-mute="${k}" title="${mute[k] ? '꺼짐: 기록에만 남아요' : '켜짐'}" aria-label="${n} 켜고 끄기"></button></div>`).join('')}
         <div class="ah-r"><b>잠깐 조용히</b><span>${quiet ? hm(q) + '까지 소리와 팝업 없이 기록만 남겨요' : '집중할 때 잠시 꺼 둬요. 기록에는 남아요'}</span><div class="ah-seg">${[[0, '끔'], [30, '30분'], [60, '1시간'], [240, '4시간']].map(([m, n]) => `<button data-quiet="${m}" class="${(!quiet && !m) ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+        <h5>시장 알림 <small style="font-weight:400">사이트가 열려 있는 동안 지켜봐요</small></h5>
+        ${(() => { const c = LC.watch.cfg(), seg = (k, opts) => `<div class="ah-seg">${opts.map(([v, n]) => `<button data-wk="${k}" data-wv="${v}" class="${String(c[k]) === String(v) ? 'on' : ''}">${n}</button>`).join('')}</div>`, sw = k => `<button class="ah-sw ${c[k] ? 'on' : ''}" data-wsw="${k}" aria-label="켜고 끄기"></button>`;
+          return `<div class="ah-r"><b>급등 · 급락</b><span>3분 안에 이만큼 움직이면 (거래대금 큰 선물 종목)</span>${seg('movePct', [[3, '3%'], [5, '5%'], [10, '10%']])}${seg('moveScope', [['all', '전체'], ['fav', '내 목록']])}${sw('move')}</div>
+            <div class="ah-r"><b>큰 청산</b><span>한 번에 이 금액 이상 청산되면</span>${seg('liqUsd', [[5e5, '$50만'], [1e6, '$100만'], [5e6, '$500만']])}${sw('liq')}</div>
+            <div class="ah-r"><b>김프 변화</b><span>BTC 김프가 최근 평균에서 이만큼 벗어나면${LC.watch.kpNow != null ? ' · 지금 ' + LC.watch.kpNow.toFixed(2) + '%' : ''}</span>${seg('kimpPp', [[1, '1%p'], [1.5, '1.5%p'], [3, '3%p']])}${sw('kimp')}</div>` })()}
         <h5>공통 설정</h5>
         <div class="ah-r"><b>소리 크기</b><input type="range" min="0" max="1" step="0.05" value="${vol}" id="ahVol" aria-label="알림 소리 크기"><span style="flex:none;width:38px;text-align:right" id="ahVolN">${vol ? Math.round(vol * 100) + '%' : '끔'}</span><button class="btn" id="ahTest">들어 보기</button></div>
         <div class="ah-r"><b>팝업 자리</b><span>차트 위에 뜨는 알림의 위치</span><div class="ah-seg">${POS.map(([k, n]) => `<button data-pos="${k}" class="${pos === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
@@ -120,7 +126,8 @@ LC.alertHub = () => { const KIND = [['price', '가격 · 작도선 알림', () =
         <div class="ah-log">${log.length ? log.map(l => `<div><time>${hm(l.t)}</time><em>${esc(l.tag)}</em><b>${esc(l.title)}</b><span>${esc(l.sub)}</span></div>`).join('') : '<div class="empty" style="justify-content:center;border:0">아직 울린 알림이 없어요</div>'}</div>
         <div class="row-end" style="margin-top:14px"><button class="btn pri" id="ahList">알림 만들기 · 걸어 둔 목록</button></div>` };
     B.onclick = e => { const t = e.target.closest('button'); if(!t) return;
-      if(t.dataset.mute){ const m = store.get('alertMute', {}); m[t.dataset.mute] = !m[t.dataset.mute]; store.set('alertMute', m); draw() }
+      if(t.dataset.wsw){ LC.watch.set(t.dataset.wsw, !LC.watch.cfg()[t.dataset.wsw]); draw() } else if(t.dataset.wk){ LC.watch.set(t.dataset.wk, isNaN(+t.dataset.wv) ? t.dataset.wv : +t.dataset.wv); draw() }
+      else if(t.dataset.mute){ const m = store.get('alertMute', {}); m[t.dataset.mute] = !m[t.dataset.mute]; store.set('alertMute', m); draw() }
       else if(t.dataset.quiet != null){ store.set('alertQuiet', +t.dataset.quiet ? Date.now() + t.dataset.quiet * 6e4 : 0); draw() }
       else if(t.dataset.pos){ store.set('alertPos', t.dataset.pos); draw(); LC.bigAlert({ tag:'미리 보기', title:'알림이 여기에 떠요', sub:'누르면 닫혀요', ms:2500, _test:true }) }
       else if(t.id === 'ahTest') LC.chime('alert'); else if(t.id === 'ahDesk'){ store.set('alertDesk', !store.get('alertDesk', true)); draw() }
@@ -142,6 +149,27 @@ LC.gotoDate = () => { const v = LC.app.v; if(!v || !v.candles.length) return; co
       let k = c.findIndex(b => b.time >= t); if(k < 0) k = c.length - 1; const ts = v.chart.timeScale(), r = ts.getVisibleLogicalRange(), w = r ? Math.max(40, r.to - r.from) : 120;
       ts.setVisibleLogicalRange({ from: k - w / 2, to: k + w / 2 }); close && close() };
     mb.querySelector('#gdGo').onclick = go; mb.querySelector('#gdT').onkeydown = e => { if(e.key === 'Enter') go() } }) };
+/* ── ⑦ 자동 백업: 하루에 한 번, 그날 처음 열 때의 설정을 이 기기에 따로 담아 둬요 (최근 7일). 실수로 지웠을 때 되돌려요 ── */
+LC.snap = {
+  skip: k => /^lc_(errLog|alertLog|alertUnseen|snapDay|palRecent|clSeen)$/.test(k),
+  day(){ return new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10) },
+  collect(){ const d = {}; for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(k && k.startsWith('lc_') && !this.skip(k)) d[k] = localStorage.getItem(k) } return d },
+  async run(force){ const day = this.day(); if(!force && store.get('snapDay', '') === day) return false; const data = this.collect(); if(Object.keys(data).length < 3) return false;
+    try{ await LC.idb.set('snap:' + day, { t: Date.now(), data }); let ix = (await LC.idb.get('snapIdx')) || []; ix = ix.filter(x => x !== day); ix.push(day); while(ix.length > 7){ const old = ix.shift(); await LC.idb.set('snap:' + old, null) } await LC.idb.set('snapIdx', ix); store.set('snapDay', day); return true }catch(e){ return false } },
+  async restore(day){ const s = await LC.idb.get('snap:' + day); if(!s || !s.data) return false; await this.run(true).catch(() => {});   /* 되돌리기 전의 지금 상태도 오늘 치로 담아 둬요 */
+    Object.keys(localStorage).filter(k => k.startsWith('lc_') && !this.skip(k)).forEach(k => { if(!(k in s.data)) localStorage.removeItem(k) }); Object.entries(s.data).forEach(([k, v]) => localStorage.setItem(k, v)); return true },
+  async open(){ const ix = ((await LC.idb.get('snapIdx').catch(() => [])) || []).slice().reverse(), rows = [];
+    for(const d of ix){ const s = await LC.idb.get('snap:' + d).catch(() => null); if(s && s.data) rows.push([d, s]) }
+    const info = s => { let v = [], dr = 0, j = 0; try{ v = JSON.parse(s.data.lc_views || '[]') }catch(e){} Object.keys(s.data).forEach(k => { if(k.startsWith('lc_draw')) dr++; if(k === 'lc_journal'){ try{ j = JSON.parse(s.data[k]).length }catch(e){} } });
+      return `${v[0] ? v[0].sym + ' · 지표 ' + ((v[0].inds || []).length) + '개' : ''}${dr ? ' · 그림 저장 ' + dr + '곳' : ''}${j ? ' · 일지 ' + j + '건' : ''} · 항목 ${Object.keys(s.data).length}개` };
+    LC.modal('자동 백업', `<div class="ah"><p class="muted" style="margin:0 0 12px">하루에 한 번, 그날 처음 사이트를 열 때의 설정(지표, 그림, 알림선, 목록, 일지)을 이 기기에 따로 담아 둬요. 최근 7일 치가 남아요. 브라우저 자료를 통째로 지우면 같이 사라지니, 오래 둘 것은 파일 백업도 해 두세요.</p>
+      ${rows.length ? rows.map(([d, s]) => `<div class="ah-r"><b>${esc(d)}</b><span>${esc(info(s))}</span><button class="btn" data-rs="${esc(d)}">이날로 되돌리기</button></div>`).join('') : '<div class="empty">아직 담아 둔 백업이 없어요. 내일부터 하루 한 번씩 쌓여요.</div>'}
+      <div class="row-end" style="margin-top:14px"><button class="btn" id="snNow">지금 상태 담아 두기</button><button class="btn" id="snFile">파일로 백업 · 불러오기</button></div></div>`, (mb, close) => {
+      mb.onclick = async e => { const b = e.target.closest('button'); if(!b) return;
+        if(b.dataset.rs){ if(b.dataset.sure !== '1'){ b.dataset.sure = '1'; b.textContent = '한 번 더 누르면 되돌려요'; b.classList.add('pri'); return } b.textContent = '되돌리는 중…'; if(await this.restore(b.dataset.rs)){ LC.toast('되돌렸어요. 화면을 새로 열게요', 'ok'); setTimeout(() => location.reload(), 700) } else LC.toast('그 백업을 못 읽었어요') }
+        else if(b.id === 'snNow'){ LC.toast(await this.run(true) ? '지금 상태를 오늘 백업으로 담았어요' : '담지 못했어요', 'ok'); close && close(); this.open() } else if(b.id === 'snFile'){ close && close(); LC.srv.open() } } }, 'mid') }
+};
+window.addEventListener('DOMContentLoaded', () => setTimeout(() => LC.snap.run(), 9000));
 LC.palette = palette; LC.changelog = changelog;
 document.addEventListener('keydown', e => {
   if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k'){ e.preventDefault(); palette.open(); return }

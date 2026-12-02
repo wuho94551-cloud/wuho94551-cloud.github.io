@@ -127,7 +127,7 @@ function chime(tone = 'alert'){ const v = Math.max(0, Math.min(1, +(store.get('a
   (TONES[tone] || TONES.alert).forEach(([f, d]) => { setTimeout(() => beep(f, d + .05, .22 * v), t * 1000); t += d + .04 }) }
 let bigQ = [], bigOn = false;
 /* 알림 종류: 가격·작도선 / 지표 / 호가 벽. 종류별로 끄거나, 잠깐 조용히 해 둘 수 있고, 울린 건 기록에 남아요 */
-const alKind = o => o.tag === '호가 벽' ? 'wall' : o.tag && o.tag !== '알림' && / 알림$/.test(o.tag) ? 'ind' : 'price';
+const alKind = o => o.tag === '호가 벽' ? 'wall' : o.tag === '급등락' ? 'move' : o.tag === '청산' ? 'liq' : o.tag === '김프' ? 'kimp' : o.tag && o.tag !== '알림' && / 알림$/.test(o.tag) ? 'ind' : 'price';
 function bigAlert(o){
   const kind = alKind(o), mute = store.get('alertMute', {}), quiet = +store.get('alertQuiet', 0) > Date.now();
   if(o._test){ bigQ.push(o); if(!bigOn) bigNext(); return }

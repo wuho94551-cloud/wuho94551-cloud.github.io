@@ -307,7 +307,7 @@ class ChartView {
   layoutPanes(){ try{ this.chart.panes().forEach((p, i) => p.setStretchFactor(i === 0 ? 4 : 1)) }catch(e){} }
   computeInd(ind, full){
     if(ind.def.async || !this.shown.length || ind.hidden || ind.tfOff) return;
-    const r = ind.def.calc(this.shown, ind.params, ind.style);
+    const r = ind.def.calc(this.shown, ind.params, ind.style, this);
     if(ind.style.alert && ind.def.alert && !this.replay) this.indAlert(ind, r);
     Object.keys(r).forEach(k => { if(k[0] === '_') ind.data[k] = r[k] });
     ind.def.series.forEach((s, i) => { const arr = r[s.key] || []; ind.data[s.key] = arr;

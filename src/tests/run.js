@@ -103,6 +103,20 @@ test('빠른 불러오기: 먼저 걸어 둔 요청을 쓰고, 다른 분봉을 
   await p.waitForTimeout(6500); const n0 = await p.evaluate(() => performance.getEntriesByType('resource').filter(r => /klines/.test(r.name)).length);
   const t0 = Date.now(); await p.evaluate(() => { LC.app.v.setTf('15m') }); await p.waitForFunction(() => LC.app.v.loadedSym && LC.app.v.tf === '15m', null, { timeout: 3000 }); const ms = Date.now() - t0;
   ok(ms < 600, '미리 받아 둔 분봉은 바로 떠야 해요 (' + ms + 'ms)') });
+test('시장 알림: 급등락을 잡아 알리고, 설정 창에서 켜고 끈다. 새 지표 알림', async p => {
+  await p.evaluate(() => { const T = LC.app.tickers.futures; T.TESTUSDT = { c:100, q:5e7 }; const W = LC.watch, n = Date.now(); W.hist.TESTUSDT = [[n - 120000, 100], [n - 90000, 100], [n - 60000, 100], [n - 30000, 100], [n - 20000, 100], [n - 10000, 100]]; T.TESTUSDT.c = 107; W.tickMove() }); await p.waitForTimeout(300);
+  ok(await p.evaluate(() => { const l = LC.store.get('alertLog', [])[0]; return l && l.k === 'move' && /TEST/.test(l.title) && /\+7\.0%/.test(l.title) }), '급등 알림이 안 울렸어요');
+  await p.evaluate(() => { delete LC.app.tickers.futures.TESTUSDT; document.querySelectorAll('.bigal').forEach(e => e.remove()); LC.alertHub() }); await p.waitForTimeout(250);
+  await p.click('[data-wsw=move]'); eq(await p.evaluate(() => LC.watch.cfg().move), false); await p.click('[data-wsw=move]'); await p.click('[data-wk=movePct][data-wv="10"]'); eq(await p.evaluate(() => LC.watch.cfg().movePct), 10);
+  await p.evaluate(() => LC.watch.set('movePct', 5)); await p.click('.modal .x');
+  const a = await p.evaluate(() => { const D = LC.IND.DEFS, c = LC.app.v.shown, r = { _sig: c.map((_, i) => i === c.length - 2 ? 1 : 0) }; return [D.UT.alert(r, D.UT.params, c), D.SQZ.alert(r, D.SQZ.params, c).msg, D.OB.alert == null] });
+  ok(a[0] && a[0].up && /스퀴즈/.test(a[1]) && a[2], '지표 알림 ' + JSON.stringify(a)) });
+test('자동 백업: 담아 두고, 바꾼 설정을 되돌린다', async p => {
+  ok(await p.evaluate(async () => { LC.store.set('testKeep', 'A'); return await LC.snap.run(true) }), '담기');
+  await p.evaluate(() => { LC.store.set('testKeep', 'B'); LC.store.set('testNew', 1) });
+  ok(await p.evaluate(async () => { const d = LC.snap.day(); const s = await LC.idb.get('snap:' + d); s.data.lc_testKeep = JSON.stringify('A'); delete s.data.lc_testNew; await LC.idb.set('snap:old', s); const ix = await LC.idb.get('snapIdx'); await LC.idb.set('snapIdx', ['old', ...ix.filter(x => x !== 'old')]); return LC.snap.restore('old') }), '되돌리기');
+  eq(await p.evaluate(() => [LC.store.get('testKeep'), LC.store.get('testNew', null)]), ['A', null]);
+  await p.evaluate(() => LC.snap.open()); await p.waitForTimeout(400); ok((await p.$$('[data-rs]')).length >= 1, '백업 목록'); await p.click('.modal .x') });
 test('낮은 화면: 아이콘 줄이 잘리지 않는다', async p => {
   await p.setViewportSize({ width:1300, height:640 }); await p.waitForTimeout(500);
   const r = await p.evaluate(() => ['rail', 'tools'].map(id => { const e = document.getElementById(id); return e.scrollHeight - e.clientHeight }));

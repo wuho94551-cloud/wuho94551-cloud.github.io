@@ -75,6 +75,12 @@ function preview(cv, v, keys){
   const line = (arr, col, yf, w) => { g.lineWidth = w || 1.6; let prev = null;
     arr.forEach(p => { const i = idx.get(p.time); if(i == null) { prev = null; return } const X = xi(i), Y = yf(p.value);
       if(prev){ g.strokeStyle = p.color || col; g.beginPath(); g.moveTo(prev[0], prev[1]); g.lineTo(X, Y); g.stroke() } prev = [X, Y] }) };
+  /* 상자·선·화살표로 그리는 지표 (ICT, 신호 지표) */
+  res.filter(x => x.d.overlay && x.r._sh).forEach(x => { const S = x.r._sh, col = k => k === 'u' ? upC : k === 'd' ? dnC : k === 'n' ? '#8d95a5' : k, X = t => t == null ? W : idx.has(t) ? xi(idx.get(t)) : t < t0 ? 0 : null;
+    (S.boxes || []).forEach(b => { const x1 = X(b.t1), x2 = X(b.t2); if(x1 == null || x2 == null || x2 <= 0) return; g.globalAlpha = Math.min(.3, (b.a ?? .14) * 1.4); g.fillStyle = col(b.col); g.fillRect(x1, y(b.hi), Math.max(2, x2 - x1), y(b.lo) - y(b.hi)) });
+    g.globalAlpha = .85; g.lineWidth = 1; (S.lines || []).forEach(l => { const x1 = X(l.t1), x2 = X(l.t2); if(x1 == null || x2 == null || x2 <= 0) return; g.strokeStyle = col(l.col); g.setLineDash(l.dash ? [3, 3] : []); g.beginPath(); g.moveTo(x1, y(l.p)); g.lineTo(x2, y(l.p)); g.stroke() }); g.setLineDash([]);
+    g.globalAlpha = 1; (S.marks || []).forEach(m => { if(!idx.has(m.time)) return; const x = xi(idx.get(m.time)), up = m.d > 0, yy = y(m.price) + (up ? 5 : -5); g.fillStyle = up ? upC : dnC; g.beginPath(); g.moveTo(x, yy); g.lineTo(x - 4, yy + (up ? 6 : -6)); g.lineTo(x + 4, yy + (up ? 6 : -6)); g.closePath(); g.fill() }) });
+  g.globalAlpha = 1;
   res.forEach(x => { const { d, r } = x; const cols = d.colors || [];
     d.series.forEach((s, k) => { if(s.hide) return; const arr = inWin(r[s.key]); if(!arr.length) return; const col = cols[k] || cols[0] || '#f0b90b';
       if(d.overlay){

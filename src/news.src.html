@@ -98,6 +98,12 @@ input[type=checkbox]:checked{background:var(--accent) url("data:image/svg+xml,%3
 .cal-top{display:flex;align-items:center;gap:14px;margin-bottom:6px}.cal-top+.cal-list{max-height:62vh;overflow:auto}
 .cal-chip{display:inline-flex;align-items:center;gap:5px;max-width:260px;white-space:nowrap;overflow:hidden}.cal-chip b{font-weight:500;overflow:hidden;text-overflow:ellipsis}.cal-chip.soon{color:#f0b90b}
 .cal-more{background:none;border:0;cursor:pointer}.cal-more:hover{color:var(--ink)}
+
+/* v2 스킨 (차트 화면과 같은 색) */
+:root{--bg:#0c0f14;--panel:#141820;--panel2:#1b202b;--hover:#232937;--line:rgba(255,255,255,.06);--line2:rgba(255,255,255,.12);--ink:#e9ecf2;--dim:#8d95a5;--faint:#5b6373;--accent:#8b9bff;--acc-rgb:139,155,255}
+:root[data-theme=light]{--bg:#f3f5f8;--panel:#ffffff;--panel2:#f1f3f7;--hover:#e6e9ef;--accent:#5a67e8;--acc-rgb:90,103,232}
+.brand svg rect{fill:var(--accent)}
+.pnav a{border-radius:8px}.pnav a.on{background:rgba(var(--acc-rgb),.14);color:var(--accent)}
 </style>
 </head>
 <body>

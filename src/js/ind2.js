@@ -21,6 +21,7 @@ const pivots = (c, n) => { const P = [];
     for(let k = i - n; k <= i + n && (hi || lo); k++){ if(k === i) continue; if(k < i ? c[k].high >= c[i].high : c[k].high > c[i].high) hi = false; if(k < i ? c[k].low <= c[i].low : c[k].low < c[i].low) lo = false }
     if(hi) P.push({ i, ci: i + n, t: 1, p: c[i].high }); if(lo) P.push({ i, ci: i + n, t: -1, p: c[i].low }) }
   return P };
+const DAILY = {};
 const SH = (extra = {}) => ({ kind:'shapes', key:'_sh', color:U(1), color2:D(1), ...extra });
 
 const NEW = {
@@ -72,7 +73,17 @@ const NEW = {
         Z.forEach(([nm, s, e, col]) => { const k = nm + day; if(h >= s && h < e){ let x = cur[k]; if(!x){ x = cur[k] = { t1:b.time, t2:b.time, hi:b.high, lo:b.low, col, a:.09, border:true, label:nm }; boxes.push(x) } x.t2 = b.time; x.hi = Math.max(x.hi, b.high); x.lo = Math.min(x.lo, b.low) } }) }
       return { x: [], _sh:{ boxes } } } },
   PDHL:{ label:'전일 · 전주 고가/저가', overlay:true, params:{}, colors:['rgba(0,0,0,0)'], series:[{key:'x', type:'line', name:''}], fill:SH(), title:() => '전일·전주 고저',
-    calc:c => { const lines = []; if(c.length < 3 || c[1].time - c[0].time >= 86400) return { x: [], _sh:{ lines } };
+    calc:(c, p, st, v) => { const lines = []; if(c.length < 3 || c[1].time - c[0].time >= 86400) return { x: [], _sh:{ lines } };
+      /* 일봉을 따로 받아 와서, 1분봉처럼 불러온 봉이 하루 치가 안 될 때도 선이 보여요 (10분마다 새로) */
+      if(v && v.market !== 'hl' && v.rest){ const key = v.sym + '|' + v.market, d = DAILY[key];
+        if(!d || (Date.now() - d.t > 6e5 && !d.busy)){ DAILY[key] = { t: Date.now(), rows: d ? d.rows : null, busy: true };
+          LC.getJSON(`${v.rest}/klines?symbol=${v.sym}&interval=1d&limit=16`).then(r => { DAILY[key] = { t: Date.now(), rows: r.map(k => ({ t: Math.floor(k[0] / 1000), hi: +k[2], lo: +k[3] })) }; if(v.sym + '|' + v.market === key && !v.dead) v.updateInds(true) }).catch(() => { DAILY[key].busy = false }) }
+        const R = DAILY[key] && DAILY[key].rows; if(R && R.length >= 2){ const a = R[R.length - 2], t = R[R.length - 1].t, wk = x => Math.floor((x / 86400 + 3) / 7), cw = wk(t), pw = R.filter(x => wk(x.t) === cw - 1);
+          lines.push({ t1:t, t2:null, p:a.hi, col:'d', label:'전일 고가' }, { t1:t, t2:null, p:a.lo, col:'u', label:'전일 저가' });
+          if(pw.length){ const ws = R.find(x => wk(x.t) === cw).t; lines.push({ t1:ws, t2:null, p:Math.max(...pw.map(x => x.hi)), col:'d', label:'전주 고가', w:1.8 }, { t1:ws, t2:null, p:Math.min(...pw.map(x => x.lo)), col:'u', label:'전주 저가', w:1.8 }) }
+          /* 시작 시각의 봉이 화면 밖(안 불러온 옛날)이면 불러온 첫 봉부터 그어요 */
+          lines.forEach(l => { if(l.t1 < c[0].time) l.t1 = c[0].time; else { let k = 0; while(k < c.length - 1 && c[k].time < l.t1) k++; l.t1 = c[k].time } });
+          return { x: [], _sh:{ lines } } } }
       /* 하루의 시작은 UTC 0시(한국 오전 9시), 한 주의 시작은 월요일이에요 */
       const grp = f => { const G = []; let g = null; c.forEach(b => { const k = f(b.time); if(!g || g.k !== k){ g = { k, t:b.time, hi:-Infinity, lo:Infinity }; G.push(g) } g.hi = Math.max(g.hi, b.high); g.lo = Math.min(g.lo, b.low) }); return G };
       const Dd = grp(t => Math.floor(t / 86400)), Ww = grp(t => Math.floor((t / 86400 + 3) / 7)), int = c[1].time - c[0].time;
@@ -190,7 +201,7 @@ const GUIDE = {
   OB:{ tf:'15분~4시간. 작은 분봉에서는 금방 깨져요.', col:[[UP, '매수 OB: 고점을 뚫는 상승이 시작된 봉. 다시 내려오면 지지 후보'], [DN, '매도 OB: 저점을 깨는 하락이 시작된 봉. 다시 올라오면 저항 후보'], ['#8d95a5', '흐린 상자: 종가로 뚫려서 무효가 된 블록']], sig:'상자에 처음 되돌아올 때가 가장 믿을 만하고, 여러 번 건드릴수록 약해져요. 손절은 상자 반대쪽 끝 바로 밖에 둬요.', by:'ICT의 Order Block' },
   LIQ:{ tf:'5분~1시간. 스윕은 런던·뉴욕 장 시작 무렵에 잘 나와요.', col:[[DN, '위 유동성 · 같은 고점: 그 위에 숏 손절과 돌파 매수가 몰려 있어요'], [UP, '아래 유동성 · 같은 저점: 그 아래에 롱 손절이 몰려 있어요'], ['#8d95a5', '"스윕" 화살표: 선을 찍고 종가는 다시 안쪽으로 돌아온 봉']], sig:'가격은 유동성 쪽으로 끌려가는 경향이 있어요. 위 유동성을 스윕한 뒤 내림 화살표가 나오면 숏, 아래를 스윕하면 롱 후보예요. 스윕 뒤 CHoCH까지 확인하면 더 안전해요.', by:'ICT의 Liquidity 개념' },
   KZ:{ tf:'1분~1시간에서만 보여요.', col:[['#b38cff', '아시아 (뉴욕 20~24시, 한국 오전 9시~오후 1시 무렵): 보통 좁게 움직여요'], ['#f0b90b', '런던 (뉴욕 02~05시, 한국 오후 3~7시 무렵): 아시아 고저를 자주 건드려요'], ['#2ec4b6', '뉴욕 (뉴욕 07~10시, 한국 밤 8시~새벽 0시 무렵): 하루 중 가장 크게 움직여요']], sig:'상자는 그 시간대의 고가와 저가예요. 런던이 아시아 상자의 한쪽을 스윕하고 반대로 가는 흐름이 흔해요. 서머타임에는 한국 시간이 1시간 당겨져요.', by:'ICT의 Kill Zone' },
-  PDHL:{ tf:'일봉보다 작은 분봉. 1분봉은 불러온 봉이 하루가 안 되면 안 보일 수 있어요 (차트를 왼쪽으로 넘기면 나와요).', col:[[DN, '전일 · 전주 고가: 저항이자 위쪽 유동성'], [UP, '전일 · 전주 저가: 지지이자 아래쪽 유동성'], ['#8d95a5', '굵은 선이 전주, 가는 선이 전일이에요']], sig:'하루의 시작은 한국 시간 오전 9시예요. 이 선을 찍고 돌아오는지, 종가로 넘기는지를 봐요.', by:'널리 쓰는 기준선' },
+  PDHL:{ tf:'일봉보다 작은 분봉이면 어디서나 보여요.', col:[[DN, '전일 · 전주 고가: 저항이자 위쪽 유동성'], [UP, '전일 · 전주 저가: 지지이자 아래쪽 유동성'], ['#8d95a5', '굵은 선이 전주, 가는 선이 전일이에요']], sig:'하루의 시작은 한국 시간 오전 9시예요. 이 선을 찍고 돌아오는지, 종가로 넘기는지를 봐요.', by:'널리 쓰는 기준선' },
   VWAPB:{ tf:'1분~15분 단타용. 하루마다 새로 시작해서 1시간봉 이상에서는 의미가 적어요.', col:[['#e05bd6', '진한 선: VWAP (오늘의 평균 매수 단가)'], ['rgba(224,91,214,.6)', '안쪽 띠 ±1σ: 보통의 움직임 범위'], ['rgba(224,91,214,.35)', '바깥 띠 ±2σ: 많이 벗어난 자리 (되돌림 후보)']], sig:'가격이 VWAP 위면 매수 쪽이 유리해요. 추세장에서는 ±1σ가 눌림 자리, 횡보장에서는 ±2σ가 되돌림 자리예요.', by:'VWAP 표준편차 밴드 (널리 쓰는 방식)' },
   ORB:{ tf:'1분~15분. 범위 시간은 기본 30분, 하루 시작은 한국 오전 9시예요 (설정에서 바꿔요).', col:[['#8d95a5', '회색 상자: 하루 첫 N분의 고가~저가 범위'], [UP, '범위 고가 선과 "돌파" 화살표'], [DN, '범위 저가 선과 "이탈" 화살표']], sig:'종가로 범위를 벗어난 첫 봉에 화살표가 찍혀요. 거래량이 같이 늘어야 믿을 만하고, 손절은 보통 범위 한가운데나 반대쪽 끝에 둬요.', by:'Opening Range Breakout (널리 쓰는 방식)' },
   RVOL:{ tf:'전 분봉. 단타에서는 1~5분봉으로 봐요.', col:[['#8b9bff', '진한 막대: 평소의 2배 이상 (큰 손이 들어온 봉)'], ['rgba(139,155,255,.5)', '연한 막대: 평소 이상'], ['rgba(141,149,165,.5)', '회색 막대: 평소보다 적음']], sig:'돌파가 진짜인지 볼 때 써요. 돌파 봉의 값이 2 이상이면 믿을 만하고, 1 아래면 속임일 때가 많아요.', by:'Relative Volume (널리 쓰는 방식)' },
@@ -223,6 +234,11 @@ LC.IND.GUIDE = GUIDE;
 if(LC.bt) Object.entries(NEW).forEach(([k, d]) => { if(!GUIDE[k] || !GUIDE[k].sig || ['SMC','FVG','LIQ','ORB','SCALP','UT','HALF','SSL','CE','RF','HULL','ALPHA','SQZ','WT'].indexOf(k) < 0) return;
   LC.bt.STRATS['i_' + k] = { name:'지표: ' + d.label, ind:k, desc: d.desc + ' · 신호가 난 다음 봉 시가에 들어가요.', params: Object.entries(d.params).filter(([, x]) => typeof x === 'number').map(([p, x]) => [p, PARAM_LABEL[p] || p, x]),
     sig:(c, p) => { const r = d.calc(c, { ...d.params, ...p }, {}); return r._sig || zeros(c.length) } } });
+
+/* 신호가 있는 지표는 알림도 걸 수 있어요 (마감된 봉 기준). 지표 이름 옆 ⋯ → 알림 켜기 */
+const AMSG = { SMC:['구조가 상승으로 바뀌었어요 (CHoCH)', '구조가 하락으로 바뀌었어요 (CHoCH)'], FVG:['상승 갭(FVG)이 생겼어요', '하락 갭(FVG)이 생겼어요'], LIQ:['아래 유동성을 스윕하고 돌아왔어요', '위 유동성을 스윕하고 돌아왔어요'], ORB:['시가 범위를 위로 돌파했어요', '시가 범위를 아래로 이탈했어요'], SQZ:['스퀴즈가 풀렸어요 · 위쪽 힘', '스퀴즈가 풀렸어요 · 아래쪽 힘'], WT:['침체 구간에서 위로 교차했어요', '과열 구간에서 아래로 교차했어요'], HULL:['헐 이동평균이 위로 꺾였어요', '헐 이동평균이 아래로 꺾였어요'] };
+Object.entries(NEW).forEach(([k, d]) => { if(d.alert) return; const probe = (() => { try{ return '_sig' in d.calc([], d.params, {}) }catch(e){ return ['SMC','FVG','LIQ','ORB','SCALP','UT','HALF','SSL','CE','RF','HULL','ALPHA','SQZ','WT'].includes(k) } })(); if(!probe) return;
+  d.alert = (r, p, c) => { const s = r._sig, i = c.length - 2; if(!s || i < 0 || !s[i]) return null; const up = s[i] > 0, m = AMSG[k]; return { t: c[i].time, up, msg: m ? m[up ? 0 : 1] : d.label + (up ? ' 매수 신호가 떴어요' : ' 매도 신호가 떴어요') } } });
 
 /* 묶음과 뜻 검색 */
 if(LC.indPick){ const P = (name, desc, ks) => LC.indPick.PRESETS.push({ name, desc, builtin:true, inds: ks.map(key => ({ key })) });
