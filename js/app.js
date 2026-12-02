@@ -165,7 +165,7 @@ const app = LC.app = {
     setInterval(() => { this.v && ($('hMk').innerHTML = LC.session.badge(this.v.sym, this.v.market)); this.views.forEach(v => { const e = v.q('.lg-mk'); if(e) e.innerHTML = LC.session.badge(v.sym, v.market) }) }, 30000);
     $('btnInd').onclick = () => this.indModal();
     $('btnWg').onclick = e => LC.widgets.menu(e.currentTarget);
-    $('btnAl').onclick = () => LC.srv.alerts();
+    $('btnAl').onclick = () => { LC.store.set('alertUnseen', false); window.dispatchEvent(new Event('lc-alert')); LC.srv.alerts() };
     $('btnReplay').onclick = () => this.v && (this.v.replay ? this.v.replayExit() : this.v.replayBegin());
     $('btnLog').onclick = () => { if(!this.v) return; this.v.setLog(!this.v.log); $('btnLog').classList.toggle('on', this.v.log); $('btnPct').classList.remove('on') };
     $('btnPct').onclick = () => { if(!this.v) return; const on = !$('btnPct').classList.contains('on'); this.v.setPercent(on); this.v.log = false; $('btnPct').classList.toggle('on', on); $('btnLog').classList.remove('on') };
@@ -429,6 +429,7 @@ const app = LC.app = {
     const app = document.querySelector('.app'), grip = $('asideGrip');
     const setW = w => { w = Math.max(260, Math.min(720, w)); app.style.setProperty('--asideW', w + 'px'); return w };
     setW(store.get('asideW', 340));
+    grip.ondblclick = () => { setW(340); store.set('asideW', 340); window.dispatchEvent(new Event('resize')) }; grip.title = '끌어서 너비 조절 · 두 번 누르면 처음 너비';
     grip.onmousedown = e => { e.preventDefault(); grip.classList.add('on'); const x0 = e.clientX, w0 = $('asideBody').offsetWidth; let w = w0;
       const mv = ev => { w = setW(w0 + x0 - ev.clientX); this.views.forEach(v => v.resize && v.resize()) };
       const up = () => { grip.classList.remove('on'); store.set('asideW', w); document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); window.dispatchEvent(new Event('resize')) };

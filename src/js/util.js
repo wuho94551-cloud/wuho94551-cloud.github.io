@@ -126,13 +126,19 @@ const TONES = { up:[[660, .12], [880, .16]], down:[[880, .12], [620, .18]], pull
 function chime(tone = 'alert'){ const v = Math.max(0, Math.min(1, +(store.get('alertVol', 0.6)))); if(!v) return; let t = 0;
   (TONES[tone] || TONES.alert).forEach(([f, d]) => { setTimeout(() => beep(f, d + .05, .22 * v), t * 1000); t += d + .04 }) }
 let bigQ = [], bigOn = false;
+/* 알림 종류: 가격·작도선 / 지표 / 호가 벽. 종류별로 끄거나, 잠깐 조용히 해 둘 수 있고, 울린 건 기록에 남아요 */
+const alKind = o => o.tag === '호가 벽' ? 'wall' : o.tag && o.tag !== '알림' && / 알림$/.test(o.tag) ? 'ind' : 'price';
 function bigAlert(o){
+  const kind = alKind(o), mute = store.get('alertMute', {}), quiet = +store.get('alertQuiet', 0) > Date.now();
+  if(o._test){ bigQ.push(o); if(!bigOn) bigNext(); return }
+  try{ const L = store.get('alertLog', []); L.unshift({ t: Date.now(), k: kind, tag: o.tag || '알림', title: o.title, sub: o.sub || '' }); store.set('alertLog', L.slice(0, 60)); store.set('alertUnseen', true); window.dispatchEvent(new Event('lc-alert')) }catch(e){}
+  if(mute[kind] || quiet) return;
   chime(o.tone || 'alert');
-  try{ if(document.hidden && 'Notification' in window && Notification.permission === 'granted') new Notification(`${o.tag ? '[' + o.tag + '] ' : ''}${o.title}`, { body: `${o.dirText ? o.dirText + ' · ' : ''}${o.sub || ''}`, tag: 'wuho-' + (o.tag || 'a'), renotify: true }) }catch(e){}
+  try{ if(document.hidden && store.get('alertDesk', true) && 'Notification' in window && Notification.permission === 'granted') new Notification(`${o.tag ? '[' + o.tag + '] ' : ''}${o.title}`, { body: `${o.dirText ? o.dirText + ' · ' : ''}${o.sub || ''}`, tag: 'wuho-' + (o.tag || 'a'), renotify: true }) }catch(e){}
   bigQ.push(o); if(!bigOn) bigNext() }
 function bigNext(){
   const o = bigQ.shift(); if(!o){ bigOn = false; return } bigOn = true;
-  const host = document.querySelector('.main') || document.body, el = document.createElement('div'); el.className = 'bigal ' + (o.dir || '');
+  const host = document.querySelector('.main') || document.body, el = document.createElement('div'); el.className = 'bigal ' + (o.dir || '') + ' p-' + store.get('alertPos', 'tc');
   el.innerHTML = `${o.tag ? `<span class="ba-tag">${esc(o.tag)}</span>` : ''}<b class="ba-t">${esc(o.title)}</b><span class="ba-s">${o.dirText ? `<i class="ba-d">${esc(o.dirText)}</i>` : ''}${esc(o.sub || '')}</span>`;
   el.title = '누르면 닫혀요'; host.appendChild(el); requestAnimationFrame(() => el.classList.add('in'));
   const end = () => { if(!el.isConnected) return; el.classList.remove('in'); setTimeout(() => { el.remove(); bigNext() }, 250) };

@@ -87,6 +87,17 @@ test('새 지표: ICT·단타·커뮤니티 19개가 그려지고 보는 법·�
   await p.evaluate(() => LC.riskModal()); await p.waitForTimeout(150); await p.fill('#rkA', '5000'); await p.fill('#rkP', '1'); await p.waitForTimeout(100);
   ok(/-\$50/.test(await p.$eval('#rkO', e => e.textContent)), '1R 금액'); await p.click('.modal .x');
   await p.evaluate(() => { const v = LC.app.v; [...v.inds].forEach(i => v.removeInd(i)) }) });
+test('알림 설정: 종류별 끄기·조용히·팝업 자리·기록, 날짜로 이동', async p => {
+  await p.evaluate(() => { LC.bigAlert({ tag:'호가 벽', title:'매수벽 테스트', sub:'x' }) }); await p.waitForTimeout(300);
+  ok(await p.$('.bigal'), '알림 팝업'); ok(await p.$('#btnAl .al-dot'), '종 아이콘 점');
+  await p.evaluate(() => LC.alertHub()); await p.waitForTimeout(250); ok(/매수벽 테스트/.test(await p.$eval('.ah-log', e => e.textContent)), '기록'); ok(!(await p.$('#btnAl .al-dot')), '열면 점이 사라져야 해요');
+  await p.click('[data-mute=wall]'); await p.click('[data-pos=tr]'); await p.waitForTimeout(200); eq(await p.evaluate(() => [LC.store.get('alertMute', {}).wall, LC.store.get('alertPos')]), [true, 'tr']);
+  await p.click('.modal .x'); await p.evaluate(() => document.querySelectorAll('.bigal').forEach(e => e.remove())); await p.waitForTimeout(3200);
+  await p.evaluate(() => LC.bigAlert({ tag:'호가 벽', title:'꺼진 알림', sub:'x' })); await p.waitForTimeout(300);
+  ok(!(await p.evaluate(() => [...document.querySelectorAll('.bigal')].some(e => /꺼진 알림/.test(e.textContent)))), '끈 종류는 팝업이 없어야 해요'); ok(await p.evaluate(() => LC.store.get('alertLog')[0].title === '꺼진 알림'), '그래도 기록에는 남아야 해요');
+  await p.evaluate(() => { LC.store.set('alertMute', {}); LC.store.set('alertPos', 'tc'); LC.gotoDate() }); await p.waitForTimeout(200);
+  const t = await p.evaluate(() => { const c = LC.app.v.candles, b = c[Math.floor(c.length / 3)], d = new Date(b.time * 1000 + 9 * 36e5), z = n => String(n).padStart(2, '0'); document.querySelector('#gdT').value = `${d.getUTCFullYear()}-${z(d.getUTCMonth() + 1)}-${z(d.getUTCDate())}T${z(d.getUTCHours())}:${z(d.getUTCMinutes())}`; return Math.floor(c.length / 3) });
+  await p.click('#gdGo'); await p.waitForTimeout(400); const r = await p.evaluate(() => LC.app.v.chart.timeScale().getVisibleLogicalRange()); ok(!(await p.$('#gdT')) && r.from < t && r.to > t, '그 봉이 화면 안에 와야 해요 ' + JSON.stringify(r) + ' ' + t) });
 test('낮은 화면: 아이콘 줄이 잘리지 않는다', async p => {
   await p.setViewportSize({ width:1300, height:640 }); await p.waitForTimeout(500);
   const r = await p.evaluate(() => ['rail', 'tools'].map(id => { const e = document.getElementById(id); return e.scrollHeight - e.clientHeight }));
