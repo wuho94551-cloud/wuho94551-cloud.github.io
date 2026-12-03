@@ -118,6 +118,23 @@ const NEW = {
         if(!i || f[i] == null || s[i] == null || f[i - 1] == null || s[i - 1] == null || r[i] == null) continue;
         if(f[i - 1] <= s[i - 1] && f[i] > s[i] && b.close > vw && r[i] > 50) sig[i] = 1; else if(f[i - 1] >= s[i - 1] && f[i] < s[i] && b.close < vw && r[i] < 50) sig[i] = -1 }
       return { f: line(c, f), s: line(c, s), _sh:{ marks: marksFrom(c, sig) }, _sig: sig } } },
+  /* 캔들 모양: 널리 알려진 정의대로 망치형·유성형·장악형·샛별형·저녁별형을 찾아 봉 위아래에 이름을 찍어요.
+     앞 추세는 이동평균 위아래로 보고, 너무 작은 봉(ATR의 절반 미만)은 빼요 */
+  CPAT:{ label:'캔들 모양 (망치형 · 장악형 · 샛별형)', overlay:true, params:{tr:20, ham:1, eng:1, star:1}, colors:['rgba(0,0,0,0)'], series:[{key:'x', type:'line', name:''}], fill:SH(), title:() => '캔들 모양', ui:{ bool:['ham', 'eng', 'star'] },
+    calc:(c, p) => { const n = c.length, cl = c.map(b => b.close), m = sma(cl, Math.max(2, +p.tr)), a = atr(c, 14), sig = zeros(n), marks = [];
+      const put = (i, d, text) => { if(sig[i]) return; sig[i] = d; marks.push({ time:c[i].time, price: d > 0 ? c[i].low : c[i].high, d, text }) };
+      for(let i = 2; i < n; i++){ if(m[i] == null || a[i] == null) continue; const b = c[i], q = c[i - 1], r = c[i - 2], body = Math.abs(b.close - b.open), rng = b.high - b.low; if(rng <= 0) continue;
+        const upS = b.high - Math.max(b.open, b.close), loS = Math.min(b.open, b.close) - b.low, dn = q.close < m[i - 1], up = q.close > m[i - 1], qb = Math.abs(q.close - q.open), rb = Math.abs(r.close - r.open);
+        if(+p.star && rb >= a[i] * .6 && qb <= rb * .35 && body >= rb * .5){
+          if(r.close < r.open && b.close > b.open && b.close > (r.open + r.close) / 2 && r.close < m[i - 2]) put(i, 1, '샛별');
+          else if(r.close > r.open && b.close < b.open && b.close < (r.open + r.close) / 2 && r.close > m[i - 2]) put(i, -1, '저녁별') }
+        if(+p.eng && body >= a[i] * .5 && body > qb){
+          if(dn && q.close < q.open && b.close > b.open && b.open <= q.close && b.close >= q.open) put(i, 1, '장악');
+          else if(up && q.close > q.open && b.close < b.open && b.open >= q.close && b.close <= q.open) put(i, -1, '장악') }
+        if(+p.ham && rng >= a[i] * .5){
+          if(dn && loS >= body * 2 && upS <= rng * .15 && b.low <= loN(c, i, 5)) put(i, 1, '망치');
+          else if(up && upS >= body * 2 && loS <= rng * .15 && b.high >= hiN(c, i, 5)) put(i, -1, '유성') } }
+      return { x: [], _sh:{ marks: marks.slice(-150) }, _sig: sig } } },
 
   /* ───────── 트레이딩뷰 커뮤니티 인기 지표 (공개 계산식) ───────── */
   UT:{ label:'UT 봇 (ATR 추적 손절)', overlay:true, params:{mult:1, period:10}, colors:[U(1)], series:[{key:'s', type:'line', name:'추적선'}], fill:SH(), title:p => `UT ${p.mult} ${p.period}`,
@@ -185,12 +202,12 @@ const META2 = {
   OB:['ICT·스마트머니', '구조를 깬 움직임이 시작된 봉의 가격대. 되돌아올 때 반응하기 쉬운 자리'], LIQ:['ICT·스마트머니', '같은 고점·저점과 안 건드린 고저점(손절이 몰린 곳), 찍고 돌아온 스윕 표시'],
   KZ:['ICT·스마트머니', '아시아·런던·뉴욕 킬존 시간대와 그 구간의 고가·저가 (1시간봉 이하)'], PDHL:['ICT·스마트머니', '어제와 지난주의 고가·저가 선'],
   VWAPB:['단타', '하루 VWAP과 표준편차 띠. 띠 끝에서 되돌림, 가운데선에서 방향을 봐요'], ORB:['단타', '하루 첫 N분의 고가·저가 범위와 그 돌파 (30분봉 이하)'],
-  RVOL:['단타', '지금 거래량 ÷ 평소 거래량. 2 이상이면 평소의 두 배'], SCALP:['단타', 'EMA 교차를 VWAP 위아래와 RSI 50으로 걸러 낸 매수·매도 화살표'],
+  RVOL:['단타', '지금 거래량 ÷ 평소 거래량. 2 이상이면 평소의 두 배'], SCALP:['단타', 'EMA 교차를 VWAP 위아래와 RSI 50으로 걸러 낸 매수·매도 화살표'], CPAT:['단타', '망치형·유성형·장악형·샛별형·저녁별형 캔들을 찾아 봉에 이름을 찍어요'],
   UT:['커뮤니티 인기', 'ATR만큼 떨어져 따라가는 손절선과 매수·매도 신호'], HALF:['커뮤니티 인기', '잔 흔들림을 걸러 낸 추세선과 전환 화살표'], SSL:['커뮤니티 인기', '고가 평균과 저가 평균 두 선이 자리를 바꾸면 추세 전환'],
   CE:['커뮤니티 인기', '최근 최고·최저에서 ATR 3배 떨어진 추적 손절선'], RF:['커뮤니티 인기', '작은 움직임을 걸러 내고 큰 방향만 따라가는 선'], HULL:['커뮤니티 인기', '반응이 빠른 헐 이동평균. 기울기에 따라 색이 바뀌어요'],
   ALPHA:['커뮤니티 인기', 'ATR 띠와 자금 흐름(MFI)을 합친 추세선'], SQZ:['커뮤니티 인기', '변동성이 눌렸다 풀리는 순간과 그 방향'], WT:['커뮤니티 인기', '과열·침체 구간에서 두 선이 엇갈리는 자리']
 };
-Object.assign(PARAM_LABEL, { len:'고점·저점 판단 봉 수', min:'최소 크기', tol:'같은 높이 허용 폭 (ATR 배)', days:'며칠 치', hour:'하루 시작 시각 (한국 시간)', amp:'민감도 (작을수록 빠름)', kmult:'켈트너 배수', n1:'채널 기간', n2:'평균 기간' });
+Object.assign(PARAM_LABEL, { tr:'앞 추세를 보는 이동평균 기간', ham:'망치형 · 유성형', eng:'장악형', star:'샛별형 · 저녁별형', len:'고점·저점 판단 봉 수', min:'최소 크기', tol:'같은 높이 허용 폭 (ATR 배)', days:'며칠 치', hour:'하루 시작 시각 (한국 시간)', amp:'민감도 (작을수록 빠름)', kmult:'켈트너 배수', n1:'채널 기간', n2:'평균 기간' });
 Object.entries(NEW).forEach(([k, d]) => { DEFS[k] = d; d.cat = META2[k][0]; d.desc = META2[k][1]; LC.IND.META[k] = META2[k] });
 
 /* ───────── 보는 법: 색 뜻 · 신호 · 맞는 분봉 ───────── */
@@ -205,6 +222,7 @@ const GUIDE = {
   VWAPB:{ tf:'1분~15분 단타용. 하루마다 새로 시작해서 1시간봉 이상에서는 의미가 적어요.', col:[['#e05bd6', '진한 선: VWAP (오늘의 평균 매수 단가)'], ['rgba(224,91,214,.6)', '안쪽 띠 ±1σ: 보통의 움직임 범위'], ['rgba(224,91,214,.35)', '바깥 띠 ±2σ: 많이 벗어난 자리 (되돌림 후보)']], sig:'가격이 VWAP 위면 매수 쪽이 유리해요. 추세장에서는 ±1σ가 눌림 자리, 횡보장에서는 ±2σ가 되돌림 자리예요.', by:'VWAP 표준편차 밴드 (널리 쓰는 방식)' },
   ORB:{ tf:'1분~15분. 범위 시간은 기본 30분, 하루 시작은 한국 오전 9시예요 (설정에서 바꿔요).', col:[['#8d95a5', '회색 상자: 하루 첫 N분의 고가~저가 범위'], [UP, '범위 고가 선과 "돌파" 화살표'], [DN, '범위 저가 선과 "이탈" 화살표']], sig:'종가로 범위를 벗어난 첫 봉에 화살표가 찍혀요. 거래량이 같이 늘어야 믿을 만하고, 손절은 보통 범위 한가운데나 반대쪽 끝에 둬요.', by:'Opening Range Breakout (널리 쓰는 방식)' },
   RVOL:{ tf:'전 분봉. 단타에서는 1~5분봉으로 봐요.', col:[['#8b9bff', '진한 막대: 평소의 2배 이상 (큰 손이 들어온 봉)'], ['rgba(139,155,255,.5)', '연한 막대: 평소 이상'], ['rgba(141,149,165,.5)', '회색 막대: 평소보다 적음']], sig:'돌파가 진짜인지 볼 때 써요. 돌파 봉의 값이 2 이상이면 믿을 만하고, 1 아래면 속임일 때가 많아요.', by:'Relative Volume (널리 쓰는 방식)' },
+  CPAT:{ tf:'15분 이상. 작은 분봉일수록 자주 뜨고 덜 믿을 만해요.', col:[[UP, '아래 화살표 "망치": 내리던 중 아래꼬리가 몸통의 2배 이상인 봉 (최근 5봉 저점)'], [DN, '위 화살표 "유성": 오르던 중 위꼬리가 몸통의 2배 이상인 봉 (최근 5봉 고점)'], [UP, '"장악": 앞 봉 몸통을 통째로 덮는 반대 색 봉'], [UP, '"샛별" · "저녁별": 큰 봉, 작은 봉, 반대 방향 큰 봉 세 개']], sig:'모양 하나만으로는 약해요. 지지·저항 자리나 큰 분봉 방향과 겹칠 때만 참고해요. 봉이 끝나기 전에는 표시가 생겼다 사라질 수 있어요.', by:'널리 알려진 캔들 패턴 정의 (우호 구현)' },
   SCALP:{ tf:'1분~5분. 횡보장에서는 신호가 잦고 잘 안 맞아요.', col:[['#f0b90b', '노란 선: 빠른 EMA'], ['#5b9cf6', '파란 선: 느린 EMA'], [UP, '"매수" 화살표: 빠른 선이 위로 교차 + 가격이 VWAP 위 + RSI 50 위'], [DN, '"매도" 화살표: 그 반대']], sig:'세 조건이 모두 맞을 때만 화살표가 떠요. 손절은 직전 저점(고점)이나 느린 EMA 밖에 둬요.', by:'우호 기본 조합 (일반적인 단타 필터)' },
   UT:{ tf:'15분~4시간. 작은 분봉에서는 배수를 2~3으로 올려 쓰는 사람이 많아요.', col:[[UP, '선이 가격 아래: 상승 중. 이 선이 추적 손절가'], [DN, '선이 가격 위: 하락 중'], ['#8d95a5', '화살표: 종가가 선을 넘어 방향이 바뀐 봉']], sig:'화살표 방향으로 들어가고 선을 손절로 써요. 횡보에서는 화살표가 연달아 나와 손실이 쌓여요.', by:'UT Bot Alerts (QuantNomad 공개 스크립트, 원안 HPotter)' },
   HALF:{ tf:'15분~4시간.', col:[[UP, '상승 추세 구간'], [DN, '하락 추세 구간'], ['#8d95a5', '화살표: 추세가 바뀐 봉']], sig:'색이 바뀌는 봉이 신호예요. 계단처럼 평평하게 가다가 바뀌어서 잔 흔들림에 덜 속아요.', by:'HalfTrend (everget 공개 스크립트)' },

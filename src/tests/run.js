@@ -271,6 +271,20 @@ test('평소와 다른 점 · 비슷한 상황 찾기 · 알림 한 줄 띠', as
   await p.evaluate(() => LC.bigAlert({ tag:'급등락', title:'BTCUSDT 3분 +5.2%', sub:'시험' })); await p.waitForTimeout(300);
   ok((await p.textContent('#alStrip')).includes('BTCUSDT 3분 +5.2%'), '띠 내용'); await p.click('#alStrip .as-x'); await p.waitForTimeout(200); ok(!(await p.$('#alStrip')), '닫힘');
   await p.evaluate(() => { LC.store.set('alertLog', []); LC.store.set('alStripHide', 0) }) });
+test('레이더 · 이상 징후 · 방향 점수 · 캔들 모양', async p => {
+  const u = await p.evaluate(() => { const R = LC.radar, k = Array.from({ length:169 }, (_, i) => [i, 100, 111, 99, i === 168 ? 110 : 100, 0, 0, i >= 145 ? 300 : 100]), oi = Array.from({ length:25 }, (_, i) => ({ sumOpenInterestValue: i === 24 ? 120 : 100 })), d = R.detail(k, oi);
+    return { tags: [R.tag(2, 5), R.tag(2, -5), R.tag(-2, 5), R.tag(-2, -5), R.tag(0.5, 5), R.tag(2, null)], d: [Math.round(d.c7), Math.round(d.p24), +d.volX.toFixed(2), Math.round(d.o1), Math.round(d.o24), +d.dist.toFixed(1)],
+      odd: [R.odd({ f:0.2, gap:0.1, basis:-0.6, sgap:null, pc:30, o1:9, volX:3.5 }).length, R.odd({ f:0.01, gap:0, basis:0, sgap:0.2, pc:3 }).length],
+      sc: [R.score([{ w:4, v:1 }, { w:2, v:1 }]).sc, R.score([{ w:4, v:-1 }, { w:2, v:null }]).sc, R.score([{ w:4, v:0.5 }, { w:4, v:-0.5 }]).label, R.score([{ w:1, v:null }]).sc, R.score([{ w:4, v:1 }, { w:2, v:null }]).have] } });
+  eq(u.tags, ['신규 롱', '숏 정리', '신규 숏', '롱 정리', '', ''], '흐름 꼬리표'); eq(u.d, [10, 10, 3, 20, 20, -0.9], '자세한 값'); eq(u.odd, [5, 0], '이상 징후 개수'); eq(u.sc, [10, 0, '뚜렷하지 않음', null, 1], '방향 점수');
+  /* 캔들 모양: 내리다가 아래꼬리 긴 봉 = 망치, 앞 음봉을 덮는 양봉 = 장악 */
+  const m = await p.evaluate(() => { const c = []; let px = 200; for(let i = 0; i < 40; i++){ const o = px, cl = px - 1; c.push({ time: i * 60, open: o, high: o + .3, low: cl - .3, close: cl, volume: 1 }); px = cl }
+    c.push({ time: 40 * 60, open: px, high: px + .1, low: px - 3, close: px + .05, volume: 1 }); const h = px + .05; c.push({ time: 41 * 60, open: h, high: h + .2, low: h - 1.2, close: h - 1, volume: 1 }); c.push({ time: 42 * 60, open: h - 1.1, high: h + 1.6, low: h - 1.2, close: h + 1.5, volume: 1 });
+    const r = LC.IND.DEFS.CPAT.calc(c, { tr:20, ham:1, eng:1, star:1 }), off = LC.IND.DEFS.CPAT.calc(c, { tr:20, ham:0, eng:0, star:0 }); return [r._sh.marks.map(x => x.text + (x.d > 0 ? '+' : '-') + x.time / 60), off._sh.marks.length] });
+  eq(m, [['망치+40', '장악+42'], 0], '캔들 모양 표시');
+  await p.evaluate(() => LC.radar.open('radar')); await p.waitForSelector('.rd-tb tbody tr', { timeout:15000 }); eq((await p.$$('.rd-tb tbody tr')).length, 3, '레이더 줄'); await p.click('.rd-tb th[data-k="c7"]'); await p.waitForTimeout(150); ok(await p.$('.rd-tb th.on[data-k="c7"]'), '줄 세우기');
+  await p.click('.rd-tabs [data-t="odd"]'); await p.waitForSelector('.rd-foot', { timeout:8000 });
+  await p.click('.rd-tabs [data-t="dir"]'); await p.waitForSelector('.rd-sc b', { timeout:8000 }); const sc = +(await p.textContent('.rd-sc b')); ok(sc >= 0 && sc <= 10, '점수 ' + sc); eq((await p.$$('.rd-p')).length, 4, '항목 4개'); await p.click('.modal .x') });
 test('낮은 화면: 아이콘 줄이 잘리지 않는다', async p => {
   await p.setViewportSize({ width:1300, height:640 }); await p.waitForTimeout(500);
   const r = await p.evaluate(() => ['rail', 'tools'].map(id => { const e = document.getElementById(id); return e.scrollHeight - e.clientHeight }));
