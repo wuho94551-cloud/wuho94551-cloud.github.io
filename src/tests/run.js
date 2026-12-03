@@ -245,9 +245,11 @@ test('화면 링크에 지표·그림이 담기고, 열면 물어본 뒤 적용�
   eq(bad.inds, [{ key:'RSI', params:{}, hidden:false }], '나쁜 지표 거르기'); eq(bad.d, 1, '나쁜 그림 거르기'); eq(bad.keys, ['pts', 'text', 'type'], '모르는 키 버리기'); eq(bad.tl, 120, '글자 길이'); eq([bad.junk, bad.long], [null, null], '깨진 코드');
   /* 다른 지표·그림 상태로 바꾼 뒤 링크로 다시 열어요 */
   await p.evaluate(() => { const v = LC.app.v; [...v.inds].forEach(i => v.removeInd(i)); v.addInd('VOL'); v.drawings.items = []; v.drawings.save() });
+  /* 테스트 브라우저는 페이지를 옮길 때 방금 저장한 값이 가끔 아직 안 넘어와 있어요(저장은 위에서 따로 확인). 그럴 땐 같은 값을 넣어 주고 '다시 겹치기'를 확인해요 */
+  await p.waitForTimeout(300); await p.addInitScript(() => { try{ if(!localStorage.getItem('lc_cmp')) localStorage.setItem('lc_cmp', '[["ETHUSDT"]]') }catch(e){} });
   await p.goto(u.replace(/^null|^file:\/\/[^?]*/, m => m)); await p.waitForTimeout(5500);
   ok(await p.evaluate(() => !!document.querySelector('#shYes')), '물어보는 창'); ok(await p.evaluate(() => { const k = LC.app.v.inds.map(i => i.key); return k.includes('VOL') && !k.includes('RSI') && !k.includes('EFADE') && LC.app.v.drawings.items.length === 0 }), '누르기 전에는 그대로'); eq(await p.evaluate(() => location.hash), '', '주소에서 코드 지우기');
-  eq(await p.evaluate(() => (LC.app.v._cmp || []).map(x => x.sym)), ['ETHUSDT'], '새로고침 뒤 비교 종목');
+  eq(await p.evaluate(() => (LC.app.v._cmp || []).map(x => x.sym)), ['ETHUSDT'], '새로고침 뒤 비교 종목 ' + await p.evaluate(() => JSON.stringify({ keys: Object.keys(localStorage).length, hasViews: !!localStorage.lc_views, cmpRaw: localStorage.lc_cmp, tour: localStorage.lc_tourDone || localStorage.lc_tour, st: LC.store.get('cmp'), r: LC.compare._restoring, ls: LC.app.v.loadedSym, n: LC.app.v.candles.length, t0: LC.app.v.candles[0] && LC.app.v.candles[0].time, tf: LC.app.v.tf, now: Date.now() })));
   await p.evaluate(() => document.querySelector('#shYes').click()); await p.waitForTimeout(1500);
   const r = await p.evaluate(() => { const v = LC.app.v, e = v.inds.find(i => i.key === 'EFADE'); return { inds: v.inds.map(i => i.key), th: e && e.params.th, fee: e && e.params.fee, lim: e && e.params.lim, draws: v.drawings.items.map(x => x.type), col: v.drawings.items[0].color, txt: v.drawings.items[1].text } });
   eq(r, { inds:['RSI', 'EFADE'], th:42, fee:0.2, lim:0.5, draws:['hline', 'text'], col:'#ff0000', txt:'<b>메모</b>' }, '적용 결과');

@@ -688,10 +688,12 @@ header #btnWg,header #btnReplay,header #btnBt{display:none}
   #rail{grid-column:4;grid-row:2/-1;border:0;border-radius:var(--r)}
   .app.aside-off #rail{margin-left:-6px}
   /* 오른쪽 줄: 아이콘만 보이고 이름은 마우스를 올리면 나와요 */
-  #rail button span{display:none}
-  #rail button{width:38px;height:38px;border-radius:9px}
-  :root[data-ic=l] #rail button{width:44px;height:44px}:root[data-ic=xl] #rail button{width:52px;height:52px}
-  #rail.tight button{height:36px!important}#rail.tight2 button{height:30px!important}
+  /* 오른쪽 줄: 아이콘 아래에 짧은 이름을 붙여요. 세로 자리가 아주 모자라면(tight2) 이름을 접어요 */
+  #rail button span{display:block;font-size:11px;line-height:1.1;max-width:100%;overflow:hidden}
+  #rail button{width:42px;height:46px;border-radius:9px;gap:3px}
+  :root[data-ic=l] #rail button{width:48px;height:50px}:root[data-ic=xl] #rail button{width:56px;height:58px}
+  #rail.tight button{height:42px!important;gap:1px}#rail.tight2 button{height:32px!important}#rail.tight2 button span{display:none}
+  #btnMore[hidden]{display:none}
   #toasts{right:calc(var(--asideW,340px) + 76px)}
 }
 /* 설명 풍선 */

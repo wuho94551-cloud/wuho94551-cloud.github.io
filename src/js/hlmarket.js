@@ -20,7 +20,13 @@ const H = LC.hlm = {
       this.ready = true; this.at = Date.now(); LC.bus && LC.bus.emit('hlTick');
     }catch(e){} finally{ this.busy = false }
   },
-  start(){ if(this.timer) return; this.load(); this.timer = setInterval(() => { if(!document.hidden) this.load() }, 15000); document.addEventListener('visibilitychange', () => { if(!document.hidden && Date.now() - (this.at || 0) > 15000) this.load() }) },
+  /* 하이퍼리퀴드 종목 시세는 쓰는 동안만 15초마다 받아요: 그 종목 차트를 보고 있거나, 목록·찾기 창이 최근 1분 안에 달라고 했거나, 즐겨찾기에 있을 때.
+     아니면 5분에 한 번만 받아요 (바이낸스 차트만 볼 때 쓸데없는 요청을 줄이려고) */
+  need(){ if(Date.now() - (this.needAt || 0) < 60000) return true; const A = LC.app; if(A && (A.views || []).some(v => v.market === 'hl')) return true;
+    try{ const P = (LC.panels || []).find(p => p.id === 'list'); if(P && P.el && !P.el.hidden && !A.asideHidden && P.favs && P.favs('hl').length) return true }catch(e){} return false },
+  start(){ this.needAt = Date.now(); if(this.timer){ if(Date.now() - (this.at || 0) > 15000) this.load(); return } this.load();
+    this.timer = setInterval(() => { if(!document.hidden && (this.need() || Date.now() - (this.at || 0) > 3e5)) this.load() }, 15000);
+    document.addEventListener('visibilitychange', () => { if(!document.hidden && this.need() && Date.now() - (this.at || 0) > 15000) this.load() }) },
   label(sym){ const d = sym.split(':')[0]; return 'HL·' + (d.length <= 4 ? d.toUpperCase() : d) },
   async klines(sym, tf, endMs){ const ms = LC.TFMS[tf] || 6e4, end = endMs || Date.now();
     const r = await post({ type:'candleSnapshot', req:{ coin:sym, interval:tf, startTime:end - 1000*ms, endTime:end } });

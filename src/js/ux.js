@@ -274,7 +274,16 @@ const fitRow = (sel, order) => { const el = document.querySelector(sel); if(!el 
   for(const o of order){ if(!over()) break; const [q, cls, each] = Array.isArray(o) ? o : [o, 'x']; const list = [...document.querySelectorAll(q)];
     if(each){ for(let i = list.length - 1; i >= 0 && over(); i--) list[i].dataset.fit = cls } else list.forEach(x => { x.dataset.fit = cls }) } };
 /* 휴대폰에서는 Ctrl+K가 없으니 숨기지 않고 예전처럼 옆으로 밀어서 봐요 */
-LC.fitBars = () => { if(innerWidth <= 760){ document.querySelectorAll('header [data-fit], #bbar [data-fit]').forEach(x => x.removeAttribute('data-fit')); return } FIT.forEach(([s, o]) => { try{ fitRow(s, o) }catch(e){} }) };
+/* 숨긴 버튼은 위 메뉴 끝의 ⋯ 하나에 모아요 (Ctrl+K를 몰라도 찾을 수 있게) */
+const hiddenCtl = () => [...document.querySelectorAll('header [data-fit="x"], #bbar [data-fit="x"]')].filter(e => (e.tagName === 'BUTTON' || e.tagName === 'SELECT') && !e.hidden && !e.closest('#tfs') && !e.closest('#ranges'));
+const moreName = e => ((e.getAttribute('aria-label') || e.title || e.innerText || '').split(/[(:·]/)[0].trim() || e.innerText.trim() || e.id);
+LC.fitBars = () => { const mb = document.getElementById('btnMore'); if(innerWidth <= 760){ document.querySelectorAll('header [data-fit], #bbar [data-fit]').forEach(x => x.removeAttribute('data-fit')); if(mb) mb.hidden = true; return }
+  if(mb && mb.hidden && document.querySelector('header [data-fit], #bbar [data-fit]')){ mb.hidden = false; document.querySelectorAll('header [data-fit]').forEach(x => x.removeAttribute('data-fit')) }
+  FIT.forEach(([s, o]) => { try{ fitRow(s, o) }catch(e){} }); if(mb){ const n = hiddenCtl().length; if(!n && !mb.hidden){ mb.hidden = true } else if(n && mb.hidden){ mb.hidden = false; try{ fitRow(FIT[0][0], FIT[0][1]) }catch(e){} } } };
+document.addEventListener('click', e => { const mb = e.target.closest && e.target.closest('#btnMore'); if(!mb) return; e.stopPropagation(); const r = mb.getBoundingClientRect(), items = [];
+  hiddenCtl().forEach(el => { if(el.tagName === 'SELECT'){ [...el.options].forEach(o => items.push([(el.value === o.value ? '✓ ' : '') + moreName(el) + ': ' + o.textContent, () => { el.value = o.value; el.dispatchEvent(new Event('change', { bubbles: true })) }])) } else items.push([moreName(el), () => el.click()]) });
+  if(document.querySelector('#btnFind[data-fit]')) items.unshift(['무엇이든 찾기 (Ctrl K)', () => document.getElementById('btnFind').click()]);
+  LC.ctxMenu(Math.max(8, r.right - 220), r.bottom + 4, items) });
 { let t; const run = () => { clearTimeout(t); t = setTimeout(LC.fitBars, 80) }; window.addEventListener('resize', run); document.addEventListener('DOMContentLoaded', () => setTimeout(LC.fitBars, 1200));
   if(window.ResizeObserver){ const ro = new ResizeObserver(run); setTimeout(() => ['header', '#bbar'].forEach(q => { const e = document.querySelector(q); if(e) ro.observe(e) }), 800) }
   if(window.MutationObserver) setTimeout(() => ['#tfs', '#ranges'].forEach(q => { const e = document.querySelector(q); if(e) new MutationObserver(run).observe(e, { childList: true }) }), 800);
