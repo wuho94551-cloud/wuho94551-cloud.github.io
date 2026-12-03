@@ -15,6 +15,8 @@ const palette = {
     add('기능', '종목 비교: 다른 종목을 같은 차트에 겹쳐 보기', () => LC.compare.open(), '', '비교 겹치기 상대 강도');
     add('기능', '지금 화면 링크 복사 (종목 · 분봉 · 지표 · 그림)', () => LC.shareLink(), '', '공유 주소');
     add('기능', '날짜로 이동', () => LC.gotoDate(), '', '과거 그날 봉으로 가기');
+    add('기능', '평소와 다른 점: 최근 30일과 견주기', () => LC.norm.open(), '', '이상 평소 거래량 펀딩 미결제약정 롱숏');
+    add('기능', '비슷한 상황 찾기: 지금과 닮은 과거', () => LC.similar.open(), '', '닮은 과거 패턴 유사');
     add('기능', '알림 목록', () => LC.srv.alerts(), '', '가격 알림 급등락 펀딩');
     add('기능', '리플레이 (과거 봉 다시 보기)', () => $('btnReplay').click(), '', '복기');
     add('기능', '백테스트', () => LC.bt && LC.bt.open(), '', '전략 시험 승률');
@@ -122,6 +124,7 @@ LC.alertHub = () => { const KIND = [['price', '가격 · 작도선 알림', () =
         <h5>공통 설정</h5>
         <div class="ah-r"><b>소리 크기</b><input type="range" min="0" max="1" step="0.05" value="${vol}" id="ahVol" aria-label="알림 소리 크기"><span style="flex:none;width:38px;text-align:right" id="ahVolN">${vol ? Math.round(vol * 100) + '%' : '끔'}</span><button class="btn" id="ahTest">들어 보기</button></div>
         <div class="ah-r"><b>팝업 자리</b><span>차트 위에 뜨는 알림의 위치</span><div class="ah-seg">${POS.map(([k, n]) => `<button data-pos="${k}" class="${pos === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+        <div class="ah-r"><b>알림 한 줄 띠</b><span>방금 울린 알림을 차트 아래에 10분 동안 한 줄로 보여 줘요</span><button class="ah-sw ${store.get('alStrip', true) ? 'on' : ''}" id="ahStrip" aria-label="알림 한 줄 띠 켜고 끄기"></button></div>
         <div class="ah-r"><b>바탕화면 알림</b><span>${perm === 'granted' ? '다른 탭이나 창을 볼 때 알려 줘요' : perm === 'denied' ? '브라우저에서 막혀 있어요. 주소창 왼쪽 자물쇠에서 알림을 허용해 주세요' : perm === 'none' ? '이 브라우저는 지원하지 않아요' : '허용하면 다른 창을 볼 때도 알려 줘요'}</span>${perm === 'default' ? '<button class="btn" id="ahPerm">허용하기</button>' : perm === 'granted' ? `<button class="ah-sw ${store.get('alertDesk', true) ? 'on' : ''}" id="ahDesk" aria-label="바탕화면 알림 켜고 끄기"></button>` : ''}</div>
         <div class="ah-r"><b>창을 닫아도 받기</b><span>${LC.srv && LC.srv.on && store.get('srvTg', false) ? '텔레그램 연결됨' : '텔레그램을 연결하면 사이트를 꺼 둬도 와요'}</span><button class="btn" id="ahTg">텔레그램 설정</button></div>
         <h5>최근 울린 알림 ${log.length ? `<button class="btn" id="ahClr" style="float:right;margin-top:-6px">기록 지우기</button>` : ''}</h5>
@@ -132,7 +135,7 @@ LC.alertHub = () => { const KIND = [['price', '가격 · 작도선 알림', () =
       else if(t.dataset.mute){ const m = store.get('alertMute', {}); m[t.dataset.mute] = !m[t.dataset.mute]; store.set('alertMute', m); draw() }
       else if(t.dataset.quiet != null){ store.set('alertQuiet', +t.dataset.quiet ? Date.now() + t.dataset.quiet * 6e4 : 0); draw() }
       else if(t.dataset.pos){ store.set('alertPos', t.dataset.pos); draw(); LC.bigAlert({ tag:'미리 보기', title:'알림이 여기에 떠요', sub:'누르면 닫혀요', ms:2500, _test:true }) }
-      else if(t.id === 'ahTest') LC.chime('alert'); else if(t.id === 'ahDesk'){ store.set('alertDesk', !store.get('alertDesk', true)); draw() }
+      else if(t.id === 'ahStrip'){ store.set('alStrip', !store.get('alStrip', true)); store.set('alStripHide', 0); LC.alStrip && LC.alStrip.draw(); draw() } else if(t.id === 'ahTest') LC.chime('alert'); else if(t.id === 'ahDesk'){ store.set('alertDesk', !store.get('alertDesk', true)); draw() }
       else if(t.id === 'ahPerm'){ try{ Notification.requestPermission().then(draw) }catch(_){} } else if(t.id === 'ahTg') LC.srv.open(); else if(t.id === 'ahClr'){ store.set('alertLog', []); draw() } else if(t.id === 'ahList') LC.srv.alerts() };
     B.oninput = e => { if(e.target.id === 'ahVol'){ const v = +e.target.value; store.set('alertVol', v); B.querySelector('#ahVolN').textContent = v ? Math.round(v * 100) + '%' : '끔' } };
     store.set('alertUnseen', false); window.dispatchEvent(new Event('lc-alert')); draw() }, 'mid') };
@@ -267,7 +270,7 @@ window.addEventListener('DOMContentLoaded', () => { const b = $('btnFind'); if(b
    숨긴 기능은 Ctrl+K "무엇이든 찾기"에서 그대로 쓸 수 있어요. 창 너비나 오른쪽 창 너비가 바뀔 때마다 다시 맞춰요. */
 const FIT = [
   ['header', [['#btnFind', 'c'], '#tabAdd2', '#btnFull', '#btnShot', '#hMk', '#btnTheme', 'header > .sep', '#typeSel', '#laySel,#btnSync,#btnSymLink', ['#tfs button:not(.on):not(.tf-more)', 'x', 1], '#btnSet', '#mkt', ['#btnInd,#btnAl', 'i'], '#hChg', 'header .brand']],
-  ['#bbar', ['#bbar .stat:not(#fundBox)', '#tz', '#btnPct,#btnLog', '#fundBox', '#connTxt', '#calChip', '#hTemp', '#btnBt2', '#btnReplay2', '#btnLog2', '#bbar > .sep', '#clock', ['#ranges button:not(.on)', 'x', 1]]] ];
+  ['#bbar', ['#bbar .stat:not(#fundBox)', '#tz', '#btnPct,#btnLog', '#fundBox', '#connTxt', '#calChip', '#hNorm', '#hTemp', '#btnBt2', '#btnReplay2', '#btnLog2', '#bbar > .sep', '#clock', ['#ranges button:not(.on)', 'x', 1]]] ];
 /* 표시는 data-fit 속성으로 해요 (class는 가격 색처럼 다른 코드가 통째로 바꾸는 곳이 있어서). 세 번째 값이 1이면 뒤에서부터 하나씩 숨겨요 */
 const fitRow = (sel, order) => { const el = document.querySelector(sel); if(!el || el.offsetParent === null) return; const all = el.querySelectorAll('[data-fit]'); const over = () => el.scrollWidth > el.clientWidth + 1;
   if(!all.length && !over()) return; all.forEach(x => x.removeAttribute('data-fit'));

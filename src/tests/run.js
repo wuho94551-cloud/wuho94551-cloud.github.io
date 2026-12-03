@@ -254,6 +254,23 @@ test('화면 링크에 지표·그림이 담기고, 열면 물어본 뒤 적용�
   const r = await p.evaluate(() => { const v = LC.app.v, e = v.inds.find(i => i.key === 'EFADE'); return { inds: v.inds.map(i => i.key), th: e && e.params.th, fee: e && e.params.fee, lim: e && e.params.lim, draws: v.drawings.items.map(x => x.type), col: v.drawings.items[0].color, txt: v.drawings.items[1].text } });
   eq(r, { inds:['RSI', 'EFADE'], th:42, fee:0.2, lim:0.5, draws:['hline', 'text'], col:'#ff0000', txt:'<b>메모</b>' }, '적용 결과');
   await p.evaluate(() => { const v = LC.app.v; LC.compare.remove(v, 'ETHUSDT'); [...v.inds].forEach(i => v.removeInd(i)); v.addInd('VOL'); v.drawings.items = []; v.drawings.save() }); eq(await p.evaluate(() => LC.store.get('cmp')), [[]], '비교 지우기 저장') });
+test('평소와 다른 점 · 비슷한 상황 찾기 · 알림 한 줄 띠', async p => {
+  /* 계산: 값이 지난 값들 가운데 어디쯤인지 */
+  const r = await p.evaluate(() => { const h = Array.from({ length:100 }, (_, i) => i); return [LC.norm.row('a', 50, h, String, '').off, LC.norm.row('a', 99.5, h, String, '').off, LC.norm.row('a', -3, h, String, '').off, LC.norm.row('a', 7, Array(100).fill(7), String, '').off, LC.norm.row('a', 1, [1, 2], String, '')] });
+  eq(r, [0, 1, -1, 0, null], '평소 범위 판정');
+  await p.evaluate(() => LC.norm.open()); await p.waitForSelector('.nm-r', { timeout:8000 });
+  ok((await p.$$('.nm-r')).length >= 4, '항목 줄'); ok(await p.$('#nmSim'), '비슷한 상황 버튼'); await p.click('.modal .x');
+  /* 닮은 순간 찾기: 같은 모양을 심어 두면 그 자리를 찾아야 해요 */
+  const f = await p.evaluate(() => { let sd = 5; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647, k = []; let px = 100;
+    for(let i = 0; i < 3000; i++){ const o = px, c = o * (1 + (rnd() - .5) * .01); k.push([i * 36e5, o, Math.max(o, c) * 1.001, Math.min(o, c) * .999, c, 1000 + rnd() * 50]); px = c }
+    const shape = i => 1 + Math.sin(i / 4) * .03 + i * .0012, put = at => { const b = k[at - 48][4]; for(let j = 0; j < 48; j++){ const c = b * shape(j), o = j ? k[at - 48 + j][4] : b; k[at - 47 + j] = [(at - 47 + j) * 36e5, o, Math.max(o, c) * 1.001, Math.min(o, c) * .999, c, 1000] } };
+    put(1500); put(2999); const R = LC.similar.find(k); return { top: R.picks[0].i, sc: R.picks[0].sc, n: R.picks.length, gap: Math.min(...R.picks.map((a, x) => Math.min(...R.picks.filter((_, y) => y !== x).map(b => Math.abs(a.i - b.i))))), q: [R.qLo, R.qHi], up: R.up + R.down } });
+  ok(Math.abs(f.top - 1500) <= 1, '심어 둔 자리를 찾음: ' + f.top); ok(f.sc > 0.8, '닮음 점수 ' + f.sc); eq(f.n, 20, '20번'); ok(f.gap >= 72, '서로 3일 넘게 떨어짐'); eq(f.up, 20, '오름 + 내림'); ok(f.q[0] <= f.q[1], '흔한 범위');
+  await p.evaluate(() => LC.similar.open()); await p.waitForSelector('.sm-tb tbody tr', { timeout:15000 }); ok((await p.$$('.sm-mini canvas')).length === 3, '작은 그림 3개'); await p.click('.modal .x');
+  /* 알림이 울리면 한 줄 띠가 뜨고, 닫으면 사라져요 */
+  await p.evaluate(() => LC.bigAlert({ tag:'급등락', title:'BTCUSDT 3분 +5.2%', sub:'시험' })); await p.waitForTimeout(300);
+  ok((await p.textContent('#alStrip')).includes('BTCUSDT 3분 +5.2%'), '띠 내용'); await p.click('#alStrip .as-x'); await p.waitForTimeout(200); ok(!(await p.$('#alStrip')), '닫힘');
+  await p.evaluate(() => { LC.store.set('alertLog', []); LC.store.set('alStripHide', 0) }) });
 test('낮은 화면: 아이콘 줄이 잘리지 않는다', async p => {
   await p.setViewportSize({ width:1300, height:640 }); await p.waitForTimeout(500);
   const r = await p.evaluate(() => ['rail', 'tools'].map(id => { const e = document.getElementById(id); return e.scrollHeight - e.clientHeight }));

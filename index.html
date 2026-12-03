@@ -11,7 +11,7 @@
 (function(){try{var g=function(k,d){var v=localStorage.getItem("lc_"+k);return v==null?d:JSON.parse(v)};if(new URLSearchParams(location.search).get("s"))return;var V=g("views",null),c=(V&&V[0])||{sym:g("sym","BTCUSDT"),market:g("market","futures"),tf:g("tf","1m")};if(!c||c.market==="hl"||!/^[A-Z0-9]{2,24}$/.test(c.sym||"")||!/^[0-9]{1,2}[mhdwM]$/.test(c.tf||""))return;var u=(c.market==="spot"?"https://api.binance.com/api/v3":"https://fapi.binance.com/fapi/v1")+"/klines?symbol="+c.sym+"&interval="+c.tf+"&limit=1000";window.__early={k:c.sym+"|"+(c.market||"futures")+"|"+c.tf,t:Date.now(),p:fetch(u).then(function(r){return r.ok?r.json():null}).catch(function(){return null})}}catch(e){}})();</script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap">
-<link rel="stylesheet" href="css/index.css?v=29b4d8501c">
+<link rel="stylesheet" href="css/index.css?v=d483409bc0">
 </head>
 <body>
 <div id="errBar"></div>
@@ -70,7 +70,7 @@ window.addEventListener("unhandledrejection",function(e){var r=e.reason;show(Str
       <div class="stat"><span>저가</span><b class="num" id="sLow">-</b></div>
       <div class="stat"><span>대금</span><b class="num" id="sVol">-</b></div>
       <div class="stat" id="fundBox"><span>펀딩</span><b class="num" id="sFund">-</b></div>
-      <span class="hchip" id="hTemp" title="BTC 최근 3분 ÷ 앞 1시간 평소">시장 온도 -</span><span id="clock" class="num dim">-</span><span class="dim num" id="tz" hidden>UTC+9</span>
+      <button class="hchip" id="hNorm" hidden title="최근 30일과 견줘 평소 범위를 벗어난 항목 수">평소 범위</button><span class="hchip" id="hTemp" title="BTC 최근 3분 ÷ 앞 1시간 평소">시장 온도 -</span><span id="clock" class="num dim">-</span><span class="dim num" id="tz" hidden>UTC+9</span>
       <button class="hb" id="btnPct" title="퍼센트 눈금">%</button>
       <button class="hb" id="btnLog" title="로그 눈금">log</button>
       <div class="conn"><span class="dot" id="dot"></span><span id="connTxt">연결 중</span></div>
@@ -82,6 +82,6 @@ window.addEventListener("unhandledrejection",function(e){var r=e.reason;show(Str
 <script src="lib/lightweight-charts-5.0.9.js?v=3089555085"></script>
 <script>if(!window.LightweightCharts) document.write('<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.9/dist/lightweight-charts.standalone.production.js"><\/script>');</script>
 <script>if(!window.LightweightCharts){var b=document.getElementById("errBar");b.style.display="block";b.textContent="차트 라이브러리를 못 불러왔어요. 인터넷 연결을 확인하고 새로 고침(F5) 해 주세요.";}</script>
-<script src="js/index.bundle.js?v=d990f9b40b"></script><script>if('serviceWorker' in navigator && location.protocol === 'https:') addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));</script>
+<script src="js/index.bundle.js?v=90463154f9"></script><script>if('serviceWorker' in navigator && location.protocol === 'https:') addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));</script>
 </body>
 </html>
