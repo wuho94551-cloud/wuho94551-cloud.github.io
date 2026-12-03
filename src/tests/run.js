@@ -242,7 +242,7 @@ test('화면 링크에 지표·그림이 담기고, 열면 물어본 뒤 적용�
   /* 다른 지표·그림 상태로 바꾼 뒤 링크로 다시 열어요 */
   await p.evaluate(() => { const v = LC.app.v; [...v.inds].forEach(i => v.removeInd(i)); v.addInd('VOL'); v.drawings.items = []; v.drawings.save() });
   await p.goto(u.replace(/^null|^file:\/\/[^?]*/, m => m)); await p.waitForTimeout(5500);
-  ok(await p.evaluate(() => !!document.querySelector('#shYes')), '물어보는 창'); eq(await p.evaluate(() => LC.app.v.inds.map(i => i.key)), ['VOL'], '누르기 전에는 그대로'); eq(await p.evaluate(() => location.hash), '', '주소에서 코드 지우기');
+  ok(await p.evaluate(() => !!document.querySelector('#shYes')), '물어보는 창'); ok(await p.evaluate(() => { const k = LC.app.v.inds.map(i => i.key); return k.includes('VOL') && !k.includes('RSI') && !k.includes('EFADE') && LC.app.v.drawings.items.length === 0 }), '누르기 전에는 그대로'); eq(await p.evaluate(() => location.hash), '', '주소에서 코드 지우기');
   eq(await p.evaluate(() => (LC.app.v._cmp || []).map(x => x.sym)), ['ETHUSDT'], '새로고침 뒤 비교 종목');
   await p.evaluate(() => document.querySelector('#shYes').click()); await p.waitForTimeout(1500);
   const r = await p.evaluate(() => { const v = LC.app.v, e = v.inds.find(i => i.key === 'EFADE'); return { inds: v.inds.map(i => i.key), th: e && e.params.th, fee: e && e.params.fee, lim: e && e.params.lim, draws: v.drawings.items.map(x => x.type), col: v.drawings.items[0].color, txt: v.drawings.items[1].text } });

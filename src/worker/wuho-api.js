@@ -8,6 +8,7 @@
  *  4) 텔레그램 알림                  PUT  /alerts/:code (가격·변동률·펀딩비·거래대금) · PUT /opt/:code · 1분마다 확인(cron)
  *  6) 경제 일정                       GET /calendar (이번 주·다음 주 미국 지표, 1시간 보관) · 영향 큰 발표 30분 전 텔레그램
  *  5) 주간 복기                       매주 월요일 오전 9시(한국)에 지난 7일 매매 일지 요약을 텔레그램으로 · /week 로 바로 받기
+ *  7) 추세 돌파 v4 신호            일봉 34코인의 매수 확정·1차 익절·손절·청산을 텔레그램으로 (기본 꺼짐, 사이트 서버 설정이나 /tb on 으로 켜요)
  *     업비트 상장 공지와 ★★★ 뉴스도 텔레그램으로 보내고, 봇 명령어(/btc, /list, /help)에 답해요
  *
  * 필요한 설정 (대시보드 > Settings)
@@ -18,7 +19,7 @@
  *  - Cron 트리거: * * * * *  (1분마다)
  */
 
-const VERSION = '1.3';
+const VERSION = '1.4';
 const DEFAULT_ORIGIN = 'https://wuho94551-cloud.github.io';
 const UA = { 'user-agent': 'Mozilla/5.0 (wuho-api)', accept: 'application/json,text/html' };
 
@@ -304,7 +305,7 @@ async function calAlerts(env, recs){
 }
 
 /* ---------- 봇 메시지 ---------- */
-const HELP = '쓸 수 있는 명령어\n/btc, /eth 처럼 종목 이름: 지금 가격\n/list: 걸어 둔 알림\n/upbit on|off: 업비트 상장 공지 받기\n/news on|off: ★★★ 뉴스 받기\n/week: 지난 7일 매매 일지 복기\n/weekly on|off: 월요일 아침 주간 복기 받기\n/cal on|off: 큰 경제 발표 30분 전 알림\n/help: 이 안내';
+const HELP = '쓸 수 있는 명령어\n/btc, /eth 처럼 종목 이름: 지금 가격\n/list: 걸어 둔 알림\n/upbit on|off: 업비트 상장 공지 받기\n/news on|off: ★★★ 뉴스 받기\n/week: 지난 7일 매매 일지 복기\n/weekly on|off: 월요일 아침 주간 복기 받기\n/cal on|off: 큰 경제 발표 30분 전 알림\n/tb on|off: 추세 돌파 v4 신호 (일봉 34코인의 매수·익절·손절·청산)\n/help: 이 안내';
 async function onMessage(env, msg){
   if(!msg || !msg.text) return; const chat = msg.chat.id, t = msg.text.trim();
   let m = t.match(/^\/start\s+([A-Za-z2-9]{10})$/);
@@ -318,9 +319,9 @@ async function onMessage(env, msg){
     return say(env, chat, L.length ? '🔔 걸어 둔 알림 ' + L.length + '개\n' + L.slice(0, 40).map(a => `· ${a.name || a.sym} ${describe(a)}`).join('\n') : '걸어 둔 알림이 없어요.') }
   if(/^\/week$/i.test(t)){ if(!code) return say(env, chat, '아직 연결되지 않았어요.'); const list = await journalOf(env, code);
     return say(env, chat, list.length ? weekText(list) : '서버에 올라온 매매 일지가 없어요. 사이트의 서버 설정에서 자동 동기화를 켜 주세요.') }
-  m = t.match(/^\/(upbit|news|weekly|cal)\s*(on|off)?$/i);
+  m = t.match(/^\/(upbit|news|weekly|cal|tb)\s*(on|off)?$/i);
   if(m){ if(!code) return say(env, chat, '아직 연결되지 않았어요.'); const r = await rec(env, code); r.opt = r.opt || {}; const k = m[1].toLowerCase(), v = (m[2] || 'on').toLowerCase() === 'on';
-    r.opt[k] = v; await putRec(env, code, r); return say(env, chat, `${k === 'upbit' ? '업비트 상장 공지' : k === 'news' ? '★★★ 뉴스' : k === 'cal' ? '경제 발표 30분 전' : '월요일 주간 복기'} 알림을 ${v ? '켰어요' : '껐어요'}`) }
+    r.opt[k] = v; await putRec(env, code, r); return say(env, chat, `${k === 'upbit' ? '업비트 상장 공지' : k === 'news' ? '★★★ 뉴스' : k === 'cal' ? '경제 발표 30분 전' : k === 'tb' ? '추세 돌파 신호(일봉 34코인)' : '월요일 주간 복기'} 알림을 ${v ? '켰어요' : '껐어요'}`) }
   m = t.match(/^\/?([A-Za-z0-9]{2,12})$/);
   if(m){ const b = m[1].toUpperCase(), f = { sym: b + 'USDT', m: 'futures', alt: 'xyz:' + b }, h = { sym: b, m: 'hl' };
     const px = await prices([f, h]); const p = priceOf(px, f) ?? px['h:' + b];
@@ -335,6 +336,56 @@ async function pollUpdates(env){
   await env.WUHO.put('tg:off', String(last));
 }
 
+/* ---------- 7) 추세 돌파 v4 신호 (일봉 · 34코인) ----------
+   사이트의 "추세 돌파 v4" 지표와 같은 규칙을 기본값으로 돌려요: 20봉 고점 돌파 → 다음 봉 시가 매수, 손절 2×ATR(20),
+   BTC가 100일 평균 아래면 쉬기, 1차 익절 3R에 33% 뒤 손절을 본절로, 10봉 저점 아래 마감하면 청산.
+   1분에 6코인씩 돌아가며 확인해요 (한 코인은 6분에 한 번). 같은 일은 한 번만 알려요. */
+const TB_COINS = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'BNB', '1000PEPE', 'NEAR', 'ENA', 'LINK', 'ADA', 'SUI', 'UNI', 'XMR', 'AVAX', 'AAVE', 'BCH', 'TAO', 'WLD', 'ZEC', 'LTC', 'TRX', 'XLM', 'ETC', 'DOT', 'FIL', 'HBAR', '1000SHIB', 'ICP', 'INJ', 'OP', 'APT', 'QNT', 'QTUM'];
+const TBP = { n: 20, x: 10, k: 2, maN: 100, tp1r: 3, tp1p: 0.33, tp2r: 6, fee: 0.12 };
+/* c: [{t(초), o, h, l, c}] 오래된 것부터, up: { 날짜 번호: BTC가 평균 위인지 } */
+function tbCalc(c, up){
+  const n = c.length, P = TBP, tr = c.map((b, i) => i === 0 ? b.h - b.l : Math.max(b.h - b.l, Math.abs(b.h - c[i - 1].c), Math.abs(b.l - c[i - 1].c))), a = new Array(n).fill(null);
+  { let s = 0; for(let i = 0; i < n; i++){ s += tr[i]; if(i >= 20) s -= tr[i - 20]; if(i >= 19) a[i] = s / 20 } }
+  const mOk = i => { const x = up ? up[Math.floor(c[i].t / 86400)] : null; return x == null ? true : x };
+  let S = 0, e = null, sp = null, rk = null, rem = 1, real = 0, tk = 0, skip = false, eBar = 0, tpBar = -1, last = null;
+  for(let i = 0; i < n; i++){ const b = c[i]; let H = null, L = null;
+    if(i >= P.n){ H = -Infinity; for(let k = i - P.n; k < i; k++) H = Math.max(H, c[k].h) } if(i >= P.x){ L = Infinity; for(let k = i - P.x; k < i; k++) L = Math.min(L, c[k].l) }
+    if(S === 1){ e = b.o; sp = e - rk; S = 2; rem = 1; real = 0; tk = 0; eBar = i; tpBar = -1 }
+    if(S === 2){ let ex = null, kind = 0;
+      if(b.l <= sp){ ex = Math.min(sp, b.o); kind = 1 }
+      else { if(tk === 0 && b.h >= e + P.tp1r * rk){ const p1 = Math.max(e + P.tp1r * rk, b.o), f = Math.min(P.tp1p, rem); real += f * (p1 - e) / rk; rem -= f; tk = 1; tpBar = i; sp = Math.max(sp, e) }
+        if(tk === 1 && b.h >= e + P.tp2r * rk) tk = 2;
+        if(rem <= 0.0001){ ex = b.c; kind = 3 } else if(L != null && b.c < L){ ex = b.c; kind = 2 } }
+      if(kind){ real += rem * (ex - e) / rk; S = 0; if(!skip) last = { i0: eBar, i1: i, e, kind, real, net: real - P.fee / 100 * e / rk } } }
+    else if(S === 0 && H != null && b.c > H && a[i] != null){ S = 1; rk = P.k * a[i]; skip = !mOk(i) } }
+  return { S, skip, e, sp, rk, tk, eBar, tpBar, last, n };
+}
+/* 지금 알릴 일: 이번 봉 시가에 확정된 진입, 방금(이번 봉·직전 봉) 닿은 1차 익절과 손절, 직전 봉 마감으로 확정된 청산 */
+function tbEvents(sym, c, st){
+  const ev = [], n = st.n, nm = sym.replace(/USDT$/, '').replace(/^1000/, ''), R = x => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(2) + 'R';
+  if(st.S === 2 && !st.skip){
+    if(st.eBar === n - 1) ev.push({ key: `${sym}:${c[st.eBar].t}:in`, sym, text: `🟢 ${nm} 추세 돌파 매수 신호 확정 (일봉)\n이번 봉 시가 ${fmt(st.e)} 진입 · 손절 ${fmt(st.sp)} · 1차 익절 ${fmt(st.e + TBP.tp1r * st.rk)}` });
+    if(st.tk >= 1 && st.tpBar >= n - 2) ev.push({ key: `${sym}:${c[st.eBar].t}:tp1`, sym, text: `🎯 ${nm} 1차 익절 자리 도달 (일봉)\n진입 ${fmt(st.e)} · 33% 익절 뒤 손절을 본절 ${fmt(st.sp)}로` }) }
+  const t = st.last; if(t && ((t.kind === 1 && t.i1 >= n - 2) || (t.kind !== 1 && t.i1 === n - 2)))
+    ev.push({ key: `${sym}:${c[t.i0].t}:out`, sym, text: `${t.kind === 1 ? (t.net >= 0 ? '⚪ ' + nm + ' 손절선에서 정리' : '🔴 ' + nm + ' 손절') : '🟠 ' + nm + ' 청산선 아래로 마감, 청산'} (일봉)\n규칙상 결과 ${R(t.net)} (수수료 ${TBP.fee}% 뺌)` });
+  return ev;
+}
+const dayK = async (sym, n) => { let d = null;
+  if(Date.now() - BN_BLOCK.at > 6e5){ try{ d = await getJ(`https://fapi.binance.com/fapi/v1/klines?symbol=${sym}&interval=1d&limit=${n}`) }catch(e){ BN_BLOCK.at = Date.now() } }
+  if(!d && !/^1000/.test(sym)) d = await getJ(`https://data-api.binance.vision/api/v3/klines?symbol=${sym}&interval=1d&limit=${n}`);
+  if(!d) throw new Error('no data'); return d.map(k => ({ t: Math.floor(k[0] / 1000), o: +k[1], h: +k[2], l: +k[3], c: +k[4] })) };
+const btcUp = () => memo('tb:btc', 6e5, async () => { const r = await dayK('BTCUSDT', 520), up = {}; let s = 0;
+  r.forEach((b, i) => { s += b.c; if(i >= TBP.maN) s -= r[i - TBP.maN].c; if(i >= TBP.maN - 1) up[Math.floor(b.t / 86400)] = b.c > s / TBP.maN }); return up });
+async function tbAlerts(env, recs){
+  const want = recs.filter(([, r]) => (r.opt || {}).tb === true); if(!want.length) return;
+  const g = Math.floor(Date.now() / 6e4) % 6, coins = TB_COINS.filter((_, i) => i % 6 === g), up = await btcUp().catch(() => null), found = [];
+  await Promise.all(coins.map(async b => { try{ const sym = b + 'USDT', c = await dayK(sym, 400); if(c.length > 25) found.push(...tbEvents(sym, c, tbCalc(c, up))) }catch(e){} }));
+  if(!found.length) return;
+  const seen = JSON.parse(await env.WUHO.get('tb:seen') || '[]'), fresh = found.filter(x => !seen.includes(x.key)); if(!fresh.length) return;
+  await env.WUHO.put('tb:seen', JSON.stringify([...fresh.map(x => x.key), ...seen].slice(0, 400)));
+  for(const x of fresh) await Promise.all(want.map(([, r]) => say(env, r.chat, x.text, chartBtn(env, { sym: x.sym, m: 'futures' }))));
+}
+
 async function cron(env){
   if(!env.TG_TOKEN || !env.WUHO) return;
   await pollUpdates(env);
@@ -342,7 +393,7 @@ async function cron(env){
   const recs = (await Promise.all(idx.map(async c => [c, JSON.parse(await env.WUHO.get('al:' + c) || 'null')]))).filter(([, r]) => r && r.chat);
   if(!recs.length) return;
   recs.forEach(([, r]) => r.list = r.list || []);
-  await Promise.allSettled([checkAlerts(env, recs.filter(([, r]) => r.list.length)), pushFeeds(env, recs), weekly(env, recs), calAlerts(env, recs)]);
+  await Promise.allSettled([checkAlerts(env, recs.filter(([, r]) => r.list.length)), pushFeeds(env, recs), weekly(env, recs), calAlerts(env, recs), tbAlerts(env, recs)]);
 }
 
 /* ---------- 라우터 ---------- */
@@ -408,7 +459,7 @@ export default {
       }
       if(p === '/calendar' && req.method === 'GET'){ if(!env.WUHO) return J({ error: 'KV 없음' }, 500); return J(await calendar(env)) }
       m = p.match(/^\/opt\/([A-Z2-9]{10})$/);
-      if(m && req.method === 'PUT'){ const r = await rec(env, m[1]), b = await req.json(); r.opt = { upbit: b.upbit !== false, news: b.news !== false, weekly: b.weekly !== false, cal: b.cal !== false }; await putRec(env, m[1], r); return J({ ok: true, opt: r.opt }) }
+      if(m && req.method === 'PUT'){ const r = await rec(env, m[1]), b = await req.json(); r.opt = { upbit: b.upbit !== false, news: b.news !== false, weekly: b.weekly !== false, cal: b.cal !== false, tb: b.tb === true }; await putRec(env, m[1], r); return J({ ok: true, opt: r.opt }) }
       if(p === '/tg/test' && req.method === 'POST'){
         const b = await req.json(); if(!CODE_RE.test(b.code || '')) return J({ error: '코드가 이상해요' }, 400);
         const r = await rec(env, b.code); if(!r.chat) return J({ error: '아직 텔레그램이 연결되지 않았어요' }, 409);
