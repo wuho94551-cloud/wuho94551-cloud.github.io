@@ -210,6 +210,25 @@ test('내 지표 버튼: 분봉 바꾸기, 과거 더 보기, 상태판 접기, 
   await p.evaluate(() => { const v = LC.app.v; [...v.inds].forEach(i => { if(i.key !== 'VOL') v.removeInd(i) }); v.addInd('TBREAK') }); await p.waitForTimeout(800);
   eq(await p.evaluate(() => [...document.querySelectorAll('.lg-chip')].map(b => b.innerText)), ['일봉으로 바꾸기'], '돌파 버튼');
   await p.evaluate(() => { const v = LC.app.v; [...v.inds].forEach(i => { if(i.key !== 'VOL') v.removeInd(i) }) }) });
+test('돌파 스캐너: 내 보유 표시가 최대 보유를 세고, 익절·손절·청산을 알린다', async p => {
+  await p.evaluate(() => { LC.app.toggleAside(false); LC.app.showPanel('tb') }); await p.waitForTimeout(5000);
+  const a = await p.evaluate(() => { const T = LC.tbScan; return { stars: document.querySelectorAll('.pn[data-p=tb] .tb-my').length, head: document.querySelector('.pn[data-p=tb] .tb-sum').innerText } });
+  eq(a.stars, 34, '별 버튼 수'); ok(/보유 \d+ \/ 최대 5/.test(a.head) && !/내 보유/.test(a.head), '처음 머리줄 ' + a.head);
+  const sym0 = await p.evaluate(() => LC.app.v.sym);
+  await p.click('.pn[data-p=tb] .tb-my[data-m=ETHUSDT]'); await p.click('.pn[data-p=tb] .tb-my[data-m=SOLUSDT]'); await p.waitForTimeout(300);
+  const b = await p.evaluate(() => ({ head: document.querySelector('.pn[data-p=tb] .tb-sum').innerText, saved: Object.keys(LC.store.get('tbMine', {})).sort(), on: document.querySelectorAll('.pn[data-p=tb] .tb-my.on').length, sym: LC.app.v.sym }));
+  ok(/내 보유 2 \/ 최대 5/.test(b.head), '표시한 뒤 머리줄 ' + b.head); eq(b.saved, ['ETHUSDT', 'SOLUSDT'], '저장'); eq(b.on, 2, '켜진 별'); eq(b.sym, sym0, '별을 눌러도 차트는 그대로');
+  await p.evaluate(() => { const T = LC.tbScan; T.cfg.max = 2; T.render() }); ok(await p.evaluate(() => document.querySelector('.pn[data-p=tb] .tb-sum').classList.contains('full')), '내 보유 2개로 꽉 참');
+  /* 알림: 지난번 상태를 꾸며 놓고 다시 견줘요 */
+  const al = await p.evaluate(() => { const T = LC.tbScan, got = [], old = LC.bigAlert; LC.bigAlert = o => got.push(o.title + ' | ' + o.sub); T.cfg.alert = true; T.cfg.max = 5;
+    const mk = (s, st, lt) => ({ b: s.replace('USDT', ''), s, t: 1, n: 400, st: { S: 2, skip: false, e: 100, sp: 90, rk: 10, rem: 1, real: 0, tk: 0, close: 105, hi: 110, bars: 3, mk: true, ...st }, lt });
+    T.rows = [mk('ETHUSDT', { tk: 1, sp: 100 }), mk('SOLUSDT', { S: 0 }, { t: 1, kind: 1, net: -1.01, e: 100 }), mk('XRPUSDT', { S: 0 }, { t: 1, kind: 2, net: 2.5, e: 100 }), mk('ADAUSDT', { S: 0 }, { t: 1, kind: 2, net: 1, e: 100 })];
+    T.prev = { '1d:ETHUSDT': { h: 1, e: 100, tk: 0 }, '1d:SOLUSDT': { h: 1, e: 100, tk: 0 }, '1d:XRPUSDT': { h: 1, e: 100, tk: 0 }, '1d:ADAUSDT': { h: 1, e: 55, tk: 0 } };
+    T.watch(); const first = got.slice(); T.watch(); const again = got.length - first.length;
+    T.mine = {}; T.prev['1d:XRPUSDT'] = { h: 1, e: 100, tk: 0 }; T.prev['1d:ADAUSDT'] = { h: 1, e: 55, tk: 0 }; T.watch(); const all = got.slice(first.length);
+    LC.bigAlert = old; T.cfg.alert = false; LC.store.set('tbMine', {}); LC.store.set('tbPrev', {}); T.prev = {}; T.rows = null; return { first, again, all } });
+  eq(al.first.length, 2, '내 보유만 알림 ' + JSON.stringify(al.first)); ok(/ETH 1차 익절 자리 도달/.test(al.first[0]) && /SOL 손절 \| 내 보유 · 일봉 · 규칙상 결과 −1\.01R/.test(al.first[1]), '알림 글 ' + JSON.stringify(al.first));
+  eq(al.again, 0, '같은 일을 두 번 알리지 않음'); eq(al.all.length, 1, '표시가 없으면 전부, 진입가가 다른 거래는 빼고 ' + JSON.stringify(al.all)); ok(/XRP 청산선 이탈/.test(al.all[0]) && /\+2\.50R/.test(al.all[0]), '청산 알림 ' + al.all[0]) });
 test('낮은 화면: 아이콘 줄이 잘리지 않는다', async p => {
   await p.setViewportSize({ width:1300, height:640 }); await p.waitForTimeout(500);
   const r = await p.evaluate(() => ['rail', 'tools'].map(id => { const e = document.getElementById(id); return e.scrollHeight - e.clientHeight }));

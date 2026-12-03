@@ -11,7 +11,7 @@
 (function(){try{var g=function(k,d){var v=localStorage.getItem("lc_"+k);return v==null?d:JSON.parse(v)};if(new URLSearchParams(location.search).get("s"))return;var V=g("views",null),c=(V&&V[0])||{sym:g("sym","BTCUSDT"),market:g("market","futures"),tf:g("tf","1m")};if(!c||c.market==="hl"||!/^[A-Z0-9]{2,24}$/.test(c.sym||"")||!/^[0-9]{1,2}[mhdwM]$/.test(c.tf||""))return;var u=(c.market==="spot"?"https://api.binance.com/api/v3":"https://fapi.binance.com/fapi/v1")+"/klines?symbol="+c.sym+"&interval="+c.tf+"&limit=1000";window.__early={k:c.sym+"|"+(c.market||"futures")+"|"+c.tf,t:Date.now(),p:fetch(u).then(function(r){return r.ok?r.json():null}).catch(function(){return null})}}catch(e){}})();</script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap">
-<link rel="stylesheet" href="css/index.css?v=4a7da06d4c">
+<link rel="stylesheet" href="css/index.css?v=bc46e73163">
 </head>
 <body>
 <div id="errBar"></div>
@@ -107,10 +107,10 @@ window.addEventListener("unhandledrejection",function(e){var r=e.reason;show(Str
 <script src="js/indpick.js?v=7d19bc3e2b"></script>
 <script src="js/ind2.js?v=d157e0cc2f"></script>
 <script src="js/ind3.js?v=acc5a04f63"></script>
-<script src="js/tbscan.js?v=b5f76e0e6f"></script>
+<script src="js/tbscan.js?v=d56d5f8818"></script>
 <script src="js/fscan.js?v=a16380bcb4"></script>
 <script src="js/watch.js?v=e28523dca5"></script>
-<script src="js/changelog.js?v=e8ca7f06b5"></script>
+<script src="js/changelog.js?v=bef0ece151"></script>
 <script src="js/app.js?v=da2596e3ee"></script>
 <script src="js/ux.js?v=00424d862a"></script>
 <script>if('serviceWorker' in navigator && location.protocol === 'https:') addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));</script>
