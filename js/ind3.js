@@ -181,10 +181,10 @@ function trend(c, p, st, v){
 LC.IND.btcReady = tf => { btc(tf); const d = BTC[tf]; return d && d.rows ? Promise.resolve() : (d && d.pr ? d.pr.then(() => {}, () => {}) : Promise.resolve()) };
 /* 지표 이름 옆 작은 버튼: 분봉이 안 맞으면 바꾸기, 과거 봉 더 불러오기, 상태판 접기 */
 const myChips = (tf, tfName, also = []) => (ind, v) => { if(v.tf !== tf && !also.includes(v.tf)) return [{ k:'tf:' + tf, label: tfName + '으로 바꾸기', tip:'이 지표는 ' + tfName + (also.length ? '·12시간봉' : '') + ' 전용이에요', hot: true }];
-  return [{ k:'more', label:'과거 더 보기', tip:'과거 봉을 4,000개쯤 더 불러와 지난 거래를 더 많이 봐요' }, { k:'mini', label: +ind.params.mini ? '상태판 펴기' : '상태판 접기', tip:'상태판을 "지금 할 일" 한 줄만 남기거나 다시 펴요' }] };
+  return [{ k:'more', label:'과거 더 보기', tip:'과거 봉을 수천 개 더 불러와 지난 거래를 더 많이 봐요' }, { k:'mini', label: +ind.params.mini ? '상태판 펴기' : '상태판 접기', tip:'상태판을 "지금 할 일" 한 줄만 남기거나 다시 펴요' }] };
 const myChip = async (k, ind, v) => { if(k.startsWith('tf:')){ v.setTf(k.slice(3)); v.app.syncHeader && v.app.syncHeader(); return }
   if(k === 'mini'){ ind.params.mini = +ind.params.mini ? 0 : 1; v.computeInd(ind, true); v.renderLegendInds(); v.app.save(); return }
-  if(k === 'more'){ if(v._moreBusy) return; v._moreBusy = true; LC.toast && LC.toast('과거 봉을 더 불러오는 중이에요…', '', 2500); try{ for(let i = 0; i < 4 && !v.noMore; i++) await v.loadMore() }catch(e){} v._moreBusy = false; v.chart.timeScale().scrollToRealTime(); LC.toast && LC.toast(`지금 ${v.candles.length.toLocaleString('en-US')}봉으로 다시 계산했어요`, '', 3000) } };
+  if(k === 'more'){ if(v._moreBusy) return; v._moreBusy = true; LC.toast && LC.toast('과거 봉을 더 불러오는 중이에요…', '', 2500); try{ for(let i = 0; i < 2 && !v.noMore; i++) await v.loadMore() }catch(e){} v._moreBusy = false; v.chart.timeScale().scrollToRealTime(); LC.toast && LC.toast(`지금 ${v.candles.length.toLocaleString('en-US')}봉으로 다시 계산했어요`, '', 3000) } };
 const evAlert = r => r && r._ev ? { t: r._ev.t, up: r._ev.up, msg: r._ev.msg } : null;
 DEFS.EFADE = { label:'엘리어트 페이드 v2.2 (1시간봉)', overlay:true, params:{ useA:1, th:50, lim:0.5, wait:24, maxA:300, filt:1, btc:10, vol:1.11, r2:0.9, tp1:50, tp2:25, lastOpt:0, tpSrc:0, ext2:0.618, ext3:1, trailK:2, coef:0, fee:0.1, useB:0, thB:50, volMaxB:1.54, sprWin:120, sprWait:48, maxB:480, mini:0 }, colors:['rgba(0,0,0,0)'], series:[{ key:'x', type:'line', name:'' }], fill:SH, title:() => '엘리어트 페이드', calc: fade, alert: evAlert, minAll: 0,
   ui:{ bool:['useA', 'filt', 'useB'], sel:{ lastOpt:[[0, 'TP3에서 전량 익절'], [1, 'TP2 뒤 ATR 추적 손절']], tpSrc:[[0, '파동 확장'], [1, '4H 스윙 (HTF)']], coef:[[0, '2022까지 학습 (검증용)'], [1, '전 기간 학습']] },

@@ -38,7 +38,7 @@ class ChartView {
     this.chart.subscribeCrosshairMove(p => { this.onCross(p); if(p.sourceEvent !== undefined || p.point) this.app.syncCross(this, p) });
     this.chart.timeScale().subscribeVisibleTimeRangeChange(r => this.app.syncRange(this, r));
     this.chart.subscribeClick(p => this.onClick(p));
-    this.chart.timeScale().subscribeVisibleLogicalRangeChange(r => { if(r && r.from < 15 && !this.replay) this.loadMore() });
+    this.chart.timeScale().subscribeVisibleLogicalRangeChange(r => { if(r && r.from < 150 && !this.replay) this.loadMore() });
     this.q('.cv-replay').addEventListener('click', e => { const b = e.target.closest('button'); if(!b) return;
       ({play:() => this.replayToggle(), step:() => this.replayStep(), exit:() => this.replayExit()})[b.dataset.r]() });
     this.q('.cv-replay select').onchange = e => { if(this.replay){ this.replay.speed = +e.target.value; if(this.replay.timer){ this.replayToggle(); this.replayToggle() } } };
@@ -202,17 +202,28 @@ class ChartView {
     this.bkws.keepAlive({op:'ping'}, 20000);
   }
   stopBackup(){ if(this.bkws){ this.bkws.close(); this.bkws = null } this.bkOk = false }
+  /* 과거 봉 더 받기: 왼쪽 끝에 닿기 전에 미리, 한 번에 두 묶음(선물 3,000봉 · 현물 2,000봉)을 같이 받아요.
+     받는 동안 왼쪽 위에 표시가 뜨고, 실패하면 잠깐 뒤에 두 번까지 다시 해 봐요 */
+  moreBadge(on, txt){ let el = this.box.querySelector('.more-b'); clearTimeout(this._mbT); if(!on){ if(el) el.remove(); return }
+    this._mbT = setTimeout(() => { if(!this.loadingMore && !txt) return; if(!el){ el = document.createElement('div'); el.className = 'more-b'; this.box.appendChild(el) } el.textContent = txt || '과거 봉 불러오는 중…'; if(txt) this._mbT = setTimeout(() => this.moreBadge(false), 4000) }, txt ? 0 : 250) }
+  edgeCheck(){ const r = this.chart.timeScale().getVisibleLogicalRange(); if(r && r.from < 150 && !this.replay) this.loadMore() }
   async loadMore(){
     if(this.loadingMore || this.noMore || !this.candles.length) return;
-    this.loadingMore = true; const tok = this.tok;
+    this.loadingMore = true; const tok = this.tok; let fail = false; this.moreBadge(true);
     try{
-      const end = this.candles[0].time*1000 - 1;
-      const more = this.market === 'hl' ? await LC.hlm.klines(this.sym, this.tf, end)
-        : (await LC.getJSON(`${this.rest}/klines?symbol=${this.sym}&interval=${this.tf}&limit=1000&endTime=${end}`)).map(k => ({time:Math.floor(k[0]/1000), open:+k[1], high:+k[2], low:+k[3], close:+k[4], volume:+k[5], tbv:+k[9]}));
+      const end = this.candles[0].time*1000 - 1, ms = this.tf === '1M' ? 0 : (LC.TFMS[this.tf] || 0), lim = this.market === 'futures' ? 1500 : 1000;
+      const one = e => LC.getJSON(`${this.rest}/klines?symbol=${this.sym}&interval=${this.tf}&limit=${lim}&endTime=${e}`);
+      let more;
+      if(this.market === 'hl') more = await LC.hlm.klines(this.sym, this.tf, end);
+      else { const [a, b] = await Promise.all([one(end), ms ? one(end - lim * ms).catch(() => []) : []]), by = new Map();
+        /* 거래소가 쉬었던 구간이 있으면 두 묶음이 겹칠 수 있어서 시각으로 한 번 걸러요. 앞 묶음이 꽉 차지 않았으면 그 앞은 없는 거라 뒷 묶음은 버려요 */
+        (a.length >= lim ? b : []).concat(a).forEach(k => by.set(k[0], k));
+        more = [...by.values()].sort((x, y) => x[0] - y[0]).map(k => ({time:Math.floor(k[0]/1000), open:+k[1], high:+k[2], low:+k[3], close:+k[4], volume:+k[5], tbv:+k[9]})) }
       if(tok !== this.tok) return; const old = more.filter(b => b.time < this.candles[0].time); if(!old.length){ this.noMore = true; return }
       this.candles = old.concat(this.candles);
-      this.shown = this.candles; this.renderAll();
-    }catch(e){} finally{ this.loadingMore = false }
+      this.shown = this.candles; this.renderAll(); this._moreErr = 0;
+    }catch(e){ fail = tok === this.tok } finally{ this.loadingMore = false; this.moreBadge(false);
+      if(fail){ this._moreErr = (this._moreErr || 0) + 1; if(this._moreErr <= 2) setTimeout(() => { if(tok === this.tok) this.edgeCheck() }, 1500); else { this._moreErr = 0; this.moreBadge(true, '과거 봉을 받지 못했어요. 차트를 조금 움직이면 다시 해 봐요') } } }
   }
   get last(){ return this.candles[this.candles.length-1] }
   set(sym, market){ this.sym = sym; if(market) this.market = market; this.load(); this.app.save() }

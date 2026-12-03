@@ -196,6 +196,10 @@ test('내 지표 버튼: 분봉 바꾸기, 과거 더 보기, 상태판 접기, 
   eq(await p.evaluate(() => LC.app.v.tf), '1h', '분봉'); eq(await p.evaluate(() => [...document.querySelectorAll('.lg-chip')].map(b => b.innerText)), ['과거 더 보기', '상태판 접기'], '맞는 분봉의 버튼');
   const n0 = await p.evaluate(() => LC.app.v.candles.length); await p.click('.lg-chip[data-c=more]'); await p.waitForTimeout(4000);
   const n1 = await p.evaluate(() => LC.app.v.candles.length); ok(n1 > n0, '과거 봉 ' + n0 + ' → ' + n1);
+  /* 왼쪽 끝에 닿기 전에(150봉 남았을 때) 미리, 두 묶음을 한 번에 받고 시각이 고르게 이어져요 */
+  const lm = await p.evaluate(async () => { const v = LC.app.v; v.setTf('15m'); await new Promise(r => setTimeout(r, 2500)); const a = v.candles.length; v.chart.timeScale().setVisibleLogicalRange({ from: 120, to: 260 }); await new Promise(r => setTimeout(r, 2500));
+    const c = v.candles; let okStep = true; for(let i = 1; i < c.length; i++) if(c[i].time - c[i - 1].time !== 900) okStep = false; return { a, b: c.length, okStep, badge: !!v.box.querySelector('.more-b') } });
+  ok(lm.b - lm.a >= 2500 && lm.okStep && !lm.badge, '미리 받기 ' + JSON.stringify(lm)); await p.evaluate(() => LC.app.v.setTf('1h')); await p.waitForTimeout(2000);
   const rows = () => p.evaluate(() => LC.app.v.inds.find(i => i.key === 'EFADE').data._sh.panel.length);
   const r0 = await rows(); await p.click('.lg-chip[data-c=mini]'); await p.waitForTimeout(400); eq(await rows(), 1, '접은 상태판'); ok(r0 > 1, '편 상태판 ' + r0);
   eq(await p.evaluate(() => (LC.store.get('views') || [])[0].inds.find(i => i.key === 'EFADE').params.mini), 1, '접은 것 저장');
