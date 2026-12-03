@@ -69,10 +69,10 @@ const app = LC.app = {
     const cfgs = saved && saved.length ? saved : [{ sym:store.get('sym','BTCUSDT'), market:store.get('market','futures'), tf:store.get('tf','1m') }];
     /* 주소로 차트 열기: ?s=BTCUSDT&m=futures · ?s=xyz:TSLA&m=hl (텔레그램 알림의 "차트 열기") */
     const Q = new URLSearchParams(location.search), qs = Q.get('s'), qm = ['futures','spot','hl'].includes(Q.get('m')) ? Q.get('m') : (qs && qs.includes(':') ? 'hl' : 'futures');
-    if(qs && /^[A-Za-z0-9]{1,12}:?[A-Za-z0-9]{1,24}$/.test(qs)){ const qt = Q.get('t'); cfgs[0] = { ...cfgs[0], sym:qs, market:qm, ...(qt && LC.TF.some(x => x[0] === qt) ? { tf:qt } : {}) }; history.replaceState(null, '', location.pathname) }
+    if(qs && /^[A-Za-z0-9]{1,12}:?[A-Za-z0-9]{1,24}$/.test(qs)){ const qt = Q.get('t'); cfgs[0] = { ...cfgs[0], sym:qs, market:qm, ...(qt && LC.TF.some(x => x[0] === qt) ? { tf:qt } : {}) }; history.replaceState(null, '', location.pathname + location.hash) }
     this.applyLayout(this.layout, cfgs);
     this.buildAside();
-    { const qp = Q.get('panel'); if(qp && this.panels.some(p => p.id === qp)){ setTimeout(() => { this.toggleAside && this.asideHidden && this.toggleAside(false); this.showPanel(qp) }, 300); history.replaceState(null, '', location.pathname) } }
+    { const qp = Q.get('panel'); if(qp && this.panels.some(p => p.id === qp)){ setTimeout(() => { this.toggleAside && this.asideHidden && this.toggleAside(false); this.showPanel(qp) }, 300); history.replaceState(null, '', location.pathname + location.hash) } }
     this.loadInfo('futures'); this.loadInfo('spot'); this.watchWake(); LC.brief && LC.brief.auto();
     setInterval(() => { this.views.forEach(v => v.tick()); this.updateHeader(); this.updateFunding() }, 1000);
     document.addEventListener('keydown', e => this.onKey(e));

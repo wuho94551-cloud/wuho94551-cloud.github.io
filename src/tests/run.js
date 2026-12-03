@@ -124,7 +124,7 @@ test('종목 비교 · 목록 색 표시 · 화면 링크', async p => {
   await p.click('.cmp-lg [data-x]'); await p.waitForTimeout(200); ok(await p.evaluate(() => LC.app.v._cmp.length === 0 && !LC.app.v.box.querySelector('.cmp-lg') && LC.app.v.chart.priceScale('right').options().mode === 0), '빼면 원래 눈금');
   await p.click('.wrow[data-s=ETHUSDT]', { button:'right' }); await p.waitForTimeout(150); await p.click('.ctxm button'); await p.waitForTimeout(150);
   ok(await p.evaluate(() => getComputedStyle(document.querySelector('.wrow[data-s=ETHUSDT]')).boxShadow.includes('inset')), '색 표시'); await p.evaluate(() => LC.flags.set('ETHUSDT', 'futures', null));
-  ok(await p.evaluate(() => { let u = ''; navigator.clipboard.writeText = t => { u = t; return Promise.resolve() }; LC.shareLink(); return /\?s=BTCUSDT&m=futures&t=1m$/.test(u) }), '링크') });
+  ok(await p.evaluate(async () => { let u = ''; navigator.clipboard.writeText = t => { u = t; return Promise.resolve() }; await LC.shareLink(); return /\?s=BTCUSDT&m=futures&t=1m(#c=[zj][A-Za-z0-9_-]+)?$/.test(u) }), '링크') });
 test('내 지표: 엘리어트 페이드 · 추세 돌파가 맞는 분봉에서만 계산되고 상태판·알림·보는 법이 있다', async p => {
   const r = await p.evaluate(() => { const D = LC.IND.DEFS, mk = (step, n, k) => { let sd = 7919, r = () => (sd = (sd * 16807) % 2147483647) / 2147483647, p = 100, tr = 0; const c = [];
       for(let i = 0; i < n; i++){ if(i % 40 === 0) tr = (r() - .5) * .004; const o = p, big = r() < .06 ? 4 : 1, cl = o * (1 + tr + (r() - .5) * .016 * big * k), h = Math.max(o, cl) * (1 + r() * .006 * k), l = Math.min(o, cl) * (1 - r() * .006 * k); c.push({ time: 1728000000 + i * step, open: o, high: h, low: l, close: cl, volume: 8 + r() * 20 * big }); p = cl } return c };
@@ -229,6 +229,25 @@ test('돌파 스캐너: 내 보유 표시가 최대 보유를 세고, 익절·�
     LC.bigAlert = old; T.cfg.alert = false; LC.store.set('tbMine', {}); LC.store.set('tbPrev', {}); T.prev = {}; T.rows = null; return { first, again, all } });
   eq(al.first.length, 2, '내 보유만 알림 ' + JSON.stringify(al.first)); ok(/ETH 1차 익절 자리 도달/.test(al.first[0]) && /SOL 손절 \| 내 보유 · 일봉 · 규칙상 결과 −1\.01R/.test(al.first[1]), '알림 글 ' + JSON.stringify(al.first));
   eq(al.again, 0, '같은 일을 두 번 알리지 않음'); eq(al.all.length, 1, '표시가 없으면 전부, 진입가가 다른 거래는 빼고 ' + JSON.stringify(al.all)); ok(/XRP 청산선 이탈/.test(al.all[0]) && /\+2\.50R/.test(al.all[0]), '청산 알림 ' + al.all[0]) });
+test('화면 링크에 지표·그림이 담기고, 열면 물어본 뒤 적용한다. 비교 종목은 새로고침 뒤에도 남는다', async p => {
+  await p.evaluate(() => { const v = LC.app.v; [...v.inds].forEach(i => v.removeInd(i)); v.addInd('RSI'); v.addInd('EFADE', { th: 42, fee: 0.2 }); const t = v.candles[v.candles.length - 50].time, c = v.candles[v.candles.length - 50].close;
+    v.drawings.items = []; v.drawings.add({ type:'hline', pts:[{ t, p: c }], color:'#ff0000' }); v.drawings.add({ type:'text', pts:[{ t, p: c * 1.001 }], text:'<b>메모</b>' }); navigator.clipboard.writeText = t => Promise.resolve() });
+  await p.evaluate(() => LC.shareLink()); await p.waitForTimeout(400); const u = await p.evaluate(() => LC.share.last);
+  ok(/\?s=BTCUSDT&m=futures&t=1m#c=[zj][A-Za-z0-9_-]+$/.test(u) && u.length < 3000, '링크 ' + u.slice(-80) + ' 길이 ' + u.length);
+  await p.evaluate(() => LC.compare.add('ETHUSDT')); await p.waitForTimeout(800); eq(await p.evaluate(() => LC.store.get('cmp')), [['ETHUSDT']], '비교 저장');
+  /* 나쁜 링크: 모르는 지표, 숫자가 아닌 값, 모르는 그림, 알람은 버려요 */
+  const bad = await p.evaluate(async () => { const g = LC.share.clean({ i:[{ k:'constructor', p:{} }, { k:'RSI', p:{ n:'<img>', zz: 5 }, c:'red;x' }, { k:'__proto__' }], d:[{ type:'hline', pts:[{ t:1, p:'x' }] }, { type:'evil', pts:[{ t:1, p:1 }] }, { type:'alert', pts:[{ t:1, p:1 }] }, { type:'text', pts:[{ t:1, p:1 }], text:'a'.repeat(500), alarm:true, color:'url(x)', onclick:'x' }] });
+    return { inds: g.inds, d: g.draws.length, keys: Object.keys(g.draws[0]).sort(), tl: g.draws[0].text.length, junk: await LC.share.dec('z!!!'), long: await LC.share.dec('j' + 'A'.repeat(30000)) } });
+  eq(bad.inds, [{ key:'RSI', params:{}, hidden:false }], '나쁜 지표 거르기'); eq(bad.d, 1, '나쁜 그림 거르기'); eq(bad.keys, ['pts', 'text', 'type'], '모르는 키 버리기'); eq(bad.tl, 120, '글자 길이'); eq([bad.junk, bad.long], [null, null], '깨진 코드');
+  /* 다른 지표·그림 상태로 바꾼 뒤 링크로 다시 열어요 */
+  await p.evaluate(() => { const v = LC.app.v; [...v.inds].forEach(i => v.removeInd(i)); v.addInd('VOL'); v.drawings.items = []; v.drawings.save() });
+  await p.goto(u.replace(/^null|^file:\/\/[^?]*/, m => m)); await p.waitForTimeout(5500);
+  ok(await p.evaluate(() => !!document.querySelector('#shYes')), '물어보는 창'); eq(await p.evaluate(() => LC.app.v.inds.map(i => i.key)), ['VOL'], '누르기 전에는 그대로'); eq(await p.evaluate(() => location.hash), '', '주소에서 코드 지우기');
+  eq(await p.evaluate(() => (LC.app.v._cmp || []).map(x => x.sym)), ['ETHUSDT'], '새로고침 뒤 비교 종목');
+  await p.evaluate(() => document.querySelector('#shYes').click()); await p.waitForTimeout(1500);
+  const r = await p.evaluate(() => { const v = LC.app.v, e = v.inds.find(i => i.key === 'EFADE'); return { inds: v.inds.map(i => i.key), th: e && e.params.th, fee: e && e.params.fee, lim: e && e.params.lim, draws: v.drawings.items.map(x => x.type), col: v.drawings.items[0].color, txt: v.drawings.items[1].text } });
+  eq(r, { inds:['RSI', 'EFADE'], th:42, fee:0.2, lim:0.5, draws:['hline', 'text'], col:'#ff0000', txt:'<b>메모</b>' }, '적용 결과');
+  await p.evaluate(() => { const v = LC.app.v; LC.compare.remove(v, 'ETHUSDT'); [...v.inds].forEach(i => v.removeInd(i)); v.addInd('VOL'); v.drawings.items = []; v.drawings.save() }); eq(await p.evaluate(() => LC.store.get('cmp')), [[]], '비교 지우기 저장') });
 test('낮은 화면: 아이콘 줄이 잘리지 않는다', async p => {
   await p.setViewportSize({ width:1300, height:640 }); await p.waitForTimeout(500);
   const r = await p.evaluate(() => ['rail', 'tools'].map(id => { const e = document.getElementById(id); return e.scrollHeight - e.clientHeight }));

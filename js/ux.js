@@ -13,7 +13,7 @@ const palette = {
     add('기능', '종목 찾기', () => app.symSearch(), '/');
     add('설정', '알림 설정: 소리 · 팝업 위치 · 종류별 켜고 끄기 · 기록', () => LC.alertHub(), '', '알림 음량 조용히 방해 금지');
     add('기능', '종목 비교: 다른 종목을 같은 차트에 겹쳐 보기', () => LC.compare.open(), '', '비교 겹치기 상대 강도');
-    add('기능', '지금 화면 링크 복사 (종목 · 분봉)', () => LC.shareLink(), '', '공유 주소');
+    add('기능', '지금 화면 링크 복사 (종목 · 분봉 · 지표 · 그림)', () => LC.shareLink(), '', '공유 주소');
     add('기능', '날짜로 이동', () => LC.gotoDate(), '', '과거 그날 봉으로 가기');
     add('기능', '알림 목록', () => LC.srv.alerts(), '', '가격 알림 급등락 펀딩');
     add('기능', '리플레이 (과거 봉 다시 보기)', () => $('btnReplay').click(), '', '복기');
@@ -176,14 +176,19 @@ window.addEventListener('DOMContentLoaded', () => setTimeout(() => LC.snap.run()
 LC.compare = { COLS: ['#f0b90b', '#e05bd6', '#2ec4b6', '#ff9f43'],
   list(v){ return v._cmp = v._cmp || [] },
   async fetch(v, sym, lim){ const rows = await LC.getJSON(`${LC.EP[v.market].rest}/klines?symbol=${sym}&interval=${v.tf}&limit=${lim || 1000}`); return rows.map(k => ({ time: Math.floor(k[0] / 1000), value: +k[4] })) },
-  async add(sym){ const v = LC.app.v; if(!v) return; if(v.market === 'hl') return LC.toast('하이퍼리퀴드 종목 차트에서는 아직 비교를 못 해요'); sym = sym.toUpperCase(); const L = this.list(v);
-    if(sym === v.sym || L.some(x => x.sym === sym)) return LC.toast('이미 보고 있는 종목이에요'); if(L.length >= 4) return LC.toast('비교는 4개까지 돼요');
-    let data; try{ data = await this.fetch(v, sym) }catch(e){ return LC.toast(sym + ' 봉을 못 받아왔어요. 종목 이름을 확인해 주세요') }
-    const have = new Set(v.candles.map(b => b.time)); data = data.filter(d => have.has(d.time)); if(data.length < 5) return LC.toast('겹치는 구간이 없어요');
+  async add(sym, v0, quiet){ const v = v0 || LC.app.v; if(!v) return; const say = (...a) => { if(!quiet) LC.toast(...a) }; if(v.market === 'hl') return say('하이퍼리퀴드 종목 차트에서는 아직 비교를 못 해요'); sym = sym.toUpperCase(); const L = this.list(v);
+    if(sym === v.sym || L.some(x => x.sym === sym)) return say('이미 보고 있는 종목이에요'); if(L.length >= 4) return say('비교는 4개까지 돼요');
+    let data; try{ data = await this.fetch(v, sym) }catch(e){ return say(sym + ' 봉을 못 받아왔어요. 종목 이름을 확인해 주세요') }
+    const have = new Set(v.candles.map(b => b.time)); data = data.filter(d => have.has(d.time)); if(data.length < 5) return say('겹치는 구간이 없어요'); if(L.some(x => x.sym === sym)) return;
     const color = this.COLS.find(c => !L.some(x => x.color === c)) || this.COLS[0];
     const se = v.chart.addSeries(LightweightCharts.LineSeries, { color, lineWidth: 2, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false, priceFormat:{ type:'price', precision: LC.autoPrec(data[data.length - 1].value), minMove: 1 / 10 ** LC.autoPrec(data[data.length - 1].value) } }, 0);
-    se.setData(data); L.push({ sym, color, se, ck: v._ck, last: data[data.length - 1].value, first: data[0].value }); if(!v._cmpPct){ v._cmpPct = true; v.setPercent(true) } this.legend(v); this.watch(); LC.toast(LC.assets.base(sym) + ' 겹쳤어요. 눈금이 퍼센트로 바뀌어요', 'ok') },
-  remove(v, sym){ const L = this.list(v), i = L.findIndex(x => x.sym === sym); if(i < 0) return; try{ v.chart.removeSeries(L[i].se) }catch(e){} L.splice(i, 1); if(!L.length && v._cmpPct){ v._cmpPct = false; v.setPercent(false) } this.legend(v) },
+    se.setData(data); L.push({ sym, color, se, ck: v._ck, last: data[data.length - 1].value, first: data[0].value }); if(!v._cmpPct){ v._cmpPct = true; v.setPercent(true) } this.legend(v); this.watch(); this.persist(); say(LC.assets.base(sym) + ' 겹쳤어요. 눈금이 퍼센트로 바뀌어요', 'ok') },
+  /* 비교 종목은 칸마다 기억해 두었다가 새로고침 뒤에 다시 겹쳐요 */
+  persist(){ if(this._restoring) return; store.set('cmp', (LC.app.views || []).map(v => this.list(v).map(x => x.sym))) },
+  restore(){ const saved = store.get('cmp', []); if(!Array.isArray(saved) || !saved.some(a => a && a.length)) return; this._restoring = true; const done = new Set(); let n = 0;
+    const t = setInterval(async () => { const V = (LC.app && LC.app.views) || []; if(++n > 40 || (V.length && V.every((v, i) => done.has(i) || !(saved[i] || []).length))){ clearInterval(t); this._restoring = false; return }
+      V.forEach((v, i) => { if(done.has(i) || !(saved[i] || []).length || !v.loadedSym || !v.candles.length) return; done.add(i); (async () => { for(const s of saved[i].slice(0, 4)) if(typeof s === 'string' && /^[A-Z0-9]{2,24}$/.test(s)) await this.add(s, v, true) })() }) }, 500) },
+  remove(v, sym){ const L = this.list(v), i = L.findIndex(x => x.sym === sym); if(i < 0) return; try{ v.chart.removeSeries(L[i].se) }catch(e){} L.splice(i, 1); if(!L.length && v._cmpPct){ v._cmpPct = false; v.setPercent(false) } this.legend(v); this.persist() },
   legend(v){ let el = v.box.querySelector('.cmp-lg'); const L = this.list(v); if(!L.length){ if(el) el.remove(); return } if(!el){ el = document.createElement('div'); el.className = 'cmp-lg'; v.box.appendChild(el); el.onclick = e => { const b = e.target.closest('[data-x]'); if(b) this.remove(v, b.dataset.x) } }
     el.innerHTML = L.map(x => { const p = (x.last / x.first - 1) * 100; return `<span><i style="background:${x.color}"></i>${esc(LC.assets.base(x.sym))} <b class="num ${p >= 0 ? 'up' : 'down'}">${p >= 0 ? '+' : ''}${p.toFixed(2)}%</b><button data-x="${esc(x.sym)}" title="비교에서 빼기" aria-label="빼기">✕</button></span>` }).join('') },
   /* 15초마다 마지막 값을 고치고, 종목이나 분봉이 바뀌면 새로 받아요 (종목을 바꾸면 비교는 지워요) */
@@ -204,10 +209,43 @@ LC.compare = { COLS: ['#f0b90b', '#e05bd6', '#2ec4b6', '#ff9f43'],
       const go = s => { s = (s || '').trim().toUpperCase(); if(!s) return; if(!T[s] && T[s + 'USDT']) s += 'USDT'; close && close(); this.add(s) };
       mb.querySelector('#cmGo').onclick = () => go(q.value); q.onkeydown = e => { if(e.key === 'Enter') go(q.value) }; mb.querySelector('.cmp-sug').onclick = e => { const b = e.target.closest('[data-s]'); if(b) go(b.dataset.s) }; q.focus() }) } };
 
-/* ── ⑨ 화면 링크: 종목 · 시장 · 분봉을 담은 주소를 복사해요 (그림과 지표는 기기마다 따로라 담지 않아요) ── */
-LC.shareLink = () => { const v = LC.app.v; if(!v) return; const u = location.origin + location.pathname + '?s=' + encodeURIComponent(v.sym) + '&m=' + v.market + '&t=' + v.tf;
-  const done = () => LC.toast('링크를 복사했어요. 열면 ' + LC.assets.base(v.sym) + ' ' + ((LC.TF.find(x => x[0] === v.tf) || [, v.tf])[1]) + '봉이 바로 떠요', 'ok');
+/* ── ⑨ 화면 링크: 종목 · 시장 · 분봉에 더해 지표와 그림도 주소의 # 뒤에 담아요 (# 뒤는 서버로 가지 않아요).
+   링크로 들어온 내용은 남이 만든 자료라서, 아는 지표·아는 그림 종류·숫자·색만 골라 받고, 적용 전에 꼭 물어봐요 ── */
+LC.share = {
+  b64(u){ let s = ''; for(let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') },
+  unb64(s){ const b = atob(s.replace(/-/g, '+').replace(/_/g, '/')), u = new Uint8Array(b.length); for(let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u },
+  async enc(obj){ const raw = new TextEncoder().encode(JSON.stringify(obj));
+    if(typeof CompressionStream === 'function'){ try{ return 'z' + this.b64(new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer())) }catch(e){} } return 'j' + this.b64(raw) },
+  async dec(s){ if(typeof s !== 'string' || s.length < 2 || s.length > 24000 || !/^[zj][A-Za-z0-9_-]+$/.test(s)) return null;
+    try{ let u = this.unb64(s.slice(1)); if(s[0] === 'z') u = new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+      if(u.length > 300000) return null; return this.clean(JSON.parse(new TextDecoder().decode(u))) }catch(e){ return null } },
+  COL: /^(#[0-9a-fA-F]{3,8}|rgba?\([\d\s.,%]{5,40}\))$/,
+  /* 받을 것만 골라 새로 만들어요: 모르는 키·글자·알람은 버려요 */
+  clean(o){ if(!o || typeof o !== 'object') return null; const num = x => typeof x === 'number' && isFinite(x), inds = [], draws = [], KIND = (LC.DRAW_TOOLS && LC.DRAW_TOOLS.NAMES) || {};
+    (Array.isArray(o.i) ? o.i : []).slice(0, 20).forEach(x => { const D = x && typeof x.k === 'string' && Object.prototype.hasOwnProperty.call(LC.IND.DEFS, x.k) ? LC.IND.DEFS[x.k] : null; if(!D) return; const p = {};
+      Object.keys(D.params || {}).forEach(k => { const val = x.p && x.p[k]; if(num(val) && num(D.params[k])) p[k] = val }); inds.push({ key: x.k, params: p, color: typeof x.c === 'string' && this.COL.test(x.c) ? x.c : undefined, hidden: !!x.h }) });
+    (Array.isArray(o.d) ? o.d : []).slice(0, 60).forEach(x => { if(!x || typeof x.type !== 'string' || !Object.prototype.hasOwnProperty.call(KIND, x.type) || ['zoom', 'measure', 'alert'].includes(x.type) || !Array.isArray(x.pts) || !x.pts.length || x.pts.length > 6) return;
+      const pts = x.pts.map(q => q && num(q.t) && num(q.p) ? { t: q.t, p: q.p } : null); if(pts.some(q => !q)) return; const it = { type: x.type, pts };
+      if(typeof x.color === 'string' && this.COL.test(x.color)) it.color = x.color; if(num(x.width)) it.width = Math.max(1, Math.min(8, Math.round(x.width))); if(num(x.dash)) it.dash = Math.max(0, Math.min(4, Math.round(x.dash)));
+      if(typeof x.text === 'string') it.text = x.text.slice(0, 120); if(num(x.size)) it.size = Math.max(8, Math.min(40, Math.round(x.size))); if(x.noBg === true) it.noBg = true; draws.push(it) });
+    return { inds, draws } },
+  pack(v, draw){ return { i: v.inds.map(i => ({ k: i.key, p: i.params, c: i.color, h: i.hidden ? 1 : 0 })), d: draw ? v.drawings.items.filter(x => !['alert'].includes(x.type)).slice(0, 60).map(x => ({ type: x.type, pts: (x.pts || []).map(q => ({ t: q.t, p: q.p })), color: x.color, width: x.width, dash: +x.dash || 0, text: x.text, size: x.size, noBg: x.noBg })) : [] } },
+  apply(v, got){ [...v.inds].forEach(i => v.removeInd(i)); got.inds.forEach(i => v.addInd(i.key, i.params, i.color, i.hidden));
+    const sig = x => x.type + JSON.stringify((x.pts || []).map(q => [q.t, q.p])), have = new Set(v.drawings.items.map(sig)); let n = 0; got.draws.forEach(d => { if(have.has(sig(d))) return; v.drawings.add({ ...d }); n++ }); v.drawings.sel = null; v.drawings.updateBar && v.drawings.updateBar(); v.app.save(); return n },
+  /* 주소에 #c= 가 있으면 차트가 뜬 뒤에 한 번 물어봐요 */
+  async incoming(){ const m = /^#c=([A-Za-z0-9_-]+)$/.exec(location.hash || ''); if(!m) return; history.replaceState(null, '', location.pathname + location.search); const got = await this.dec(m[1]); if(!got || (!got.inds.length && !got.draws.length)) return;
+    let n = 0; const t = setInterval(() => { const v = LC.app && LC.app.v; if(++n > 60) return clearInterval(t); if(!v || !v.loadedSym) return; clearInterval(t);
+      const names = got.inds.map(i => LC.IND.DEFS[i.key].label.split(' (')[0]).join(', ');
+      LC.modal('링크에 담긴 지표와 그림', `<div class="ig"><p class="ig-d">이 링크에는 지표 ${got.inds.length}개${names ? ' (' + esc(names) + ')' : ''}와 그림 ${got.draws.length}개가 들어 있어요.</p>
+        <p class="ig-by">적용하면 지금 차트의 지표가 링크의 지표로 바뀌고, 그림은 ${esc(LC.assets.base(v.sym))} 차트에 더해져요. 내 알림과 다른 종목의 그림은 그대로예요.</p>
+        <div class="cmp-add" style="justify-content:flex-end;gap:8px"><button class="btn" id="shNo">종목만 볼게요</button><button class="btn pri" id="shYes">지표·그림 적용</button></div></div>`, (mb, close) => {
+        mb.querySelector('#shNo').onclick = () => close && close(); mb.querySelector('#shYes').onclick = () => { close && close(); const k = this.apply(v, got); LC.toast(`지표 ${got.inds.length}개와 그림 ${k}개를 적용했어요`, 'ok') } }) }, 500) } };
+LC.shareLink = async () => { const v = LC.app.v; if(!v) return; const base = location.origin + location.pathname + '?s=' + encodeURIComponent(v.sym) + '&m=' + v.market + '&t=' + v.tf;
+  let nd = v.drawings.items.filter(x => x.type !== 'alert').length, code = await LC.share.enc(LC.share.pack(v, true)), cut = false; if(code.length > 6000){ code = await LC.share.enc(LC.share.pack(v, false)); cut = nd > 0; nd = 0 }
+  const u = base + (code.length <= 6000 ? '#c=' + code : ''), ni = code.length <= 6000 ? v.inds.length : 0; LC.share.last = u;
+  const done = () => LC.toast('링크를 복사했어요. ' + LC.assets.base(v.sym) + ' ' + ((LC.TF.find(x => x[0] === v.tf) || [, v.tf])[1]) + '봉' + (ni ? `, 지표 ${ni}개` : '') + (nd ? `, 그림 ${Math.min(nd, 60)}개` : '') + '가 담겼어요' + (cut ? ' (그림은 너무 많아서 뺐어요)' : ''), 'ok');
   try{ navigator.clipboard.writeText(u).then(done, () => LC.modal('화면 링크', `<input class="inp" style="width:100%" value="${esc(u)}" readonly onfocus="this.select()">`)) }catch(e){ LC.modal('화면 링크', `<input class="inp" style="width:100%" value="${esc(u)}" readonly onfocus="this.select()">`) } };
+setTimeout(() => { LC.share.incoming(); LC.compare.restore() }, 1200);
 
 /* ── ⑩ 목록 색 표시: 종목 줄을 오른쪽 클릭해 색을 붙여요 (관심 · 보유 · 주의처럼 내 뜻대로) ── */
 LC.flags = { COLS: [['#f0616d', '빨강'], ['#f0a33b', '주황'], ['#3ddc97', '초록'], ['#5b9cf6', '파랑'], ['#b38cff', '보라']],
