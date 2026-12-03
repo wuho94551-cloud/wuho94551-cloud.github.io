@@ -5509,7 +5509,7 @@ const Rd = LC.radar = {
     const P = {}, SP = {}; (Array.isArray(pi) ? pi : []).forEach(x => P[x.symbol] = x); (Array.isArray(sp) ? sp : []).forEach(x => SP[x.symbol] = +x.price);
     const rows = tk.filter(x => /USDT$/.test(x.symbol) && +x.quoteVolume > 0).map(x => { const m = P[x.symbol] || {}, last = +x.lastPrice, mark = +m.markPrice, idx = +m.indexPrice, s = SP[x.symbol];
       return { s: x.symbol, p: last, pc: +x.priceChangePercent, vol: +x.quoteVolume, f: m.lastFundingRate != null ? +m.lastFundingRate * 100 : null,
-        gap: mark > 0 ? (last / mark - 1) * 100 : null, basis: mark > 0 && idx > 0 ? (mark / idx - 1) * 100 : null, sgap: s > 0 ? (last / s - 1) * 100 : null } }).sort((a, b) => b.vol - a.vol);
+        gap: mark > 0 ? (last / mark - 1) * 100 : null, basis: mark > 0 && idx > 0 ? (mark / idx - 1) * 100 : null, sgap: s > 0 && Math.abs(last / s - 1) < 0.2 ? (last / s - 1) * 100 : null }   /* 20% 넘게 벌어진 건 현물이 거래 정지됐거나 다른 자산이라 빼요 */ }).sort((a, b) => b.vol - a.vol);
     const top = rows.slice(0, TOPN);
     for(let i = 0; i < top.length; i += 8){ say && say(`거래대금 큰 ${top.length}개를 자세히 보는 중이에요… ${Math.round(i / top.length * 100)}%`);
       await Promise.all(top.slice(i, i + 8).map(async r => { const [k, oi] = await Promise.all([getJSON(`${F.rest}/klines?symbol=${r.s}&interval=1h&limit=169`).catch(() => null), getJSON(`${F.data}/openInterestHist?symbol=${r.s}&period=1h&limit=25`).catch(() => null)]);
@@ -5580,7 +5580,7 @@ const Rd = LC.radar = {
         return }
       const G = n => n >= 3 ? ['강함', 'g3'] : n === 2 ? ['주의', 'g2'] : ['참고', 'g1'];
       B.innerHTML = `${d.odd.length ? `<div class="rd-cards">${d.odd.slice(0, 60).map(({ r, s }) => { const [g, c] = G(s.length); return `<button class="rd-card ${c}" data-s="${esc(r.s)}"><span><b>${esc(base(r.s))}</b><em>${g}</em><i class="num ${cls(r.pc)}">${fp(r.pc)}</i></span><small>${s.map(esc).join(' · ')}</small></button>` }).join('')}</div>` : '<div class="empty" style="border:0;justify-content:center">지금은 기준을 넘은 종목이 없어요</div>'}
-        <p class="rd-note">선물 ${d.all}개 가운데 24시간 거래대금 $${LC.fmtBig(TH.minVol)} 이상만 봐요. 기준: 펀딩 ±${TH.fund}% 이상, 시세와 평가가 차이 ±${TH.gap}% 이상, 선물과 지수 차이 ±${TH.basis}% 이상, 선물과 현물 차이 ±${TH.spot}% 이상, 24시간 ±${TH.day}% 이상, 미결제약정 1시간 ±${TH.oi1}% 이상, 거래대금 평소의 ${TH.volX}배 이상. 뒤의 두 가지는 거래대금 큰 ${TOPN}개만 재요.</p>
+        <p class="rd-note">선물 ${d.all}개 가운데 24시간 거래대금 $${LC.fmtBig(TH.minVol)} 이상만 봐요. 기준: 펀딩 ±${TH.fund}% 이상, 시세와 평가가 차이 ±${TH.gap}% 이상, 선물과 지수 차이 ±${TH.basis}% 이상, 선물과 현물 차이 ±${TH.spot}% 이상 (20% 넘게 벌어진 건 현물 거래가 멈춘 것으로 보고 빼요), 24시간 ±${TH.day}% 이상, 미결제약정 1시간 ±${TH.oi1}% 이상, 거래대금 평소의 ${TH.volX}배 이상. 뒤의 두 가지는 거래대금 큰 ${TOPN}개만 재요.</p>
         <p class="rd-note">한 종목에 1가지면 참고, 2가지면 주의, 3가지 이상이면 강함이에요. 거래소 입출금 중단 여부는 여기서 알 수 없어요. 튄다는 건 위험하다는 뜻에 더 가까워요.</p>${foot}`;
     }catch(e){ console.error(e); if(alive()) B.innerHTML = '<div class="empty" style="border:0;justify-content:center">자료를 못 불러왔어요. 잠시 뒤 다시 열어 주세요.</div>' }
   }
