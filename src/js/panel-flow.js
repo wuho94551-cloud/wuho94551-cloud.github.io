@@ -111,7 +111,7 @@ const FLOW = {
   },
   drawLiqChart(){
     if(this.el.hidden) return;
-    const cv = this.cv, box = cv.parentElement, W = box.clientWidth, H = 70, dpr = window.devicePixelRatio || 1;
+    const cv = this.cv, box = cv.parentElement, W = Math.max(40, box.clientWidth - 20), H = 70, dpr = window.devicePixelRatio || 1;
     if(cv.width !== W*dpr){ cv.width = W*dpr; cv.height = H*dpr; cv.style.width = W+'px'; cv.style.height = H+'px' }
     const ctx = cv.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,W,H);
     const now = Math.floor(Date.now()/6e4), mins = []; let max = 1, tl = 0, ts = 0;

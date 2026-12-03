@@ -14,14 +14,19 @@ const M = LC.mtf = {
     this.el.onclick = e => { const b = e.target.closest('[data-tf]'); const v = LC.app && LC.app.v; if(b && v && v.tf !== b.dataset.tf){ v.setTf(b.dataset.tf); LC.app.syncHeader && LC.app.syncHeader() } };
     setInterval(() => this.place(), 1000);
   },
-  toggle(){ this.on = !this.on; LC.store.set('mtfOn', this.on); if(this.on){ this.key = ''; this.place() } else if(this.el) this.el.remove();
+  toggle(){ this.on = !this.on; LC.store.set('mtfOn', this.on); if(this.on){ this.key = ''; this.place() } else if(this.el){ this.el.remove(); (LC.app.views || []).forEach(o => { const x = o.box.querySelector('.lg1'); if(x){ x.style.maxWidth = ''; x.parentElement.style.top = '' } }) }
     LC.toast(this.on ? '여러 분봉 요약을 켰어요' : '여러 분봉 요약을 껐어요', 'ok') },
   /* 1초마다: 자리 맞추기, 종목이 바뀌었거나 1분이 지났으면 새로 받기 */
   place(){
     const v = LC.app && LC.app.v; if(!this.on || !v || !this.el){ if(this.el) this.el.remove(); return }
-    if(v.market === 'hl' || v.replay){ this.el.remove(); return }
+    if(v.market === 'hl' || v.replay){ this.el.remove(); const x = v.box.querySelector('.lg1'); if(x){ x.style.maxWidth = ''; x.parentElement.style.top = '' } return }
     if(this.el.parentNode !== v.box) v.box.appendChild(this.el);
     let w = 60; try{ w = v.chart.priceScale('right').width() }catch(e){} this.el.style.right = (w + 8) + 'px';
+    /* 시·고·저·종 줄이 이 띠 밑으로 들어가지 않게, 자리가 모자라면 그 줄을 띠 앞에서 꺾어요 (휴대폰은 띠가 아래에 있어서 해당 없음) */
+    { const l1 = v.box.querySelector('.lg1'); (LC.app.views || []).forEach(o => { const x = o.box.querySelector('.lg1'); if(x && x !== l1){ x.style.maxWidth = ''; x.parentElement.style.top = '' } });
+      if(l1){ const top = innerWidth > 760 && this.el.offsetWidth, lg = l1.parentElement, avail = top ? this.el.getBoundingClientRect().left - l1.getBoundingClientRect().left - 10 : 0;
+        /* 자리가 넉넉하면 줄 폭만 줄이고, 좁으면 범례 전체를 띠 아래로 내려요 */
+        l1.style.maxWidth = top && avail >= 420 ? avail + 'px' : ''; lg.style.top = top && avail < 420 ? (this.el.offsetHeight + 10) + 'px' : '' } }
     const k = keyOf(v); if(k !== this.key){ this.key = k; this.data = {}; this.render(); this.refresh() }
     else if(Date.now() - this.at > 60000 && !document.hidden) this.refresh();
     this.el.querySelectorAll('[data-tf]').forEach(b => b.classList.toggle('cur', b.dataset.tf === v.tf));

@@ -49,7 +49,7 @@ const CAL = {
   },
   modal(){
     LC.modal('경제 일정 · 미국', `<div class="cal-top"><label class="chk"><input type="checkbox" id="calHi" ${store.get('calHi', false) ? 'checked' : ''}> 영향 큰 것만</label>
-      ${LC.app ? `<label class="chk"><input type="checkbox" id="calLn" ${store.get('calLines', true) ? 'checked' : ''}> 차트에 세로선 표시</label>` : ''}<span class="dim" style="margin-left:auto;font-size:11.5px">한국 시간 · 이번 주</span></div><div class="cal-list" id="calL"></div>`, mb => {
+      ${LC.app ? `<label class="chk"><input type="checkbox" id="calLn" ${store.get('calLines', true) ? 'checked' : ''}> 차트에 세로선 표시</label>` : ''}<span class="dim" style="margin-left:auto;font-size:12px">한국 시간 · 이번 주</span></div><div class="cal-list" id="calL"></div>`, mb => {
       const draw = () => { mb.querySelector('#calL').innerHTML = this.html({ min: store.get('calHi', false) ? 3 : 2 }) };
       mb.querySelector('#calHi').onchange = e => { store.set('calHi', e.target.checked); draw() };
       const ln = mb.querySelector('#calLn'); if(ln) ln.onchange = e => store.set('calLines', e.target.checked);

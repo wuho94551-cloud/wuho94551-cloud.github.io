@@ -99,7 +99,7 @@ const MAP = {
       const wl = b.l / max * W, ws = b.s / max * W;
       ctx.fillStyle = 'rgba(240,97,109,.55)'; ctx.fillRect(A.w - wl, y + 1, wl, h - 2);
       ctx.fillStyle = 'rgba(91,156,246,.55)'; ctx.fillRect(A.w - wl - ws, y + 1, ws, h - 2);
-      if(b.l + b.s >= lblMin && b.l + b.s > 0){ ctx.font = '10px  "Noto Sans KR", sans-serif'; ctx.fillStyle = '#e8eef6'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      if(b.l + b.s >= lblMin && b.l + b.s > 0){ ctx.font = '11px  "Noto Sans KR", sans-serif'; ctx.fillStyle = document.documentElement.dataset.theme === 'light' ? '#3a3f4a' : '#e8eef6'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
         ctx.fillText('$' + LC.fmtBig(b.l + b.s), A.w - wl - ws - 4, y + h/2); ctx.textAlign = 'left' } });
     if(P.cfg.entries) list.slice(0, 12).forEach(p => { const y = dr.pToY(p.entry); if(y == null) return;
       ctx.strokeStyle = p.szi > 0 ? 'rgba(91,156,246,.8)' : 'rgba(240,97,109,.8)'; ctx.setLineDash([2,3]); ctx.beginPath(); ctx.moveTo(A.w - 220, y); ctx.lineTo(A.w, y); ctx.stroke(); ctx.setLineDash([]);
