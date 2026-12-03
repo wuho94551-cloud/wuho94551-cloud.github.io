@@ -1,4 +1,4 @@
-/* 오른쪽 창 "돌파": 추세 돌파 v4 규칙을 34개 코인에 한꺼번에 돌려 지금 신호·보유 상태를 보여요.
+/* 오른쪽 창 "돌파": 추세 돌파 v5 규칙을 34개 코인에 한꺼번에 돌려 지금 신호·보유 상태를 보여요.
    원본의 "여러 코인 한눈에 보기" 표와 "동시에 보유할 최대 코인 수"를 옮긴 것. 창을 열었을 때만 봉을 받아요 (첫 화면 속도에 영향 없음). */
 (() => {
 const { $, esc, store } = LC;
@@ -16,7 +16,7 @@ const P = {
         <label class="chk" title="사이트가 열려 있는 동안 15분마다 확인해서 알려요. 새 매수 신호 확정, 그리고 보유 중인 코인의 1차 익절·손절·청산선 이탈. 내 보유(★)를 표시해 두면 익절·손절·청산은 그 코인만 알려요"><input type="checkbox" data-c="alert" ${this.cfg.alert ? 'checked' : ''}>신호·청산 알림</label>
         <button class="hb" data-a="reload" title="지금 다시 받기">새로고침</button></div>
       <div class="tb-head"></div><div class="feed tb-feed"></div>
-      <details class="tb-foot muted"><summary>이 표 읽는 법</summary>추세 돌파 v4 규칙을 각 코인에 그대로 돌린 결과예요. "보유 중"은 규칙대로 했다면의 상태이고, 실제 내 계좌와는 상관없어요. 실제로 산 코인은 줄 오른쪽의 ☆를 눌러 ★로 표시해 두세요. 하나라도 표시하면 "최대 보유"를 내 실제 보유 수로 세고, 익절·손절·청산 알림도 그 코인만 와요. 표시는 이 브라우저에만 저장되고 거래소 계좌는 보지 않아요. 마지막 봉은 아직 진행 중이라 마감 전까지 바뀔 수 있어요. 줄을 누르면 그 코인 차트가 열려요.</details>`;
+      <details class="tb-foot muted"><summary>이 표 읽는 법</summary>추세 돌파 v5 규칙(1차 익절 5R, 하락장 돌파는 건너뜀)을 각 코인에 그대로 돌린 결과예요. "보유 중"은 규칙대로 했다면의 상태이고, 실제 내 계좌와는 상관없어요. 실제로 산 코인은 줄 오른쪽의 ☆를 눌러 ★로 표시해 두세요. 하나라도 표시하면 "최대 보유"를 내 실제 보유 수로 세고, 익절·손절·청산 알림도 그 코인만 와요. 표시는 이 브라우저에만 저장되고 거래소 계좌는 보지 않아요. 마지막 봉은 아직 진행 중이라 마감 전까지 바뀔 수 있어요. 줄을 누르면 그 코인 차트가 열려요.</details>`;
     const seg = () => el.querySelectorAll('[data-tf]').forEach(b => b.classList.toggle('on', b.dataset.tf === this.cfg.tf)); seg();
     el.querySelector('.tb-ctl').onclick = e => { const b = e.target.closest('button'); if(!b) return; if(b.dataset.tf && b.dataset.tf !== this.cfg.tf){ this.cfg.tf = b.dataset.tf; this.save(); seg(); this.rows = null; this.load(true) } else if(b.dataset.a === 'reload') this.load(true) };
     /* 숫자는 치는 즉시 반영해요 (칸을 벗어날 때 표를 다시 그리면 그 순간 누른 줄이 눌리지 않아서) */

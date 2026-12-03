@@ -8,7 +8,7 @@
  *  4) 텔레그램 알림                  PUT  /alerts/:code (가격·변동률·펀딩비·거래대금) · PUT /opt/:code · 1분마다 확인(cron)
  *  6) 경제 일정                       GET /calendar (이번 주·다음 주 미국 지표, 1시간 보관) · 영향 큰 발표 30분 전 텔레그램
  *  5) 주간 복기                       매주 월요일 오전 9시(한국)에 지난 7일 매매 일지 요약을 텔레그램으로 · /week 로 바로 받기
- *  7) 추세 돌파 v4 신호            일봉 34코인의 매수 확정·1차 익절·손절·청산을 텔레그램으로 (기본 꺼짐, 사이트 서버 설정이나 /tb on 으로 켜요)
+ *  7) 추세 돌파 v5 신호            일봉 34코인의 매수 확정·1차 익절·손절·청산을 텔레그램으로 (기본 꺼짐, 사이트 서버 설정이나 /tb on 으로 켜요)
  *     업비트 상장 공지와 ★★★ 뉴스도 텔레그램으로 보내고, 봇 명령어(/btc, /list, /help)에 답해요
  *
  * 필요한 설정 (대시보드 > Settings)
@@ -19,7 +19,7 @@
  *  - Cron 트리거: * * * * *  (1분마다)
  */
 
-const VERSION = '1.4';
+const VERSION = '1.5';
 const DEFAULT_ORIGIN = 'https://wuho94551-cloud.github.io';
 const UA = { 'user-agent': 'Mozilla/5.0 (wuho-api)', accept: 'application/json,text/html' };
 
@@ -336,18 +336,18 @@ async function pollUpdates(env){
   await env.WUHO.put('tg:off', String(last));
 }
 
-/* ---------- 7) 추세 돌파 v4 신호 (일봉 · 34코인) ----------
-   사이트의 "추세 돌파 v4" 지표와 같은 규칙을 기본값으로 돌려요: 20봉 고점 돌파 → 다음 봉 시가 매수, 손절 2×ATR(20),
-   BTC가 100일 평균 아래면 쉬기, 1차 익절 3R에 33% 뒤 손절을 본절로, 10봉 저점 아래 마감하면 청산.
+/* ---------- 7) 추세 돌파 v5 신호 (일봉 · 34코인) ----------
+   사이트의 "① 매매 관리 · 추세 돌파 v5" 지표와 같은 규칙을 기본값으로 돌려요: 20봉 고점 돌파 → 다음 봉 시가 매수, 손절 2×ATR(20),
+   BTC가 100일 평균 아래에서 나온 돌파는 건너뛰고 계속 기다림, 1차 익절 5R에 33% 뒤 손절을 본절로, 10봉 저점 아래 마감하면 청산.
    1분에 6코인씩 돌아가며 확인해요 (한 코인은 6분에 한 번). 같은 일은 한 번만 알려요. */
 const TB_COINS = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'BNB', '1000PEPE', 'NEAR', 'ENA', 'LINK', 'ADA', 'SUI', 'UNI', 'XMR', 'AVAX', 'AAVE', 'BCH', 'TAO', 'WLD', 'ZEC', 'LTC', 'TRX', 'XLM', 'ETC', 'DOT', 'FIL', 'HBAR', '1000SHIB', 'ICP', 'INJ', 'OP', 'APT', 'QNT', 'QTUM'];
-const TBP = { n: 20, x: 10, k: 2, maN: 100, tp1r: 3, tp1p: 0.33, tp2r: 6, fee: 0.12 };
+const TBP = { n: 20, x: 10, k: 2, maN: 100, tp1r: 5, tp1p: 0.33, tp2r: 10, fee: 0.12 };
 /* c: [{t(초), o, h, l, c}] 오래된 것부터, up: { 날짜 번호: BTC가 평균 위인지 } */
 function tbCalc(c, up){
   const n = c.length, P = TBP, tr = c.map((b, i) => i === 0 ? b.h - b.l : Math.max(b.h - b.l, Math.abs(b.h - c[i - 1].c), Math.abs(b.l - c[i - 1].c))), a = new Array(n).fill(null);
   { let s = 0; for(let i = 0; i < n; i++){ s += tr[i]; if(i >= 20) s -= tr[i - 20]; if(i >= 19) a[i] = s / 20 } }
   const mOk = i => { const x = up ? up[Math.floor(c[i].t / 86400)] : null; return x == null ? true : x };
-  let S = 0, e = null, sp = null, rk = null, rem = 1, real = 0, tk = 0, skip = false, eBar = 0, tpBar = -1, last = null;
+  let S = 0, e = null, sp = null, rk = null, rem = 1, real = 0, tk = 0, eBar = 0, tpBar = -1, last = null; const skip = false;
   for(let i = 0; i < n; i++){ const b = c[i]; let H = null, L = null;
     if(i >= P.n){ H = -Infinity; for(let k = i - P.n; k < i; k++) H = Math.max(H, c[k].h) } if(i >= P.x){ L = Infinity; for(let k = i - P.x; k < i; k++) L = Math.min(L, c[k].l) }
     if(S === 1){ e = b.o; sp = e - rk; S = 2; rem = 1; real = 0; tk = 0; eBar = i; tpBar = -1 }
@@ -357,7 +357,7 @@ function tbCalc(c, up){
         if(tk === 1 && b.h >= e + P.tp2r * rk) tk = 2;
         if(rem <= 0.0001){ ex = b.c; kind = 3 } else if(L != null && b.c < L){ ex = b.c; kind = 2 } }
       if(kind){ real += rem * (ex - e) / rk; S = 0; if(!skip) last = { i0: eBar, i1: i, e, kind, real, net: real - P.fee / 100 * e / rk } } }
-    else if(S === 0 && H != null && b.c > H && a[i] != null){ S = 1; rk = P.k * a[i]; skip = !mOk(i) } }
+    else if(S === 0 && H != null && b.c > H && a[i] != null && mOk(i)){ S = 1; rk = P.k * a[i] } }
   return { S, skip, e, sp, rk, tk, eBar, tpBar, last, n };
 }
 /* 지금 알릴 일: 이번 봉 시가에 확정된 진입, 방금(이번 봉·직전 봉) 닿은 1차 익절과 손절, 직전 봉 마감으로 확정된 청산 */

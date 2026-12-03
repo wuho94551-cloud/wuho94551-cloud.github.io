@@ -290,6 +290,18 @@ test('낮은 화면: 아이콘 줄이 잘리지 않는다', async p => {
   const r = await p.evaluate(() => ['rail', 'tools'].map(id => { const e = document.getElementById(id); return e.scrollHeight - e.clientHeight }));
   ok(r[0] <= 1, '오른쪽 줄이 ' + r[0] + 'px 넘침');
   await p.setViewportSize({ width:1400, height:850 }) });
+test('새 지표: 엘리엇 타점 표시기 · 시장 상황판이 계산되고, 도구 풍선은 바로 뜨며 작도 설정 창이 새 모양이다', async p => {
+  const r = await p.evaluate(() => { const D = LC.IND.DEFS, mk = (step, n, k) => { let sd = 4241, r = () => (sd = (sd * 16807) % 2147483647) / 2147483647, q = 100, tr = 0; const c = [];
+      for(let i = 0; i < n; i++){ if(i % 50 === 0) tr = (r() - .5) * .006; const o = q, cl = o * (1 + tr + (r() - .5) * .02 * k), h = Math.max(o, cl) * (1 + r() * .008), l = Math.min(o, cl) * (1 - r() * .008); c.push({ time: 1728000000 + i * step, open: o, high: h, low: l, close: cl, volume: 100 + r() * 50 }); q = cl } return c };
+    const e = D.EWS.calc(mk(14400, 1500, 1.5), D.EWS.params, {}, null), m = D.MKTB.calc(mk(3600, 1500, 1), D.MKTB.params, {}, null);
+    const v = LC.app.v; v.addInd('EWS'); v.addInd('MKTB');
+    return { ep: !!(e && e._sh && e._sh.panel.length >= 3), mp: !!(m && m._sh && m._sh.panel.length >= 2), on: v.inds.filter(i => i.key === 'EWS' || i.key === 'MKTB').length, g: !!(LC.IND.GUIDE.EWS && LC.IND.GUIDE.MKTB), tb: D.TBREAK.params.tp1r + '/' + D.TBREAK.params.tp2r } });
+  ok(r.ep && r.mp, '상태판이 비었어요 ' + JSON.stringify(r)); ok(r.on === 2 && r.g, '차트에 넣기·보는 법'); eq(r.tb, '5/10', '추세 돌파 v5 목표');
+  await p.mouse.move(700, 400); await p.waitForTimeout(400); await p.hover('#tools [data-tool="trend"]'); await p.waitForTimeout(60);
+  ok(await p.$eval('#tip', e => e.classList.contains('on') && /추세선/.test(e.textContent)), '도구 풍선이 바로 떠야 해요');
+  await p.evaluate(() => { const D = LC.app.v.drawings, t = Math.floor(Date.now() / 1000), it = { type:'rect', color:'#5b9cf6', pts:[{ t: t - 3600, p: 57000 }, { t: t - 600, p: 58000 }] }; D.items.push(it); D.sel = it; D.updateBar(); D.settings(it) }); await p.waitForTimeout(200);
+  ok(await p.evaluate(() => !!document.querySelector('.modal.sdlg .st-tabs') && document.querySelectorAll('.modal.sdlg h6').length >= 2 && /사각형/.test(document.querySelector('.sel-bar .sb-name').textContent)), '설정 창 새 모양·막대 이름표');
+  await p.click('#dsCancel') });
 test('휴대폰 화면: 열리고 지표 창이 뜬다', async p => {
   await p.evaluate(() => LC.app.indModal()); await p.waitForTimeout(300); ok(await p.$('.ixn'), '지표 창'); await p.click('.modal .x') }, { viewport:{ width:390, height:800 } });
 test('스캘핑 페이지: 오류 없이 열린다', async p => { ok((await p.evaluate(() => document.body.innerText.length)) > 50) }, { page:'scalp.html' });

@@ -51,11 +51,12 @@ const RAIL = {
   ind:['지표','<path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/>'],
   tb:['돌파', null],
   fs:['페이드', null],
+  ews:['타점', null],
   arb:['차익','<path d="M7 7h11l-3-3M17 17H6l3 3"/>'],
   news:['뉴스','<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/>'],
   x:['X','<path d="M5 4l14 16M19 4L5 20"/>']
 };
-const ORDER = ['list','ind','tb','fs','flow','book','move','journal','arb','news','x','whale','paper','pf'];
+const ORDER = ['list','ind','tb','fs','ews','flow','book','move','journal','arb','news','x','whale','paper','pf'];
 
 const app = LC.app = {
   views: [], active: null, tool: 'cross',
@@ -408,7 +409,7 @@ const app = LC.app = {
     this.panels.sort((a, b) => { const i = ORDER.indexOf(a.id), j = ORDER.indexOf(b.id); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j) });
     const body = $('asideBody'), rail = $('rail'), svg = p => `<svg viewBox="0 0 24 24">${p}</svg>`;
     this.railHide = store.get('railHide', ['paper','pf']);
-    const GRP = { list:0, ind:0, tb:0, fs:0, flow:1, book:1, move:1, journal:1, arb:2, news:2, x:2, whale:3, paper:3, pf:3 };
+    const GRP = { list:0, ind:0, tb:0, fs:0, ews:0, flow:1, book:1, move:1, journal:1, arb:2, news:2, x:2, whale:3, paper:3, pf:3 };
     const btn = p => { const r = RAIL[p.id] || [p.label, null]; return `<button data-p="${p.id}" title="${esc(p.label)}">${svg(p.icon || r[1] || '<circle cx="12" cy="12" r="6"/>')}<span>${esc(r[0])}</span></button>` };
     this.drawRail = () => { let g = -1, h = '';
       this.panels.filter(p => !this.railHide.includes(p.id)).forEach(p => { const k = GRP[p.id] ?? 4; if(g >= 0 && k !== g) h += '<span class="tsep"></span>'; g = k; h += btn(p) });
@@ -419,9 +420,10 @@ const app = LC.app = {
       rail.querySelectorAll('[data-p]').forEach(b => b.classList.toggle('on', b.dataset.p === this.panelId && !this.asideHidden));
       const mb = rail.querySelector('[data-x=more]'); mb.classList.toggle('on', this.railHide.includes(this.panelId) && !this.asideHidden); fitRail() };
     /* 화면이 낮아서 오른쪽 아이콘이 다 안 들어가면, 칸 높이를 줄이고 그래도 넘치면 글자를 숨겨요 (아래쪽 아이콘이 잘려 안 보이지 않게) */
-    const fit1 = el => { if(!el) return; el.classList.remove('tight', 'tight2'); if(getComputedStyle(el).flexDirection === 'row' || el.offsetParent === null) return;
+    const fit1 = el => { if(!el) return; el.classList.remove('tight', 'tight2', 'tight3'); if(getComputedStyle(el).flexDirection === 'row' || el.offsetParent === null) return;
       if(el.scrollHeight <= el.clientHeight + 1) return; el.classList.add('tight');
-      if(el.scrollHeight > el.clientHeight + 1){ el.classList.remove('tight'); el.classList.add('tight2') } };
+      if(el.scrollHeight > el.clientHeight + 1){ el.classList.remove('tight'); el.classList.add('tight2') }
+      if(el.scrollHeight > el.clientHeight + 1) el.classList.add('tight3') };
     const fitRail = () => { fit1(rail); fit1($('tools')) };
     window.addEventListener('resize', () => { clearTimeout(this._fitT); this._fitT = setTimeout(fitRail, 150) });
     this.drawRail(); setTimeout(fitRail, 600);

@@ -75,11 +75,15 @@ const palette = {
 };
 
 /* ── ② 설명 풍선: title이 붙은 곳에 마우스를 올리면 0.35초 뒤 깔끔한 풍선으로 보여 줘요 (기본 브라우저 풍선은 느리고 작아요) ── */
-const tip = (() => { let el, timer, cur;
-  const hide = () => { clearTimeout(timer); if(el) el.classList.remove('on'); cur = null };
+const tip = (() => { let el, timer, cur, lastOff = 0;
+  const BAR = '#tools,#rail,.sel-bar,.tfly,.tg,#mDraw';
+  const hide = () => { clearTimeout(timer); if(el && el.classList.contains('on')){ el.classList.remove('on'); lastOff = Date.now() } cur = null };
   const show = t => { const txt = t.dataset.tip; if(!txt || !t.isConnected) return; el = el || document.body.appendChild(Object.assign(document.createElement('div'), { id:'tip' }));
     const m = txt.match(/^(.*?)\s*\(([^()]{1,14})\)\s*$/), key = m && /^(Alt|Ctrl|Shift|Esc|Del|[A-Z/?]|\d)/.test(m[2]) ? m[2] : '';
-    el.innerHTML = esc(key ? m[1] : txt) + (key ? `<kbd>${esc(key)}</kbd>` : ''); el.classList.add('on');
+    /* "이름 (설명)" 꼴이면 이름은 굵게, 설명은 아래 작은 줄로 */
+    const d = !key && t.closest(BAR) && txt.match(/^([^()]{1,24}?)\s*\((.+)\)\s*$/);
+    el.className = d ? 'two' : ''; el.id = 'tip';
+    el.innerHTML = d ? `<b>${esc(d[1])}</b><small>${esc(d[2])}</small>` : esc(key ? m[1] : txt) + (key ? `<kbd>${esc(key)}</kbd>` : ''); el.classList.add('on');
     const r = t.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight, W = innerWidth, H = innerHeight; let x, y;
     if(r.left < 70 && r.height < 80){ x = r.right + 8; y = r.top + r.height / 2 - h / 2 }                 /* 왼쪽 도구 줄: 오른쪽에 */
     else if(r.right > W - 70 && r.height < 80){ x = r.left - w - 8; y = r.top + r.height / 2 - h / 2 }     /* 오른쪽 아이콘 줄: 왼쪽에 */
@@ -87,7 +91,9 @@ const tip = (() => { let el, timer, cur;
     el.style.left = Math.max(6, Math.min(W - w - 6, x)) + 'px'; el.style.top = Math.max(6, Math.min(H - h - 6, y)) + 'px' };
   document.addEventListener('mouseover', e => { const t = e.target.closest && e.target.closest('[title],[data-tip]'); if(!t){ if(cur) hide(); return } if(t === cur) return; hide();
     if(t.hasAttribute('title')){ const s = t.getAttribute('title'); if(!s) return; t.dataset.tip = s; t.removeAttribute('title'); if(!t.getAttribute('aria-label')) t.setAttribute('aria-label', s) }
-    if(matchMedia('(hover:none)').matches) return; cur = t; timer = setTimeout(() => show(t), 350) }, true);
+    if(matchMedia('(hover:none)').matches) return; cur = t;
+    /* 도구 막대·오른쪽 아이콘 줄은 바로, 풍선이 막 닫힌 뒤 옆 단추로 옮겨 가도 바로 보여요 */
+    const now = t.closest(BAR) || Date.now() - lastOff < 600; if(now) show(t); else timer = setTimeout(() => show(t), 300) }, true);
   ['mousedown', 'wheel', 'keydown', 'scroll'].forEach(ev => document.addEventListener(ev, hide, true)); window.addEventListener('blur', hide);
   return { hide } })();
 

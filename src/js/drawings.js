@@ -191,7 +191,7 @@ class Drawings {
     if(!it || !this.items.includes(it)){ this.bar.style.display = 'none'; document.querySelectorAll('.cpop.for-draw').forEach(p => p.close ? p.close() : p.remove()); return }
     const txt = it.type === 'text', W = it.width || 1.5, Dd = +it.dash || 0, bs = ['solid','dotted','dashed','dashed'][Dd];
     this.bar.style.display = 'flex';
-    this.bar.innerHTML = `<span class="sb-grip" title="끌어서 옮기기 (두 번 누르면 제자리)">${BI.grip}</span>
+    this.bar.innerHTML = `<span class="sb-grip" title="끌어서 옮기기 (두 번 누르면 제자리)">${BI.grip}</span><span class="sb-name">${NAMES[it.type] || ''}</span><span class="sb-sep"></span>
       <button data-a="color" title="색">${txt ? BI.T : BI.pen}<i class="sb-cu" style="background:${LC.esc(it.color)}"></i></button>
       ${txt ? `<button data-a="size" class="sb-w" title="글자 크기"><span class="sb-px num">${it.size || 13}px</span></button>`
         : `<button data-a="width" class="sb-w" title="선 굵기"><i class="sb-ln" style="border-top-width:${Math.max(1, Math.round(W))}px"></i><span class="sb-px num">${W}px</span></button>
@@ -240,14 +240,15 @@ class Drawings {
     const tstr = t => new Date(t * 1000).toLocaleString('ko-KR', { timeZone:'Asia/Seoul', hour12:false, month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' });
     const html = `<div class="sub-tabs st-tabs"><button data-t="0" class="on">모양</button>${it.type === 'vline' ? '' : '<button data-t="1">좌표</button>'}</div>
       <div class="st-pane ds" data-t="0">
+        <h6>${txt ? '글자' : '선'}</h6>
         <div class="srow"><label>색</label><span class="sctl">${C.colorField('dc', it.color)}</span></div>
         ${txt ? `<div class="srow"><label>글자</label><span class="sctl"><input class="inp" id="dsTxt" maxlength="120" value="${LC.esc(it.text || '')}"></span></div>
           <div class="srow"><label>글자 크기</label><span class="sctl"><select id="dsSize">${SIZES.map(z => `<option ${z === (it.size || 13) ? 'selected' : ''}>${z}</option>`).join('')}</select></span></div>
           <div class="srow"><label><input type="checkbox" id="dsBg" ${it.noBg ? '' : 'checked'}> 글자 뒤 배경</label></div>`
-        : `<div class="srow"><label>선</label><span class="sctl"><select id="dsW" title="굵기">${WIDTHS.map(w => `<option value="${w}" ${w === W ? 'selected' : ''}>${w}px</option>`).join('')}</select>
+        : `<div class="srow"><label>굵기 · 모양</label><span class="sctl"><select id="dsW" title="굵기">${WIDTHS.map(w => `<option value="${w}" ${w === W ? 'selected' : ''}>${w}px</option>`).join('')}</select>
             <select id="dsD" title="선 모양">${DASH_N.map((n, k) => `<option value="${k}" ${k === Dd ? 'selected' : ''}>${n}</option>`).join('')}</select></span></div>`}
-        ${FILLED.includes(it.type) ? `<div class="srow"><label>채우기 진하기</label><span class="sctl"><input type="range" id="dsF" min="0" max="60" value="${Math.round((it.fill != null ? it.fill : .12) * 100)}"><b class="num" id="dsFv">${Math.round((it.fill != null ? it.fill : .12) * 100)}%</b></span></div>` : ''}
-        ${['hline','hray'].includes(it.type) ? `<div class="srow"><label><input type="checkbox" id="dsLab" ${it.noLabel ? '' : 'checked'}> 오른쪽에 가격 표시</label></div>` : ''}
+        ${FILLED.includes(it.type) ? `<h6>채우기</h6><div class="srow"><label>진하기</label><span class="sctl"><input type="range" id="dsF" min="0" max="60" value="${Math.round((it.fill != null ? it.fill : .12) * 100)}"><b class="num" id="dsFv">${Math.round((it.fill != null ? it.fill : .12) * 100)}%</b></span></div>` : ''}
+        ${['hline','hray'].includes(it.type) ? `<h6>이름표</h6><div class="srow"><label><input type="checkbox" id="dsLab" ${it.noLabel ? '' : 'checked'}> 오른쪽에 가격 표시</label></div>` : ''}
         ${it.type === 'pos' ? (() => { const rc = Object.assign({ acct:'', pct:1 }, LC.store.get('riskCfg', {})); return `<h6>위험 계산</h6>
           <div class="srow"><label>내 계좌 (USDT)</label><span class="sctl"><input class="inp num" type="number" step="any" min="0" id="dsAc" value="${rc.acct || ''}" placeholder="예: 5000"></span></div>
           <div class="srow"><label>한 번에 잃어도 되는 %</label><span class="sctl"><input class="inp num" type="number" step="any" min="0" id="dsRk" value="${rc.pct || 1}"></span></div>
@@ -255,9 +256,9 @@ class Drawings {
       </div>
       <div class="st-pane ds" data-t="1" hidden>${it.pts.map((p, i) => `<div class="srow"><label>${PN[i] || '점 ' + (i+1)}${it.type === 'hline' || it.type === 'alert' ? '' : `<small class="dim"> ${tstr(p.t)}</small>`}</label>
         <span class="sctl"><input class="inp num" type="number" step="any" data-pi="${i}" value="${+p.p.toFixed(prec)}"></span></div>`).join('')}</div>
-      <div class="row-end"><button class="btn" id="dsDef">이 모양을 기본으로</button><button class="btn" id="dsCancel">취소</button><button class="btn pri" id="dsOk">확인</button></div>`;
+      <div class="row-end"><button class="btn ghost" id="dsDef">이 모양을 기본으로</button><span class="sp"></span><button class="btn" id="dsCancel">취소</button><button class="btn pri" id="dsOk">확인</button></div>`;
     let ok = false; this.snapshot();
-    LC.modal((NAMES[it.type] || '작도') + ' 설정', html, (mb, close) => {
+    LC.modal((NAMES[it.type] || '작도') + ' 설정', html, (mb, close) => { mb.parentNode.classList.add('sdlg');
       mb.querySelector('.st-tabs').onclick = e => { const b = e.target.closest('button'); if(!b) return;
         mb.querySelectorAll('.st-tabs button').forEach(x => x.classList.toggle('on', x === b)); mb.querySelectorAll('.st-pane').forEach(p => p.hidden = p.dataset.t !== b.dataset.t) };
       const q = s => mb.querySelector(s);

@@ -1001,7 +1001,7 @@ class Drawings {
     if(!it || !this.items.includes(it)){ this.bar.style.display = 'none'; document.querySelectorAll('.cpop.for-draw').forEach(p => p.close ? p.close() : p.remove()); return }
     const txt = it.type === 'text', W = it.width || 1.5, Dd = +it.dash || 0, bs = ['solid','dotted','dashed','dashed'][Dd];
     this.bar.style.display = 'flex';
-    this.bar.innerHTML = `<span class="sb-grip" title="끌어서 옮기기 (두 번 누르면 제자리)">${BI.grip}</span>
+    this.bar.innerHTML = `<span class="sb-grip" title="끌어서 옮기기 (두 번 누르면 제자리)">${BI.grip}</span><span class="sb-name">${NAMES[it.type] || ''}</span><span class="sb-sep"></span>
       <button data-a="color" title="색">${txt ? BI.T : BI.pen}<i class="sb-cu" style="background:${LC.esc(it.color)}"></i></button>
       ${txt ? `<button data-a="size" class="sb-w" title="글자 크기"><span class="sb-px num">${it.size || 13}px</span></button>`
         : `<button data-a="width" class="sb-w" title="선 굵기"><i class="sb-ln" style="border-top-width:${Math.max(1, Math.round(W))}px"></i><span class="sb-px num">${W}px</span></button>
@@ -1050,14 +1050,15 @@ class Drawings {
     const tstr = t => new Date(t * 1000).toLocaleString('ko-KR', { timeZone:'Asia/Seoul', hour12:false, month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' });
     const html = `<div class="sub-tabs st-tabs"><button data-t="0" class="on">모양</button>${it.type === 'vline' ? '' : '<button data-t="1">좌표</button>'}</div>
       <div class="st-pane ds" data-t="0">
+        <h6>${txt ? '글자' : '선'}</h6>
         <div class="srow"><label>색</label><span class="sctl">${C.colorField('dc', it.color)}</span></div>
         ${txt ? `<div class="srow"><label>글자</label><span class="sctl"><input class="inp" id="dsTxt" maxlength="120" value="${LC.esc(it.text || '')}"></span></div>
           <div class="srow"><label>글자 크기</label><span class="sctl"><select id="dsSize">${SIZES.map(z => `<option ${z === (it.size || 13) ? 'selected' : ''}>${z}</option>`).join('')}</select></span></div>
           <div class="srow"><label><input type="checkbox" id="dsBg" ${it.noBg ? '' : 'checked'}> 글자 뒤 배경</label></div>`
-        : `<div class="srow"><label>선</label><span class="sctl"><select id="dsW" title="굵기">${WIDTHS.map(w => `<option value="${w}" ${w === W ? 'selected' : ''}>${w}px</option>`).join('')}</select>
+        : `<div class="srow"><label>굵기 · 모양</label><span class="sctl"><select id="dsW" title="굵기">${WIDTHS.map(w => `<option value="${w}" ${w === W ? 'selected' : ''}>${w}px</option>`).join('')}</select>
             <select id="dsD" title="선 모양">${DASH_N.map((n, k) => `<option value="${k}" ${k === Dd ? 'selected' : ''}>${n}</option>`).join('')}</select></span></div>`}
-        ${FILLED.includes(it.type) ? `<div class="srow"><label>채우기 진하기</label><span class="sctl"><input type="range" id="dsF" min="0" max="60" value="${Math.round((it.fill != null ? it.fill : .12) * 100)}"><b class="num" id="dsFv">${Math.round((it.fill != null ? it.fill : .12) * 100)}%</b></span></div>` : ''}
-        ${['hline','hray'].includes(it.type) ? `<div class="srow"><label><input type="checkbox" id="dsLab" ${it.noLabel ? '' : 'checked'}> 오른쪽에 가격 표시</label></div>` : ''}
+        ${FILLED.includes(it.type) ? `<h6>채우기</h6><div class="srow"><label>진하기</label><span class="sctl"><input type="range" id="dsF" min="0" max="60" value="${Math.round((it.fill != null ? it.fill : .12) * 100)}"><b class="num" id="dsFv">${Math.round((it.fill != null ? it.fill : .12) * 100)}%</b></span></div>` : ''}
+        ${['hline','hray'].includes(it.type) ? `<h6>이름표</h6><div class="srow"><label><input type="checkbox" id="dsLab" ${it.noLabel ? '' : 'checked'}> 오른쪽에 가격 표시</label></div>` : ''}
         ${it.type === 'pos' ? (() => { const rc = Object.assign({ acct:'', pct:1 }, LC.store.get('riskCfg', {})); return `<h6>위험 계산</h6>
           <div class="srow"><label>내 계좌 (USDT)</label><span class="sctl"><input class="inp num" type="number" step="any" min="0" id="dsAc" value="${rc.acct || ''}" placeholder="예: 5000"></span></div>
           <div class="srow"><label>한 번에 잃어도 되는 %</label><span class="sctl"><input class="inp num" type="number" step="any" min="0" id="dsRk" value="${rc.pct || 1}"></span></div>
@@ -1065,9 +1066,9 @@ class Drawings {
       </div>
       <div class="st-pane ds" data-t="1" hidden>${it.pts.map((p, i) => `<div class="srow"><label>${PN[i] || '점 ' + (i+1)}${it.type === 'hline' || it.type === 'alert' ? '' : `<small class="dim"> ${tstr(p.t)}</small>`}</label>
         <span class="sctl"><input class="inp num" type="number" step="any" data-pi="${i}" value="${+p.p.toFixed(prec)}"></span></div>`).join('')}</div>
-      <div class="row-end"><button class="btn" id="dsDef">이 모양을 기본으로</button><button class="btn" id="dsCancel">취소</button><button class="btn pri" id="dsOk">확인</button></div>`;
+      <div class="row-end"><button class="btn ghost" id="dsDef">이 모양을 기본으로</button><span class="sp"></span><button class="btn" id="dsCancel">취소</button><button class="btn pri" id="dsOk">확인</button></div>`;
     let ok = false; this.snapshot();
-    LC.modal((NAMES[it.type] || '작도') + ' 설정', html, (mb, close) => {
+    LC.modal((NAMES[it.type] || '작도') + ' 설정', html, (mb, close) => { mb.parentNode.classList.add('sdlg');
       mb.querySelector('.st-tabs').onclick = e => { const b = e.target.closest('button'); if(!b) return;
         mb.querySelectorAll('.st-tabs button').forEach(x => x.classList.toggle('on', x === b)); mb.querySelectorAll('.st-pane').forEach(p => p.hidden = p.dataset.t !== b.dataset.t) };
       const q = s => mb.querySelector(s);
@@ -1325,6 +1326,8 @@ class ChartView {
     if(mas.length >= 2){ const P = { ...LC.IND.DEFS.MAS.params }, plots = []; for(let i = 1; i <= 8; i++) P['p'+i] = 0;
       mas.slice(0, 8).forEach((x, i) => { const q = x.params || {}; P['t'+(i+1)] = q.type || 'SMA'; P['p'+(i+1)] = +q.period || 20; plots[i] = (x.style && x.style.plots && x.style.plots[0]) || (x.color ? { color:x.color } : undefined) });
       const at = inds.indexOf(mas[0]); inds = inds.filter(x => x.key !== 'MA'); inds.splice(Math.min(at, inds.length), 0, { key:'MAS', params:P, style:{ plots:plots.map(p => p || {}) } }) }
+    /* 추세 돌파 v4 → v5: 예전 기본값(1차 3R · 2차 6R)으로 저장돼 있으면 새 기본값(5R · 10R)으로 한 번 올려요. 직접 바꾼 값은 그대로 둬요 */
+    inds.forEach(c => { if(c.key === 'TBREAK' && c.params && c.params.ver == null){ if(+c.params.tp1r === 3) c.params.tp1r = 5; if(+c.params.tp2r === 6) c.params.tp2r = 10; c.params.ver = 5 } });
     inds
       .forEach(c => this.addInd(c.key, c.params, c.color, c.hidden, true, c.style));
     LC.chartStyle.apply(this);
@@ -1688,9 +1691,9 @@ class ChartView {
       <div class="st-pane" data-t="0"><div class="form">${ind.key === 'MAS' ? `<label>기준값${field('source')}</label><div class="mas-h"><span></span><span>종류</span><span>기간 (0이면 끔)</span></div>${[1,2,3,4,5,6,7,8].map(i => `<div class="mas-r"><i style="background:${LC.color.parseColor(st.plots[i-1].color).hex}"></i>${field('t'+i)}${field('p'+i)}</div>`).join('')}` : keys.length ? pform() : '<p class="muted">바꿀 입력값이 없는 지표예요. 모양 탭에서 색과 선을 바꿀 수 있어요.</p>'}</div></div>
       <div class="st-pane" data-t="1" hidden>${plots}${levels ? '<h6>기준선</h6>' + levels : ''}${fill ? '<h6>채우기</h6>' + fill : ''}${opts ? '<h6>옵션</h6>' + opts : ''}</div>
       <div class="st-pane" data-t="2" hidden>${tfs}</div>
-      <div class="row-end"><button class="btn" id="indDef">기본값으로</button><button class="btn" id="indCancel">취소</button><button class="btn pri" id="indOk">확인</button></div>`;
+      <div class="row-end"><button class="btn ghost" id="indDef">기본값으로</button><span class="sp"></span><button class="btn" id="indCancel">취소</button><button class="btn pri" id="indOk">확인</button></div>`;
     let done = false;
-    const close = LC.modal(D.label + ' 설정', html, (mb, close) => {
+    const close = LC.modal(D.label + ' 설정', html, (mb, close) => { mb.parentNode.classList.add('sdlg');
       mb.querySelector('.st-tabs').onclick = e => { const b = e.target.closest('button'); if(!b) return;
         mb.querySelectorAll('.st-tabs button').forEach(x => x.classList.toggle('on', x === b)); mb.querySelectorAll('.st-pane').forEach(p => p.hidden = p.dataset.t !== b.dataset.t) };
       const read = () => {
@@ -3686,7 +3689,7 @@ function tombTrack(k, v){ if(!Array.isArray(v)) return; const old = store.get(k,
   now.forEach(id => { if(T[id]){ delete T[id]; ch = true } });
   if(ch) try{ localStorage.setItem('lc_tomb', JSON.stringify(tombPrune(T))) }catch(e){} }
 /* 사이트가 기대하는 서버 버전. 이보다 낮으면 새 서버 코드를 붙여넣으라고 알려요 */
-const NEED_V = '1.4', oldV = i => !!(i && i.ok !== false && (parseFloat(i.v) || 0) < parseFloat(NEED_V));
+const NEED_V = '1.5', oldV = i => !!(i && i.ok !== false && (parseFloat(i.v) || 0) < parseFloat(NEED_V));
 const S = LC.srv = {
   get url(){ return (store.get('srvUrl', '') || '').replace(/\/+$/, '') },
   get code(){ return store.get('srvCode', '') },
@@ -4861,7 +4864,7 @@ LC.indGuide = (k, ind) => { const d = DEFS[k], g = GUIDE[k] || {}, e = LC.esc; i
 ;
 /* js/ind3.js */
 /* 내 지표: 직접 만든 파인 스크립트 두 개를 규칙 그대로 옮긴 것.
-   ① 엘리어트 페이드 v2.2 (1시간봉 전용, A 셋업)  ② 추세 돌파 v4 (일봉 · 12시간봉 전용)
+   ① 엘리어트 페이드 v2.2 (1시간봉 전용, A 셋업)  ② 추세 돌파 v5 = 매매 관리 (일봉 · 12시간봉 전용)
    색은 원본과 같아요: 주황 = 진입, 초록 = 익절, 빨강 = 손절. 금액은 "위험 설정"(계좌 · 한 번에 잃을 %)을 써요. */
 (() => {
 const { DEFS, PARAM_LABEL, sma, ema, rsiCalc } = LC.IND, store = LC.store;
@@ -5003,7 +5006,8 @@ function fade(c, p, st, v){
   return { x: [], _sh:{ boxes, lines, segs, marks: marks.slice(-60), texts: texts.slice(-70), panel }, _sig: sig, _ev: e ? { t: c[n - 2].time, ...e } : null, _trades: trades, _st };
 }
 
-/* ───────── ② 추세 돌파 v4 (롱 전용) ───────── */
+/* ───────── ② 추세 돌파 v5 · 매매 관리 (롱 전용) ─────────
+   v5: 1차 익절 5R · 2차 목표 10R, 하락장에 나온 돌파는 아예 건너뛰고 계속 기다림, 손절 폭 등급, 눌림 진입 계획(선택) */
 function trend(c, p, st, v){
   const n = c.length, sig = new Array(n).fill(0); if(n < 3) return { h: [], l: [], _sh:{}, _sig: sig }; const int = c[1].time - c[0].time;
   if(int !== 86400 && int !== 43200) return { h: [], l: [], _sh:{ panel:[['추세 돌파', '일봉 · 12시간봉 전용이에요', RD], ['할 일', '차트를 1D 또는 12H로 바꿔 주세요', WH]] }, _sig: sig };
@@ -5011,32 +5015,41 @@ function trend(c, p, st, v){
   /* BTC가 100일 평균선 아래면 새 진입은 쉬어요 (일봉 기준) */
   const B = useReg ? btc('1d', v) : null, up = {}; if(B){ const cs = B.rows.map(r => r[1]); let s = 0; B.rows.forEach((r, i) => { s += cs[i]; if(i >= maN) s -= cs[i - maN]; if(i >= maN - 1) up[Math.floor(r[0] / 86400)] = cs[i] > s / maN }) }
   const mOk = i => { if(!useReg) return true; const x = up[Math.floor(c[i].time / 86400) - (int === 43200 && c[i].time % 86400 === 0 && i < n - 1 ? 1 : 0)]; return x == null ? true : x };
-  const H = new Array(n).fill(null), L = new Array(n).fill(null); let S = 0, e = null, sp = null, rk = null, rem = 1, real = 0, tk = 0, skip = false, eBar = 0; const trades = [], marks = [], texts = [], segs = [], ev = {};
+  const H = new Array(n).fill(null), L = new Array(n).fill(null); let S = 0, e = null, sp = null, rk = null, rem = 1, real = 0, tk = 0, eBar = 0; const skip = false, trades = [], marks = [], texts = [], segs = [], ev = {}, pbBoxes = [], pbLines = [];
+  const showPb = +p.pb !== 0, pbK = +p.pbK || 1, pbDays = Math.max(1, Math.round(+p.pbDays || 7)), pbTpR = +p.pbTpR || 3, YL = '#ffd54f'; let pbE = null, pbS = null, pbT = null, pbBar = -1, pbFilled = false, pbDone = false, grade = '';
+  const gradeOf = w => w < 8 ? '좁음 ★' : w < 12 ? '보통' : w < 16 ? '넓음' : '매우 넓음 (건너뛰기 고려)';
   for(let i = 0; i < n; i++){ const b = c[i]; if(i >= N){ let m = -Infinity; for(let k = i - N; k < i; k++) m = Math.max(m, c[k].high); H[i] = m } if(i >= X){ let m = Infinity; for(let k = i - X; k < i; k++) m = Math.min(m, c[k].low); L[i] = m }
-    if(S === 1){ e = b.open; sp = e - rk; S = 2; rem = 1; real = 0; tk = 0; eBar = i; if(!skip){ sig[i - 1] = 1; marks.push({ time: b.time, price: b.low, d: 1, text: '매수' }) } }
+    if(S === 1){ e = b.open; sp = e - rk; S = 2; rem = 1; real = 0; tk = 0; eBar = i; if(!skip){ sig[i - 1] = 1; marks.push({ time: b.time, price: b.low, d: 1, text: '진입' }) } }
     if(S === 2){ let ex = null, kind = 0;
       if(b.low <= sp){ ex = Math.min(sp, b.open); kind = 1 }
       else { if(tk === 0 && b.high >= e + tp1R * rk){ const p1 = Math.max(e + tp1R * rk, b.open), f = Math.min(tp1P, rem); real += f * (p1 - e) / rk; rem -= f; tk = 1; if(+p.be !== 0) sp = Math.max(sp, e); if(!skip){ ev[i] = { up: true, msg: `1차 익절 ${Math.round(tp1P * 100)}%${+p.be !== 0 ? ' · 손절을 본절로' : ''}` }; texts.push({ time: b.time, price: b.high, text: '1차 익절', col: AQ, up: true }) } }
         if(tk === 1 && b.high >= e + tp2R * rk){ const p2 = Math.max(e + tp2R * rk, b.open), f = Math.min(tp2P, rem); real += f * (p2 - e) / rk; rem -= f; tk = 2; if(mv2) sp = Math.max(sp, e + tp1R * rk);
           if(!skip){ ev[i] = { up: true, msg: `2차 목표 도달${tp2P > 0 ? ` · ${Math.round(tp2P * 100)}% 익절` : ''}${mv2 ? ' · 손절을 1차 익절가로' : ''}` }; texts.push({ time: b.time, price: b.high, text: tp2P > 0 ? '2차 익절' : '2차 목표', col: AQ, up: true }) } }
         if(rem <= 0.0001){ ex = b.close; kind = 3 } else if(L[i] != null && b.close < L[i]){ ex = b.close; kind = 2 } }
-      if(kind){ real += rem * (ex - e) / rk; S = 0; if(!skip){ const net = real - feeP / 100 * e / rk; trades.push({ i0: eBar, i1: i, e, real, kind, net }); ev[i] = { up: false, msg: `${kind === 1 ? (real >= 0 ? '손절선 정리' : '손절') : '청산'} · 최종 ${rTxt(net)}${feeP ? ' (수수료 뺌)' : ''}` };
-          texts.push({ time: b.time, price: b.high, text: `${kind === 1 ? (real >= 0 ? '정리' : '손절') : '청산'} ${rTxt(net)}`, col: net >= 0 ? GR : RD, up: true });
+      if(kind){ real += rem * (ex - e) / rk; S = 0; if(!skip){ const net = real - feeP / 100 * e / rk; trades.push({ i0: eBar, i1: i, e, real, kind, net }); ev[i] = { up: false, msg: `${kind === 1 ? (net >= 0 ? '본절·이익 보전 정리' : '손절') : kind === 3 ? '익절로 전량 정리' : '추세 끝 청산'} · 보유 ${i - eBar + 1}봉${tk ? ` · 중간 익절 ${tk}회` : ''} · 최종 ${rTxt(net)}${feeP ? ' (수수료 뺌)' : ''}` };
+          texts.push({ time: b.time, price: b.high, text: `${kind === 1 ? (net >= 0 ? '정리' : '손절') : kind === 3 ? '익절' : '청산'} ${rTxt(net)}`, col: net >= 0 ? GR : RD, up: true });
           segs.push({ t1: c[eBar].time, p1: e, t2: b.time, p2: e, col: WH, w: 1, a: .6 }) } } }
-    else if(S === 0 && H[i] != null && b.close > H[i] && a[i] != null){ S = 1; rk = K * a[i]; skip = !mOk(i); if(skip) texts.push({ time: b.time, price: b.high, text: '하락장이라 쉼', col: GY, up: true }); else ev[i] = { up: true, msg: `매수 신호 · 다음 봉 시가에 매수 · 예상 손절 ${px(b.close - rk, v)}` } } }
+    else if(S === 0 && H[i] != null && b.close > H[i] && a[i] != null && mOk(i)){ S = 1; rk = K * a[i]; const wP = rk / b.close * 100; grade = gradeOf(wP);
+      texts.push({ time: b.time, price: b.high, text: wP < 8 ? '돌파 ★' : wP >= 16 ? '돌파 (폭 넓음)' : '돌파', col: wP >= 16 ? GY : GR, up: true });
+      ev[i] = { up: true, msg: `돌파 신호 · 다음 봉 시가에 매수 · 예상 손절 ${px(b.close - rk, v)} (−${wP.toFixed(1)}%) · 손절 폭 ${grade}` };
+      if(showPb){ pbE = H[i]; pbS = pbE - pbK * rk / K; pbT = pbE + pbTpR * (pbE - pbS); pbBar = i; pbFilled = false; pbDone = false; const t1 = b.time + int, t2 = b.time + int * pbDays;
+        pbBoxes.push({ t1, t2, hi: pbE, lo: pbS, col: RD, a: .16 }, { t1, t2, hi: pbT, lo: pbE, col: GR, a: .1 }); pbLines.push({ t1, t2, p: pbE, col: YL, w: 1.6, dash: 1, label: `눌림 계획 ${px(pbE, v)}` }) } }
+    /* 눌림 진입 계획 추적 (선택): 돌파선까지 다시 내려오면 체결, 그 뒤 손절·목표 중 먼저 닿는 쪽 */
+    if(showPb && pbBar >= 0 && i > pbBar){ if(!pbFilled && i <= pbBar + pbDays && b.low <= pbE){ pbFilled = true; texts.push({ time: b.time, price: b.low, text: '눌림 체결', col: YL, up: false }) }
+      if(pbFilled && !pbDone){ if(b.low <= pbS){ pbDone = true; texts.push({ time: b.time, price: b.low, text: '눌림 손절 −1R', col: RD, up: false }) } else if(b.high >= pbT){ pbDone = true; texts.push({ time: b.time, price: b.high, text: `눌림 목표 +${pbTpR}R`, col: AQ, up: true }) } } } }
   const last = n - 1, R = R1(), lines = [], boxes = [], panel = [], hold = S === 2 && !skip, mk = mOk(last), b = c[last], pick = arr => { const o = []; for(let i = 0; i < n; i++) if(arr[i] != null) o.push({ time: c[i].time, value: arr[i] }); return o };
   if(hold){ const t0 = c[eBar].time, pnl = real + rem * (b.close - e) / rk; boxes.push({ t1: t0, t2: null, hi: Math.max(e, b.close), lo: Math.min(e, b.close), col: b.close >= e ? GR : RD, a: .1 });
     lines.push({ t1: t0, t2: null, p: e, col: WH, w: 1.2, label: `진입 ${px(e, v)}` }, { t1: t0, t2: null, p: sp, col: RD, w: 2, label: `손절선 ${px(sp, v)}` });
     if(tk < 1) lines.push({ t1: t0, t2: null, p: e + tp1R * rk, col: AQ, w: 2, label: `1차 익절 ${px(e + tp1R * rk, v)} (${Math.round(tp1P * 100)}% 팔기)` }); if(tk < 2) lines.push({ t1: t0, t2: null, p: e + tp2R * rk, col: AQ, w: 1.2, a: .6, label: `2차 ${tp2P > 0 ? '익절' : '목표'} ${px(e + tp2R * rk, v)}${tp2P > 0 ? ` (${Math.round(tp2P * 100)}% 팔기)` : ''}` });
     panel.push(['보유 중', tk === 0 ? `하늘색 선에 닿으면 ${Math.round(tp1P * 100)}% 익절 · 빨간 선에 닿으면 손절` : '남은 물량은 빨간 선에 닿거나 주황 선 아래로 마감하면 정리', '#64b5f6'], ['지금 손익', amt(pnl, R), pnl >= 0 ? GR : RD], ['손절가', px(sp, v), RD]) }
-  else if(S === 1 && !skip) panel.push(['매수 신호', '다음 봉이 시작할 때 매수', GR], ['예상 손절가', px(b.close - rk, v) + ' 근처', RD], ...(R ? [['살 수량', `${(R / rk).toPrecision(4)} 개 (약 $${(R / rk * b.close).toFixed(0)}어치)`, WH]] : []));
+  else if(S === 1 && !skip) panel.push(['매수 신호', '다음 봉이 시작할 때 매수 (봉 마감 후 확정)', GR], ['예상 손절가', `${px(b.close - rk, v)} 근처 (−${(rk / b.close * 100).toFixed(1)}%)`, RD], ['손절 폭 등급', grade, grade.startsWith('매우') ? GY : WH], ...(showPb && pbBar === last ? [['눌림 계획', `${px(pbE, v)} 지정가 · 손절 ${px(pbS, v)} · 목표 ${px(pbT, v)}`, YL]] : []), ...(R ? [['살 수량', `${(R / rk).toPrecision(4)} 개 (약 $${(R / rk * b.close).toFixed(0)}어치)`, WH]] : []));
   else if(S !== 0 && skip) panel.push(['쉬는 중', '신호가 났을 때 하락장이어서 이번 거래는 건너뛰어요', GY]);
   else if(!mk) panel.push(['하락장: 쉬기', 'BTC가 평균선 위로 올 때까지 새 진입 없음', RD]);
   else panel.push(['기다림', '종가가 돌파선(초록) 위로 마감하면 신호', GY]);
   panel.push(['시장', mk ? `상승장 (BTC가 ${maN}일 평균 위)` : `하락장 (BTC가 ${maN}일 평균 아래)`, mk ? GR : RD], ['한 번 손절', R ? `−$${R.toFixed(2)} (이게 1R)` : '1R · Ctrl+K → 위험 설정에 계좌를 넣으면 금액으로', WH]);
   const done = trades.length, win = trades.filter(t => t.net > 0).length, sum = trades.reduce((s, t) => s + t.net, 0); panel.push([`불러온 ${n.toLocaleString('en-US')}봉 기준`, done ? `${done}거래 · 이긴 거래 ${win} · 합계 ${rTxt(sum)}${feeP ? ' (수수료 뺌)' : ''}` : '끝난 거래 없음', GY]);
   if(+p.mini) panel.length = 1;
-  const x = ev[n - 2]; return { h: pick(H), l: pick(L), _sh:{ boxes, lines, segs, marks: marks.slice(-60), texts: texts.slice(-80), panel }, _sig: sig, _ev: x ? { t: c[n - 2].time, ...x } : null, _trades: trades,
+  const x = ev[n - 2]; return { h: pick(H), l: pick(L), _pb: { n: pbBoxes.length / 2, e: pbE, s: pbS, t: pbT, bar: pbBar, filled: pbFilled, done: pbDone }, _sh:{ boxes: pbBoxes.slice(-24).concat(boxes), lines: pbLines.slice(-12).concat(lines), segs, marks: marks.slice(-60), texts: texts.slice(-80), panel }, _sig: sig, _ev: x ? { t: c[n - 2].time, ...x } : null, _trades: trades,
     _st: { S, skip, e, sp, rk, rem, real, tk, close: b.close, hi: H[last], lo: L[last], mk, bars: S === 2 ? last - eBar : 0 } };
 }
 
@@ -5051,13 +5064,14 @@ const evAlert = r => r && r._ev ? { t: r._ev.t, up: r._ev.up, msg: r._ev.msg } :
 DEFS.EFADE = { label:'엘리어트 페이드 v2.2 (1시간봉)', overlay:true, params:{ useA:1, th:50, lim:0.5, wait:24, maxA:300, filt:1, btc:10, vol:1.11, r2:0.9, tp1:50, tp2:25, lastOpt:0, tpSrc:0, ext2:0.618, ext3:1, trailK:2, coef:0, fee:0.1, useB:0, thB:50, volMaxB:1.54, sprWin:120, sprWait:48, maxB:480, mini:0 }, colors:['rgba(0,0,0,0)'], series:[{ key:'x', type:'line', name:'' }], fill:SH, title:() => '엘리어트 페이드', calc: fade, alert: evAlert, minAll: 0,
   ui:{ bool:['useA', 'filt', 'useB'], sel:{ lastOpt:[[0, 'TP3에서 전량 익절'], [1, 'TP2 뒤 ATR 추적 손절']], tpSrc:[[0, '파동 확장'], [1, '4H 스윙 (HTF)']], coef:[[0, '2022까지 학습 (검증용)'], [1, '전 기간 학습']] },
     groups:[['A. 1시간봉 P0 페이드', ['useA', 'th', 'lim', 'wait', 'maxA']], ['A 상황 필터', ['filt', 'btc', 'vol', 'r2'], '끄면 아래 세 값은 쓰지 않아요'], ['청산 (TP 단계)', ['tp1', 'tp2', 'lastOpt', 'tpSrc', 'ext2', 'ext3', 'trailK']], ['B. 4시간봉 → 1시간봉 스프링', ['useB', 'thB', 'volMaxB', 'sprWin', 'sprWait', 'maxB'], '표본이 적어서 원본도 기본은 꺼 둔 셋업이에요'], ['모델 · 수수료', ['coef', 'fee']]], hide:['mini'] }, chips: myChips('1h', '1시간봉'), chip: myChip };
-DEFS.TBREAK = { label:'추세 돌파 v4 (일봉 · 12시간봉)', overlay:true, params:{ n:20, x:10, atrK:2, reg:1, maN:100, tp1r:3, tp1p:33, be:1, tp2r:6, tp2p:0, mv2:0, fee:0.12, mini:0 }, colors:[GR, OR], series:[{ key:'h', type:'line', name:'돌파선' }, { key:'l', type:'line', name:'청산선' }], width:2, fill:SH, title:p => `추세 돌파 ${p.n}/${p.x}`, calc: trend, alert: evAlert, minAll: 0,
-  ui:{ bool:['reg', 'be', 'mv2'], groups:[['규칙', ['n', 'x', 'atrK', 'reg', 'maN']], ['익절', ['tp1r', 'tp1p', 'be', 'tp2r', 'tp2p', 'mv2']], ['수수료', ['fee']]], hide:['mini'] }, chips: myChips('1d', '일봉', ['12h']), chip: myChip };
-const M = { EFADE:['내 지표', '1시간봉 파동 세 점(P0·P1·P2)에서 P0 쪽으로 되돌아가는 자리를 지정가로 잡고, TP1·TP2·TP3로 나눠 익절'], TBREAK:['내 지표', '종가가 최근 20봉 고점 위로 마감하면 다음 봉 시가 매수. 손절은 2×ATR, 종가가 10봉 저점 아래로 마감하면 청산'] };
+DEFS.TBREAK = { label:'① 매매 관리 · 추세 돌파 v5 (일봉 · 12시간봉)', overlay:true, params:{ n:20, x:10, atrK:2, reg:1, maN:100, tp1r:5, tp1p:33, be:1, tp2r:10, tp2p:0, mv2:0, pb:1, pbK:1, pbDays:7, pbTpR:3, fee:0.12, mini:0, ver:5 }, colors:[GR, OR], series:[{ key:'h', type:'line', name:'돌파선' }, { key:'l', type:'line', name:'청산선' }], width:2, fill:SH, title:p => `추세 돌파 ${p.n}/${p.x}`, calc: trend, alert: evAlert, minAll: 0,
+  ui:{ bool:['reg', 'be', 'mv2', 'pb'], groups:[['규칙', ['n', 'x', 'atrK', 'reg', 'maN']], ['익절', ['tp1r', 'tp1p', 'be', 'tp2r', 'tp2p', 'mv2']], ['눌림 진입 (선택)', ['pb', 'pbK', 'pbDays', 'pbTpR'], '돌파선까지 다시 내려오면 사는 지정가 계획을 그려요. 참고용이고 상태판 손익에는 들어가지 않아요'], ['수수료', ['fee']]], hide:['mini', 'ver'] }, chips: myChips('1d', '일봉', ['12h']), chip: myChip };
+const M = { EFADE:['내 지표', '1시간봉 파동 세 점(P0·P1·P2)에서 P0 쪽으로 되돌아가는 자리를 지정가로 잡고, TP1·TP2·TP3로 나눠 익절'], TBREAK:['내 지표', '종가가 최근 20봉 고점 위로 마감하면 다음 봉 시가 매수. 손절은 2×ATR, 1차 익절 5R, 종가가 10봉 저점 아래로 마감하면 청산'] };
 Object.entries(M).forEach(([k, m]) => { DEFS[k].cat = m[0]; DEFS[k].desc = m[1]; LC.IND.META[k] = m });
 Object.assign(PARAM_LABEL, { fee:'왕복 수수료 + 슬리피지 % (지난 거래 결과에서 빼요)', useA:'A 셋업 쓰기', th:'A 진입 기준 P(P0 이탈) ≥ %', lim:'지정가 거리 (ATR 배수)', wait:'지정가 대기 봉 수', maxA:'A 최대 보유 봉 수', filt:'상황 필터 쓰기',
   lastOpt:'나머지 물량', tpSrc:'TP2·TP3 위치', trailK:'추적 손절 ATR 배수', coef:'모델 계수',
   useB:'B 스프링 쓰기', thB:'B 진입 기준 P(P0 이탈) ≥ %', volMaxB:'B 변동성 필터: 30일 평균 봉폭 ≤ %', sprWin:'B 4H P2 확정 뒤 감시 봉 수', sprWait:'B 스윕 뒤 스프링 대기 봉 수', maxB:'B 최대 보유 봉 수', btc:'BTC 30일 역방향 한도 %', vol:'최소 30일 평균 봉폭 %', r2:'최대 되돌림 (1파 대비)', tp1:'TP1에서 익절할 %', tp2:'TP2에서 익절할 %', ext2:'TP2 = P0 너머 1파의 몇 배', ext3:'TP3 = P0 너머 1파의 몇 배',
+  pb:'눌림 진입 계획 보기', pbK:'눌림 진입 손절 거리 (ATR 배수)', pbDays:'눌림을 기다리는 봉 수', pbTpR:'눌림 진입 목표 (손절 폭의 몇 배)',
   n:'돌파 기준 봉 수', x:'청산 기준 봉 수', atrK:'손절 거리 (ATR 배수)', reg:'BTC 하락장에는 새 진입 쉬기', maN:'하락장 판단: BTC 평균선 (일)', tp2p:'2차 목표 때 파는 % (0이면 참고선만)', mv2:'2차 목표 뒤 손절을 1차 익절가로', tp1r:'1차 익절 (손절 폭의 몇 배)', tp1p:'1차 익절 때 파는 %', be:'1차 익절 뒤 손절을 본절(진입가)로', tp2r:'2차 목표 (손절 폭의 몇 배)' });
 Object.assign(LC.IND.GUIDE, {
   EFADE:{ tf:'1시간봉 전용이에요. 다른 분봉에서는 안내만 뜨고 계산하지 않아요. 알트코인용이고, 30일 평균을 쓰기 때문에 봉이 760개쯤은 불러와져 있어야 해요.',
@@ -5065,17 +5079,288 @@ Object.assign(LC.IND.GUIDE, {
     sig:'왼쪽 위 상태판의 "지금 할 일"만 따라가면 돼요. 새 신호가 뜨면 지정가를 걸고, 24봉 안에 체결이 안 되거나 체결 전에 P0에 닿으면 취소해요. 손절은 P1, TP1은 P0예요. 같은 봉에 손절과 익절이 모두 닿으면 손절로 계산해요.',
     by:'직접 만든 Elliott Fade v2.2. ⚙ 설정에서 B 스프링(기본 꺼짐), TP2·TP3를 4H 스윙으로, 나머지 물량 ATR 추적, 모델 계수(2022까지 / 전 기간), 수수료를 고를 수 있어요. 지난 거래 결과는 왕복 수수료 0.1%를 뺀 값이에요' },
   TBREAK:{ tf:'일봉(1D)과 12시간봉(12H) 전용이에요. 다른 분봉에서는 안내만 떠요.',
-    col:[[GR, '초록 선 = 돌파선. 종가가 이 위로 마감하면 매수 신호'], [OR, '주황 선 = 청산선. 종가가 이 아래로 마감하면 정리'], [RD, '빨간 선 = 손절선. 닿으면 남은 물량 전부 정리'], [WH, '흰 선 = 내 진입 가격'], [AQ, '하늘색 선 = 익절선. 닿으면 일부 팔고 손절을 올려요'], [GR, '옅은 초록·빨강 상자 = 보유 중이고 수익·손실']],
-    sig:'신호가 난 봉이 마감하면 다음 봉 시가에 매수해요. BTC가 100일 평균선 아래면 새 진입은 쉬어요. 상태판에 지금 할 일과 한 번 손절 금액(1R)이 나와요.',
-    by:'직접 만든 추세 돌파 v4. 34개 코인을 한눈에 보는 표와 동시 보유 제한은 오른쪽 "돌파" 창(추세 돌파 스캐너)에 있어요' } });
+    col:[[GR, '초록 선 = 돌파선. 종가가 이 위로 마감하면 매수 신호'], [OR, '주황 선 = 청산선. 종가가 이 아래로 마감하면 정리'], [RD, '빨간 선 = 손절선. 닿으면 남은 물량 전부 정리'], [WH, '흰 선 = 내 진입 가격'], [AQ, '하늘색 선 = 익절선. 닿으면 일부 팔고 손절을 올려요'], [GR, '옅은 초록·빨강 상자 = 보유 중이고 수익·손실'], ['#ffd54f', '노란 점선 = 눌림 진입 계획 (지정가). 아래 빨간 상자는 손절까지, 위 초록 상자는 목표까지']],
+    sig:'신호가 난 봉이 마감하면 다음 봉 시가에 매수해요. BTC가 100일 평균선 아래에서 나온 돌파는 건너뛰고 계속 기다려요. 1차 익절은 손절 폭의 5배, 2차 목표는 10배예요. "돌파 ★"는 손절 폭이 가격의 8% 미만인 좁은 자리, "돌파 (폭 넓음)"은 16% 이상인 자리예요. 원본에 적힌 과거 평균은 좁음 +1.6R, 보통(8~12%) +0.7R, 넓음(12~16%) +0.3R, 매우 넓음 −0.2R이에요. 노란 점선과 상자는 눌림 진입 계획(선택)으로, 돌파선까지 다시 내려오면 사는 지정가와 그 손절·목표예요. 원본 검증으로는 처음 보는 14코인에서 신호당 +0.57R로 기본 방식(+0.63R)과 비슷했고, 4건 중 1건은 돌파선에 닿지 않았어요.',
+    by:'직접 만든 ① 매매 관리 (추세 돌파 v5). 34개 코인을 한눈에 보는 표와 동시 보유 제한은 오른쪽 "돌파" 창(추세 돌파 스캐너)에 있어요' } });
 if(LC.bt) ['EFADE', 'TBREAK'].forEach(k => { const d = DEFS[k]; LC.bt.STRATS['i_' + k] = { name:'내 지표: ' + d.label, ind:k, desc:'신호(체결) 자리만 가져와요. 청산은 백테스트 창의 손절·목표 값으로 계산돼서 원래 규칙의 분할 익절과는 달라요. 원래 규칙대로의 결과는 차트 상태판의 "불러온 봉 기준"을 보세요.', params: [], sig:(c) => d.calc(c, d.params, {})._sig } });
 if(LC.indPick){ LC.indPick.PRESETS.push({ name:'내 지표 · 엘리어트 페이드', desc:'1시간봉에서 켜세요. 상태판의 "지금 할 일"을 따라가요.', builtin:true, inds:[{ key:'VOL' }, { key:'EFADE' }] }, { name:'내 지표 · 추세 돌파', desc:'일봉이나 12시간봉에서 켜세요.', builtin:true, inds:[{ key:'VOL' }, { key:'TBREAK' }] });
   Object.assign(LC.indPick.TAGS, { '내 지표':['EFADE', 'TBREAK'], '페이드':['EFADE'], '엘리어트':['EW', 'EFADE'], '돌파':['TBREAK', 'ORB', 'DC', 'SQZ', 'RVOL'], '추세 돌파':['TBREAK'], '터틀':['TBREAK'] }) }
 })();
 
 ;
+/* js/ind4.js */
+/* 내 지표 2차: 직접 만든 파인 스크립트 두 개를 규칙 그대로 옮긴 것.
+   ③ 엘리엇 타점 표시기 v2.0 (EWS)  ④ ② 시장 상황판 (MKTB: 장세 · 세션 · 스윕 · 레인지)
+   봉마다 원본과 같은 순서로 계산해요. 미결제약정(OI) 설명 줄은 과거 기록을 받을 수 없어서 뺐어요.
+   라벨에 적힌 "과거 평균 R · 도달률" 숫자는 원본 스크립트에 적힌 값을 그대로 옮긴 것이고, 이 사이트에서 다시 계산한 값이 아니에요. */
+(() => {
+const { DEFS, PARAM_LABEL, sma } = LC.IND;
+const CL = '#089981', CS = '#f23645', CF = '#2962ff', GY = '#8d95a5', OR = '#ff9800', WH = '#e9ecf2', GR = '#00e676', RD = '#ff5252', YL = '#ffd54f';
+const SH = { kind:'shapes', key:'_sh', color:CL, color2:CS };
+const px = (x, v) => LC.fmtN ? LC.fmtN(x, v && v.prec != null ? v.prec : LC.autoPrec(x)) : String(x);
+const trueRange = c => c.map((b, i) => i === 0 ? b.high - b.low : Math.max(b.high - b.low, Math.abs(b.high - c[i - 1].close), Math.abs(b.low - c[i - 1].close)));
+/* 다른 종목·다른 분봉 봉을 따로 받아 둬요 (10분마다 새로). 받는 중이면 null */
+const HIST = {};
+const hist = (market, sym, tf, v, lim = 1000) => { const ep = LC.EP[market]; if(!ep || !ep.rest || !sym) return null; const k = market + '|' + sym + '|' + tf, d = HIST[k];
+  if(!d || (Date.now() - d.t > 6e5 && !d.busy)){ HIST[k] = { t: Date.now(), rows: d ? d.rows : null, busy: true };
+    HIST[k].pr = LC.getJSON(`${ep.rest}/klines?symbol=${sym}&interval=${tf}&limit=${lim}`).then(r => { HIST[k] = { t: Date.now(), rows: r.map(x => ({ time: Math.floor(x[0] / 1000), open: +x[1], high: +x[2], low: +x[3], close: +x[4], volume: +x[5] })) }; if(v && !v.dead && v.updateInds) v.updateInds(true) }).catch(() => { HIST[k] = { t: Date.now(), rows: d ? d.rows : [] } }) }
+  return HIST[k] && HIST[k].rows ? HIST[k].rows : null };
+/* 일봉 종가가 N일 평균 위인지: { 날짜 번호: true/false } */
+const aboveMa = (rows, n) => { const o = {}; if(!rows) return o; let s = 0; rows.forEach((r, i) => { s += r.close; if(i >= n) s -= rows[i - n].close; if(i >= n - 1) o[Math.floor(r.time / 86400)] = r.close > s / n }); return o };
+const dayOf = t => Math.floor(t / 86400);
+/* 전일 확정 값 (원본의 close[1] + lookahead): 그 봉이 속한 날의 하루 전 값. 없으면 false (원본도 na면 false) */
+const prevDay = (map, t) => map[dayOf(t) - 1] === true;
+
+/* ───────── ③ 엘리엇 타점 표시기 v2.0 ───────── */
+const ST = { 1:[0.74, 0.14, 0.00, -0.17], 2:[0.66, 0.81, 0.06, 0.12], 3:[-0.09, 0.16, 0.08, 0.10], 4:[-0.33, 0.13, 0.56, -0.04], 5:[0.08, -0.08, 0.21, -0.01] };
+const RS = { 1:[0.65, 0.47, 0.27, 1.05, 2.29, 0.46, 0.30, 0.16, 0.48, 1.47, 0.38, 0.28, 0.15, 0.39, 1.34, 0.37, 0.19, 0.11, 0.39, 0.89],
+  2:[0.31, 0.27, 0.21, 0.19, 0.19, 0.35, 0.29, 0.23, 0.23, 0.23, 0.26, 0.13, 0.07, 0.22, 0.22, 0.26, 0.15, 0.07, 0.21, 0.21],
+  3:[0.49, 0.24, 0.06, 0.51, 1.09, 0.49, 0.24, 0.06, 0.51, 1.09, 0.49, 0.24, 0.06, 0.51, 1.09, 0.49, 0.24, 0.06, 0.51, 1.09],
+  4:[0.10, 0.06, 0.02, 0.20, 0.20, 0.17, 0.11, 0.03, 0.16, 0.16, 0.20, 0.15, 0.08, 0.22, 0.22, 0.13, 0.08, 0.05, 0.18, 0.18],
+  5:[0.55, 0.42, 0.34, 0.49, 1.50, 0.47, 0.28, 0.20, 0.44, 0.99, 0.68, 0.55, 0.41, 0.95, 2.34, 0.58, 0.36, 0.25, 0.54, 1.11] };
+const REG = ['', '회복장', '상승장', '조정장', '하락장'], MARK = ['', '①', '②', '③', '④', '⑤'], TAG = ['', '돌파', '눌림', '이탈', '반등', '5파 끝'], NAME = ['', '얕은 2파 뒤 1파 고점 돌파', '큰 하락 뒤 첫 임펄스 눌림', '반등 뒤 1파 저점 이탈', '큰 하락 뒤 0.618 반등', '상승 5파 종료'];
+const regOkOf = (code, rg) => code === 1 ? rg === 1 : code === 2 ? rg === 1 || rg === 2 : rg === 3;
+
+/* 봉마다 원본 순서대로: 대기 주문 체결·취소 → 새 피벗이면 주문 준비 → 진행 상태 추적 → 새 타점 표시.
+   fu(t), lu(t): 그 봉에서 BTC 일봉이 단기선·장기선 위인지 (전일 확정). 결과는 차트와 스캐너가 같이 써요 */
+function ewCore(c, p, fu, lu, tick){
+  const n = c.length, mult = +p.mult, useW3 = +p.w3 !== 0, shallowMax = +p.shallow, w3Expire = Math.round(+p.w3exp), usePB = +p.pb !== 0, pbRatio = +p.pbR, pbStopMode = +p.pbStop | 0, lbk = Math.round(+p.lbk), dropMin = +p.drop / 100, pbExpire = Math.round(+p.pbexp),
+    useS3 = +p.s3 !== 0, s3Min = +p.s3min, s3Max = +p.s3max, useS4 = +p.s4 !== 0, s4MinAtr = +p.s4atr, s4Ratio = +p.s4R, s4StopMode = +p.s4Stop | 0, useS5 = +p.s5 !== 0, strict = +p.strict !== 0, minRR = +p.minRR;
+  const atrA = sma(trueRange(c), 14), cum = new Array(n); { let s = 0; for(let i = 0; i < n; i++){ s += c[i].volume || 0; cum[i] = s } }
+  const volMean = (a, b) => (cum[b] - cum[a]) / Math.max(1, b - a);
+  let zdir = 0, ep = null, ei = 0, pA = null, pB = null, pC = null, iA = null, iB = null, iC = null, cIsHigh = false, lowCtx = false; const pv = [], pvI = [];
+  const O = { 1:{ on:false }, 2:{ on:false }, 3:{ on:false }, 4:{ on:false } };   /* 대기 주문 ①②③④ */
+  let T = null;                                                                    /* 가장 최근 타점의 진행 상태 */
+  const sigs = [], track = [], regAt = new Array(n);
+  for(let i = 0; i < n; i++){ const b = c[i], atrv = atrA[i], f = fu(b.time), l = lu(b.time), regime = f ? (l ? 2 : 1) : (l ? 3 : 4); regAt[i] = regime;
+    let loN = null, hiN = null; if(i >= lbk - 1){ loN = Infinity; hiN = -Infinity; for(let k = i - lbk + 1; k <= i; k++){ if(c[k].low < loN) loN = c[k].low; if(c[k].high > hiN) hiN = c[k].high } }
+    /* ATR 지그재그 */
+    let newPivot = false;
+    if(ep == null){ ep = b.high; ei = i }
+    else { const th = atrv == null ? NaN : atrv * mult;
+      if(zdir >= 0){ if(b.high >= ep){ ep = b.high; ei = i } else if(ep - b.low > th){ pA = pB; pB = pC; pC = ep; iA = iB; iB = iC; iC = ei; cIsHigh = true; newPivot = true; zdir = -1; ep = b.low; ei = i } }
+      else { if(b.low <= ep){ ep = b.low; ei = i } else if(b.high - ep > th){ pA = pB; pB = pC; pC = ep; iA = iB; iB = iC; iC = ei; cIsHigh = false; newPivot = true; zdir = 1; ep = b.high; ei = i } } }
+    /* 대기 주문 체결·취소 (새 피벗 처리보다 먼저) */
+    const fired = [];
+    { const o = O[1]; if(o.on){ if(b.low <= o.cancel || i - o.bar > w3Expire) o.on = false; else if(b.high > o.entry){ fired.push(1); o.on = false } } }
+    { const o = O[2]; if(o.on){ if(b.low <= o.entry){ fired.push(2); o.on = false } else if(b.high > o.cancel || i - o.bar > pbExpire) o.on = false } }
+    { const o = O[3]; if(o.on){ if(b.high >= o.cancel || i - o.bar > w3Expire) o.on = false; else if(b.low < o.entry){ fired.push(3); o.on = false } } }
+    { const o = O[4]; if(o.on){ if(b.high >= o.entry){ fired.push(4); o.on = false } else if(b.low < o.cancel || i - o.bar > pbExpire) o.on = false } }
+    let s5 = null;
+    if(newPivot){ pv.push(pC); pvI.push(iC); if(pv.length > 6){ pv.shift(); pvI.shift() }
+      const vBase = iB == null ? null : volMean(Math.max(0, iB - 100), iB), vLegBC = iB == null || !(vBase > 0) ? null : volMean(iB, iC) / vBase, vBaseA = iA == null ? null : volMean(Math.max(0, iA - 100), iA), vLegAB = iA == null || !(vBaseA > 0) ? null : volMean(iA, iB) / vBaseA,
+        vAB = iA == null ? null : volMean(iA, iB), v21 = vAB == null || !(vAB > 0) ? null : volMean(iB, iC) / vAB;
+      if(cIsHigh && useS5 && pv.length === 6){ const [q0, q1, q2, q3, q4, q5] = pv, v1 = q1 - q0, v3 = q3 - q2, v5 = q5 - q4;
+        if(q2 > q0 && q4 > q2 && q3 > q1 && q5 > q3 && !(v3 < v1 && v3 < v5) && b.close > q4 * 1.003)
+          s5 = { entry: b.close, stop: q5 + 0.1 * atrv, t1: q4, t2: q2, t3: q0, leg: v5, volOK: true, pts: pv.map((y, m) => ({ i: pvI[m], y })), info: `5파/1파 길이 ${(v5 / v1).toFixed(2)} · 3파/1파 ${(v3 / v1).toFixed(2)}` } }
+      if(!cIsHigh){ lowCtx = loN != null && pC <= loN && (1 - pC / hiN) >= dropMin;
+        if(useW3 && pA != null && pC > pA && pB > pA){ const leg = pB - pA, r2 = (pB - pC) / leg;
+          if(r2 < shallowMax && b.close < pB) O[1] = { on:true, entry: pB, cancel: pC, stop: pC - 0.1 * atrv, t1: pC + leg, t2: pC + 1.618 * leg, t3: pC + 2.618 * leg, bar: i, leg, volOK: v21 == null || v21 >= 0.75, pts: [{ i: iA, y: pA }, { i: iB, y: pB }, { i: iC, y: pC }], nm: ['0', '1', '2'],
+            info: `2파 되돌림 ${(r2 * 100).toFixed(0)}%${vLegAB != null ? ` · 1파 거래량 평소의 ${vLegAB.toFixed(2)}배` : ''}${v21 != null ? ` · 2파 거래량 1파의 ${v21.toFixed(2)}배` : ''}` } }
+        if(useS4 && pB != null && pB > pC && (pB - pC) >= s4MinAtr * atrv){ const legS = pB - pC, eS = pC + s4Ratio * legS;
+          if(b.close < eS) O[4] = { on:true, entry: eS, cancel: pC, stop: (s4StopMode === 0 && s4Ratio < 0.75 ? pC + 0.786 * legS : pB) + 0.1 * atrv, t1: pC - 0.236 * legS, t2: pC - 0.618 * legS, t3: pC - 1.236 * legS, bar: i, leg: legS, volOK: true, pts: [{ i: iB, y: pB }, { i: iC, y: pC }], nm: ['고점', '하락'],
+            info: `하락 레그 ATR의 ${(legS / atrv).toFixed(1)}배 · ${(legS / pB * 100).toFixed(1)}%${vLegBC != null ? ` · 거래량 평소의 ${vLegBC.toFixed(2)}배` : ''}` };
+          else O[4].on = false } }
+      else {
+        if(useS3 && pA != null && pC < pA && pB < pA){ const legD = pA - pB, rD = (pC - pB) / legD;
+          if(rD >= s3Min && rD < s3Max && b.close > pB) O[3] = { on:true, entry: pB, cancel: pC, stop: pC + 0.1 * atrv, t1: pC - legD, t2: pC - 1.618 * legD, t3: pC - 2.618 * legD, bar: i, leg: legD, volOK: true, pts: [{ i: iA, y: pA }, { i: iB, y: pB }, { i: iC, y: pC }], nm: ['0', '1', '2'],
+            info: `반등 되돌림 ${(rD * 100).toFixed(0)}%${vLegAB != null ? ` · 하락 1파 거래량 평소의 ${vLegAB.toFixed(2)}배` : ''}` } }
+        if(usePB && lowCtx && pB != null && pC > pB){ const legU = pC - pB, eU = pC - pbRatio * legU;
+          if(b.close > eU) O[2] = { on:true, entry: eU, cancel: pC, stop: pbStopMode === 0 ? Math.max(eU - 1.5 * atrv, pB - 0.1 * atrv) : pbStopMode === 1 && pbRatio < 0.75 ? pC - 0.786 * legU - 0.1 * atrv : pB - 0.1 * atrv, t1: pC + 0.236 * legU, t2: pC + 0.618 * legU, t3: pC + 1.236 * legU, bar: i, leg: legU,
+            volOK: vLegBC == null || vLegBC >= 1.0, pts: [{ i: iB, y: pB }, { i: iC, y: pC }], nm: ['저점', '임펄스'], info: `임펄스 ATR의 ${(legU / atrv).toFixed(1)}배 · +${(legU / pB * 100).toFixed(1)}%${vLegBC != null ? ` · 거래량 평소의 ${vLegBC.toFixed(2)}배` : ''}` };
+          else O[2].on = false } } }
+    /* 가장 최근 타점의 진행 상태 (1/3씩 익절, 익절1 뒤 본절, 익절2 뒤 익절1로 손절 이동) */
+    if(T){ const adv = T.dir > 0 ? b.low : b.high, fav = T.dir > 0 ? b.high : b.low;
+      if((adv - T.stop) * T.dir <= 0){ track.push({ i, y: T.stop, dir: T.dir, text: T.stage === 0 ? '손절' : T.stage === 1 ? '본절 종료' : '익절1 가격에서 종료', col: T.stage === 0 ? CS : GY, end: true }); T.sig.res = T.stage === 0 ? 'stop' : T.stage === 1 ? 'be' : 'tp1'; T.sig.endI = i; T = null }
+      else { if(T.stage === 0 && (fav - T.t1) * T.dir >= 0){ T.stage = 1; T.stop = T.entry; track.push({ i, y: T.t1, dir: -T.dir, text: '익절1 도달 · 손절을 진입가로', col: CL }) }
+        if(T.stage === 1 && (fav - T.t2) * T.dir >= 0){ T.stage = 2; T.stop = T.t1; track.push({ i, y: T.t2, dir: -T.dir, text: '익절2 도달 · 손절을 익절1로', col: CL }) }
+        if(T.stage === 2 && (fav - T.t3) * T.dir >= 0){ track.push({ i, y: T.t3, dir: -T.dir, text: '익절3 도달 · 종료', col: CL, end: true }); T.sig.res = 'tp3'; T.sig.endI = i; T = null }
+        if(T) T.sig.stage = T.stage } }
+    /* 새 타점 */
+    let nT = null;
+    const emit = (code, o) => { const isLong = code <= 2, fl = x => isLong ? x : Math.max(x, tick), t1 = code === 5 ? o.t1 : fl(o.t1), t2 = code === 5 ? o.t2 : fl(o.t2), t3 = code === 5 ? o.t3 : fl(o.t3);
+      const risk = Math.max(Math.abs(o.entry - o.stop), tick), rr1 = Math.abs(t1 - o.entry) / risk, regOK = regOkOf(code, regime), aligned = regOK && o.volOK && rr1 >= minRR;
+      if(!(aligned || !strict)) return;
+      const s = { i, code, isLong, entry: o.entry, stop: o.stop, t1, t2, t3, risk, rr1, rr2: Math.abs(t2 - o.entry) / risk, rr3: Math.abs(t3 - o.entry) / risk, aligned, regOK, volOK: o.volOK, regime, leg: o.leg, pts: o.pts, nm: o.nm, info: o.info, stage: 0, res: null };
+      sigs.push(s); nT = { sig: s, dir: isLong ? 1 : -1, entry: o.entry, stop: o.stop, t1: o.t1, t2: o.t2, t3: o.t3, stage: 0 } };
+    for(const code of [1, 2, 3, 4]) if(fired.includes(code)) emit(code, O[code]);
+    if(s5) emit(5, s5);
+    if(nT){ T = nT; const nD = T.dir; if(((nD > 0 ? b.low : b.high) - T.stop) * nD <= 0 && (b.close - T.stop) * nD <= 0){ track.push({ i, y: T.stop, dir: nD, text: '진입 봉에서 손절', col: CS, end: true }); T.sig.res = 'stop0'; T.sig.endI = i; T = null } }
+  }
+  return { sigs, track, O, T, pv, pvI, cIsHigh, ep, regime: n ? regAt[n - 1] : 4, atr: n ? atrA[n - 1] : null };
+}
+
+function ewSetups(c, p, st, v){
+  const n = c.length, sig = new Array(n).fill(0); if(n < 30) return { x: [], _sh:{}, _sig: sig };
+  const int = c[1].time - c[0].time, simple = +p.view === 1, showStruct = +p.struct !== 0 && !simple, showForming = +p.forming !== 0 && !simple, showMap = +p.map !== 0 && !simple, showReach = +p.reach !== 0 && !simple, showTrack = +p.track !== 0, showLevels = +p.levels !== 0, lineBars = Math.max(5, Math.round(+p.bars || 60));
+  /* 장세: BTC 현물 일봉의 50일·200일 평균 (전일 확정) */
+  const B = v && v.market !== 'hl' ? hist('spot', 'BTCUSDT', '1d', v) : null, mF = aboveMa(B, Math.round(+p.fLen)), mL = aboveMa(B, Math.round(+p.fLong));
+  const tick = Math.pow(10, -(v && v.prec != null ? v.prec : LC.autoPrec(c[n - 1].close)));
+  const R = ewCore(c, p, t => prevDay(mF, t), t => prevDay(mL, t), tick), regime = R.regime, last = n - 1, T = i => c[Math.max(0, Math.min(last, i))].time, Tf = i => i <= last ? c[Math.max(0, i)].time : c[last].time + (i - last) * int;
+  const boxes = [], lines = [], segs = [], marks = [], texts = [], panel = [], ev = {};
+  const S = R.sigs, from = Math.max(0, S.length - 10);
+  S.forEach((s, k) => { sig[s.i] = s.isLong ? 1 : -1; const col = !s.aligned ? GY : s.isLong ? CL : CS, b = c[s.i];
+    texts.push({ time: b.time, price: s.isLong ? b.low : b.high, text: `${s.isLong ? '롱' : '숏'} ${MARK[s.code]} ${TAG[s.code]}`, col: WH, bg: col, up: !s.isLong });
+    ev[s.i] = { up: s.isLong, msg: `${MARK[s.code]} ${NAME[s.code]} (${s.isLong ? '롱' : '숏'})${s.aligned ? ' · 엄선 통과' : ''} · 진입 ${px(s.entry, v)} · 손절 ${px(s.stop, v)} · 익절1 ${px(s.t1, v)} (손익비 ${s.rr1.toFixed(1)})` };
+    if(k < from) return; const x2 = Tf(s.i + lineBars), rs = RS[s.code], kk = (s.regime - 1) * 5, a = s.aligned ? 1 : .45, newest = k >= S.length - 3;
+    if(showLevels){ boxes.push({ t1: b.time, t2: x2, hi: Math.max(s.entry, s.stop), lo: Math.min(s.entry, s.stop), col: CS, a: .18 * a }, { t1: b.time, t2: x2, hi: Math.max(s.entry, s.t1), lo: Math.min(s.entry, s.t1), col: CL, a: .2 * a }, { t1: b.time, t2: x2, hi: Math.max(s.t1, s.t3), lo: Math.min(s.t1, s.t3), col: CL, a: .08 * a });
+      const L = (pr, cl, w, dash, label) => lines.push({ t1: b.time, t2: x2, p: pr, col: cl, w, dash, a: .9 * a, label: newest ? label : null });
+      L(s.entry, GY, 1, 0, `진입 ${px(s.entry, v)}`); L(s.stop, CS, 2, 0, `손절 ${px(s.stop, v)}  −${(s.risk / s.entry * 100).toFixed(1)}%`);
+      L(s.t1, CL, 2, 0, `익절1 ${px(s.t1, v)}  손익비 ${s.rr1.toFixed(1)}  도달 ${(rs[kk] * 100).toFixed(0)}%`); L(s.t2, CL, 1, 1, `익절2 ${px(s.t2, v)}  손익비 ${s.rr2.toFixed(1)}  도달 ${(rs[kk + 1] * 100).toFixed(0)}%`); L(s.t3, CL, 1, 1, `익절3 ${px(s.t3, v)}  손익비 ${s.rr3.toFixed(1)}  도달 ${(rs[kk + 2] * 100).toFixed(0)}%`) }
+    if(showReach && s.leg != null){ const r50 = Math.max(s.entry + (s.isLong ? 1 : -1) * rs[kk + 3] * s.leg, tick); lines.push({ t1: b.time, t2: x2, p: r50, col: OR, w: 1.6, dash: 1, label: newest ? '과거 절반은 여기까지' : null }) }
+    if(showStruct && s.pts){ const cc = s.isLong ? CL : CS; s.pts.forEach((q, m) => { if(m) segs.push({ t1: T(s.pts[m - 1].i), p1: s.pts[m - 1].y, t2: T(q.i), p2: q.y, col: cc, w: 2 });
+        const hiPt = m ? q.y > s.pts[m - 1].y : q.y > s.pts[1].y; texts.push({ time: T(q.i), price: q.y, text: s.nm ? s.nm[m] : String(m), col: cc, up: hiPt }) });
+      const lp = s.pts[s.pts.length - 1]; segs.push({ t1: T(lp.i), p1: lp.y, t2: b.time, p2: b.close, col: cc, w: 1, a: .5 }) } });
+  if(showTrack) R.track.slice(-40).forEach(t => texts.push({ time: c[t.i].time, price: t.y, text: t.text, col: WH, bg: t.col, up: t.dir < 0 }));
+  /* 대기 주문선과 이름표 */
+  const PN = { 1:['① 돌파 대기: 이 가격을 넘으면 롱', CL], 2:['② 눌림 대기: 이 가격까지 내려오면 롱', CL], 3:['③ 이탈 대기: 이 가격을 깨면 숏', CS], 4:['④ 반등 대기: 이 가격까지 올라오면 숏', CS] };
+  [1, 2, 3, 4].forEach(k => { const o = R.O[k]; if(o.on) lines.push({ t1: c[o.bar].time, t2: null, p: o.entry, col: PN[k][1], w: 1.4, a: .7, label: `${PN[k][0]} ${px(o.entry, v)}` }) });
+  /* 현재 파동 지도, 완성되어 가는 그림 (마지막 봉 기준) */
+  let stHarm = '조건에 맞는 하모닉 없음', stWave = '5파 카운트 조건 아님'; const nP = R.pv.length, xr = Tf(last + 20), xr2 = Tf(last + 30), b = c[last], atrv = R.atr || 0;
+  if(showMap && nP >= 2){ for(let m = 1; m < nP; m++) segs.push({ t1: T(R.pvI[m - 1]), p1: R.pv[m - 1], t2: T(R.pvI[m]), p2: R.pv[m], col: GY, w: 1, a: .7 });
+    const mA = R.pv[nP - 2], mB = R.pv[nP - 1], mI = R.pvI[nP - 1], mLeg = mB - mA; segs.push({ t1: T(mI), p1: mB, t2: b.time, p2: b.close, col: GY, w: 1, a: .45 });
+    texts.push({ time: T(mI), price: mB, text: `${R.cIsHigh ? '최근 고점' : '최근 저점'} ${px(mB, v)}`, col: GY, up: R.cIsHigh });
+    [0.382, 0.5, 0.618, 0.786].forEach(fr => { const lv = mB - fr * mLeg; lines.push({ t1: T(mI), t2: xr, p: lv, col: GY, w: 1, dash: 1, a: .5, label: `${fr} 되돌림 ${px(lv, v)}` }) }) }
+  let harm = null, wave5 = null;
+  if(nP >= 4){ const hX = R.pv[nP - 4], hA = R.pv[nP - 3], hB = R.pv[nP - 2], hC = R.pv[nP - 1], bull = R.cIsHigh, sg = bull ? 1 : -1, xa = (hA - hX) * sg, ab = (hA - hB) * sg, bc = (hC - hB) * sg, xc = (hC - hX) * sg; let nm = null, hD = null, ratio = null;
+    if(xa > 0 && ab > 0 && bc > 0 && ab < xa){ const rb = ab / xa, rc = bc / ab;
+      if(rc >= 0.3 && rc <= 0.95){ if(rb >= 0.55 && rb <= 0.70){ nm = '가틀리'; ratio = 0.786 } else if(rb >= 0.33 && rb < 0.55){ nm = '뱃'; ratio = 0.886 } else if(rb > 0.70 && rb <= 0.90){ nm = '버터플라이'; ratio = 1.272 } if(ratio != null) hD = hA - sg * ratio * xa }
+      else if(rb >= 0.33 && rb <= 0.65 && xc / xa >= 1.13 && xc / xa <= 1.45){ nm = '사이퍼'; ratio = 0.786; hD = hC - sg * 0.786 * xc } }
+    if(hD != null){ const going = (b.close - hD) * sg > 0 && (R.ep - hD) * sg > 0; if(!going) stHarm = `${nm} D점 이미 통과`; else { stHarm = `${nm} 진행 중, D 예상 ${px(hD, v)}${bull ? ' (롱 후보)' : ' (숏 후보)'}`; harm = { nm, hD, bull, ratio, hX };
+        if(showForming){ const I = k => T(R.pvI[nP - 4 + k]), Y = [hX, hA, hB, hC]; for(let k = 1; k < 4; k++) segs.push({ t1: I(k - 1), p1: Y[k - 1], t2: I(k), p2: Y[k], col: CF, w: 1 }); segs.push({ t1: I(0), p1: hX, t2: I(2), p2: hB, col: CF, w: 1, a: .4 }, { t1: I(3), p1: hC, t2: xr, p2: hD, col: CF, w: 1, a: .7 });
+          ['X', 'A', 'B', 'C'].forEach((t, k) => texts.push({ time: I(k), price: Y[k], text: t, col: CF, up: (k % 2 === 0) !== bull }));
+          boxes.push({ t1: b.time, t2: xr2, hi: hD + 0.3 * atrv, lo: hD - 0.3 * atrv, col: CF, a: .15, border: true, label: `${nm} D (${ratio}) ${px(hD, v)} · ${bull ? '롱' : '숏'} 후보 · 과거 D 도달 ${nm === '가틀리' ? '40%' : nm === '뱃' ? '16%' : nm === '버터플라이' ? '22%' : '25%'}` }) } } } }
+  if(nP >= 5){ const e0 = R.pv[nP - 5], e1 = R.pv[nP - 4], e2 = R.pv[nP - 3], e3 = R.pv[nP - 2], e4 = R.pv[nP - 1], up = !R.cIsHigh, sg = up ? 1 : -1, w1 = (e1 - e0) * sg, w3 = (e3 - e2) * sg;
+    if(w1 > 0 && w3 > 0 && (e2 - e0) * sg > 0 && (e3 - e1) * sg > 0 && (e4 - e2) * sg > 0 && w3 > 0.618 * w1){ const z1 = e4 + sg * 0.618 * w1, z2 = e4 + sg * w1, diag = (e4 - e1) * sg < 0, live = (z2 - b.close) * sg > 0;
+      stWave = live ? `${up ? '상승' : '하락'} 5파 진행 중, 예상 종료 ${px(z1, v)} ~ ${px(z2, v)}` : `${up ? '상승' : '하락'} 5파가 예상 구간을 이미 넘음`; if(live) wave5 = { up, z1, z2, diag };
+      if(live && showForming){ for(let m = 0; m < 5; m++){ const xm = T(R.pvI[nP - 5 + m]), ym = R.pv[nP - 5 + m]; texts.push({ time: xm, price: ym, text: `(${m})`, col: CF, up: (m % 2 === 0) !== up }); if(m) segs.push({ t1: T(R.pvI[nP - 6 + m]), p1: R.pv[nP - 6 + m], t2: xm, p2: ym, col: CF, w: 1, a: .7 }) }
+        segs.push({ t1: T(R.pvI[nP - 1]), p1: e4, t2: xr, p2: z1, col: CF, w: 1, a: .7 });
+        boxes.push({ t1: b.time, t2: xr2, hi: Math.max(z1, z2), lo: Math.min(z1, z2), col: CF, a: .12, border: true, label: `${up ? '상승' : '하락'} 5파 예상 종료 ${px(z1, v)} ~ ${px(z2, v)}${diag ? ' · 4파가 1파와 겹침' : ''}${up ? ' · 과거 0.618배 도달 76%, 1.0배 51%' : ' · 과거 0.618배 도달 61%, 1.0배 31%'}` }) } } }
+  /* 상태판 */
+  const regCol = regime === 1 ? CL : regime === 2 ? '#5fc2b0' : regime === 3 ? CS : GY, tfNote = int === 14400 ? '' : int === 3600 ? '  ※ 1시간봉: ①⑤만 검증 통과, ②④는 4시간봉에서' : '  ※ 수치는 4시간봉 기준';
+  const plan = (regime === 1 ? '롱만 본다 (① 돌파, ② 눌림)' : regime === 2 ? '롱만 본다 (② 눌림)' : regime === 3 ? '숏만 본다 (④ 반등, ⑤ 5파 끝)' : '쉰다 (신호 없음)') + tfNote;
+  const pend = [1, 2, 3, 4].filter(k => R.O[k].on).map(k => `${MARK[k]} ${TAG[k]} ${k <= 2 ? '롱' : '숏'} ${px(R.O[k].entry, v)}`).join('  ');
+  panel.push(['장세', B ? REG[regime] : '장세 자료를 받는 중…', regCol]);
+  if(!simple) panel.push(['근거', regime === 1 ? 'BTC가 200일선 아래, 50일선 위' : regime === 2 ? 'BTC가 200일선과 50일선 위' : regime === 3 ? 'BTC가 200일선 위, 50일선 아래' : 'BTC가 200일선과 50일선 아래', GY]);
+  panel.push(['전략', plan, regCol], ['대기', pend || '대기 중인 타점 없음', pend ? WH : GY]);
+  const ls = S[S.length - 1]; if(ls){ const age = last - ls.i, h = ST[ls.code][ls.regime - 1], state = ls.res === 'stop' || ls.res === 'stop0' ? '손절' : ls.res === 'be' ? '본절 종료' : ls.res === 'tp1' ? '익절1 가격에서 종료' : ls.res === 'tp3' ? '익절3 도달' : ls.stage === 1 ? '익절1 도달, 손절은 진입가' : ls.stage === 2 ? '익절2 도달, 손절은 익절1' : '진행 중';
+    panel.push(['최근 타점', `${MARK[ls.code]} ${TAG[ls.code]} ${ls.isLong ? '롱' : '숏'} · ${age}봉 전 · ${state}${ls.aligned ? '' : ' · 엄선 탈락'}`, ls.aligned ? (ls.isLong ? CL : CS) : GY]);
+    if(!simple) panel.push(['원본의 과거 평균', `${REG[ls.regime]}에서 ${h >= 0 ? '+' : '−'}${Math.abs(h).toFixed(2)}R · ${ls.info || ''}`, GY]) }
+  if(!simple) panel.push(['하모닉', stHarm, CF], ['엘리엇', stWave, CF]);
+  if(+p.mini) panel.length = 1;
+  const x = ev[n - 2];
+  return { x: [], _sh:{ boxes, lines, segs, marks, texts: texts.slice(-160), panel }, _sig: sig, _ev: x ? { t: c[n - 2].time, ...x } : null, _sigs: S,
+    _st: { regime, pend: [1, 2, 3, 4].filter(k => R.O[k].on).map(k => ({ code: k, entry: R.O[k].entry, volOK: R.O[k].volOK })), last: ls ? { code: ls.code, age: last - ls.i, entry: ls.entry, stop: ls.stop, t1: ls.t1, aligned: ls.aligned, t: c[ls.i].time, res: ls.res, stage: ls.stage } : null, harm, wave5, n } };
+}
+
+/* ───────── ④ 시장 상황판 (장세 · 세션 · 스윕 · 레인지) ───────── */
+const rmaAtr = (c, p) => { const tr = trueRange(c), o = new Array(c.length).fill(null); let r = null, s = 0; for(let i = 0; i < c.length; i++){ if(r == null){ s += tr[i]; if(i === p - 1){ r = s / p; o[i] = r } } else { r = (r * (p - 1) + tr[i]) / p; o[i] = r } } return o };
+const nyOff = (() => { const C = {}; let F = null; return t => { const d = dayOf(t); if(C[d] == null){ F = F || new Intl.DateTimeFormat('en-US', { timeZone:'America/New_York', hour:'numeric', hourCycle:'h23' }); C[d] = +F.format(new Date((d * 86400 + 43200) * 1000)) - 12 } return C[d] } })();
+/* 일봉 추세돌파에 쓰는 일별 값: 그날까지의 20일 고점, 10일 저점, ATR(20), 돌파 여부 */
+const dailyPack = (rows, entN, exN) => { const m = {}; if(!rows) return m; const tr = rows.map((b, i) => i === 0 ? null : Math.max(b.high - b.low, Math.abs(b.high - rows[i - 1].close), Math.abs(b.low - rows[i - 1].close))), hh = [], ll = [], a = [], brk = [];
+  rows.forEach((b, i) => { hh[i] = null; ll[i] = null; a[i] = null; if(i >= entN - 1){ let x = -Infinity; for(let k = i - entN + 1; k <= i; k++) x = Math.max(x, rows[k].high); hh[i] = x } if(i >= exN - 1){ let x = Infinity; for(let k = i - exN + 1; k <= i; k++) x = Math.min(x, rows[k].low); ll[i] = x }
+    if(i >= 20){ let s = 0; for(let k = i - 19; k <= i; k++) s += tr[k]; a[i] = s / 20 } brk[i] = i > 0 && hh[i - 1] != null && b.close > hh[i - 1];
+    m[dayOf(b.time)] = { i, close: b.close, hh: hh[i], ll: ll[i], atr: a[i], brk: brk[i], lvl: i > 0 ? hh[i - 1] : null } }); return m };
+
+function board(c, p, st, v){
+  const n = c.length, sig = new Array(n).fill(0); if(n < 30) return { h: [], l: [], _sh:{}, _sig: sig };
+  const int = c[1].time - c[0].time, intr = int < 86400, drawSes = +p.ses !== 0 && int <= 3600, useSweep = +p.sweep !== 0, swingL = Math.max(2, Math.round(+p.swing)), dropN = Math.round(+p.dropN), dropAtr = +p.dropAtr, volX = +p.volX, arMax = Math.round(+p.arMax), wMin = +p.wMin, wMax = +p.wMax, lifeN = Math.round(+p.life), showRng = +p.rng !== 0,
+    entN = Math.round(+p.n), exN = Math.round(+p.x), atrK = +p.atrK, tpR = +p.tpR, showLines = +p.lines !== 0, btcLen = Math.round(+p.btcLen), maLen = Math.round(+p.maLen);
+  const ok = v && v.market !== 'hl' && v.sym, D = ok ? hist(v.market, v.sym, '1d', v) : null, Bd = ok ? hist('futures', 'BTCUSDT', '1d', v) : null, mCoin = aboveMa(D, maLen), mBtc = aboveMa(Bd, btcLen), DP = dailyPack(D, entN, exN);
+  const atr = rmaAtr(c, 14), vAvg = sma(c.map(b => b.volume), 20), boxes = [], marks = [], texts = [], panel = [], ev = {}, H = [], L = [];
+  const SES = [['아시아', 20, 24, p.colA || '#ff9800'], ['런던', 2, 5, p.colL || '#2196f3'], ['뉴욕', 7, 10, p.colN || '#9c27b0']].map(([nm, s, e, col]) => ({ nm, s, e, col, in: false, cH: null, cL: null, lH: null, lL: null, box: null }));
+  let dayH = null, dayL = null, pdh = null, pdl = null, prevNyDay = null, prevUtcDay = null, swH = null, swL = null;
+  let rSt = 0, rDir = 0, cBar = 0, cExt = null, arExt = null, cAtr = null, rLo = null, rHi = null, rBox = null; const sesBoxes = [];
+  let coinUp = false, btcUp = false, bias = 0, sesTxt = '킬존 밖', lastSweep = null;
+  const biasTxt = b => b === 1 ? '상승장 (추세돌파 진입 가능)' : b === -1 ? '하락장 (쉬기)' : '혼조 (크기 줄이기)';
+  for(let i = 0; i < n; i++){ const b = c[i], relVol = vAvg[i] > 0 ? b.volume / vAvg[i] : 1;
+    coinUp = prevDay(mCoin, b.time); btcUp = prevDay(mBtc, b.time); bias = coinUp && btcUp ? 1 : (!coinUp && !btcUp) ? -1 : 0;
+    /* 세션 (뉴욕 시간). 봉의 시작 시각이 구간 안이면 그 세션 */
+    const ny = b.time + nyOff(b.time) * 3600, hr = ((ny % 86400) + 86400) % 86400 / 3600, nyDay = dayOf(ny);
+    SES.forEach(z => { const inS = intr && hr >= z.s && hr < z.e, started = inS && !z.in, ended = !inS && z.in;
+      if(started){ z.cH = b.high; z.cL = b.low; if(drawSes){ z.box = { t1: b.time, t2: b.time, hi: b.high, lo: b.low, col: z.col, a: .07, border: true, label: z.nm }; sesBoxes.push(z.box) } }
+      else if(inS){ z.cH = Math.max(z.cH, b.high); z.cL = Math.min(z.cL, b.low); if(drawSes && z.box){ z.box.t2 = b.time; z.box.hi = z.cH; z.box.lo = z.cL } }
+      if(ended){ z.lH = z.cH; z.lL = z.cL } z.in = inS });
+    const [A, Ln, N] = SES; sesTxt = A.in ? '아시아' : Ln.in ? '런던 킬존' : N.in ? '뉴욕 AM 킬존' : '킬존 밖';
+    /* 전일 고·저점 (뉴욕 자정 기준) */
+    if(prevNyDay != null && nyDay !== prevNyDay){ pdh = dayH; pdl = dayL; dayH = b.high; dayL = b.low } else { dayH = dayH == null ? b.high : Math.max(dayH, b.high); dayL = dayL == null ? b.low : Math.min(dayL, b.low) } prevNyDay = nyDay;
+    /* 스윙 고·저점: 좌우 swingL봉보다 높은(낮은) 봉이 swingL봉 뒤에 확정 */
+    if(i >= 2 * swingL){ const m = i - swingL; let isH = true, isL = true; for(let k = m - swingL; k <= i && (isH || isL); k++){ if(k === m) continue; if(k < m ? c[k].high > c[m].high : c[k].high >= c[m].high) isH = false; if(k < m ? c[k].low < c[m].low : c[k].low <= c[m].low) isL = false } if(isH) swH = c[m].high; if(isL) swL = c[m].low }
+    /* 레인지: 큰 거래량과 함께 급락·급등이 멈춘 자리(SC·BC)와 그 뒤 첫 반등·반락(AR) 사이 */
+    const atrPrev = i > 0 ? atr[i - 1] : null; let hhPrev = null, llPrev = null; if(i >= dropN){ hhPrev = -Infinity; llPrev = Infinity; for(let k = i - dropN; k < i; k++){ hhPrev = Math.max(hhPrev, c[k].high); llPrev = Math.min(llPrev, c[k].low) } }
+    const clim = atrPrev != null && hhPrev != null && vAvg[i] != null && b.volume >= volX * vAvg[i], sellC = clim && (hhPrev - b.low) >= dropAtr * atrPrev && b.low <= llPrev, buyC = clim && (b.high - llPrev) >= dropAtr * atrPrev && b.high >= hhPrev;
+    if(rSt === 0){ if(sellC){ rSt = 1; rDir = 1; cBar = i; cExt = b.low; arExt = b.high; cAtr = atrPrev } else if(buyC){ rSt = 1; rDir = -1; cBar = i; cExt = b.high; arExt = b.low; cAtr = atrPrev } }
+    else if(rSt === 1){ const age = i - cBar;
+      if(rDir === 1){ if(b.low < cExt){ if(age <= 3){ cExt = b.low; arExt = b.high } else rSt = 0 } else arExt = Math.max(arExt, b.high) }
+      else { if(b.high > cExt){ if(age <= 3){ cExt = b.high; arExt = b.low } else rSt = 0 } else arExt = Math.min(arExt, b.low) }
+      if(rSt === 1 && age >= arMax + 1){ const w0 = Math.abs(arExt - cExt);
+        if(w0 >= wMin * cAtr && w0 <= wMax * cAtr){ rSt = 2; rLo = Math.min(cExt, arExt); rHi = Math.max(cExt, arExt);
+          if(showRng){ rBox = { t1: c[cBar].time, t2: b.time, hi: rHi, lo: rLo, col: GY, a: .07, border: true, label: '레인지' }; boxes.push(rBox); const arT = c[Math.max(0, i - arMax)].time;
+            if(rDir === 1) texts.push({ time: c[cBar].time, price: rLo, text: 'SC', col: WH, bg: '#00897b', up: false }, { time: arT, price: rHi, text: 'AR', col: WH, bg: '#6b7280', up: true });
+            else texts.push({ time: c[cBar].time, price: rHi, text: 'BC', col: WH, bg: '#e53935', up: true }, { time: arT, price: rLo, text: 'AR', col: WH, bg: '#6b7280', up: false }) } }
+        else rSt = 0 } }
+    const rOn = rSt === 2, rW = rOn ? rHi - rLo : 0; if(rOn && rBox) rBox.t2 = b.time;
+    const rngNow = rOn ? { lo: rLo, hi: rHi, pos: b.close < rLo ? '하단 아래' : b.close > rHi ? '상단 위' : '안' } : null;
+    if(rOn && (b.close < rLo - 0.414 * rW || b.close > rHi + 0.414 * rW || i - cBar > lifeN)){ rSt = 0; rBox = null }
+    /* 스윕: 저점(고점)을 찍고 종가는 다시 안쪽 (배경 정보, 타점 아님) */
+    if(useSweep){ const dn = [], up = [], sl = (lv, t) => { if(lv != null && b.low < lv && b.close > lv) dn.push(`${t} ${px(lv, v)}`) }, sh = (lv, t) => { if(lv != null && b.high > lv && b.close < lv) up.push(`${t} ${px(lv, v)}`) };
+      sl(swL, '직전 스윙 저점'); sl(pdl, '전일 저점'); if(!A.in) sl(A.lL, '아시아 저점'); if(!Ln.in) sl(Ln.lL, '런던 저점'); sh(swH, '직전 스윙 고점'); sh(pdh, '전일 고점'); if(!A.in) sh(A.lH, '아시아 고점'); if(!Ln.in) sh(Ln.lH, '런던 고점');
+      const tail = `거래량 평균의 ${relVol.toFixed(1)}배 · 세션 ${sesTxt}${rngNow ? ` · 레인지 ${px(rngNow.lo, v)} ~ ${px(rngNow.hi, v)} (${rngNow.pos})` : ''} · 장세 ${biasTxt(bias)}`;
+      if(dn.length){ marks.push({ time: b.time, price: b.low, d: 1, text: 's' }); lastSweep = { i, up: true, txt: `매도측 유동성 스윕: ${dn.join(', ')} 아래를 찍고 종가는 위 · ${tail}` }; ev[i] = { up: true, msg: lastSweep.txt + ' · 타점이 아니라 참고 정보' } }
+      if(up.length){ marks.push({ time: b.time, price: b.high, d: -1, text: 's' }); lastSweep = { i, up: false, txt: `매수측 유동성 스윕: ${up.join(', ')} 위를 찍고 종가는 아래 · ${tail}` }; ev[i] = { up: false, msg: lastSweep.txt + ' · 타점이 아니라 참고 정보' } } }
+    /* 일봉 추세돌파: 전일까지 확정된 일봉 값만 써요. 돌파 종가 다음 날 첫 봉에 표시 = 실제 진입 시점 */
+    const ud = dayOf(b.time), d1 = DP[ud - 1], d2 = DP[ud - 2], newD = prevUtcDay != null && ud !== prevUtcDay; prevUtcDay = ud;
+    if(showLines && d1){ if(d1.hh != null) H.push({ time: b.time, value: d1.hh }); if(d1.ll != null) L.push({ time: b.time, value: d1.ll }) }
+    if(newD && d1 && d1.brk && !(d2 && d2.brk) && d1.atr != null){ const e0 = b.open, slp = e0 - atrK * d1.atr, tp = e0 + tpR * (e0 - slp), good = btcUp; sig[i] = good ? 1 : 0;
+      texts.push({ time: b.time, price: b.low, text: good ? '추세돌파 ▲' : '돌파 (쉬기)', col: good ? '#0b0e14' : WH, bg: good ? GR : GY, up: false });
+      ev[i] = { up: true, msg: `일봉 추세돌파 ${good ? '(진입 가능)' : '(BTC 하락장이라 쉬는 신호)'} · 어제 종가 ${px(d1.close, v)}가 최근 ${entN}일 고점 ${px(d1.lvl, v)} 위로 마감 · 진입 ${px(e0, v)} · 손절 ${px(slp, v)} · 1차 익절 ${px(tp, v)} (${tpR}R)` } } }
+  const b = c[n - 1], [A, Ln, N] = SES; sesBoxes.slice(-45).forEach(x => boxes.push(x));
+  panel.push(['큰 추세', D && Bd ? biasTxt(bias) : '일봉 자료를 받는 중…', bias === 1 ? CL : bias === -1 ? CS : GY], ['BTC / 이 코인', `${btcUp ? `BTC ${btcLen}일선 위` : `BTC ${btcLen}일선 아래`} / ${coinUp ? `${maLen}일선 위` : `${maLen}일선 아래`}`, WH], ['지금 세션', intr ? sesTxt : '일봉 이상에서는 세션을 보지 않아요', WH], ['레인지', rSt === 2 ? `${px(rLo, v)} ~ ${px(rHi, v)}` : rSt === 1 ? '확인 중' : '없음', WH]);
+  if(lastSweep && n - 1 - lastSweep.i <= 20) panel.push(['최근 스윕', `${n - 1 - lastSweep.i}봉 전 · ${lastSweep.up ? '저점 쪽' : '고점 쪽'} (참고 정보)`, GY]);
+  if(+p.mini) panel.length = 1;
+  const x = ev[n - 2];
+  return { h: H, l: L, _sh:{ boxes, marks: marks.slice(-120), texts: texts.slice(-80), panel }, _sig: sig, _ev: x ? { t: c[n - 2].time, ...x } : null,
+    _st: { bias, coinUp, btcUp, ses: sesTxt, rSt, rLo, rHi, pdh, pdl, swH, swL, asia: [A.lH, A.lL], lon: [Ln.lH, Ln.lL], nSweep: marks.length, nSes: sesBoxes.length } };
+}
+
+const evAlert = r => r && r._ev ? { t: r._ev.t, up: r._ev.up, msg: r._ev.msg } : null;
+const chips = (ind, v) => [{ k:'more', label:'과거 더 보기', tip:'과거 봉을 더 불러와 지난 타점을 더 많이 봐요' }, { k:'mini', label: +ind.params.mini ? '상태판 펴기' : '상태판 접기', tip:'상태판을 한 줄만 남기거나 다시 펴요' }];
+const chip = async (k, ind, v) => { if(k === 'mini'){ ind.params.mini = +ind.params.mini ? 0 : 1; v.computeInd(ind, true); v.renderLegendInds(); v.app.save(); return }
+  if(k === 'more'){ if(v._moreBusy) return; v._moreBusy = true; LC.toast && LC.toast('과거 봉을 더 불러오는 중이에요…', '', 2500); try{ for(let i = 0; i < 2 && !v.noMore; i++) await v.loadMore() }catch(e){} v._moreBusy = false; v.chart.timeScale().scrollToRealTime(); LC.toast && LC.toast(`지금 ${v.candles.length.toLocaleString('en-US')}봉으로 다시 계산했어요`, '', 3000) } };
+
+DEFS.EWS = { label:'엘리엇 타점 표시기 v2.0', overlay:true, params:{ mult:3, w3:1, shallow:0.5, w3exp:150, pb:1, pbR:0.382, pbStop:0, lbk:300, drop:30, pbexp:100, s3:0, s3min:0.33, s3max:0.618, s4:1, s4atr:8, s4R:0.618, s4Stop:0, s5:1, fLen:50, fLong:200, strict:1, minRR:0.9,
+    view:0, struct:1, forming:1, map:1, track:1, levels:1, reach:1, bars:60, mini:0 }, colors:['rgba(0,0,0,0)'], series:[{ key:'x', type:'line', name:'' }], fill:SH, title:() => '엘리엇 타점', calc: ewSetups, alert: evAlert, minAll: 0,
+  ui:{ bool:['w3', 'pb', 's3', 's4', 's5', 'strict', 'struct', 'forming', 'map', 'track', 'levels', 'reach'], sel:{ pbStop:[[0, '진입 − 1.5 ATR'], [1, '0.786 되돌림'], [2, '임펄스 시작점']], s4Stop:[[0, '0.786 되돌림'], [1, '레그 시작 고점']], view:[[0, '전체 보기'], [1, '간단 보기']] },
+    groups:[['지그재그', ['mult']], ['① 얕은 2파 뒤 1파 고점 돌파 롱', ['w3', 'shallow', 'w3exp']], ['② 큰 하락 뒤 첫 임펄스 눌림 롱', ['pb', 'pbR', 'pbStop', 'lbk', 'drop', 'pbexp']], ['③ 반등 뒤 1파 저점 이탈 숏', ['s3', 's3min', 's3max'], '어느 장세에서도 성과가 안정적이지 않아 원본도 기본은 꺼 둠'], ['④ 큰 하락 뒤 0.618 반등 숏', ['s4', 's4atr', 's4R', 's4Stop']], ['⑤ 상승 5파 종료 숏', ['s5']],
+      ['장세 · 엄선', ['fLen', 'fLong', 'strict', 'minRR'], '장세는 BTC 현물 일봉(전일 확정) 기준이에요'], ['화면', ['view', 'struct', 'forming', 'map', 'track', 'levels', 'reach', 'bars'], '간단 보기는 타점, 손절·익절 상자, 진행 상태, 장세만 남겨요']], hide:['mini'] }, chips, chip };
+DEFS.MKTB = { label:'② 시장 상황판 (장세 · 세션 · 스윕 · 레인지)', overlay:true, params:{ btcLen:100, maLen:50, n:20, x:10, atrK:2, tpR:5, lines:1, sweep:1, swing:5, dropN:20, dropAtr:6, volX:1.5, arMax:20, wMin:3, wMax:15, life:150, rng:1, ses:1, mini:0 },
+  colors:['#00e676', '#ff9800'], series:[{ key:'h', type:'line', name:'돌파선 (일봉 고점)' }, { key:'l', type:'line', name:'청산선 (일봉 저점)' }], width:2, fill:SH, title:() => '시장 상황판', calc: board, alert: evAlert, minAll: 0,
+  ui:{ bool:['lines', 'sweep', 'rng', 'ses'], groups:[['① 큰 추세 (상승장 / 하락장)', ['btcLen', 'maLen']], ['② 일봉 추세돌파 (타점)', ['n', 'x', 'atrK', 'tpR', 'lines']], ['스윕 (배경 정보)', ['sweep', 'swing']], ['③ 레인지 찾기', ['dropN', 'dropAtr', 'volX', 'arMax', 'wMin', 'wMax', 'life', 'rng']], ['④ 세션 (뉴욕 시간 기준)', ['ses'], '아시아 20~24시, 런던 02~05시, 뉴욕 07~10시 (1시간봉 이하에서 상자로)']], hide:['mini'] }, chips, chip };
+const M = { EWS:['내 지표', 'ATR 지그재그로 파동을 세어 ① 돌파 롱 ② 눌림 롱 ④ 반등 숏 ⑤ 5파 끝 숏 자리를 손절·익절 구간과 함께 표시. 장세와 거래량 조건을 통과한 자리만 (엄선)'], MKTB:['내 지표', '장세(상승장·하락장), 세션 상자, 유동성 스윕, SC·AR 레인지를 배경 정보로 보여 주고, 타점은 일봉 추세돌파 하나만 표시'] };
+Object.entries(M).forEach(([k, m]) => { DEFS[k].cat = m[0]; DEFS[k].desc = m[1]; LC.IND.META[k] = m });
+Object.assign(PARAM_LABEL, { mult:'지그재그 ATR 배수', w3:'① 쓰기', shallow:'2파 되돌림 상한', w3exp:'돌파·이탈 대기 봉 수', pbR:'눌림 되돌림 비율', pbStop:'② 손절 위치', lbk:'저점 판정 구간 (봉)', drop:'직전 고점 대비 최소 하락폭 %', pbexp:'눌림·반등 대기 봉 수',
+  s3:'③ 쓰기', s3min:'반등 되돌림 하한', s3max:'반등 되돌림 상한', s4:'④ 쓰기', s4atr:'하락 레그 최소 크기 (ATR 배수)', s4R:'반등 되돌림 비율', s4Stop:'④ 손절 위치', s5:'⑤ 쓰기', fLen:'단기 일봉 이동평균', fLong:'장기 일봉 이동평균', strict:'엄선 모드: 과거 성과가 확인된 자리만', minRR:'최소 익절1 손익비',
+  view:'화면 보기 방식', struct:'파동 구조선과 번호', forming:'완성되어 가는 패턴 (하모닉 D점, 5파 종료 구간)', map:'현재 파동 지도 (되돌림 레벨)', track:'최근 타점의 진행 상태', levels:'진입·손절·목표 선과 도달 확률', reach:'과거 중간 도달선', bars:'선 길이 (봉)',
+  btcLen:'BTC 일봉 평균선', maLen:'이 코인 일봉 평균선', tpR:'1차 익절 (손절 폭의 몇 배)', lines:'돌파선·청산선 보기', sweep:'유동성 스윕 표시', swing:'스윙 고·저점 기준 (좌우 봉 수)', dropN:'급락·급등을 재는 봉 수', dropAtr:'급락·급등 크기 (ATR 배수)', volX:'클라이맥스 거래량 (평균 대비)', arMax:'반등을 기다리는 봉 수', wMin:'레인지 최소 폭 (ATR 배수)', wMax:'레인지 최대 폭 (ATR 배수)', life:'레인지 유지 봉 수', rng:'레인지 상자와 SC·AR 표시', ses:'세션 상자 보기 (1시간봉 이하)' });
+if(DEFS.TBREAK && PARAM_LABEL.pb) PARAM_LABEL.pb = '② 쓰기 / 눌림 진입 계획 보기';
+Object.assign(LC.IND.GUIDE, {
+  EWS:{ tf:'4시간봉에서 검증한 지표예요. 1시간봉은 ①⑤만 검증을 통과했고, 그 밖의 분봉은 숫자가 맞지 않을 수 있어요. 저점 판정에 300봉을 쓰니 봉이 넉넉히 불러와져 있어야 해요.',
+    col:[[CL, '초록 = 롱 타점과 익절 구간'], [CS, '빨강 = 숏 타점과 손절 구간'], [GY, '회색 = 엄선에서 탈락한 타점(엄선 모드를 껐을 때), 현재 파동 지도와 되돌림 레벨'], [CF, '파랑 = 완성되어 가는 그림: 하모닉 D점 예상 구간, 5파 예상 종료 구간'], [OR, '주황 점선 = 같은 타점·같은 장세의 과거 사례 절반이 간 거리']],
+    sig:'장세가 회복장이면 ① 돌파·② 눌림 롱, 상승장이면 ② 눌림 롱, 조정장이면 ④ 반등·⑤ 5파 끝 숏만 보고, 하락장은 쉬어요. 타점이 뜨면 손절(빨간 선)과 익절1·2·3(초록 선)이 같이 그려지고, 최근 타점은 익절1 도달 뒤 본절, 익절2 도달 뒤 익절1로 손절을 올리는 진행 상태가 표시돼요. 피벗은 확정된 뒤에만 써서 신호가 다시 그려지지 않아요.',
+    by:'직접 만든 엘리엇 타점 표시기 v2.0. 선에 적힌 도달률과 상태판의 과거 평균 R은 원본에 적힌 코인 4시간봉 160여 종목(2018~2026) 백테스트 값을 그대로 옮긴 것이에요. 원본의 미결제약정 설명 줄은 과거 기록을 받을 수 없어 뺐어요' },
+  MKTB:{ tf:'어느 분봉에서나 써요. 세션 상자는 1시간봉 이하에서만 보여요.',
+    col:[['#00e676', '초록 선 = 돌파선 (어제까지의 20일 고점)'], [OR, '주황 선 = 청산선 (어제까지의 10일 저점)'], ['#00e676', '"추세돌파 ▲" = 어제 종가가 20일 고점 위로 마감. 오늘 시가가 진입 자리'], [GY, '"돌파 (쉬기)" = 돌파는 나왔지만 BTC가 100일선 아래'], [GY, '작은 "s" 화살표 = 유동성 스윕 (배경 정보)'], [GY, '회색 상자 = SC·AR 레인지'], ['#ff9800', '주황·파랑·보라 상자 = 아시아·런던·뉴욕 세션']],
+    sig:'타점으로 표시하는 것은 일봉 추세돌파 하나뿐이에요. 나머지는 판단을 돕는 배경 정보예요. 원본에는 "스윕만 보고 매매하면 백테스트 평균 −0.25R", "추세돌파는 34코인 2021년부터 수수료 포함 상승장 신호 평균 +0.84R, 승률 약 34%"라고 적혀 있어요.',
+    by:'직접 만든 ② 시장 상황판. 원본의 미결제약정 변화 줄은 과거 기록을 받을 수 없어 뺐어요. 스윙 고·저점에서 같은 값이 나란히 있을 때의 처리는 원본과 다를 수 있어요' } });
+if(LC.bt) ['EWS', 'MKTB'].forEach(k => { const d = DEFS[k]; LC.bt.STRATS['i_' + k] = { name:'내 지표: ' + d.label, ind:k, desc:'신호 자리만 가져와요. 청산은 백테스트 창의 손절·목표 값으로 계산돼서 원래 규칙과는 달라요. 장세 자료 없이 계산하므로 차트의 표시와 다를 수 있어요.', params: [], sig:(c) => d.calc(c, k === 'EWS' ? { ...d.params, strict: 0 } : d.params, {})._sig } });
+if(LC.indPick){ LC.indPick.PRESETS.push({ name:'내 지표 · 엘리엇 타점', desc:'4시간봉에서 켜세요. 장세에 맞는 타점만 떠요.', builtin:true, inds:[{ key:'VOL' }, { key:'EWS' }] }, { name:'내 지표 · 매매 관리 + 시장 상황판', desc:'일봉에서 켜세요. ① 매매 관리와 ② 시장 상황판을 같이 봐요.', builtin:true, inds:[{ key:'VOL' }, { key:'TBREAK' }, { key:'MKTB', params:{ lines:0 } }] });
+  const TG = LC.indPick.TAGS; TG['내 지표'] = [...(TG['내 지표'] || []), 'EWS', 'MKTB']; TG['엘리어트'] = [...(TG['엘리어트'] || []), 'EWS']; TG['엘리엇'] = ['EWS', 'EW', 'EFADE']; TG['타점'] = ['EWS', 'MKTB', 'TBREAK']; TG['하모닉'] = ['EWS']; TG['상황판'] = ['MKTB']; TG['세션'] = [...(TG['세션'] || []), 'MKTB']; TG['스윕'] = [...(TG['스윕'] || []), 'MKTB']; TG['레인지'] = ['MKTB']; TG['장세'] = ['MKTB', 'EWS'] }
+LC.IND.ewCore = ewCore; LC.IND.ewHist = hist; LC.IND.ewAbove = aboveMa; LC.IND.ewPrevDay = prevDay; LC.IND.EW = { MARK, TAG, REG, regOkOf };
+})();
+
+;
 /* js/tbscan.js */
-/* 오른쪽 창 "돌파": 추세 돌파 v4 규칙을 34개 코인에 한꺼번에 돌려 지금 신호·보유 상태를 보여요.
+/* 오른쪽 창 "돌파": 추세 돌파 v5 규칙을 34개 코인에 한꺼번에 돌려 지금 신호·보유 상태를 보여요.
    원본의 "여러 코인 한눈에 보기" 표와 "동시에 보유할 최대 코인 수"를 옮긴 것. 창을 열었을 때만 봉을 받아요 (첫 화면 속도에 영향 없음). */
 (() => {
 const { $, esc, store } = LC;
@@ -5093,7 +5378,7 @@ const P = {
         <label class="chk" title="사이트가 열려 있는 동안 15분마다 확인해서 알려요. 새 매수 신호 확정, 그리고 보유 중인 코인의 1차 익절·손절·청산선 이탈. 내 보유(★)를 표시해 두면 익절·손절·청산은 그 코인만 알려요"><input type="checkbox" data-c="alert" ${this.cfg.alert ? 'checked' : ''}>신호·청산 알림</label>
         <button class="hb" data-a="reload" title="지금 다시 받기">새로고침</button></div>
       <div class="tb-head"></div><div class="feed tb-feed"></div>
-      <details class="tb-foot muted"><summary>이 표 읽는 법</summary>추세 돌파 v4 규칙을 각 코인에 그대로 돌린 결과예요. "보유 중"은 규칙대로 했다면의 상태이고, 실제 내 계좌와는 상관없어요. 실제로 산 코인은 줄 오른쪽의 ☆를 눌러 ★로 표시해 두세요. 하나라도 표시하면 "최대 보유"를 내 실제 보유 수로 세고, 익절·손절·청산 알림도 그 코인만 와요. 표시는 이 브라우저에만 저장되고 거래소 계좌는 보지 않아요. 마지막 봉은 아직 진행 중이라 마감 전까지 바뀔 수 있어요. 줄을 누르면 그 코인 차트가 열려요.</details>`;
+      <details class="tb-foot muted"><summary>이 표 읽는 법</summary>추세 돌파 v5 규칙(1차 익절 5R, 하락장 돌파는 건너뜀)을 각 코인에 그대로 돌린 결과예요. "보유 중"은 규칙대로 했다면의 상태이고, 실제 내 계좌와는 상관없어요. 실제로 산 코인은 줄 오른쪽의 ☆를 눌러 ★로 표시해 두세요. 하나라도 표시하면 "최대 보유"를 내 실제 보유 수로 세고, 익절·손절·청산 알림도 그 코인만 와요. 표시는 이 브라우저에만 저장되고 거래소 계좌는 보지 않아요. 마지막 봉은 아직 진행 중이라 마감 전까지 바뀔 수 있어요. 줄을 누르면 그 코인 차트가 열려요.</details>`;
     const seg = () => el.querySelectorAll('[data-tf]').forEach(b => b.classList.toggle('on', b.dataset.tf === this.cfg.tf)); seg();
     el.querySelector('.tb-ctl').onclick = e => { const b = e.target.closest('button'); if(!b) return; if(b.dataset.tf && b.dataset.tf !== this.cfg.tf){ this.cfg.tf = b.dataset.tf; this.save(); seg(); this.rows = null; this.load(true) } else if(b.dataset.a === 'reload') this.load(true) };
     /* 숫자는 치는 즉시 반영해요 (칸을 벗어날 때 표를 다시 그리면 그 순간 누른 줄이 눌리지 않아서) */
@@ -5229,6 +5514,82 @@ const P = {
   }
 };
 LC.panels.push(P); LC.fScan = P;
+})();
+
+;
+/* js/ewscan.js */
+/* 오른쪽 창 "타점": 엘리엇 타점 스캐너. "엘리엇 타점 표시기"의 엄선 규칙 ①②④⑤를 20개 코인 4시간봉에 한꺼번에 돌려
+   지금 대기 중인 타점(장세에 맞는 것만)과 최근 신호(12봉 안)를 보여요. 원본 파인 "엘리엇 타점 스캐너"를 옮긴 것.
+   창을 열었을 때(또는 알림을 켰을 때)만 봉을 받아요. */
+(() => {
+const { esc, store } = LC;
+const COINS = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'ADA', 'AVAX', 'LINK', 'BNB', 'LTC', 'SUI', 'NEAR', 'AAVE', 'UNI', 'TRX', 'BCH', 'ZEC', 'ENA', 'HYPE', 'INJ'].map(b => b + 'USDT');
+const nm = s => s.replace(/^1000/, '').replace(/USDT$/, ''), CODE = { 1:'① 돌파 롱', 2:'② 눌림 롱', 4:'④ 반등 숏', 5:'⑤ 5파 끝 숏' };
+const REGN = ['', '회복장: 롱 ①②', '상승장: 롱 ②', '조정장: 숏 ④⑤', '하락장: 쉰다'];
+const P = {
+  id:'ews', label:'엘리엇 타점 스캐너', icon:'<path d="M3 17l4-7 4 4 4-9 6 12"/><circle cx="15" cy="5" r="1.6"/>',
+  cfg: Object.assign({ alert:false, src:'base', strict:true, recent:12 }, store.get('ewScan', {})), rows: null, at: 0, busy: false, seen: store.get('ewSeen', {}),
+  save(){ store.set('ewScan', this.cfg) },
+  params(){ const v = this.app && this.app.v, i = v && v.inds.find(x => x.key === 'EWS'); return { ...LC.IND.DEFS.EWS.params, ...(i ? i.params : {}), s3: 0 } },
+  coins(){ if(this.cfg.src !== 'my') return COINS; const L = LC.panels.find(x => x.id === 'list'), fav = (L && L.favs ? L.favs('futures') : store.get('favs_futures', [])).filter(s => s && /USDT$/.test(s) && !s.includes(':')); return fav.length ? [...new Set(fav)].slice(0, 30) : COINS },
+  mount(el, app){
+    this.el = el; this.app = app;
+    el.innerHTML = `<div class="flow-ctl tb-ctl"><span class="seg"><button data-src="base">주요 20개</button><button data-src="my">내 목록</button></span>
+        <label class="chk" title="장세와 거래량 조건을 통과한 자리만 보여요 (원본 기본값)"><input type="checkbox" data-c="strict" ${this.cfg.strict ? 'checked' : ''}>엄선</label>
+        <label class="chk" title="사이트가 열려 있는 동안 20분마다 확인해서, 새로 확정된 타점을 알려요"><input type="checkbox" data-c="alert" ${this.cfg.alert ? 'checked' : ''}>새 타점 알림</label>
+        <button class="hb" data-a="reload" title="지금 다시 받기">새로고침</button></div>
+      <div class="tb-head"></div><div class="feed tb-feed"></div>
+      <details class="tb-foot muted"><summary>이 표 읽는 법</summary>엘리엇 타점 표시기의 ①②④⑤ 규칙을 각 코인의 4시간봉(최근 1,000봉)에 그대로 돌린 결과예요. 장세는 BTC 현물 일봉이 50일·200일 평균 위인지(전일 확정)로 정해요. 회복장은 ① 돌파·② 눌림 롱, 상승장은 ② 눌림 롱, 조정장은 ④ 반등·⑤ 5파 끝 숏만 보고, 하락장은 쉬어요. "대기 중"은 지금 장세에 맞는 지정가 자리이고, "최근 신호"는 12봉(이틀) 안에 체결된 타점이에요. ③ 이탈 숏은 원본 스캐너처럼 뺐어요. 줄을 누르면 그 코인 4시간봉 차트에 표시기가 켜져요.</details>`;
+    const seg = () => el.querySelectorAll('[data-src]').forEach(b => b.classList.toggle('on', b.dataset.src === this.cfg.src)); seg();
+    el.querySelector('.tb-ctl').onclick = e => { const b = e.target.closest('button'); if(!b) return; if(b.dataset.src && b.dataset.src !== this.cfg.src){ this.cfg.src = b.dataset.src; this.save(); seg(); this.rows = null; this.load(true) } else if(b.dataset.a === 'reload') this.load(true) };
+    el.querySelector('.tb-ctl').onchange = e => { const k = e.target.dataset.c; if(k === 'alert' || k === 'strict'){ this.cfg[k] = e.target.checked; this.save(); if(k === 'strict') this.load(true); else if(this.cfg.alert) this.load(false) } };
+    el.querySelector('.tb-feed').onclick = e => { const r = e.target.closest('[data-s]'); if(r) this.open(r.dataset.s) };
+    setInterval(() => { if(document.hidden) return; const open = !this.el.hidden && !this.app.asideHidden, age = Date.now() - this.at; if((open && age > 6e5) || (this.cfg.alert && age > 12e5)) this.load(false) }, 60000);
+    if(this.cfg.alert) setTimeout(() => this.load(false), 40000);
+  },
+  onShow(on){ if(on){ this.render(); if(!this.rows || Date.now() - this.at > 6e5) this.load(false) } },
+  open(sym){ const v = this.app.active || this.app.v; if(!v) return; if(v.tf !== '4h') v.tf = '4h'; this.app.openSymbol(sym, 'futures'); this.app.syncHeader && this.app.syncHeader();
+    setTimeout(() => { const w = this.app.v; if(w && !w.inds.some(i => i.key === 'EWS')) w.addInd('EWS') }, 900) },
+  /* 장세: BTC 현물 일봉 (받아 둔 것을 차트 지표와 같이 써요) */
+  async regimeMaps(p){ let rows = LC.IND.ewHist('spot', 'BTCUSDT', '1d', null); for(let k = 0; !rows && k < 30; k++){ await new Promise(r => setTimeout(r, 200)); rows = LC.IND.ewHist('spot', 'BTCUSDT', '1d', null) }
+    return { f: LC.IND.ewAbove(rows, Math.round(+p.fLen)), l: LC.IND.ewAbove(rows, Math.round(+p.fLong)), ok: !!(rows && rows.length) } },
+  async load(force){
+    if(this.busy) return; if(!force && this.rows && Date.now() - this.at < 6e4) return; this.busy = true; const src = this.cfg.src, strict = this.cfg.strict, p = { ...this.params(), strict: strict ? 1 : 0 }, list = this.coins(), out = []; let done = 0; this.prog = `0 / ${list.length}`; this.render();
+    try{ const M = await this.regimeMaps(p), fu = t => LC.IND.ewPrevDay(M.f, t), lu = t => LC.IND.ewPrevDay(M.l, t), now = Math.floor(Date.now() / 1000), rg = (fu(now) ? (lu(now) ? 2 : 1) : (lu(now) ? 3 : 4)); this.regime = M.ok ? rg : null;
+      const q = list.slice(), one = async () => { while(q.length){ const s = q.shift(); let row = { s, err: true };
+          try{ const r = await LC.getJSON(`${LC.EP.futures.rest}/klines?symbol=${s}&interval=4h&limit=1000`), c = r.map(k => ({ time: Math.floor(k[0] / 1000), open: +k[1], high: +k[2], low: +k[3], close: +k[4], volume: +k[5] }));
+            if(c.length > 60){ const R = LC.IND.ewCore(c, p, fu, lu, Math.pow(10, -LC.autoPrec(c[c.length - 1].close))), last = c.length - 1, reg = R.regime, ok = LC.IND.EW.regOkOf;
+              const pend = [1, 2, 4].filter(k => R.O[k].on && (!strict || (ok(k, reg) && R.O[k].volOK))).map(k => ({ code: k, entry: R.O[k].entry }));
+              const ls = R.sigs.filter(x => x.code !== 3).slice(-1)[0], recent = ls && last - ls.i <= this.cfg.recent ? { code: ls.code, age: last - ls.i, entry: ls.entry, stop: ls.stop, t1: ls.t1, t: c[ls.i].time, aligned: ls.aligned } : null;
+              row = { s, pend, recent, close: c[last].close, n: c.length } } }catch(e){}
+          out.push(row); done++; this.prog = `${done} / ${list.length}`; if(done % 5 === 0) this.status() } };
+      await Promise.all(Array.from({ length: 5 }, one));
+      if(this.cfg.src === src){ this.rows = list.map(s => out.find(x => x.s === s)).filter(Boolean); this.at = Date.now(); this.notify() }
+    }catch(e){} finally{ this.busy = false; this.prog = ''; this.render() }
+  },
+  /* 새로 확정된 타점: 직전 봉 마감으로 체결된 것만 한 번씩 */
+  notify(){ if(!this.cfg.alert || !this.rows) return; let ch = false;
+    this.rows.forEach(r => { const x = r.recent; if(!x || x.age > 1) return; const id = r.s + ':' + x.t + ':' + x.code; if(this.seen[id]) return; this.seen[id] = 1; ch = true; const L = x.code <= 2;
+      LC.bigAlert({ tag:'타점 알림', title:`${nm(r.s)} ${CODE[x.code]}`, sub:`4시간봉 · 진입 ${LC.fmtPx(x.entry)} · 손절 ${LC.fmtPx(x.stop)} · 익절1 ${LC.fmtPx(x.t1)}`, dir: L ? 'up' : 'down', dirText: L ? '▲ 롱' : '▼ 숏', tone: L ? 'up' : 'down', sym:r.s }) });
+    if(ch){ const k = Object.keys(this.seen); if(k.length > 300) k.slice(0, k.length - 300).forEach(x => delete this.seen[x]); store.set('ewSeen', this.seen) } },
+  status(){ const h = this.el && this.el.querySelector('.tb-st'); if(h) h.textContent = this.busy ? `불러오는 중 ${this.prog || ''}` : this.at ? `${Math.max(0, Math.round((Date.now() - this.at) / 60000))}분 전 확인` : '' },
+  render(){
+    if(!this.el || this.el.hidden) return; const head = this.el.querySelector('.tb-head'), feed = this.el.querySelector('.tb-feed');
+    if(!this.rows){ head.innerHTML = `<div class="tb-sum"><b>엘리엇 타점 현황</b> <span class="dim tb-st"></span></div>`; feed.innerHTML = `<div class="empty">${this.busy ? '코인들의 4시간봉을 받는 중이에요…' : '아직 받지 않았어요. 새로고침을 눌러 주세요.'}</div>`; this.status(); return }
+    const rows = this.rows, rg = this.regime, nP = rows.filter(r => r.pend && r.pend.length).length, nR = rows.filter(r => r.recent).length;
+    head.innerHTML = `<div class="tb-sum"><b>${rows.length}개 코인: 대기 ${nP} · 최근 신호 ${nR}</b> <span class="dim tb-st"></span></div>
+      <div class="tb-mk"><span class="${rg === 1 || rg === 2 ? 'up' : rg === 3 ? 'down' : 'dim'}">${rg ? REGN[rg] : '장세 자료를 못 받았어요'}</span><span class="dim">4시간봉 · ${this.cfg.strict ? '엄선' : '전부'}</span></div>`;
+    const sc = r => r.err ? 9 : r.recent ? 0 : r.pend.length ? 1 : 2, list = rows.slice().sort((a, b) => sc(a) - sc(b) || (a.recent && b.recent ? a.recent.age - b.recent.age : 0));
+    feed.innerHTML = list.map(r => { let tag, val, sub;
+      if(r.err){ tag = '<span class="dim">자료 없음</span>'; val = ''; sub = '이 코인의 봉을 받지 못했어요' }
+      else if(r.recent){ const x = r.recent, L = x.code <= 2; tag = `<b class="tb-t ${L ? 'sig' : 'rest'}">${CODE[x.code]}</b>`; val = `<span class="dim">${x.age}봉 전</span>`; sub = `진입 ${LC.fmtPx(x.entry)} · 손절 ${LC.fmtPx(x.stop)} · 익절1 ${LC.fmtPx(x.t1)}${x.aligned ? '' : ' · 엄선 탈락'}` }
+      else if(r.pend.length){ tag = `<b class="tb-t hold">대기 중</b>`; val = `<span class="num">${LC.fmtPx(r.pend[0].entry)}</span>`; sub = r.pend.map(x => `${CODE[x.code].replace(/ (롱|숏)$/, '')} 대기 ${LC.fmtPx(x.entry)}`).join(' · ') + ` · 지금 ${LC.fmtPx(r.close)}` }
+      else { tag = '<span class="tb-t wait">없음</span>'; val = ''; sub = `지금 ${LC.fmtPx(r.close)}` }
+      return `<div class="frow tb" data-s="${esc(r.s)}"><span><b>${esc(nm(r.s))}</b></span><span>${tag}</span><span class="num">${val}</span><small class="dim tb-2">${sub}</small></div>` }).join('');
+    this.status();
+  }
+};
+LC.panels.push(P); LC.ewScan = P;
 })();
 
 ;
@@ -5591,6 +5952,12 @@ const Rd = LC.radar = {
 /* js/changelog.js */
 /* 업데이트 내역: 맨 위가 가장 최근. 종류는 '새 기능' / '바뀜' / '고침' */
 LC.CHANGELOG = [
+  { d:'2026-12-03', t:'추세 돌파 v5, 시장 상황판, 엘리엇 타점, 새 설정 창', items:[
+    ['바뀜', '추세 돌파를 원본 v5에 맞췄어요. 1차 익절 +5R, 2차 +10R, 하락장 돌파는 들어가지 않고, 돌파 폭에 따라 ★·보통·폭 넓음으로 나눠요. 눌림 매수 계획(노란 상자)과 진행 표시도 붙어요. 예전에 저장한 설정은 자동으로 새 값으로 바뀌어요.'],
+    ['새 기능', '지표 "시장 상황판": 코인과 BTC 선물의 큰 흐름, 뉴욕 시간대 구간, 전날 고가·저가, 스윙 고점·저점, 박스권, 꼬리로 쓸고 돌아온 자리, 일봉 추세 돌파를 한 화면에 보여 줘요. 원본의 미결제약정 선은 빠져 있어요.'],
+    ['새 기능', '지표 "엘리엇 타점 표시기"와 오른쪽 "타점" 스캐너: 4시간봉에서 ①②④⑤ 타점과 하모닉, 5파 진행을 찍고, 코인 20개를 훑어 최근 타점과 기다리는 자리를 보여 줘요. 상태판의 과거 평균 숫자는 원본에 적힌 값이에요.'],
+    ['바뀜', '도구 막대와 오른쪽 아이콘 줄에 마우스를 올리면 이름이 바로 떠요. 설명이 있는 도구는 이름 아래 한 줄로 보여요.'],
+    ['바뀜', '작도·지표 설정 창을 새로 다듬었어요. 밑줄 탭, 묶음 제목, 넉넉한 줄, 둥근 입력칸, 아래에 붙는 버튼 줄로 바뀌고, 뒤 차트가 덜 어두워져 바꾼 모양을 바로 볼 수 있어요. 고른 작도 막대에 도구 이름도 보여요.'] ] },
   { d:'2026-12-03', t:'레이더, 이상 징후, 방향 점수, 캔들 모양', items:[
     ['새 기능', '레이더: 거래대금 큰 선물 40개를 한 표로 견줘요. 24시간·7일 등락, BTC 대비, 거래대금 배수, 7일 고점 대비, 미결제약정 변화, 펀딩, 그리고 신규 롱·신규 숏·숏 정리·롱 정리 꼬리표가 붙어요. 제목을 누르면 그 값으로 줄 세워요. 위젯 메뉴에 있어요.'],
     ['새 기능', '이상 징후: 펀딩 쏠림, 시세와 평가가 차이, 선물과 현물 차이, 미결제약정 급변, 거래대금 폭증 등이 한 종목에 겹치면 참고·주의·강함 카드로 묶어 보여 줘요. 기준 숫자는 창 아래에 적혀 있어요.'],
@@ -5764,11 +6131,12 @@ const RAIL = {
   ind:['지표','<path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/>'],
   tb:['돌파', null],
   fs:['페이드', null],
+  ews:['타점', null],
   arb:['차익','<path d="M7 7h11l-3-3M17 17H6l3 3"/>'],
   news:['뉴스','<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/>'],
   x:['X','<path d="M5 4l14 16M19 4L5 20"/>']
 };
-const ORDER = ['list','ind','tb','fs','flow','book','move','journal','arb','news','x','whale','paper','pf'];
+const ORDER = ['list','ind','tb','fs','ews','flow','book','move','journal','arb','news','x','whale','paper','pf'];
 
 const app = LC.app = {
   views: [], active: null, tool: 'cross',
@@ -6121,7 +6489,7 @@ const app = LC.app = {
     this.panels.sort((a, b) => { const i = ORDER.indexOf(a.id), j = ORDER.indexOf(b.id); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j) });
     const body = $('asideBody'), rail = $('rail'), svg = p => `<svg viewBox="0 0 24 24">${p}</svg>`;
     this.railHide = store.get('railHide', ['paper','pf']);
-    const GRP = { list:0, ind:0, tb:0, fs:0, flow:1, book:1, move:1, journal:1, arb:2, news:2, x:2, whale:3, paper:3, pf:3 };
+    const GRP = { list:0, ind:0, tb:0, fs:0, ews:0, flow:1, book:1, move:1, journal:1, arb:2, news:2, x:2, whale:3, paper:3, pf:3 };
     const btn = p => { const r = RAIL[p.id] || [p.label, null]; return `<button data-p="${p.id}" title="${esc(p.label)}">${svg(p.icon || r[1] || '<circle cx="12" cy="12" r="6"/>')}<span>${esc(r[0])}</span></button>` };
     this.drawRail = () => { let g = -1, h = '';
       this.panels.filter(p => !this.railHide.includes(p.id)).forEach(p => { const k = GRP[p.id] ?? 4; if(g >= 0 && k !== g) h += '<span class="tsep"></span>'; g = k; h += btn(p) });
@@ -6132,9 +6500,10 @@ const app = LC.app = {
       rail.querySelectorAll('[data-p]').forEach(b => b.classList.toggle('on', b.dataset.p === this.panelId && !this.asideHidden));
       const mb = rail.querySelector('[data-x=more]'); mb.classList.toggle('on', this.railHide.includes(this.panelId) && !this.asideHidden); fitRail() };
     /* 화면이 낮아서 오른쪽 아이콘이 다 안 들어가면, 칸 높이를 줄이고 그래도 넘치면 글자를 숨겨요 (아래쪽 아이콘이 잘려 안 보이지 않게) */
-    const fit1 = el => { if(!el) return; el.classList.remove('tight', 'tight2'); if(getComputedStyle(el).flexDirection === 'row' || el.offsetParent === null) return;
+    const fit1 = el => { if(!el) return; el.classList.remove('tight', 'tight2', 'tight3'); if(getComputedStyle(el).flexDirection === 'row' || el.offsetParent === null) return;
       if(el.scrollHeight <= el.clientHeight + 1) return; el.classList.add('tight');
-      if(el.scrollHeight > el.clientHeight + 1){ el.classList.remove('tight'); el.classList.add('tight2') } };
+      if(el.scrollHeight > el.clientHeight + 1){ el.classList.remove('tight'); el.classList.add('tight2') }
+      if(el.scrollHeight > el.clientHeight + 1) el.classList.add('tight3') };
     const fitRail = () => { fit1(rail); fit1($('tools')) };
     window.addEventListener('resize', () => { clearTimeout(this._fitT); this._fitT = setTimeout(fitRail, 150) });
     this.drawRail(); setTimeout(fitRail, 600);
@@ -6278,11 +6647,15 @@ const palette = {
 };
 
 /* ── ② 설명 풍선: title이 붙은 곳에 마우스를 올리면 0.35초 뒤 깔끔한 풍선으로 보여 줘요 (기본 브라우저 풍선은 느리고 작아요) ── */
-const tip = (() => { let el, timer, cur;
-  const hide = () => { clearTimeout(timer); if(el) el.classList.remove('on'); cur = null };
+const tip = (() => { let el, timer, cur, lastOff = 0;
+  const BAR = '#tools,#rail,.sel-bar,.tfly,.tg,#mDraw';
+  const hide = () => { clearTimeout(timer); if(el && el.classList.contains('on')){ el.classList.remove('on'); lastOff = Date.now() } cur = null };
   const show = t => { const txt = t.dataset.tip; if(!txt || !t.isConnected) return; el = el || document.body.appendChild(Object.assign(document.createElement('div'), { id:'tip' }));
     const m = txt.match(/^(.*?)\s*\(([^()]{1,14})\)\s*$/), key = m && /^(Alt|Ctrl|Shift|Esc|Del|[A-Z/?]|\d)/.test(m[2]) ? m[2] : '';
-    el.innerHTML = esc(key ? m[1] : txt) + (key ? `<kbd>${esc(key)}</kbd>` : ''); el.classList.add('on');
+    /* "이름 (설명)" 꼴이면 이름은 굵게, 설명은 아래 작은 줄로 */
+    const d = !key && t.closest(BAR) && txt.match(/^([^()]{1,24}?)\s*\((.+)\)\s*$/);
+    el.className = d ? 'two' : ''; el.id = 'tip';
+    el.innerHTML = d ? `<b>${esc(d[1])}</b><small>${esc(d[2])}</small>` : esc(key ? m[1] : txt) + (key ? `<kbd>${esc(key)}</kbd>` : ''); el.classList.add('on');
     const r = t.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight, W = innerWidth, H = innerHeight; let x, y;
     if(r.left < 70 && r.height < 80){ x = r.right + 8; y = r.top + r.height / 2 - h / 2 }                 /* 왼쪽 도구 줄: 오른쪽에 */
     else if(r.right > W - 70 && r.height < 80){ x = r.left - w - 8; y = r.top + r.height / 2 - h / 2 }     /* 오른쪽 아이콘 줄: 왼쪽에 */
@@ -6290,7 +6663,9 @@ const tip = (() => { let el, timer, cur;
     el.style.left = Math.max(6, Math.min(W - w - 6, x)) + 'px'; el.style.top = Math.max(6, Math.min(H - h - 6, y)) + 'px' };
   document.addEventListener('mouseover', e => { const t = e.target.closest && e.target.closest('[title],[data-tip]'); if(!t){ if(cur) hide(); return } if(t === cur) return; hide();
     if(t.hasAttribute('title')){ const s = t.getAttribute('title'); if(!s) return; t.dataset.tip = s; t.removeAttribute('title'); if(!t.getAttribute('aria-label')) t.setAttribute('aria-label', s) }
-    if(matchMedia('(hover:none)').matches) return; cur = t; timer = setTimeout(() => show(t), 350) }, true);
+    if(matchMedia('(hover:none)').matches) return; cur = t;
+    /* 도구 막대·오른쪽 아이콘 줄은 바로, 풍선이 막 닫힌 뒤 옆 단추로 옮겨 가도 바로 보여요 */
+    const now = t.closest(BAR) || Date.now() - lastOff < 600; if(now) show(t); else timer = setTimeout(() => show(t), 300) }, true);
   ['mousedown', 'wheel', 'keydown', 'scroll'].forEach(ev => document.addEventListener(ev, hide, true)); window.addEventListener('blur', hide);
   return { hide } })();
 

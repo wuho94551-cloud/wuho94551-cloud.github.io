@@ -62,6 +62,8 @@ class ChartView {
     if(mas.length >= 2){ const P = { ...LC.IND.DEFS.MAS.params }, plots = []; for(let i = 1; i <= 8; i++) P['p'+i] = 0;
       mas.slice(0, 8).forEach((x, i) => { const q = x.params || {}; P['t'+(i+1)] = q.type || 'SMA'; P['p'+(i+1)] = +q.period || 20; plots[i] = (x.style && x.style.plots && x.style.plots[0]) || (x.color ? { color:x.color } : undefined) });
       const at = inds.indexOf(mas[0]); inds = inds.filter(x => x.key !== 'MA'); inds.splice(Math.min(at, inds.length), 0, { key:'MAS', params:P, style:{ plots:plots.map(p => p || {}) } }) }
+    /* 추세 돌파 v4 → v5: 예전 기본값(1차 3R · 2차 6R)으로 저장돼 있으면 새 기본값(5R · 10R)으로 한 번 올려요. 직접 바꾼 값은 그대로 둬요 */
+    inds.forEach(c => { if(c.key === 'TBREAK' && c.params && c.params.ver == null){ if(+c.params.tp1r === 3) c.params.tp1r = 5; if(+c.params.tp2r === 6) c.params.tp2r = 10; c.params.ver = 5 } });
     inds
       .forEach(c => this.addInd(c.key, c.params, c.color, c.hidden, true, c.style));
     LC.chartStyle.apply(this);
@@ -425,9 +427,9 @@ class ChartView {
       <div class="st-pane" data-t="0"><div class="form">${ind.key === 'MAS' ? `<label>기준값${field('source')}</label><div class="mas-h"><span></span><span>종류</span><span>기간 (0이면 끔)</span></div>${[1,2,3,4,5,6,7,8].map(i => `<div class="mas-r"><i style="background:${LC.color.parseColor(st.plots[i-1].color).hex}"></i>${field('t'+i)}${field('p'+i)}</div>`).join('')}` : keys.length ? pform() : '<p class="muted">바꿀 입력값이 없는 지표예요. 모양 탭에서 색과 선을 바꿀 수 있어요.</p>'}</div></div>
       <div class="st-pane" data-t="1" hidden>${plots}${levels ? '<h6>기준선</h6>' + levels : ''}${fill ? '<h6>채우기</h6>' + fill : ''}${opts ? '<h6>옵션</h6>' + opts : ''}</div>
       <div class="st-pane" data-t="2" hidden>${tfs}</div>
-      <div class="row-end"><button class="btn" id="indDef">기본값으로</button><button class="btn" id="indCancel">취소</button><button class="btn pri" id="indOk">확인</button></div>`;
+      <div class="row-end"><button class="btn ghost" id="indDef">기본값으로</button><span class="sp"></span><button class="btn" id="indCancel">취소</button><button class="btn pri" id="indOk">확인</button></div>`;
     let done = false;
-    const close = LC.modal(D.label + ' 설정', html, (mb, close) => {
+    const close = LC.modal(D.label + ' 설정', html, (mb, close) => { mb.parentNode.classList.add('sdlg');
       mb.querySelector('.st-tabs').onclick = e => { const b = e.target.closest('button'); if(!b) return;
         mb.querySelectorAll('.st-tabs button').forEach(x => x.classList.toggle('on', x === b)); mb.querySelectorAll('.st-pane').forEach(p => p.hidden = p.dataset.t !== b.dataset.t) };
       const read = () => {
