@@ -352,7 +352,7 @@ class ChartView {
   indPane(ind){ try{ return ind.series[0].getPane().paneIndex() }catch(e){ return ind.def.overlay ? 0 : 1 } }
   renderLegendInds(){
     const I = LC.LG_ICON, title = i => LC.esc(i.def.title ? i.def.title(i.params) : i.def.label);
-    const row = i => `<div class="lgr ${i.hidden || i.tfOff ? 'off' : ''}${i.style.alert ? ' al' : ''}" data-id="${i.id}"${i.tfOff ? ' title="이 분봉에선 숨겨 둔 지표예요 (설정 → 보임)"' : ''}><span class="nm">${title(i)}</span><span class="vals num"></span>
+    const row = i => `<div class="lgr ${i.hidden || i.tfOff ? 'off' : ''}${i.style.alert ? ' al' : ''}" data-id="${i.id}"${i.tfOff ? ' title="이 분봉에선 숨겨 둔 지표예요 (설정 → 보임)"' : ''}><span class="nm">${title(i)}</span><span class="vals num"></span>${i.def.chips && !i.hidden && !i.tfOff ? (i.def.chips(i, this) || []).map(c => `<button class="lg-chip${c.hot ? ' hot' : ''}" data-a="chip" data-c="${c.k}" title="${LC.esc(c.tip || '')}">${LC.esc(c.label)}</button>`).join('') : ''}
       ${i.hidden ? `<button class="hid" data-a="eye" title="다시 보이기">${I.eyeOff}</button>` : ''}
       <span class="act"><button data-a="eye" title="${i.hidden ? '보이기' : '숨기기'}">${i.hidden ? I.eyeOff : I.eye}</button><button data-a="help" title="보는 법: 색 뜻 · 신호 · 맞는 분봉">?</button><button data-a="set" title="설정">${I.gear}</button><button data-a="del" title="지우기">${I.trash}</button><button data-a="more" title="더 보기">${I.more}</button></span></div>`;
     const by = {}; this.inds.forEach(i => { const p = this.indPane(i); (by[p] = by[p] || []).push(i) });
@@ -372,6 +372,7 @@ class ChartView {
   }
   onLegendClick(e){
     const b = e.target.closest('button'); if(!b) return; const row = b.closest('.lgr'); if(!row) return; const ind = this.inds.find(i => i.id === row.dataset.id); if(!ind) return;
+    if(b.dataset.a === 'chip'){ if(ind.def.chip) ind.def.chip(b.dataset.c, ind, this); return }
     const eye = () => { ind.hidden = !ind.hidden; this.applyIndStyle(ind); if(!ind.hidden){ ind.def.async ? this.fetchAsync(ind) : this.computeInd(ind, true) } this.renderLegendInds(); this.app.save() };
     if(b.dataset.a === 'del') this.removeInd(ind);
     if(b.dataset.a === 'eye') eye();
@@ -397,8 +398,8 @@ class ChartView {
       : `<input class="inp" type="number" step="any" min="0" data-k="${k}" value="${LC.esc(P[k])}">`;
     /* 입력 칸 한 줄. 지표가 ui(묶음·스위치·고르기)를 정해 두면 그 모양으로, 아니면 예전처럼 숫자 칸으로 */
     const prow = k => UI.bool && UI.bool.includes(k) ? `<label class="p-chk">${field(k)}<span>${LC.esc(LC.IND.PARAM_LABEL[k] || k)}</span></label>` : `<label>${LC.IND.PARAM_LABEL[k] || k}${field(k)}</label>`;
-    const pform = () => { if(!UI.groups) return keys.map(prow).join(''); const used = new Set(); let h = UI.groups.map(([name, ks, note]) => { const on = ks.filter(k => k in P); on.forEach(k => used.add(k)); return on.length ? `<h6 class="p-grp">${LC.esc(name)}</h6>${note ? `<p class="muted p-note">${LC.esc(note)}</p>` : ''}${on.map(prow).join('')}` : '' }).join('');
-      return h + keys.filter(k => !used.has(k)).map(prow).join('') };
+    const pform = () => { if(!UI.groups) return keys.filter(k => !(UI.hide || []).includes(k)).map(prow).join(''); const used = new Set(); let h = UI.groups.map(([name, ks, note]) => { const on = ks.filter(k => k in P); on.forEach(k => used.add(k)); return on.length ? `<h6 class="p-grp">${LC.esc(name)}</h6>${note ? `<p class="muted p-note">${LC.esc(note)}</p>` : ''}${on.map(prow).join('')}` : '' }).join('');
+      return h + keys.filter(k => !used.has(k) && !(UI.hide || []).includes(k)).map(prow).join('') };
     const dashSel = (attr, v) => `<select ${attr} title="선 모양">${LC.DASH.map(([k, n]) => `<option value="${k}" ${String(v) === k ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
     const plots = D.series.map((s, i) => { const p = st.plots[i];
       return `<div class="srow"><label><input type="checkbox" data-pv="${i}" ${p.visible ? 'checked' : ''}> ${LC.esc(s.name || (D.series.length > 1 ? '선 ' + (i+1) : D.label))}</label><span class="sctl">${s.trend ? '<span class="muted" style="font-size:11px">추세 색</span>' : C.colorField('p' + i, p.color)}

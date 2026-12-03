@@ -188,6 +188,28 @@ test('엘리어트 페이드 스캐너 창: 코인 줄이 뜨고 누르면 1시�
   await p.evaluate(() => LC.fScan.open('ETHUSDT')); await p.waitForTimeout(2500);
   eq(await p.evaluate(() => ({ sym: LC.app.v.sym, tf: LC.app.v.tf, ind: LC.app.v.inds.some(i => i.key === 'EFADE') })), { sym:'ETHUSDT', tf:'1h', ind:true });
   await p.evaluate(() => { const v = LC.app.v; [...v.inds].forEach(i => { if(i.key !== 'VOL') v.removeInd(i) }) }) });
+test('내 지표 버튼: 분봉 바꾸기, 과거 더 보기, 상태판 접기, 수수료 빼기', async p => {
+  await p.evaluate(() => { const v = LC.app.v; v.setTf('15m'); v.addInd('EFADE') }); await p.waitForTimeout(1500);
+  const a = await p.evaluate(() => [...document.querySelectorAll('.lg-chip')].map(b => b.innerText));
+  eq(a, ['1시간봉으로 바꾸기'], '분봉이 안 맞을 때 버튼');
+  await p.click('.lg-chip'); await p.waitForTimeout(2000);
+  eq(await p.evaluate(() => LC.app.v.tf), '1h', '분봉'); eq(await p.evaluate(() => [...document.querySelectorAll('.lg-chip')].map(b => b.innerText)), ['과거 더 보기', '상태판 접기'], '맞는 분봉의 버튼');
+  const n0 = await p.evaluate(() => LC.app.v.candles.length); await p.click('.lg-chip[data-c=more]'); await p.waitForTimeout(4000);
+  const n1 = await p.evaluate(() => LC.app.v.candles.length); ok(n1 > n0, '과거 봉 ' + n0 + ' → ' + n1);
+  const rows = () => p.evaluate(() => LC.app.v.inds.find(i => i.key === 'EFADE').data._sh.panel.length);
+  const r0 = await rows(); await p.click('.lg-chip[data-c=mini]'); await p.waitForTimeout(400); eq(await rows(), 1, '접은 상태판'); ok(r0 > 1, '편 상태판 ' + r0);
+  eq(await p.evaluate(() => (LC.store.get('views') || [])[0].inds.find(i => i.key === 'EFADE').params.mini), 1, '접은 것 저장');
+  await p.click('.lg-chip[data-c=mini]'); await p.waitForTimeout(400); eq(await rows(), r0, '다시 편 상태판');
+  const f = await p.evaluate(() => { let sd = 7919, r = () => (sd = (sd * 16807) % 2147483647) / 2147483647, q = 100, tr = 0; const c = [];
+      for(let i = 0; i < 5000; i++){ if(i % 40 === 0) tr = (r() - .5) * .004; const o = q, big = r() < .06 ? 4 : 1, cl = o * (1 + tr + (r() - .5) * .022 * big), h = Math.max(o, cl) * (1 + r() * .008), l = Math.min(o, cl) * (1 - r() * .008); c.push({ time: 1728000000 + i * 3600, open: o, high: h, low: l, close: cl, volume: 8 + r() * 20 * big }); q = cl }
+    const D = LC.IND.DEFS.EFADE, P = { ...D.params, filt: 0, th: 30 }, t0 = D.calc(c, { ...P, fee: 0 }, {}, null)._trades, t1 = D.calc(c, { ...P, fee: 0.1 }, {}, null)._trades;
+    const T = LC.IND.DEFS.TBREAK, d = c.map((b, i) => ({ ...b, time: 1600000000 + i * 86400 })), u0 = T.calc(d, { ...T.params, reg: 0, fee: 0 }, {}, null)._trades, u1 = T.calc(d, { ...T.params, reg: 0, fee: 0.12 }, {}, null)._trades;
+    return { n: t0.length, same: t0.length === t1.length && t0.every((t, i) => Math.abs(t.real - t1[i].real) < 1e-9), free: t0.every(t => Math.abs(t.net - t.real) < 1e-9), fee: t1.every(t => Math.abs(t.real - t.net - 0.001 * t.ent / t.risk) < 1e-9 && t.net < t.real),
+      un: u0.length, usame: u0.length === u1.length, ufee: u1.every((t, i) => t.net < t.real && Math.abs(t.real - u0[i].real) < 1e-9) } });
+  ok(f.n > 5 && f.same && f.free && f.fee, '페이드 수수료 ' + JSON.stringify(f)); ok(f.un > 3 && f.usame && f.ufee, '돌파 수수료 ' + JSON.stringify(f));
+  await p.evaluate(() => { const v = LC.app.v; [...v.inds].forEach(i => { if(i.key !== 'VOL') v.removeInd(i) }); v.addInd('TBREAK') }); await p.waitForTimeout(800);
+  eq(await p.evaluate(() => [...document.querySelectorAll('.lg-chip')].map(b => b.innerText)), ['일봉으로 바꾸기'], '돌파 버튼');
+  await p.evaluate(() => { const v = LC.app.v; [...v.inds].forEach(i => { if(i.key !== 'VOL') v.removeInd(i) }) }) });
 test('낮은 화면: 아이콘 줄이 잘리지 않는다', async p => {
   await p.setViewportSize({ width:1300, height:640 }); await p.waitForTimeout(500);
   const r = await p.evaluate(() => ['rail', 'tools'].map(id => { const e = document.getElementById(id); return e.scrollHeight - e.clientHeight }));
