@@ -15,9 +15,9 @@ const HL = LC.hl = {
     if(this.started) return; this.started = true;
     try{ await this.loadWhales() }catch(e){ this.err = '하이퍼리퀴드 순위표를 못 불러왔어요'; LC.bus.emit('hl', 'err'); return }
     this.loadMarks(); setInterval(() => { if(!document.hidden) this.loadMarks() }, 15000);
-    /* 고래 패널을 보고 있을 때만 45초마다, 패널이 닫혔거나 탭을 안 볼 땐 3분에 한 번 (청산 지도·알림용) */
+    /* 고래 패널을 보고 있을 때만 45초마다, 패널이 닫혔거나 탭을 안 볼 땐 6분에 한 번 (청산 지도·알림용) */
     this.poll(); setInterval(() => { const P = LC.panels && LC.panels.find(p => p.id === 'whale'), open = P && P.el && !P.el.hidden && !document.hidden;
-      if(open || Date.now() - (this.lastPoll || 0) > 180000) this.poll() }, POLL_MS);
+      if(open || Date.now() - (this.lastPoll || 0) > 360000) this.poll() }, POLL_MS);
     /* 탭을 다시 보면 밀린 조회를 바로 해요 */
     document.addEventListener('visibilitychange', () => { if(!document.hidden){ this.loadMarks(); if(Date.now() - this.lastPoll > POLL_MS) this.poll() } });
   },

@@ -3460,9 +3460,9 @@ const HL = LC.hl = {
     if(this.started) return; this.started = true;
     try{ await this.loadWhales() }catch(e){ this.err = '하이퍼리퀴드 순위표를 못 불러왔어요'; LC.bus.emit('hl', 'err'); return }
     this.loadMarks(); setInterval(() => { if(!document.hidden) this.loadMarks() }, 15000);
-    /* 고래 패널을 보고 있을 때만 45초마다, 패널이 닫혔거나 탭을 안 볼 땐 3분에 한 번 (청산 지도·알림용) */
+    /* 고래 패널을 보고 있을 때만 45초마다, 패널이 닫혔거나 탭을 안 볼 땐 6분에 한 번 (청산 지도·알림용) */
     this.poll(); setInterval(() => { const P = LC.panels && LC.panels.find(p => p.id === 'whale'), open = P && P.el && !P.el.hidden && !document.hidden;
-      if(open || Date.now() - (this.lastPoll || 0) > 180000) this.poll() }, POLL_MS);
+      if(open || Date.now() - (this.lastPoll || 0) > 360000) this.poll() }, POLL_MS);
     /* 탭을 다시 보면 밀린 조회를 바로 해요 */
     document.addEventListener('visibilitychange', () => { if(!document.hidden){ this.loadMarks(); if(Date.now() - this.lastPoll > POLL_MS) this.poll() } });
   },
@@ -5256,6 +5256,7 @@ LC.CHANGELOG = [
     ['새 기능', '창이 좁아 숨긴 버튼(차트 종류, 캡처, 테마, 리플레이, 백테스트 등)은 위 메뉴 오른쪽 끝의 ⋯ 를 누르면 모두 나와요.'],
     ['바뀜', '왼쪽 그리기 도구를 줄였어요. XABCD 패턴과 가격 범위는 채널·피보나치 묶음으로, 확대는 재기 묶음으로 들어갔어요. 묶음 옆 작은 화살표를 누르면 나와요.'],
     ['바뀜', '사이트 스크립트 32개를 한 파일로 묶어서 첫 화면이 더 빨리 떠요.'],
+    ['바뀜', '고래 창을 닫아 둔 동안에는 고래 120명의 포지션을 3분이 아니라 6분에 한 번 확인해요. 요청이 절반으로 줄어요. 차트의 청산 지도와 고래 알림은 그만큼(최대 6분) 늦게 바뀔 수 있어요. 고래 창을 열면 예전처럼 45초마다 확인해요.'],
     ['바뀜', '바이낸스 차트만 볼 때는 하이퍼리퀴드 종목 시세를 15초마다 받지 않고 5분에 한 번만 받아요. 그 종목을 보거나 목록·찾기 창에서 쓸 때는 예전처럼 바로바로 받아요.'] ] },
   { d:'2026-12-03', t:'겹침 정리와 글씨 크기 통일', items:[
     ['고침', '차트 위 여러 분봉 띠가 시·고·저·종 줄을 가리던 것을 고쳤어요. 자리가 모자라면 범례가 띠 아래로 내려가요.'],
