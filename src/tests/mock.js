@@ -22,9 +22,10 @@ module.exports = async (p) => {
     if(u.includes('ticker/price')) return j([{symbol:'BTCUSDT',price:'58000'},{symbol:'ETHUSDT',price:'3000'},{symbol:'USDCUSDT',price:'1'}]);
     if(u.includes('premiumIndex')&&!u.includes('symbol=')) return j([{symbol:'BTCUSDT',lastFundingRate:'0.0001'},{symbol:'ETHUSDT',lastFundingRate:'0.0002'}]);
     if(u.includes('upbit.com')) return j([{market:'KRW-BTC',trade_price:85000000,acc_trade_price_24h:1e11},{market:'KRW-USDT',trade_price:1450,acc_trade_price_24h:1e10}]);
-    if(u.includes('/klines')){ const iv = (u.match(/interval=(\w+)/) || [])[1], st = process.env.TFSTEP || u.includes('limit=400') ? ({ '1h':36e5, '12h':432e5, '1d':864e5 })[iv] || 60000 : 60000, n0 = u.includes('limit=64') ? 64 : 1000; if(st === 60000) return j((process.env.WALK ? (n) => walk(n, 60000) : kl0)(n0));
-      /* TFSTEP=1: 1시간·12시간·일봉은 봉 간격도 진짜처럼 맞춰 줘요 (분봉 전용 지표 확인용) */
-      const base = Math.floor(now / st) * st; return j(JSON.parse(walk(n0, st)).map((k, i) => { k[0] = base - (n0 - 1 - i) * st; return k })) }
+    /* 봉: 요청한 분봉의 실제 간격으로 줘요 (1시간봉이면 3600초 간격, 봉 시작 시각도 경계에 맞춤). 긴 분봉에서만 나는 문제를 잡으려고요.
+       기본은 사인 곡선, WALK=1 이거나 스캐너 요청(limit=400)이면 (늘 같은) 무작위 걸음 */
+    if(u.includes('/klines')){ const iv = (u.match(/interval=(\w+)/) || [])[1], st = ({ '1m':6e4, '3m':18e4, '5m':3e5, '15m':9e5, '30m':18e5, '1h':36e5, '2h':72e5, '4h':144e5, '6h':216e5, '12h':432e5, '1d':864e5, '1w':6048e5 })[iv] || 6e4, n0 = u.includes('limit=64') ? 64 : 1000;
+      const base = Math.floor(Date.now() / st) * st, rows = JSON.parse(process.env.WALK || u.includes('limit=400') ? walk(n0, st) : kl0(n0, st)); return j(rows.map((k, i) => { k[0] = base - (n0 - 1 - i) * st; k[6] = k[0] + st - 1; return k })) }
     if(u.includes('exchangeInfo')) return j({symbols:['BTCUSDT','ETHUSDT','SOLUSDT'].map(s=>({symbol:s,baseAsset:s.slice(0,-4),contractType:'PERPETUAL',status:'TRADING',filters:[{filterType:'PRICE_FILTER',tickSize:'0.10'}]}))});
     if(u.includes('ticker/24hr')) return j(['BTCUSDT','ETHUSDT','SOLUSDT'].map(s=>({symbol:s,lastPrice:'58000',priceChangePercent:'-2.1',quoteVolume:'1000000000',highPrice:'59000',lowPrice:'57000'})));
     if(u.includes('premiumIndex')&&u.includes('symbol=')) return j({symbol:'BTCUSDT',lastFundingRate:'0.0001',nextFundingTime:now+3600000,markPrice:'58000'});

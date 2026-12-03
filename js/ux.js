@@ -224,4 +224,21 @@ document.addEventListener('keydown', e => {
   if(e.key === 'i' || e.key === 'I' || e.key === 'ㅑ'){ LC.app && LC.app.indModal(); e.preventDefault() }
 });
 window.addEventListener('DOMContentLoaded', () => { const b = $('btnFind'); if(b) b.onclick = () => palette.open(); const c = $('btnLog2'); if(c){ c.onclick = () => changelog.open(); if(changelog.unseen()) c.insertAdjacentHTML('beforeend', '<i class="cl-dot"></i>') } });
+
+/* 위 메뉴와 아래 줄이 좁아서 넘치면, 덜 중요한 것부터 차례로 숨겨요 (옆으로 밀어야 보이는 일이 없게).
+   숨긴 기능은 Ctrl+K "무엇이든 찾기"에서 그대로 쓸 수 있어요. 창 너비나 오른쪽 창 너비가 바뀔 때마다 다시 맞춰요. */
+const FIT = [
+  ['header', [['#btnFind', 'c'], '#tabAdd2', '#btnFull', '#btnShot', '#hMk', '#btnTheme', 'header > .sep', '#typeSel', '#laySel,#btnSync,#btnSymLink', ['#tfs button:not(.on):not(.tf-more)', 'x', 1], '#btnSet', '#mkt', ['#btnInd,#btnAl', 'i'], '#hChg', 'header .brand']],
+  ['#bbar', ['#bbar .stat:not(#fundBox)', '#tz', '#btnPct,#btnLog', '#fundBox', '#connTxt', '#calChip', '#hTemp', '#btnBt2', '#btnReplay2', '#btnLog2', '#bbar > .sep', '#clock', ['#ranges button:not(.on)', 'x', 1]]] ];
+/* 표시는 data-fit 속성으로 해요 (class는 가격 색처럼 다른 코드가 통째로 바꾸는 곳이 있어서). 세 번째 값이 1이면 뒤에서부터 하나씩 숨겨요 */
+const fitRow = (sel, order) => { const el = document.querySelector(sel); if(!el || el.offsetParent === null) return; const all = el.querySelectorAll('[data-fit]'); const over = () => el.scrollWidth > el.clientWidth + 1;
+  if(!all.length && !over()) return; all.forEach(x => x.removeAttribute('data-fit'));
+  for(const o of order){ if(!over()) break; const [q, cls, each] = Array.isArray(o) ? o : [o, 'x']; const list = [...document.querySelectorAll(q)];
+    if(each){ for(let i = list.length - 1; i >= 0 && over(); i--) list[i].dataset.fit = cls } else list.forEach(x => { x.dataset.fit = cls }) } };
+/* 휴대폰에서는 Ctrl+K가 없으니 숨기지 않고 예전처럼 옆으로 밀어서 봐요 */
+LC.fitBars = () => { if(innerWidth <= 760){ document.querySelectorAll('header [data-fit], #bbar [data-fit]').forEach(x => x.removeAttribute('data-fit')); return } FIT.forEach(([s, o]) => { try{ fitRow(s, o) }catch(e){} }) };
+{ let t; const run = () => { clearTimeout(t); t = setTimeout(LC.fitBars, 80) }; window.addEventListener('resize', run); document.addEventListener('DOMContentLoaded', () => setTimeout(LC.fitBars, 1200));
+  if(window.ResizeObserver){ const ro = new ResizeObserver(run); setTimeout(() => ['header', '#bbar'].forEach(q => { const e = document.querySelector(q); if(e) ro.observe(e) }), 800) }
+  if(window.MutationObserver) setTimeout(() => ['#tfs', '#ranges'].forEach(q => { const e = document.querySelector(q); if(e) new MutationObserver(run).observe(e, { childList: true }) }), 800);
+  setInterval(() => { if(!document.hidden) LC.fitBars() }, 3000); setTimeout(LC.fitBars, 2500) }
 })();

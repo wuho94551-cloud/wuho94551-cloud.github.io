@@ -168,6 +168,26 @@ test('지표 설정 창: 1보다 작은 값이 1로 바뀌지 않고, 스위치�
   await p.evaluate(() => { const v = LC.app.v; v.editInd(v.inds.find(x => x.key === 'VOL')) }); await p.waitForTimeout(300); const pk = await p.evaluate(() => { const el = document.querySelector('.st-pane [data-k]'); return el ? el.dataset.k : null });
   if(pk){ await p.fill(`[data-k=${pk}]`, '0'); await p.waitForTimeout(150); ok(await p.evaluate(k => LC.app.v.inds.find(x => x.key === 'VOL').params[k] >= 1, pk), '기간은 여전히 1 이상') } await p.click('#indCancel');
   await p.evaluate(() => { const v = LC.app.v; [...v.inds].forEach(i => { if(i.key !== 'VOL') v.removeInd(i) }) }) });
+test('좁은 창: 위 메뉴와 아래 줄이 넘치지 않고 지표·알림 버튼이 보인다', async p => {
+  await p.waitForTimeout(1500); const r = await p.evaluate(() => { LC.fitBars(); const o = q => { const e = document.querySelector(q); return e.scrollWidth - e.clientWidth }, vis = q => { const e = document.querySelector(q), b = e.getBoundingClientRect(); return e.offsetParent !== null && b.right <= innerWidth + 1 && b.width > 20 }, d = document.documentElement;
+    return { h: o('header'), b: o('#bbar'), ind: vis('#btnInd'), al: vis('#btnAl'), sym: vis('#btnSym'), clock: vis('#clock'), conn: document.getElementById('dot').offsetParent !== null && document.getElementById('dot').getBoundingClientRect().right <= innerWidth, page: d.scrollHeight - d.clientHeight, hid: document.querySelectorAll('header [data-fit]').length } });
+  ok(r.h <= 1 && r.b <= 1, `넘침: 위 ${r.h}, 아래 ${r.b}`); ok(r.ind && r.al && r.sym, '지표·알림·종목 버튼'); ok(r.clock && r.conn, '시계와 연결 표시'); ok(r.hid > 0, '숨긴 것이 있어야 해요'); eq(r.page, 0, '화면 전체가 아래로 밀리면 안 돼요') }, { viewport:{ width:1100, height:700 } });
+test('작은 창(800×600): 화면이 밀리지 않고 아이콘 줄이 차트 옆까지 온다', async p => {
+  await p.waitForTimeout(1500); const r = await p.evaluate(() => { const d = document.documentElement, rl = document.getElementById('rail').getBoundingClientRect(), hd = document.querySelector('header'); return { page: d.scrollHeight - d.clientHeight, railH: Math.round(rl.height), h: hd.scrollWidth - hd.clientWidth } });
+  eq(r.page, 0, '화면 밀림'); ok(r.railH > 450, '아이콘 줄 높이 ' + r.railH); ok(r.h <= 1, '위 메뉴 넘침 ' + r.h) }, { viewport:{ width:800, height:600 } });
+test('엘리어트 페이드 스캐너 창: 코인 줄이 뜨고 누르면 1시간봉과 지표가 열린다', async p => {
+  const st = await p.evaluate(() => { const D = LC.IND.DEFS.EFADE, mk = (n, k) => { let sd = 7919, r = () => (sd = (sd * 16807) % 2147483647) / 2147483647, p = 100, tr = 0; const c = [];
+      for(let i = 0; i < n; i++){ if(i % 40 === 0) tr = (r() - .5) * .004; const o = p, big = r() < .06 ? 4 : 1, cl = o * (1 + tr + (r() - .5) * .016 * big * k), h = Math.max(o, cl) * (1 + r() * .006 * k), l = Math.min(o, cl) * (1 - r() * .006 * k); c.push({ time: 1728000000 + i * 3600, open: o, high: h, low: l, close: cl, volume: 8 + r() * 20 * big }); p = cl } return c };
+    const all = mk(6000, 1.4), P = { ...D.params, filt: 0, th: 30 }, full = D.calc(all, P, {}, null), t = full._trades.find(x => x.kind === 'A' && x.i1 - x.bar > 3), pe = D.calc(all.slice(0, t.sigBar + 1), P, {}, null)._st, ho = D.calc(all.slice(0, t.bar + 2), P, {}, null)._st;
+    return { end: !!full._st && 'lOk' in full._st, pend: pe.act && !pe.act.hold && pe.act.left > 0 && pe.act.risk > 0, hold: ho.act && ho.act.hold && isFinite(ho.act.pnl) } });
+  ok(st.end && st.pend && st.hold, '지표가 내보내는 요약 ' + JSON.stringify(st));
+  await p.evaluate(() => { LC.app.toggleAside(false); LC.app.showPanel('fs') }); await p.waitForTimeout(4000);
+  const s = await p.evaluate(() => { const el = document.querySelector('.pn[data-p=fs]'); return { rows: el.querySelectorAll('.frow.tb').length, head: el.querySelector('.tb-sum').innerText, bad: [...el.querySelectorAll('.frow.tb')].filter(x => /자료 없음|undefined|NaN/.test(x.innerText)).length, rail: !!document.querySelector('#rail [data-p=fs]') } });
+  eq(s.rows, 33, '코인 줄 수'); ok(/33개 코인: 지정가 대기 \d+ · 보유 \d+/.test(s.head), '머리줄 ' + s.head); eq(s.bad, 0, '깨진 줄'); ok(s.rail, '오른쪽 줄 아이콘');
+  await p.click('.pn[data-p=fs] [data-src=my]'); await p.waitForTimeout(2500); eq(await p.evaluate(() => document.querySelectorAll('.pn[data-p=fs] .frow.tb').length), 5, '내 목록 (BTC 빼고 5개)'); await p.click('.pn[data-p=fs] [data-src=tb]'); await p.waitForTimeout(300);
+  await p.evaluate(() => LC.fScan.open('ETHUSDT')); await p.waitForTimeout(2500);
+  eq(await p.evaluate(() => ({ sym: LC.app.v.sym, tf: LC.app.v.tf, ind: LC.app.v.inds.some(i => i.key === 'EFADE') })), { sym:'ETHUSDT', tf:'1h', ind:true });
+  await p.evaluate(() => { const v = LC.app.v; [...v.inds].forEach(i => { if(i.key !== 'VOL') v.removeInd(i) }) }) });
 test('낮은 화면: 아이콘 줄이 잘리지 않는다', async p => {
   await p.setViewportSize({ width:1300, height:640 }); await p.waitForTimeout(500);
   const r = await p.evaluate(() => ['rail', 'tools'].map(id => { const e = document.getElementById(id); return e.scrollHeight - e.clientHeight }));

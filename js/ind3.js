@@ -131,7 +131,11 @@ function fade(c, p, st, v){
   if(useHtf || trail) panel.push(['기준', `TP2·3 = ${useHtf ? '4H 스윙' : '파동 확장'} · 나머지 = ${trail ? 'ATR 추적' : 'TP3 익절'}`, AQ]);
   panel.push(['불러온 봉 기준', done ? `${done}거래 · 이긴 거래 ${win} · 합계 ${rTxt(sum)}` : n < 760 ? '봉이 모자라요. 차트를 왼쪽으로 넘겨 주세요' : '끝난 거래 없음', GY]);
   if(!R) panel.push(['금액으로 보기', 'Ctrl+K → 위험 설정에 계좌를 넣어요', GY]);
-  const e = ev[n - 2]; return { x: [], _sh:{ boxes, lines, segs, marks: marks.slice(-60), texts: texts.slice(-70), panel }, _sig: sig, _ev: e ? { t: c[n - 2].time, ...e } : null, _trades: trades };
+  const e = ev[n - 2], cl = c[last].close;
+  /* 스캐너가 읽는 요약: 지금 대기·보유 중인 것과, 롱·숏을 받을 수 있는 상황인지 */
+  const _st = { act: act ? { hold: !!pos, kind: act.kind || 'A', dir: act.dir, eP: pos ? pos.ent : pend.lim, sP: pos ? pos.cur : pend.P1, t1: act.t1, t2: act.t2, t3: act.t3, stage: pos ? pos.stage : 0, id: c[pos ? pos.sigBar ?? pos.bar : pend.sigBar].time,
+      left: pend ? pend.exp - last : null, bars: pos ? last - pos.bar : 0, pnl: pos ? pos.real + pos.rem * (cl - pos.ent) * pos.dir / pos.risk : null, risk: pos ? pos.risk : Math.abs(pend.lim - pend.P1) } : null, lOk, sOk, volOk, bL: br > -(+p.btc), bS: br < +p.btc, br, atrp: atrp[last], close: cl, done, sum, watchB: !!bw };
+  return { x: [], _sh:{ boxes, lines, segs, marks: marks.slice(-60), texts: texts.slice(-70), panel }, _sig: sig, _ev: e ? { t: c[n - 2].time, ...e } : null, _trades: trades, _st };
 }
 
 /* ───────── ② 추세 돌파 v4 (롱 전용) ───────── */

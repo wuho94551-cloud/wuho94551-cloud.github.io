@@ -16,7 +16,7 @@ const P = {
         <label class="chk" title="사이트가 열려 있는 동안 15분마다 확인해서, 새로 매수 신호가 확정된 코인을 알려요"><input type="checkbox" data-c="alert" ${this.cfg.alert ? 'checked' : ''}>새 신호 알림</label>
         <button class="hb" data-a="reload" title="지금 다시 받기">새로고침</button></div>
       <div class="tb-head"></div><div class="feed tb-feed"></div>
-      <div class="tb-foot muted">추세 돌파 v4 규칙을 각 코인에 그대로 돌린 결과예요. "보유 중"은 규칙대로 했다면의 상태이고, 실제 내 계좌와는 상관없어요. 마지막 봉은 아직 진행 중이라 마감 전까지 바뀔 수 있어요. 줄을 누르면 그 코인 차트가 열려요.</div>`;
+      <details class="tb-foot muted"><summary>이 표 읽는 법</summary>추세 돌파 v4 규칙을 각 코인에 그대로 돌린 결과예요. "보유 중"은 규칙대로 했다면의 상태이고, 실제 내 계좌와는 상관없어요. 마지막 봉은 아직 진행 중이라 마감 전까지 바뀔 수 있어요. 줄을 누르면 그 코인 차트가 열려요.</details>`;
     const seg = () => el.querySelectorAll('[data-tf]').forEach(b => b.classList.toggle('on', b.dataset.tf === this.cfg.tf)); seg();
     el.querySelector('.tb-ctl').onclick = e => { const b = e.target.closest('button'); if(!b) return; if(b.dataset.tf && b.dataset.tf !== this.cfg.tf){ this.cfg.tf = b.dataset.tf; this.save(); seg(); this.rows = null; this.load(true) } else if(b.dataset.a === 'reload') this.load(true) };
     /* 숫자는 치는 즉시 반영해요 (칸을 벗어날 때 표를 다시 그리면 그 순간 누른 줄이 눌리지 않아서) */
@@ -68,5 +68,5 @@ const P = {
     this.status();
   }
 };
-LC.panels.push(P); LC.tbScan = P;
+P.COINS = COINS; LC.panels.push(P); LC.tbScan = P;
 })();
