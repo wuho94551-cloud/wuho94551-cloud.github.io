@@ -863,3 +863,15 @@ button.hchip{background:none;font-family:inherit}#hNorm[hidden]{display:none}#hN
 .modal.sdlg .seg button.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.35),inset 0 0 0 1px rgba(var(--acc-rgb),.55)}
 .modal.sdlg .ds-note{margin:7px 0 2px;font-size:12px;line-height:1.5;color:var(--faint)}
 :root[data-theme=light] .modal.sdlg .seg button.on{box-shadow:0 1px 3px rgba(0,0,0,.12),inset 0 0 0 1px rgba(var(--acc-rgb),.6)}
+
+/* 접속 점검 카드·점검표 */
+.nc-card{position:fixed;left:62px;bottom:44px;z-index:60;width:min(380px,calc(100vw - 80px));background:var(--panel);border:1px solid var(--line);border-left:3px solid #f2b54a;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.45);padding:10px 12px;font-size:12px}
+.nc-card.bad{border-left-color:var(--down)}
+.nc-h{display:flex;align-items:center;gap:8px;margin-bottom:6px}.nc-h b{font-size:13px}.nc-h span{color:var(--dim);flex:1}.nc-x{background:none;border:0;color:var(--dim);font-size:16px;cursor:pointer;padding:0 4px}
+.nc-l{display:flex;flex-direction:column;gap:2px}.nc-r{display:grid;grid-template-columns:10px 1fr;gap:8px;align-items:start;padding:5px 6px;border-radius:6px}.nc-box .nc-r:nth-child(odd){background:var(--panel2)}
+.nc-r i{width:7px;height:7px;border-radius:50%;background:#3ddc97;margin-top:5px}.nc-r.nc-s1 i{background:#f2b54a}.nc-r.nc-s2 i{background:var(--down)}.nc-r.nc-sx i{background:var(--dim);opacity:.5}
+.nc-t{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px}.nc-t b{font-weight:500}.nc-t span{color:var(--dim)}.nc-r.nc-s1 .nc-t span{color:#f2b54a}.nc-r.nc-s2 .nc-t span{color:var(--down)}
+.nc-t small{flex-basis:100%;color:var(--dim);line-height:1.45}.nc-t .btn{margin-top:2px}
+.nc-f{display:flex;gap:6px;justify-content:flex-end;margin-top:8px}
+.nc-box{margin-bottom:12px}.nc-bh{display:flex;align-items:center;gap:8px;margin-bottom:6px}.nc-bh b{font-size:13px}.nc-bh .dim{flex:1;font-size:12px}.nc-opt{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:12px;color:var(--dim)}
+.hs-h{margin:4px 0 6px;font-size:13px}

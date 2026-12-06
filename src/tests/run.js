@@ -342,14 +342,60 @@ test('휴대폰 화면: 열리고 지표 창이 뜬다', async p => {
 test('스캘핑 페이지: 오류 없이 열린다', async p => { ok((await p.evaluate(() => document.body.innerText.length)) > 50) }, { page:'scalp.html' });
 test('뉴스 페이지: 오류 없이 열린다', async p => { ok((await p.evaluate(() => document.body.innerText.length)) > 50) }, { page:'news.html' });
 
+/* 바이낸스가 요청이 많다고 막았을 때(418): 목록은 실시간 연결로 채우고, 차트는 바이비트 봉으로, 접속 점검 카드와 상태줄이 알려 줘요 */
+const banUntil = () => Date.now() + 9 * 6e4;
+test('바이낸스가 막아도: 목록은 실시간, 차트는 바이비트 봉, 접속 점검 카드', async p => {
+  await p.waitForTimeout(4500);
+  const r = await p.evaluate(() => { const v = LC.app.v, row = s => document.querySelector(`#asideBody .wrow[data-s="${s}"] .px`);
+    return { bk: !!v._bk, n: v.candles ? v.candles.length : 0, load: v.q('.cv-load').hidden, cool: LC.netCool() > Date.now(), px: row('BTCUSDT') && row('BTCUSDT').textContent, pc: (document.querySelector('#asideBody .wrow[data-s="ETHUSDT"] .pc') || {}).textContent,
+      note: (document.querySelector('#asideBody .ls-note') || {}).textContent || '', st: document.getElementById('hStat').textContent, card: !!document.getElementById('ncCard'),
+      bnf: (document.querySelector('#ncCard .nc-r[data-k="bnf"]') || {}).className || '', bnfTxt: (document.querySelector('#ncCard .nc-r[data-k="bnf"] span') || {}).textContent || '',
+      toast: [...document.querySelectorAll('#toasts .toast')].map(t => t.textContent).join(' | '), led: !!localStorage.getItem('lcx:rl:fapi.binance.com'), coolLs: +localStorage.getItem('lcx:cool:fapi.binance.com') > Date.now() } });
+  ok(r.bk && r.n >= 200 && r.load, '차트가 바이비트 봉으로 떴어요: ' + JSON.stringify(r));
+  ok(r.cool && r.coolLs, '쉬는 시각이 탭끼리 같이 보는 곳에 적혔어요');
+  ok(r.px && r.px !== '-' && /58,100/.test(r.px), '목록 가격이 실시간으로 채워져요: ' + r.px);
+  ok(r.pc && /2\.90/.test(r.pc), '목록 등락도 실시간 값(시가 대비)으로: ' + r.pc);
+  ok(/잠깐 막았어요/.test(r.note), '목록 위 안내: ' + r.note);
+  ok(/쉬는 중/.test(r.st), '아래 상태줄: ' + r.st);
+  ok(r.card && /nc-s2/.test(r.bnf) && /막힘/.test(r.bnfTxt), '접속 점검 카드: ' + r.bnf + ' ' + r.bnfTxt);
+  ok(/바이비트 봉/.test(r.toast), '바이비트로 보여 준다는 안내: ' + r.toast);
+  /* 상태줄을 누르면 전체 점검표가 위에 나와요 */
+  await p.click('#hStat'); await p.waitForTimeout(300);
+  const m = await p.evaluate(() => ({ rows: document.querySelectorAll('.modal .nc-box .nc-r').length, card: !!document.getElementById('ncCard'), txt: document.querySelector('.modal .nc-box').textContent }));
+  ok(m.rows >= 10 && !m.card, '점검표 ' + m.rows + '줄');
+  await p.click('.modal .x');
+}, { pre: async p => {
+  const H = { 'access-control-allow-origin':'*' };
+  await p.route(/fapi\.binance\.com\/fapi\/v1\/(ticker\/24hr|klines|exchangeInfo|time|premiumIndex)/, r => r.fulfill({ status:418, contentType:'application/json', headers:H, body: JSON.stringify({ code:-1003, msg:`Way too many requests; IP(0.0.0.0) banned until ${banUntil()}. Please use the websocket for live updates to avoid bans.` }) }));
+  await p.route(/api\.bybit\.com\/v5\/market\/kline/, r => { const now = Math.floor(Date.now() / 6e4) * 6e4, L = Array.from({ length:300 }, (_, i) => { const t = now - i * 6e4, o = 58000 + Math.sin(i / 7) * 200; return [String(t), String(o), String(o + 60), String(o - 60), String(o + 10), '5', '1000'] });
+    r.fulfill({ contentType:'application/json', headers:H, body: JSON.stringify({ retCode:0, result:{ list:L } }) }) });
+  await p.routeWebSocket(/miniTicker@arr/, ws => { const send = () => { try{ ws.send(JSON.stringify([{ e:'24hrMiniTicker', s:'BTCUSDT', c:'58100', o:'57000', h:'59000', l:'56000', v:'1', q:'5000000' }, { e:'24hrMiniTicker', s:'ETHUSDT', c:'3010', o:'3100', h:'3200', l:'2900', v:'1', q:'3000000' }])) }catch(e){} };
+    setTimeout(send, 200); const iv = setInterval(send, 1000); ws.onClose(() => clearInterval(iv)) });
+  await p.addInitScript(() => { try{ localStorage.setItem('lc_ncCard', 'true'); localStorage.setItem('lc_panel', JSON.stringify('list')); localStorage.setItem('lc_lsTop', JSON.stringify('fav')) }catch(e){} });
+} });
+test('요청 한도: 같은 요청은 한 번만, 큰 목록은 잠깐 기억, 한도가 차면 기다려요', async p => {
+  let n24 = 0; p.on('request', q => { if(/ticker\/24hr$/.test(q.url())) n24++ });
+  const r = await p.evaluate(async () => { const u = LC.EP.futures.rest + '/ticker/24hr';
+    const [a, b] = await Promise.all([LC.getJSON(u), LC.getJSON(u)]); a.pop(); const c = await LC.getJSON(u);
+    /* 한도가 거의 찼다고 적어 두면 새 요청이 기다리다가, 비면 나가요 */
+    const K = 'lcx:rl:fapi.binance.com', now = Math.floor(Date.now() / 1000); localStorage.setItem(K, JSON.stringify([[now, 1399]]));
+    let done = false; const pr = LC.getJSON(LC.EP.futures.rest + '/klines?symbol=BTCUSDT&interval=1m&limit=600').then(() => { done = true });
+    await new Promise(r => setTimeout(r, 900)); const waited = !done; localStorage.setItem(K, '[]'); await pr;
+    return { la: a.length, lb: b.length, lc: c.length, waited, done } });
+  ok(r.la + 1 === r.lb && r.lb === r.lc, '나눠 받은 목록은 서로 안 섞여요: ' + JSON.stringify(r));
+  ok(r.waited && r.done, '한도가 차면 기다렸다가 보내요');
+  await p.waitForTimeout(200); ok(n24 <= 2, '전체 시세 요청 수: ' + n24);
+});
+
 (async () => {
   const b = await pw.chromium.launch({ args:['--no-sandbox'] }); let fail = 0; const t0 = Date.now();
   for(const t of T){ if(only && !t.name.includes(only)) continue;
     const p = await b.newPage({ viewport: t.opt.viewport || { width:1400, height:850 } }); const errs = [];
     p.on('pageerror', e => errs.push('오류: ' + e.message + ' @ ' + ((e.stack || '').split('\n')[1] || '').trim()));
-    p.on('console', m => { if(m.type() === 'error' && !/WebSocket|ERR_FAILED|ERR_INTERNET_DISCONNECTED/.test(m.text())) errs.push('콘솔: ' + m.text().slice(0, 200)) });
+    p.on('console', m => { if(m.type() === 'error' && !/WebSocket|ERR_FAILED|ERR_INTERNET_DISCONNECTED|status of 4(18|29)/.test(m.text())) errs.push('콘솔: ' + m.text().slice(0, 200)) });
     await mock(p);
-    await p.addInitScript(() => { try{ localStorage.setItem('lc_tourDone', 'true'); localStorage.setItem('lc_briefDay', JSON.stringify(new Date(Date.now() + 9*36e5).toISOString().slice(0, 10))) }catch(e){} });
+    await p.addInitScript(() => { try{ localStorage.setItem('lc_tourDone', 'true'); localStorage.setItem('lc_briefDay', JSON.stringify(new Date(Date.now() + 9*36e5).toISOString().slice(0, 10))); localStorage.setItem('lc_ncCard', 'false'); localStorage.setItem('lc_ncOkToast', 'false') }catch(e){} });
+    if(t.opt.pre) await t.opt.pre(p);
     let msg = '';
     try{ await p.goto(DIST + (t.opt.page || 'index.html')); await p.waitForTimeout(3500); await t.fn(p); if(errs.length) throw new Error(errs.join('\n    ')) }catch(e){ msg = e.message }
     console.log((msg ? '✗ ' : '✓ ') + t.name + (msg ? '\n    ' + msg : '')); if(msg) fail++; await p.close() }

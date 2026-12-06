@@ -43,6 +43,7 @@ const P = {
         const html = all.slice(from, this.nShow).map(([x, m]) => this.row(x, m)).join(''), mb = L.querySelector('.ls-more');
         mb ? mb.insertAdjacentHTML('beforebegin', html) : L.insertAdjacentHTML('beforeend', html); if(this.col4 === 'spark') this.sparkWatch() } };
     LC.bus.on('assets', () => this.render()); LC.bus.on('info', () => this.render());
+    LC.bus.on('netCool', ({ until }) => { if(!this.el.hidden) this.render(); clearTimeout(this._coolT); this._coolT = setTimeout(() => { if(!this.el.hidden) this.render() }, Math.max(1000, until - Date.now() + 1500)) });
     LC.bus.on('hlTick', () => { if(!this.el.hidden && (this.top === 'fav' || this.cat !== 'coin') && (!this.scrolled || Date.now() - this.scrolled > 1500)) this.render() });
   },
   CATS: [['coin','코인',[['futures','선물'],['spot','현물']]], ['stock','주식',[['us','미국'],['kr','한국'],['hk','아시아'],['idx','지수·ETF']]], ['cmd','원자재·외환',[['cmd','원자재'],['fx','외환']]]],
@@ -72,18 +73,22 @@ const P = {
   async onMarket(m){
     if(this.market === m || m === 'hl') return; this.market = m; this.ws && this.ws.close();
     const T = this.app.tickers[m] = {};
-    try{ const rows = await LC.getJSON(`${LC.EP[m].rest}/ticker/24hr`);
-      rows.forEach(r => { if(r.symbol.endsWith('USDT') && +r.quoteVolume > 0) T[r.symbol] = { c:+r.lastPrice, P:+r.priceChangePercent, q:+r.quoteVolume, h:+r.highPrice, l:+r.lowPrice } }) }catch(e){}
-    const fut = async () => { if(m !== 'futures') return; for(let i = 0; i < 20 && !this.app.info.futures; i++) await new Promise(r => setTimeout(r, 300));
-      const inf = this.app.info.futures; if(inf) Object.keys(T).forEach(k => { if(!inf[k]) delete T[k] }) };
-    await fut(); this.render(); this.app.updateHeader();
+    /* 실시간 연결(1초마다 바뀐 종목)을 먼저 열어서 값을 고쳐요. 처음 목록을 못 받았어도(거래소가 잠깐 막는 등) 여기서 종목을 채워서 "-"로 남지 않게 해요 */
     this.ws = LC.openWS(`${LC.EP[m].ws}/!miniTicker@arr`, arr => {
-      if(!Array.isArray(arr) || this.market !== m) return; const ch = [];
-      arr.forEach(r => { const t = T[r.s]; if(!t) return; const nc = +r.c, o = +r.o; const dir = nc > t.c ? 1 : nc < t.c ? -1 : 0;
+      if(!Array.isArray(arr) || this.market !== m) return; const ch = [], inf = m === 'futures' ? this.app.info.futures : null; let add = 0;
+      arr.forEach(r => { let t = T[r.s]; const nc = +r.c, o = +r.o;
+        if(!t){ if(!/USDT$/.test(r.s) || !(+r.q > 0) || (inf && !inf[r.s])) return; T[r.s] = { c:nc, P: o ? (nc-o)/o*100 : 0, q:+r.q, h:+r.h, l:+r.l }; add++; return }
+        const dir = nc > t.c ? 1 : nc < t.c ? -1 : 0;
         Object.assign(t, { c:nc, P: o ? (nc-o)/o*100 : 0, q:+r.q, h:+r.h, l:+r.l }); if(dir) ch.push([r.s, dir]) });
       LC.bus && LC.bus.emit('tickers', {market:m, arr});
+      if(add && !this._addT) this._addT = setTimeout(() => { this._addT = 0; if(this.market === m){ this.render(); this.app.updateHeader() } }, 800);
       this.patch(ch);
     });
+    try{ const rows = await LC.getJSON(`${LC.EP[m].rest}/ticker/24hr`);
+      rows.forEach(r => { if(r.symbol.endsWith('USDT') && +r.quoteVolume > 0) T[r.symbol] = { c:+r.lastPrice, P:+r.priceChangePercent, q:+r.quoteVolume, h:+r.highPrice, l:+r.lowPrice } }) }catch(e){}
+    const fut = async () => { if(m !== 'futures') return; for(let i = 0; i < 20 && !this.app.info.futures && Object.keys(T).length && !LC.netCool(); i++) await new Promise(r => setTimeout(r, 300));
+      const inf = this.app.info.futures; if(inf) Object.keys(T).forEach(k => { if(!inf[k]) delete T[k] }) };
+    await fut(); this.render(); this.app.updateHeader();
   },
   /* 보여 줄 줄: [종목, 시장] */
   syms(){
@@ -155,11 +160,12 @@ const P = {
     /* 주식·원자재 칸이 저장돼 있어 바로 열려도 하이퍼리퀴드 시세를 받기 시작해요 (안 하면 '불러오는 중'에서 멈춰요) */
     if(all && this.cat !== 'coin') LC.hlm.start();
     const loading = all && this.cat !== 'coin' && !LC.hlm.ready ? '<div class="ls-note">하이퍼리퀴드 종목도 불러오는 중…</div>' : '';
+    const cu = LC.netCool && LC.netCool(this.market === 'spot' ? 'api.binance.com' : 'fapi.binance.com'), cool = cu ? `<div class="ls-note">바이낸스가 요청이 많다고 ${LC.pad(new Date(cu).getHours())}:${LC.pad(new Date(cu).getMinutes())}까지 잠깐 막았어요. 가격·등락은 실시간 연결로 계속 채워요.</div>` : '';
     const more = this.thinN || this.showThin ? `<button class="ls-more">${this.showThin ? '거래 적은 종목 접기' : `하루 거래대금 $300K 안 되는 ${this.thinN}개 더 보기`}</button>` : '';
     const key = [this.top, this.cat, this.subOf ? this.subOf(this.cat) : '', this.market, (el.querySelector('#q') || {}).value, this.showThin].join('|');
     if(key !== this.lkey){ this.lkey = key; this.nShow = this.CH; this.list.scrollTop = 0 }
     this.rowsAll = s;
-    this.list.innerHTML = loading + (s.length ? s.slice(0, this.nShow).map(([x, m]) => this.row(x, m)).join('') : `<div class="empty">${this.top === 'fav' ? '전체 종목에서 ☆을 눌러 내 목록에 담아 보세요' : '종목이 없어요'}</div>`) + more;
+    this.list.innerHTML = cool + loading + (s.length ? s.slice(0, this.nShow).map(([x, m]) => this.row(x, m)).join('') : `<div class="empty">${this.top === 'fav' ? '전체 종목에서 ☆을 눌러 내 목록에 담아 보세요' : '종목이 없어요'}</div>`) + more;
     if(this.col4 === 'spark') this.sparkWatch() },
   markSel(){ this.list.querySelectorAll('.wrow').forEach(r => r.classList.toggle('sel', !!this.app.v && r.dataset.s === this.app.v.sym)) },
   patch(ch){

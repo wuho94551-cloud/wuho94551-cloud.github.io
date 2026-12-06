@@ -19,6 +19,8 @@ module.exports = async (p) => {
     if(u.includes('okx.com')) return j({data:[{instId:'BTC-USDT-SWAP',last:'57990'},{instId:'ETH-USDT-SWAP',last:'2999'}]});
     if(u.includes('bitget.com/api/v2/mix')) return j({data:[{symbol:'BTCUSDT',lastPr:'58010',fundingRate:'0.00005'},{symbol:'ETHUSDT',lastPr:'3001',fundingRate:'0.0001'}]});
     if(u.includes('gateio')) return j([{contract:'BTC_USDT',last:'58020',funding_rate:'0.0001'},{contract:'ETH_USDT',last:'3003',funding_rate:'0.0003'}]);
+    if(/binance\.com\/(fapi\/v1|api\/v3)\/time/.test(u)) return j({serverTime:Date.now()});
+    if(u.includes('bybit.com/v5/market/time')) return j({retCode:0,result:{timeSecond:String(Math.floor(Date.now()/1000))},time:Date.now()});
     if(u.includes('ticker/price')) return j([{symbol:'BTCUSDT',price:'58000'},{symbol:'ETHUSDT',price:'3000'},{symbol:'USDCUSDT',price:'1'}]);
     if(u.includes('premiumIndex')&&!u.includes('symbol=')) return j([{symbol:'BTCUSDT',lastFundingRate:'0.0001'},{symbol:'ETHUSDT',lastFundingRate:'0.0002'}]);
     if(u.includes('upbit.com')) return j([{market:'KRW-BTC',trade_price:85000000,acc_trade_price_24h:1e11},{market:'KRW-USDT',trade_price:1450,acc_trade_price_24h:1e10}]);

@@ -36,6 +36,7 @@ function tombTrack(k, v){ if(!Array.isArray(v)) return; const old = store.get(k,
 /* 사이트가 기대하는 서버 버전. 이보다 낮으면 새 서버 코드를 붙여넣으라고 알려요 */
 const NEED_V = '1.5', oldV = i => !!(i && i.ok !== false && (parseFloat(i.v) || 0) < parseFloat(NEED_V));
 const S = LC.srv = {
+  need: NEED_V,
   get url(){ return (store.get('srvUrl', '') || '').replace(/\/+$/, '') },
   get code(){ return store.get('srvCode', '') },
   get on(){ return !!this.url },

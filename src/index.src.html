@@ -8,7 +8,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%3Crect width=%2224%22 height=%2224%22 rx=%226%22 fill=%22%235b9cf6%22/%3E%3Cpath d=%22M5 16l4-5 3 3 5-7%22 stroke=%22%23111%22 stroke-width=%222.2%22 fill=%22none%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%2217%22 cy=%227%22 r=%221.6%22 fill=%22%23111%22/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fapi.binance.com" crossorigin><link rel="preconnect" href="https://api.binance.com" crossorigin><link rel="preconnect" href="https://fstream.binance.com" crossorigin>
 <script>/* 봉 먼저 받기: 나머지 스크립트를 받는 동안 지난번에 보던 종목의 봉 요청을 미리 걸어 둬요 */
-(function(){try{var g=function(k,d){var v=localStorage.getItem("lc_"+k);return v==null?d:JSON.parse(v)};if(new URLSearchParams(location.search).get("s"))return;var V=g("views",null),c=(V&&V[0])||{sym:g("sym","BTCUSDT"),market:g("market","futures"),tf:g("tf","1m")};if(!c||c.market==="hl"||!/^[A-Z0-9]{2,24}$/.test(c.sym||"")||!/^[0-9]{1,2}[mhdwM]$/.test(c.tf||""))return;var u=(c.market==="spot"?"https://api.binance.com/api/v3":"https://fapi.binance.com/fapi/v1")+"/klines?symbol="+c.sym+"&interval="+c.tf+"&limit=1000";window.__early={k:c.sym+"|"+(c.market||"futures")+"|"+c.tf,t:Date.now(),p:fetch(u).then(function(r){return r.ok?r.json():null}).catch(function(){return null})}}catch(e){}})();</script>
+(function(){try{var g=function(k,d){var v=localStorage.getItem("lc_"+k);return v==null?d:JSON.parse(v)};if(new URLSearchParams(location.search).get("s"))return;var V=g("views",null),c=(V&&V[0])||{sym:g("sym","BTCUSDT"),market:g("market","futures"),tf:g("tf","1m")};if(!c||c.market==="hl"||!/^[A-Z0-9]{2,24}$/.test(c.sym||"")||!/^[0-9]{1,2}[mhdwM]$/.test(c.tf||""))return;var u=(c.market==="spot"?"https://api.binance.com/api/v3":"https://fapi.binance.com/fapi/v1")+"/klines?symbol="+c.sym+"&interval="+c.tf+"&limit=1000";var h=c.market==="spot"?"api.binance.com":"fapi.binance.com";if(+(localStorage.getItem("lcx:cool:"+h)||0)>Date.now())return;try{var K="lcx:rl:"+h,n=Math.floor(Date.now()/1e3),L=JSON.parse(localStorage.getItem(K)||"[]").filter(function(x){return n-x[0]<61});L.push([n,c.market==="spot"?2:5]);localStorage.setItem(K,JSON.stringify(L))}catch(e){}window.__early={k:c.sym+"|"+(c.market||"futures")+"|"+c.tf,t:Date.now(),p:fetch(u).then(function(r){return r.ok?r.json():null}).catch(function(){return null})}}catch(e){}})();</script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap">
 <style>
@@ -876,6 +876,18 @@ button.hchip{background:none;font-family:inherit}#hNorm[hidden]{display:none}#hN
 .modal.sdlg .seg button.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.35),inset 0 0 0 1px rgba(var(--acc-rgb),.55)}
 .modal.sdlg .ds-note{margin:7px 0 2px;font-size:12px;line-height:1.5;color:var(--faint)}
 :root[data-theme=light] .modal.sdlg .seg button.on{box-shadow:0 1px 3px rgba(0,0,0,.12),inset 0 0 0 1px rgba(var(--acc-rgb),.6)}
+
+/* 접속 점검 카드·점검표 */
+.nc-card{position:fixed;left:62px;bottom:44px;z-index:60;width:min(380px,calc(100vw - 80px));background:var(--panel);border:1px solid var(--line);border-left:3px solid #f2b54a;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.45);padding:10px 12px;font-size:12px}
+.nc-card.bad{border-left-color:var(--down)}
+.nc-h{display:flex;align-items:center;gap:8px;margin-bottom:6px}.nc-h b{font-size:13px}.nc-h span{color:var(--dim);flex:1}.nc-x{background:none;border:0;color:var(--dim);font-size:16px;cursor:pointer;padding:0 4px}
+.nc-l{display:flex;flex-direction:column;gap:2px}.nc-r{display:grid;grid-template-columns:10px 1fr;gap:8px;align-items:start;padding:5px 6px;border-radius:6px}.nc-box .nc-r:nth-child(odd){background:var(--panel2)}
+.nc-r i{width:7px;height:7px;border-radius:50%;background:#3ddc97;margin-top:5px}.nc-r.nc-s1 i{background:#f2b54a}.nc-r.nc-s2 i{background:var(--down)}.nc-r.nc-sx i{background:var(--dim);opacity:.5}
+.nc-t{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px}.nc-t b{font-weight:500}.nc-t span{color:var(--dim)}.nc-r.nc-s1 .nc-t span{color:#f2b54a}.nc-r.nc-s2 .nc-t span{color:var(--down)}
+.nc-t small{flex-basis:100%;color:var(--dim);line-height:1.45}.nc-t .btn{margin-top:2px}
+.nc-f{display:flex;gap:6px;justify-content:flex-end;margin-top:8px}
+.nc-box{margin-bottom:12px}.nc-bh{display:flex;align-items:center;gap:8px;margin-bottom:6px}.nc-bh b{font-size:13px}.nc-bh .dim{flex:1;font-size:12px}.nc-opt{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:12px;color:var(--dim)}
+.hs-h{margin:4px 0 6px;font-size:13px}
 </style>
 </head>
 <body>
@@ -981,6 +993,7 @@ window.addEventListener("unhandledrejection",function(e){var r=e.reason;show(Str
 <script src="js/norm.js"></script>
 <script src="js/radar.js"></script>
 <script src="js/changelog.js"></script>
+<script src="js/netcheck.js"></script>
 <script src="js/app.js"></script>
 <script src="js/ux.js"></script>
 <script>if('serviceWorker' in navigator && location.protocol === 'https:') addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));</script>

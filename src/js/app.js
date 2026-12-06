@@ -477,12 +477,14 @@ const app = LC.app = {
     const el = $('hStat'); if(!el) return;
     const rows = () => Object.entries(LC.health).map(([host, h]) => ({ host, h, st: h.streak >= 2 ? 2 : h.streak === 1 || h.ms > 2500 ? 1 : 0 })).sort((a, b) => b.st - a.st || a.host.localeCompare(b.host));
     const draw = () => { const R = rows(), bad = R.filter(r => r.st === 2).length, slow = R.filter(r => r.st === 1).length, c = this.v && this.v._conn, live = !c || c.ok, off = navigator.onLine === false;
-      el.className = 'hb hstat ' + (off || !live || bad ? 'bad' : slow ? 'slow' : 'ok');
-      el.innerHTML = `<i></i>${off ? '인터넷 끊김' : !live ? '실시간 다시 연결 중' : bad ? `데이터 ${bad}곳 실패` : slow ? `데이터 ${slow}곳 느림` : '연결 정상'}` };
+      const nb = LC.netCheck ? LC.netCheck.bad().length : 0, cu = LC.netCool && LC.netCool();
+      el.className = 'hb hstat ' + (off || !live || bad || nb || cu ? 'bad' : slow ? 'slow' : 'ok');
+      el.innerHTML = `<i></i>${off ? '인터넷 끊김' : cu ? `바이낸스 ${LC.pad(new Date(cu).getHours())}:${LC.pad(new Date(cu).getMinutes())}까지 쉬는 중` : nb ? `점검: 안 되는 곳 ${nb}` : !live ? '실시간 다시 연결 중' : bad ? `데이터 ${bad}곳 실패` : slow ? `데이터 ${slow}곳 느림` : '연결 정상'}` };
+    LC.bus && LC.bus.on('netCheck', draw); LC.bus && LC.bus.on('netCool', draw);
     el.onclick = () => { const R = rows(), nm = ['정상', '느림', '실패'], c = this.v && this.v._conn;
-      LC.modal('연결 상태', `<p class="muted">실시간 시세: <b>${!c || c.ok ? (c && c.via === 'bybit' ? '예비(바이비트)로 연결됨' : '연결됨') : '다시 연결 중'}</b>${this.v && this.v._lag != null ? ` · 지연 ${(this.v._lag / 1000).toFixed(2)}초` : ''}</p>
+      LC.modal('연결 상태', `${LC.netCheck ? LC.netCheck.html() : ''}<h4 class="hs-h">주소별 기록</h4><p class="muted">실시간 시세: <b>${!c || c.ok ? (c && c.via === 'bybit' ? '예비(바이비트)로 연결됨' : '연결됨') : '다시 연결 중'}</b>${this.v && this.v._lag != null ? ` · 지연 ${(this.v._lag / 1000).toFixed(2)}초` : ''}</p>
         <div class="hs-l">${R.map(r => `<div class="hs-r s${r.st}"><i></i><b>${esc(r.host)}</b><span class="num dim">${r.h.ms ? Math.round(r.h.ms) + 'ms' : '-'}</span><span class="dim">${r.h.n}번 중 ${r.h.fail}번 실패${r.st === 2 && r.h.err ? ' · ' + esc(r.h.err) : ''}</span><em>${nm[r.st]}</em></div>`).join('') || '<div class="empty">아직 기록이 없어요</div>'}</div>
-        <p class="muted" style="margin-top:10px">이 탭을 연 뒤부터의 기록이에요. 한 곳이 실패해도 차트 시세는 따로 들어와요.</p>`) };
+        <p class="muted" style="margin-top:10px">이 탭을 연 뒤부터의 기록이에요. 한 곳이 실패해도 차트 시세는 따로 들어와요.</p>`, mb => { if(LC.netCheck){ LC.netCheck.hide(); LC.netCheck.bind(mb) } }) };
     draw(); setInterval(draw, 4000); window.addEventListener('online', draw); window.addEventListener('offline', draw) },
   showPanel(id){
     if(!this.panels.find(p => p.id === id)) id = this.panels[0].id;

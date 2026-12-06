@@ -48,15 +48,68 @@ const hmark = (u, ok, ms, err) => { let host = ''; try{ host = new URL(u, locati
   if(ok){ h.streak = 0; h.ms = h.ms ? h.ms * .6 + ms * .4 : ms; h.okAt = h.t } else { h.fail++; h.streak++; h.err = String(err || '').slice(0, 80) } };
 function fetchT(u, opt = {}, ms = 12000){ const c = new AbortController(), t = setTimeout(() => c.abort(), ms), t0 = Date.now();
   return fetch(u, { ...opt, signal: c.signal }).then(r => { hmark(u, r.ok, Date.now() - t0, r.status); return r }, e => { const slow = e && e.name === 'AbortError'; hmark(u, false, 0, slow ? '응답 없음' : (e && e.message) || '연결 실패'); throw slow ? new Error('응답이 너무 늦어요') : e }).finally(() => clearTimeout(t)) }
-/* 거래소가 요청이 너무 많다고(429) 하거나 잠깐 막으면(418), 그 거래소에는 정한 시간 동안 요청을 쉬어요 */
+/* 바이낸스 요청 한도 지키기
+   거래소는 같은 인터넷 주소에서 1분에 쓸 수 있는 요청 무게를 정해 둬요 (선물 2400, 현물 6000). 넘기면 429, 그 뒤에도 계속 보내면 418로 몇 분에서 며칠까지 막아요.
+   우호 탭을 여러 개 열어도 주소는 하나라서, 탭끼리 최근 1분 사용량과 쉬는 시각을 localStorage로 같이 봐요 (동기화·백업에 안 들어가게 lcx: 이름).
+   보통 요청은 한도의 약 58%, 지금 보는 차트를 불러오는 요청은 약 83%까지만 쓰고, 넘칠 것 같으면 차례를 기다려요.
+   같은 주소를 동시에 부르면 한 번만 보내고, 전체 종목 시세처럼 큰 목록은 20초 동안 기억해서 다른 탭과도 나눠 써요. */
+const RL = { 'fapi.binance.com': [1400, 2000], 'api.binance.com': [3500, 5000] };
+const lsJ = (k, d) => { try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d }catch(e){ return d } };
+const lsS = (k, v) => { try{ localStorage.setItem(k, JSON.stringify(v)) }catch(e){} };
 const coolUntil = {}, coolMsg = {};
-async function getJSON(u, ms){ let host = ''; try{ host = new URL(u).host }catch(e){}
-  if(coolUntil[host] > Date.now()) throw new Error('요청을 잠시 쉬는 중이에요');
-  const r = await fetchT(u, {}, ms);
-  if(r.status === 429 || r.status === 418){ const ra = +r.headers.get('retry-after'); const wait = (ra > 0 ? ra * 1000 : r.status === 418 ? 5 * 6e4 : 6e4); coolUntil[host] = Date.now() + Math.min(wait, 30 * 6e4);
-    if(!coolMsg[host] || Date.now() - coolMsg[host] > 5 * 6e4){ coolMsg[host] = Date.now(); setTimeout(() => LC.toast && LC.toast(`${host.split('.').slice(-2, -1)[0] || host} 요청이 너무 많아서 ${Math.ceil(Math.min(wait, 30 * 6e4) / 6e4)}분 쉬어요. 실시간 시세는 계속 들어와요.`, 'alert', 8000)) }
-    throw new Error('요청을 잠시 쉬는 중이에요') }
-  if(!r.ok) throw new Error(r.status); return r.json() }
+const coolOf = host => Math.max(coolUntil[host] || 0, +lsJ('lcx:cool:' + host, 0) || 0);
+function setCool(host, until, why){ until = Math.min(until, Date.now() + 3 * 864e5); coolUntil[host] = Math.max(coolUntil[host] || 0, until);
+  if(until > (+lsJ('lcx:cool:' + host, 0) || 0)) lsS('lcx:cool:' + host, until);
+  const mk = 'lcx:coolMsg:' + host, last = Math.max(coolMsg[host] || 0, +lsJ(mk, 0) || 0);
+  if(Date.now() - last > 5 * 6e4){ coolMsg[host] = Date.now(); lsS(mk, Date.now()); const d = new Date(until), hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`, who = /binance/.test(host) ? '바이낸스' : host;
+    setTimeout(() => LC.toast && LC.toast(`${who}가 ${why === 418 ? '요청이 너무 많다고 잠깐 막아서' : '요청이 많다고 해서'} ${hm}까지 새 요청을 쉬어요. 가격은 실시간 연결로 계속 들어와요.`, 'alert', 9000)) }
+  LC.bus && LC.bus.emit('netCool', { host, until }) }
+/* 요청 하나의 무게 (바이낸스 안내 기준, 모르는 건 1~2) */
+const wOf = url => { const p = url.pathname, q = url.searchParams, lim = +q.get('limit') || 500, one = q.has('symbol'), spot = url.host === 'api.binance.com';
+  if(p.startsWith('/futures/data/')) return 1;
+  if(/[kK]lines$/.test(p)) return spot ? 2 : lim < 100 ? 1 : lim < 500 ? 2 : lim <= 1000 ? 5 : 10;
+  if(p.endsWith('/ticker/24hr')) return one ? (spot ? 2 : 1) : (spot ? 80 : 40);
+  if(p.endsWith('/ticker/price') || p.endsWith('/ticker/bookTicker')) return one ? (spot ? 2 : 1) : (spot ? 4 : 2);
+  if(p.endsWith('/premiumIndex')) return one ? 1 : 10;
+  if(p.endsWith('/depth')) return spot ? (lim <= 100 ? 5 : lim <= 500 ? 25 : lim <= 1000 ? 50 : 250) : (lim <= 50 ? 2 : lim <= 100 ? 5 : lim <= 500 ? 10 : 20);
+  if(p.endsWith('/exchangeInfo')) return spot ? 20 : 1;
+  if(p.endsWith('/aggTrades')) return spot ? 4 : 20;
+  return spot ? 2 : 1 };
+const usedW = host => { const now = Math.floor(Date.now() / 1000); let s = 0; for(const [t, w] of lsJ('lcx:rl:' + host, [])) if(now - t < 61) s += w; return s };
+const spendW = (host, w) => { const now = Math.floor(Date.now() / 1000), L = lsJ('lcx:rl:' + host, []).filter(([t]) => now - t < 61), z = L[L.length - 1];
+  if(z && z[0] === now) z[1] += w; else L.push([now, w]); lsS('lcx:rl:' + host, L) };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const coolErr = () => Object.assign(new Error('요청을 잠시 쉬는 중이에요'), { cool: true });
+async function slot(host, w, pri){ const cap = RL[host][pri ? 1 : 0], t0 = Date.now();
+  for(;;){ if(coolOf(host) > Date.now()) throw coolErr();
+    const u = usedW(host); if(u + w <= cap || u === 0){ spendW(host, w); return }
+    if(Date.now() - t0 > (pri ? 25000 : 120000)) throw new Error('요청이 밀려 있어요');
+    await sleep(400 + Math.random() * 600) } }
+/* 같은 주소 동시 요청은 하나로 묶고, 큰 목록은 잠깐 기억해요. 다른 탭이 받은 큰 목록도 BroadcastChannel로 받아 둬요 */
+const INF = new Map(), MEMO = new Map();
+const memoMs = url => { if(url.searchParams.has('symbol')) return 0; const p = url.pathname; return /\/ticker\/(24hr|price|bookTicker)$|\/premiumIndex$/.test(p) ? 20000 : p.endsWith('/exchangeInfo') ? 6e5 : 0 };
+let BC = null; try{ BC = new BroadcastChannel('lcx-net'); BC.onmessage = e => { const d = e.data || {}; if(d.u && typeof d.text === 'string' && d.t && Date.now() - d.t < 6e5) MEMO.set(d.u, { t: d.t, text: d.text }) } }catch(e){}
+/* pri: 지금 보는 차트를 불러오는 요청이면 1 (한도를 조금 더 쓰고 덜 기다려요) */
+async function getJSON(u, ms, pri){ let url = null; try{ url = new URL(u) }catch(e){} const host = url ? url.host : '';
+  if(!url || !RL[host]){ if(coolOf(host) > Date.now()) throw coolErr(); const r = await fetchT(u, {}, ms);
+    if(r.status === 429 || r.status === 418){ const ra = +r.headers.get('retry-after'); setCool(host, Date.now() + (ra > 0 ? ra * 1000 : 6e4), r.status); throw coolErr() }
+    if(!r.ok) throw new Error(r.status); return r.json() }
+  const keep = memoMs(url), m = MEMO.get(u); if(keep && m && Date.now() - m.t < keep) return JSON.parse(m.text);
+  if(coolOf(host) > Date.now()) throw coolErr();
+  if(!INF.has(u)) INF.set(u, (async () => { try{
+      await slot(host, wOf(url), pri);
+      const r = await fetchT(u, {}, ms);
+      if(r.status === 429 || r.status === 418){ let until = 0; try{ const j = await r.json(), mm = /until (\d{12,14})/.exec((j && j.msg) || ''); if(mm) until = +mm[1] + 3000 }catch(e){}
+        const ra = +r.headers.get('retry-after'); if(!until && ra > 0) until = Date.now() + ra * 1000; if(!until) until = Date.now() + (r.status === 418 ? 10 * 6e4 : 65000);
+        setCool(host, until, r.status); throw coolErr() }
+      if(!r.ok) throw new Error(r.status);
+      const text = await r.text(); if(keep){ const t = Date.now(); MEMO.set(u, { t, text }); try{ BC && BC.postMessage({ u, t, text }) }catch(e){} } return text
+    } finally { INF.delete(u) } })());
+  return JSON.parse(await INF.get(u)) }
+/* 지금 쉬는 중이면 끝나는 시각(ms), 아니면 0 */
+const netCool = (host = 'fapi.binance.com') => { const c = coolOf(host); return c > Date.now() ? c : 0 };
+/* 최근 1분 동안 이 주소(모든 탭 합계)에 쓴 요청 무게 */
+const netUsed = (host = 'fapi.binance.com') => usedW(host);
 
 /* 자동 재연결 웹소켓. onOpen(ws)에서 구독 메시지를 보낼 수 있어요 */
 let visAt = 0; document.addEventListener('visibilitychange', () => { if(!document.hidden) visAt = Date.now() });
@@ -173,7 +226,7 @@ LC.LG_ICON = { eye: ic('<path d="M1.5 9S4.3 4 9 4s7.5 5 7.5 5-2.8 5-7.5 5S1.5 9 
   up: ic('<path d="M5 11l4-4 4 4"/>'), down: ic('<path d="M5 7l4 4 4-4"/>') };
 /* 불러오는 동안 보여 줄 회색 줄 */
 const skel = (n = 6, cls = '') => `<div class="skel-wrap ${cls}">${'<div class="skel-row"></div>'.repeat(n)}</div>`;
-Object.assign(LC, { health, hmark, clockSkew, tradeHub, idb, fetchT, bigAlert, chime, skel, $, esc, store, TF, TFMS, EP, autoPrec, fmtN, fmtPx, fmtBig, fmtPct, fmtChg, pad, fmtClock, fmtDur, getJSON, openWS, beep, toast, notify, modal, download });
+Object.assign(LC, { health, hmark, clockSkew, tradeHub, idb, fetchT, bigAlert, chime, skel, $, esc, store, TF, TFMS, EP, autoPrec, fmtN, fmtPx, fmtBig, fmtPct, fmtChg, pad, fmtClock, fmtDur, getJSON, netCool, netUsed, openWS, beep, toast, notify, modal, download });
 })();
 
 ;
@@ -1452,11 +1505,16 @@ class ChartView {
     if(this.market === 'hl'){ const r = await LC.hlm.klines(this.sym, this.tf); return since ? r.filter(b => b.time >= since) : r }
     /* 페이지가 뜨자마자(스크립트를 받기도 전에) 미리 걸어 둔 요청이 있으면 그 결과를 써요 */
     const E = window.__early; if(E && E.k === `${this.sym}|${this.market}|${this.tf}` && Date.now() - E.t < 20000){ window.__early = null; const er = await E.p; if(er && er.length){ const m = er.map(k => ({time:Math.floor(k[0]/1000), open:+k[1], high:+k[2], low:+k[3], close:+k[4], volume:+k[5], tbv:+k[9]})); LC.earlyUsed = true; if(!since) return m; if(m[0].time <= since) return m.filter(b => b.time >= since) } }
-    const rows = await LC.getJSON(`${this.rest}/klines?symbol=${this.sym}&interval=${this.tf}&limit=1000${since ? '&startTime=' + since * 1000 : ''}`);
-    return rows.map(k => ({time:Math.floor(k[0]/1000), open:+k[1], high:+k[2], low:+k[3], close:+k[4], volume:+k[5], tbv:+k[9]})) }
+    try{ const rows = await LC.getJSON(`${this.rest}/klines?symbol=${this.sym}&interval=${this.tf}&limit=1000${since ? '&startTime=' + since * 1000 : ''}`, undefined, 1);
+      if(!since) this._bk = false; return rows.map(k => ({time:Math.floor(k[0]/1000), open:+k[1], high:+k[2], low:+k[3], close:+k[4], volume:+k[5], tbv:+k[9]})) }
+    catch(e){ /* 바이낸스가 막혔거나 응답이 없으면 바이비트에서 같은 종목 봉을 받아 보여 줘요 (실시간 시세도 바이비트 예비가 있어요) */
+      const alt = await this.fetchBybit(since).catch(() => null); if(!alt || !alt.length) throw e; if(!since) this._bk = true; return alt } }
+  async fetchBybit(since){ const I = { '1m':'1', '3m':'3', '5m':'5', '15m':'15', '30m':'30', '1h':'60', '2h':'120', '4h':'240', '12h':'720', '1d':'D', '1w':'W' }[this.tf]; if(!I) return null;
+    const d = await LC.getJSON(`https://api.bybit.com/v5/market/kline?category=${this.market === 'spot' ? 'spot' : 'linear'}&symbol=${this.sym}&interval=${I}&limit=1000${since ? '&start=' + since * 1000 : ''}`, 9000);
+    const L = (d && d.result && d.result.list) || []; return L.map(k => ({ time: Math.floor(+k[0] / 1000), open:+k[1], high:+k[2], low:+k[3], close:+k[4], volume:+k[5] })).reverse() }
   /* 연결이 끊겼다 다시 붙거나 잠자기에서 깨면, 끊긴 동안의 봉을 받아 채워요. 마지막 봉도 다시 받아서 덜 반영된 값을 고쳐요 */
   /* 지금 봉 묶음을 기기에 저장해요 (최근 1500봉, 종목·분봉 조합 40개까지) */
-  saveDisk(){ if(!this.loadedSym || !this._ck || this.market === 'hl' || this.replay || !this.candles || this.candles.length < 50) return;
+  saveDisk(){ if(!this.loadedSym || !this._ck || this.market === 'hl' || this.replay || this._bk || !this.candles || this.candles.length < 50) return;
     const ck = this._ck, c = this.candles.slice(-1500); LC.idb.set('kc:' + ck, { t: Date.now(), c, noMore: this.candles.length <= 1500 && !!this.noMore }).then(() => LC.idb.get('kcIdx')).then(ix => { ix = (ix || []).filter(k => k !== ck); ix.push(ck);
       const drop = ix.splice(0, Math.max(0, ix.length - 40)); drop.forEach(k => LC.idb.del('kc:' + k).catch(() => {})); return LC.idb.set('kcIdx', ix) }).catch(() => {}) }
   async backfill(tok = this.tok){
@@ -1478,7 +1536,7 @@ class ChartView {
     this._pfT = setTimeout(next, 2500) }
   async load(){
     /* 떠나는 봉 묶음은 잠깐 기억해 둬요 (분봉을 오갈 때 바로 보이게) */
-    if(this.loadedSym && this._ck && this.candles && this.candles.length && !this.replay){ KC.delete(this._ck); KC.set(this._ck, { t: Date.now(), c: this.candles, noMore: this.noMore }); while(KC.size > 14) KC.delete(KC.keys().next().value); this.saveDisk() }
+    if(this.loadedSym && this._ck && this.candles && this.candles.length && !this.replay && !this._bk){ KC.delete(this._ck); KC.set(this._ck, { t: Date.now(), c: this.candles, noMore: this.noMore }); while(KC.size > 14) KC.delete(KC.keys().next().value); this.saveDisk() }
     const tok = this.tok = Math.random(), ck = `${this.sym}|${this.market}|${this.tf}`; let hit = KC.get(ck), fresh = hit && Date.now() - hit.t < 30 * 6e4;
     this.closeStreams(); this.replayExit(true); this.noMore = false; this.loadedSym = null; this._lastMsg = 0; this._lag = null; this.inds.forEach(i => { i._alReady = false });
     const ld = this.q('.cv-load'); ld.hidden = false; ld.innerHTML = '<div class="cv-sk"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>';
@@ -1498,12 +1556,16 @@ class ChartView {
       if(this._vSym !== this.sym + this.market) this.resetView(false); else { const ts = this.chart.timeScale(); if(ts.options().barSpacing < 1) ts.applyOptions({ barSpacing: 6 });   /* 봉이 점처럼 눌려 있으면 기본 굵기로 */
         this.scrollNow() } this._vSym = this.sym + this.market; this.loadedSym = this.sym; this._ck = ck;
       ld.hidden = true; if(fresh) this.backfill(tok); this.prefetchTf();
+      if(this._bk){ const cu = LC.netCool(this.market === 'spot' ? 'api.binance.com' : 'fapi.binance.com'), hm = cu ? `${LC.pad(new Date(cu).getHours())}:${LC.pad(new Date(cu).getMinutes())}까지` : '지금';
+        if(!LC._bkToast || Date.now() - LC._bkToast > 5 * 6e4){ LC._bkToast = Date.now(); LC.toast(`바이낸스가 ${hm} 응답하지 않아서 바이비트 봉으로 보여 드려요. 풀리면 저절로 바이낸스로 돌아가요.`, 'alert', 8000) }
+        clearTimeout(this._bkT); this._bkT = setTimeout(() => { if(tok === this.tok && this._bk) this.load() }, Math.max(30000, (cu || 0) - Date.now() + 3000)) }
     }catch(e){ if(tok !== this.tok) return;
-      ld.innerHTML = `<div class="cv-err">${/늦어요/.test(e.message) ? '거래소 응답이 너무 늦어요.' : '데이터를 못 불러왔어요. 종목이나 인터넷 연결을 확인해 주세요.'}<button class="btn sm" data-retry>다시 시도</button></div>`;
+      const cu = e && e.cool ? LC.netCool(this.market === 'spot' ? 'api.binance.com' : 'fapi.binance.com') : 0;
+      ld.innerHTML = `<div class="cv-err">${cu ? `바이낸스가 요청이 많다고 ${LC.pad(new Date(cu).getHours())}:${LC.pad(new Date(cu).getMinutes())}까지 막아 두었어요. 풀리면 저절로 다시 불러와요.` : /늦어요/.test(e.message) ? '거래소 응답이 너무 늦어요.' : '데이터를 못 불러왔어요. 종목이나 인터넷 연결을 확인해 주세요.'}<button class="btn sm" data-retry>다시 시도</button></div>`;
       ld.querySelector('[data-retry]').onclick = () => this.load();
       /* 저절로도 다시 시도해요: 5초, 10초, 20초… (최대 1분 간격). 인터넷이 다시 붙으면 바로 */
       this._loadTry = (this._loadTry || 0) + 1; clearTimeout(this._loadT); const again = () => { clearTimeout(this._loadT); window.removeEventListener('online', again); if(tok === this.tok) this.load() };
-      this._loadT = setTimeout(again, Math.min(6e4, 5000 * 2 ** (this._loadTry - 1))); window.addEventListener('online', again, { once:true }); return }
+      this._loadT = setTimeout(again, cu ? Math.max(5000, cu - Date.now() + 2500) : Math.min(6e4, 5000 * 2 ** (this._loadTry - 1))); window.addEventListener('online', again, { once:true }); return }
     this._loadTry = 0;
     this.prevPrice = this.last && this.last.close;
     this._down = false;
@@ -1552,7 +1614,7 @@ class ChartView {
     this.loadingMore = true; const tok = this.tok; let fail = false; this.moreBadge(true);
     try{
       const end = this.candles[0].time*1000 - 1, ms = this.tf === '1M' ? 0 : (LC.TFMS[this.tf] || 0), lim = this.market === 'futures' ? 1500 : 1000;
-      const one = e => LC.getJSON(`${this.rest}/klines?symbol=${this.sym}&interval=${this.tf}&limit=${lim}&endTime=${e}`);
+      const one = e => LC.getJSON(`${this.rest}/klines?symbol=${this.sym}&interval=${this.tf}&limit=${lim}&endTime=${e}`, undefined, 1);
       let more;
       if(this.market === 'hl') more = await LC.hlm.klines(this.sym, this.tf, end);
       else { const [a, b] = await Promise.all([one(end), ms ? one(end - lim * ms).catch(() => []) : []]), by = new Map();
@@ -1563,7 +1625,8 @@ class ChartView {
       this.candles = old.concat(this.candles);
       this.shown = this.candles; this.renderAll(); this._moreErr = 0;
     }catch(e){ fail = tok === this.tok } finally{ this.loadingMore = false; this.moreBadge(false);
-      if(fail){ this._moreErr = (this._moreErr || 0) + 1; if(this._moreErr <= 2) setTimeout(() => { if(tok === this.tok) this.edgeCheck() }, 1500); else { this._moreErr = 0; this.moreBadge(true, '과거 봉을 받지 못했어요. 차트를 조금 움직이면 다시 해 봐요') } } }
+      const cu = fail && LC.netCool(this.market === 'spot' ? 'api.binance.com' : 'fapi.binance.com'); if(cu){ this._moreErr = 0; this.moreBadge(true, `바이낸스가 ${LC.pad(new Date(cu).getHours())}:${LC.pad(new Date(cu).getMinutes())}까지 쉬는 중이라 과거 봉은 그 뒤에 받아요`) }
+      else if(fail){ this._moreErr = (this._moreErr || 0) + 1; if(this._moreErr <= 2) setTimeout(() => { if(tok === this.tok) this.edgeCheck() }, 1500); else { this._moreErr = 0; this.moreBadge(true, '과거 봉을 받지 못했어요. 차트를 조금 움직이면 다시 해 봐요') } } }
   }
   get last(){ return this.candles[this.candles.length-1] }
   set(sym, market){ this.sym = sym; if(market) this.market = market; this.load(); this.app.save() }
@@ -2061,6 +2124,7 @@ const P = {
         const html = all.slice(from, this.nShow).map(([x, m]) => this.row(x, m)).join(''), mb = L.querySelector('.ls-more');
         mb ? mb.insertAdjacentHTML('beforebegin', html) : L.insertAdjacentHTML('beforeend', html); if(this.col4 === 'spark') this.sparkWatch() } };
     LC.bus.on('assets', () => this.render()); LC.bus.on('info', () => this.render());
+    LC.bus.on('netCool', ({ until }) => { if(!this.el.hidden) this.render(); clearTimeout(this._coolT); this._coolT = setTimeout(() => { if(!this.el.hidden) this.render() }, Math.max(1000, until - Date.now() + 1500)) });
     LC.bus.on('hlTick', () => { if(!this.el.hidden && (this.top === 'fav' || this.cat !== 'coin') && (!this.scrolled || Date.now() - this.scrolled > 1500)) this.render() });
   },
   CATS: [['coin','코인',[['futures','선물'],['spot','현물']]], ['stock','주식',[['us','미국'],['kr','한국'],['hk','아시아'],['idx','지수·ETF']]], ['cmd','원자재·외환',[['cmd','원자재'],['fx','외환']]]],
@@ -2090,18 +2154,22 @@ const P = {
   async onMarket(m){
     if(this.market === m || m === 'hl') return; this.market = m; this.ws && this.ws.close();
     const T = this.app.tickers[m] = {};
-    try{ const rows = await LC.getJSON(`${LC.EP[m].rest}/ticker/24hr`);
-      rows.forEach(r => { if(r.symbol.endsWith('USDT') && +r.quoteVolume > 0) T[r.symbol] = { c:+r.lastPrice, P:+r.priceChangePercent, q:+r.quoteVolume, h:+r.highPrice, l:+r.lowPrice } }) }catch(e){}
-    const fut = async () => { if(m !== 'futures') return; for(let i = 0; i < 20 && !this.app.info.futures; i++) await new Promise(r => setTimeout(r, 300));
-      const inf = this.app.info.futures; if(inf) Object.keys(T).forEach(k => { if(!inf[k]) delete T[k] }) };
-    await fut(); this.render(); this.app.updateHeader();
+    /* 실시간 연결(1초마다 바뀐 종목)을 먼저 열어서 값을 고쳐요. 처음 목록을 못 받았어도(거래소가 잠깐 막는 등) 여기서 종목을 채워서 "-"로 남지 않게 해요 */
     this.ws = LC.openWS(`${LC.EP[m].ws}/!miniTicker@arr`, arr => {
-      if(!Array.isArray(arr) || this.market !== m) return; const ch = [];
-      arr.forEach(r => { const t = T[r.s]; if(!t) return; const nc = +r.c, o = +r.o; const dir = nc > t.c ? 1 : nc < t.c ? -1 : 0;
+      if(!Array.isArray(arr) || this.market !== m) return; const ch = [], inf = m === 'futures' ? this.app.info.futures : null; let add = 0;
+      arr.forEach(r => { let t = T[r.s]; const nc = +r.c, o = +r.o;
+        if(!t){ if(!/USDT$/.test(r.s) || !(+r.q > 0) || (inf && !inf[r.s])) return; T[r.s] = { c:nc, P: o ? (nc-o)/o*100 : 0, q:+r.q, h:+r.h, l:+r.l }; add++; return }
+        const dir = nc > t.c ? 1 : nc < t.c ? -1 : 0;
         Object.assign(t, { c:nc, P: o ? (nc-o)/o*100 : 0, q:+r.q, h:+r.h, l:+r.l }); if(dir) ch.push([r.s, dir]) });
       LC.bus && LC.bus.emit('tickers', {market:m, arr});
+      if(add && !this._addT) this._addT = setTimeout(() => { this._addT = 0; if(this.market === m){ this.render(); this.app.updateHeader() } }, 800);
       this.patch(ch);
     });
+    try{ const rows = await LC.getJSON(`${LC.EP[m].rest}/ticker/24hr`);
+      rows.forEach(r => { if(r.symbol.endsWith('USDT') && +r.quoteVolume > 0) T[r.symbol] = { c:+r.lastPrice, P:+r.priceChangePercent, q:+r.quoteVolume, h:+r.highPrice, l:+r.lowPrice } }) }catch(e){}
+    const fut = async () => { if(m !== 'futures') return; for(let i = 0; i < 20 && !this.app.info.futures && Object.keys(T).length && !LC.netCool(); i++) await new Promise(r => setTimeout(r, 300));
+      const inf = this.app.info.futures; if(inf) Object.keys(T).forEach(k => { if(!inf[k]) delete T[k] }) };
+    await fut(); this.render(); this.app.updateHeader();
   },
   /* 보여 줄 줄: [종목, 시장] */
   syms(){
@@ -2173,11 +2241,12 @@ const P = {
     /* 주식·원자재 칸이 저장돼 있어 바로 열려도 하이퍼리퀴드 시세를 받기 시작해요 (안 하면 '불러오는 중'에서 멈춰요) */
     if(all && this.cat !== 'coin') LC.hlm.start();
     const loading = all && this.cat !== 'coin' && !LC.hlm.ready ? '<div class="ls-note">하이퍼리퀴드 종목도 불러오는 중…</div>' : '';
+    const cu = LC.netCool && LC.netCool(this.market === 'spot' ? 'api.binance.com' : 'fapi.binance.com'), cool = cu ? `<div class="ls-note">바이낸스가 요청이 많다고 ${LC.pad(new Date(cu).getHours())}:${LC.pad(new Date(cu).getMinutes())}까지 잠깐 막았어요. 가격·등락은 실시간 연결로 계속 채워요.</div>` : '';
     const more = this.thinN || this.showThin ? `<button class="ls-more">${this.showThin ? '거래 적은 종목 접기' : `하루 거래대금 $300K 안 되는 ${this.thinN}개 더 보기`}</button>` : '';
     const key = [this.top, this.cat, this.subOf ? this.subOf(this.cat) : '', this.market, (el.querySelector('#q') || {}).value, this.showThin].join('|');
     if(key !== this.lkey){ this.lkey = key; this.nShow = this.CH; this.list.scrollTop = 0 }
     this.rowsAll = s;
-    this.list.innerHTML = loading + (s.length ? s.slice(0, this.nShow).map(([x, m]) => this.row(x, m)).join('') : `<div class="empty">${this.top === 'fav' ? '전체 종목에서 ☆을 눌러 내 목록에 담아 보세요' : '종목이 없어요'}</div>`) + more;
+    this.list.innerHTML = cool + loading + (s.length ? s.slice(0, this.nShow).map(([x, m]) => this.row(x, m)).join('') : `<div class="empty">${this.top === 'fav' ? '전체 종목에서 ☆을 눌러 내 목록에 담아 보세요' : '종목이 없어요'}</div>`) + more;
     if(this.col4 === 'spark') this.sparkWatch() },
   markSel(){ this.list.querySelectorAll('.wrow').forEach(r => r.classList.toggle('sel', !!this.app.v && r.dataset.s === this.app.v.sym)) },
   patch(ch){
@@ -3765,6 +3834,7 @@ function tombTrack(k, v){ if(!Array.isArray(v)) return; const old = store.get(k,
 /* 사이트가 기대하는 서버 버전. 이보다 낮으면 새 서버 코드를 붙여넣으라고 알려요 */
 const NEED_V = '1.5', oldV = i => !!(i && i.ok !== false && (parseFloat(i.v) || 0) < parseFloat(NEED_V));
 const S = LC.srv = {
+  need: NEED_V,
   get url(){ return (store.get('srvUrl', '') || '').replace(/\/+$/, '') },
   get code(){ return store.get('srvCode', '') },
   get on(){ return !!this.url },
@@ -6026,6 +6096,11 @@ const Rd = LC.radar = {
 /* js/changelog.js */
 /* 업데이트 내역: 맨 위가 가장 최근. 종류는 '새 기능' / '바뀜' / '고침' */
 LC.CHANGELOG = [
+  { d:'2026-12-06', t:'접속 점검, 바이낸스가 막아도 계속 보이게', items:[
+    ['새 기능', '사이트를 열 때마다 "접속 점검"을 해요. 바이낸스 선물·현물, 실시간 시세, 바이비트(예비), 하이퍼리퀴드, 내 서버 버전, 컴퓨터 시계, 열린 탭 수, 저장 공간을 하나씩 보고, 안 되는 곳이 있으면 왼쪽 아래 카드로 이유와 할 일을 알려 줘요. 아래 상태줄을 누르면 전체 점검표와 다시 점검 단추가 있어요.'],
+    ['고침', '바이낸스가 요청이 많다고 잠깐 막으면(418) 목록 현재가·일봉이 "-"로 남던 문제를 고쳤어요. 이제 실시간 연결로 가격·등락·24시간 고가·저가를 채워요.'],
+    ['바뀜', '열린 우호 탭 전부가 바이낸스 요청 한도를 같이 나눠 써요. 1분 사용량이 차면 차례를 기다리고, 막히면 바이낸스가 알려 준 시각까지 모든 탭이 같이 쉬어요. 같은 요청은 한 번만 보내고, 전체 종목 시세처럼 큰 목록은 20초 동안 기억해 둬요.'],
+    ['바뀜', '바이낸스가 막혀 있는 동안 차트는 바이비트의 같은 종목 봉으로 보여 주고, 풀리면 저절로 바이낸스 봉으로 돌아가요. 차트와 상태줄에 언제까지 쉬는지 시각이 나와요.'] ] },
   { d:'2026-12-06', t:'작도 여러 개 고르기, 복사·붙여넣기, 함께 바꾸기', items:[
     ['새 기능', '작도를 Ctrl(맥은 ⌘)이나 Shift를 누른 채 누르면 여러 개를 같이 골라요. 고른 것 하나를 끌면 묶음째 옮겨지고, Delete로 같이 지우고, 위 막대에서 색·굵기·선 모양도 한 번에 바꿔요. Ctrl+A는 이 차트 작도를 모두 골라요.'],
     ['새 기능', 'Ctrl+C·Ctrl+V로 작도를 복사해 붙여요 (Ctrl+X는 잘라내기). 같은 종목이면 5봉 옆에, 다른 종목이면 지금 가격 비율에 맞춰 붙고, 붙일 자리가 화면 밖이면 지금 보는 곳 가운데로 와요. 다른 칸·새로고침 뒤에도 돼요.'],
@@ -6155,6 +6230,113 @@ LC.CHANGELOG = [
   { d:'2026-11-26', t:'처음 연 날', items:[
     ['새 기능', '코인·주식·원자재 차트, 종목 찾기, 분할 화면, 텔레그램 알림, 휴대폰 화면.'] ] }
 ];
+
+;
+/* js/netcheck.js */
+/* 접속 점검: 사이트를 열 때마다(그리고 오래 쉬었다 돌아오거나 인터넷이 다시 붙으면) 시세·서버 연결을 하나씩 확인해서,
+   안 되는 게 있으면 왼쪽 아래 카드로 바로 알려 줘요. 아래 상태줄을 누르면 언제든 다시 볼 수 있어요.
+   상태: 0 정상 · 1 주의 · 2 안 됨 · -1 안 씀 */
+(() => {
+const { esc, store, EP } = LC;
+const hm = t => { const d = new Date(t); return `${LC.pad(d.getHours())}:${LC.pad(d.getMinutes())}` };
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const timed = async f => { const t0 = performance.now(), r = await f(); return { r, ms: Math.round(performance.now() - t0) } };
+const BAN_HINT = '요청이 너무 많아서 바이낸스가 잠깐 막았어요. 그동안 차트는 바이비트 봉으로, 목록은 실시간 연결로 채워요. 우호 탭을 여러 개 열어 두었다면 하나만 남겨 주세요.';
+const skew = {};
+/* 다른 우호 탭 수: 같은 인터넷 주소라서 바이낸스 요청 한도를 나눠 써요 */
+const me = Math.random().toString(36).slice(2); let tabBC = null, seen = new Map();
+try{ tabBC = new BroadcastChannel('lcx-tabs'); tabBC.onmessage = e => { const d = e.data || {}; if(d.q === 'ping' && d.id !== me) tabBC.postMessage({ q:'pong', id:me, to:d.id }); else if(d.q === 'pong' && d.to === me) seen.set(d.id, 1) } }catch(e){}
+const countTabs = async () => { if(!tabBC) return 1; seen = new Map(); tabBC.postMessage({ q:'ping', id:me }); await wait(450); return 1 + seen.size };
+let lastTick = 0;
+async function restCheck(host, url){
+  const blocked = cu => ({ st:2, txt:`${hm(cu)}까지 막힘`, hint:BAN_HINT });
+  let cu = LC.netCool(host); if(cu) return blocked(cu);
+  try{ const a = Date.now(), { r, ms } = await timed(() => LC.getJSON(url, 6000, 1)), b = Date.now(); if(r && r.serverTime) skew[host] = r.serverTime - (a + b) / 2;
+    return ms > 2500 ? { st:1, txt:`${ms}ms (느려요)`, hint:'응답이 느려서 차트가 늦게 뜰 수 있어요.' } : { st:0, txt:`${ms}ms` } }
+  catch(e){ cu = LC.netCool(host); if(cu) return blocked(cu);
+    return { st:2, txt:'응답 없음', hint:'바이낸스에 닿지 않아요. 인터넷이나 바이낸스 상태를 확인해 주세요. 그동안 차트는 바이비트 봉으로 보여 드려요.' } } }
+async function liveCheck(){
+  const V = () => ((LC.app && LC.app.views) || []).filter(v => v.market !== 'hl' && v._conn);
+  for(let i = 0; i < 10 && !V().some(v => v._conn.ok) && Date.now() - lastTick > 5000; i++) await wait(800);
+  const ok = V().some(v => v._conn.ok && v._conn.via !== 'bybit'), bk = V().some(v => v._conn.ok && v._conn.via === 'bybit'), tk = Date.now() - lastTick < 5000;
+  if(ok) return { st:0, txt:'들어오는 중' + (tk ? ' · 목록도' : '') };
+  if(bk) return { st:1, txt:'예비(바이비트)로 받는 중', hint:'바이낸스 실시간 연결이 끊겨서 바이비트 시세로 이어 보여 드려요. 다시 붙으면 저절로 돌아가요.' };
+  if(tk) return { st:0, txt:'목록 시세 들어오는 중' };
+  return { st:2, txt:'안 들어와요', hint:'실시간 연결(웹소켓)이 안 돼요. 회사·학교 인터넷이면 막혀 있을 수 있어요. 차트는 15초마다 새로 받아 와요.' } }
+async function srvCheck(){ const S = LC.srv; if(!S || !S.on) return { st:-1, txt:'설정 안 함' };
+  try{ const { r, ms } = await timed(() => S.check()), need = S.need || '1.5';
+    if((parseFloat(r.v) || 0) < parseFloat(need)) return { st:1, txt:`v${r.v || '?'} · 새 코드는 v${need}`, hint:'Cloudflare에 새 서버 코드를 붙여 넣으면 새 기능이 다 켜져요.', act:['내 서버 열기', () => S.open()] };
+    return { st:0, txt:`v${r.v} · ${ms}ms` } }
+  catch(e){ return { st:2, txt:'응답 없음', hint:'서버 주소가 바뀌었거나 Cloudflare 쪽이 멈췄을 수 있어요. 뉴스 번역·텔레그램·동기화만 멈춰요.', act:['내 서버 열기', () => S.open()] } } }
+function clockCheck(){ const s = skew['fapi.binance.com'] ?? skew['api.binance.com']; if(s == null) return { st:-1, txt:'확인 못 함 (바이낸스 응답 필요)' };
+  const a = Math.abs(s); return a > 2000 ? { st:1, txt:`${(a / 1000).toFixed(1)}초 ${s > 0 ? '느려요' : '빨라요'}`, hint:'봉 마감 시계와 알림 시각이 어긋날 수 있어요. 윈도우 설정 → 시간 및 언어 → 지금 동기화를 눌러 주세요.' } : { st:0, txt:`${Math.round(a)}ms 차이` } }
+const CHECKS = [
+  ['net', '인터넷', async () => navigator.onLine === false ? { st:2, txt:'끊겼어요', hint:'와이파이나 랜선을 확인해 주세요. 다시 붙으면 저절로 다시 점검해요.' } : { st:0, txt:'연결됨' }],
+  ['bnf', '바이낸스 선물 (봉·목록)', () => restCheck('fapi.binance.com', `${EP.futures.rest}/time`)],
+  ['bns', '바이낸스 현물', () => restCheck('api.binance.com', `${EP.spot.rest}/time`)],
+  ['live', '실시간 시세', liveCheck],
+  ['bybit', '바이비트 (막혔을 때 예비)', async () => { try{ const { ms } = await timed(() => LC.getJSON('https://api.bybit.com/v5/market/time', 6000)); return { st: ms > 2500 ? 1 : 0, txt:`${ms}ms` } }
+    catch(e){ return { st:1, txt:'안 돼요', hint:'바이낸스가 막혔을 때만 쓰는 예비 자료라서 지금은 괜찮아요.' } } }],
+  ['hl', '하이퍼리퀴드 (고래·주식)', async () => { try{ const { ms } = await timed(async () => { const r = await LC.fetchT('https://api.hyperliquid.xyz/info', { method:'POST', headers:{ 'content-type':'application/json' }, body:'{"type":"perpDexs"}' }, 6000); if(!r.ok) throw new Error(r.status) }); return { st: ms > 2500 ? 1 : 0, txt:`${ms}ms` } }
+    catch(e){ return { st:1, txt:'안 돼요', hint:'고래 포지션과 주식·원자재 시세만 비어 보여요. 코인 차트는 괜찮아요.' } } }],
+  ['srv', '내 서버 (번역·텔레그램·동기화)', srvCheck],
+  ['rl', '바이낸스 요청 사용량 (1분)', async () => { const u = LC.netUsed ? LC.netUsed('fapi.binance.com') : 0; return u > 1400 ? { st:1, txt:`${u} / 2400`, hint:'여러 탭이나 스캐너가 한꺼번에 받고 있어요. 넘치지 않게 저절로 차례를 기다려요.' } : { st:0, txt:`${u} / 2400` } }],
+  ['tabs', '열린 우호 탭', async () => { const n = await countTabs(); return n >= 3 ? { st:1, txt:`${n}개`, hint:'탭마다 바이낸스에 따로 요청해서 한도를 나눠 써요. 안 보는 탭은 닫아 두면 막힐 일이 줄어요.' } : { st:0, txt:`${n}개` } }],
+  ['store', '저장 공간', async () => { let n = 0; try{ for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); n += (k.length + (localStorage.getItem(k) || '').length) * 2 } }catch(e){}
+    const mb = n / 1048576; return mb > 4.2 ? { st:1, txt:`${mb.toFixed(1)}MB / 약 5MB`, hint:'거의 찼어요. 안 쓰는 작도나 일지 그림을 지우면 저장이 안 되는 일을 막을 수 있어요.' } : { st:0, txt:`${mb.toFixed(1)}MB / 약 5MB` } }],
+  ['clock', '컴퓨터 시계', async () => clockCheck()]
+];
+/* 열 때마다 카드를 띄울 만한 주의: 서버 버전, 시계, 탭 수 */
+const LOUD = new Set(['srv', 'clock', 'tabs', 'live']);
+const NC = LC.netCheck = {
+  res: {}, at: 0, busy: null, shownSig: '',
+  run(why = 'open'){
+    if(this.busy) return this.busy;
+    this.busy = (async () => { const res = {};
+      await Promise.all(CHECKS.filter(c => c[0] !== 'clock').map(async ([k, , f]) => { try{ res[k] = await f() }catch(e){ res[k] = { st:2, txt:'점검하다 멈췄어요' } } }));
+      try{ res.clock = clockCheck() }catch(e){ res.clock = { st:-1, txt:'확인 못 함' } }
+      this.res = res; this.at = Date.now(); this.busy = null; LC.bus && LC.bus.emit('netCheck', res); this.show(why); return res })();
+    return this.busy },
+  list(st){ return CHECKS.filter(([k]) => this.res[k] && this.res[k].st === st) },
+  bad(){ return this.list(2) },
+  show(why){
+    const bad = this.bad(), loud = this.list(1).filter(([k]) => LOUD.has(k)), rows = [...bad, ...loud];
+    if(!rows.length){ this.hide(); if(why === 'open' && store.get('ncOkToast', true)) LC.toast(`접속 점검: ${CHECKS.filter(([k]) => this.res[k] && this.res[k].st === 0).length}곳 모두 정상이에요`, '', 2600); this.shownSig = ''; return }
+    if(why !== 'manual' && store.get('ncCard', true) === false) return;
+    const sig = rows.map(([k]) => k + ':' + this.res[k].txt).join('|'); if(why !== 'manual' && sig === this.shownSig && document.getElementById('ncCard')) return; this.shownSig = sig;
+    this.hide(); const el = document.createElement('div'); el.id = 'ncCard'; el.className = 'nc-card' + (bad.length ? ' bad' : '');
+    el.innerHTML = `<div class="nc-h"><b>접속 점검</b><span>${bad.length ? `안 되는 곳 ${bad.length}` : `살펴볼 것 ${rows.length}`}</span><button class="nc-x" title="닫기" aria-label="닫기">×</button></div>
+      <div class="nc-l">${rows.map(([k, nm]) => this.row(k, nm)).join('')}</div>
+      <div class="nc-f"><button class="btn sm" data-a="more">전체 점검표</button><button class="btn sm ghost" data-a="again">다시 점검</button></div>`;
+    (document.querySelector('.main') || document.body).appendChild(el); this.bind(el);
+    el.querySelector('.nc-x').onclick = () => this.hide();
+    el.querySelector('[data-a="more"]').onclick = () => { this.hide(); const h = document.getElementById('hStat'); h && h.click() } },
+  hide(){ const el = document.getElementById('ncCard'); el && el.remove() },
+  row(k, nm){ const r = this.res[k] || { st:-1, txt:'점검 전' };
+    return `<div class="nc-r nc-s${r.st < 0 ? 'x' : r.st}" data-k="${k}"><i></i><div class="nc-t"><b>${esc(nm)}</b><span>${esc(r.txt)}</span>${r.st > 0 && r.hint ? `<small>${esc(r.hint)}</small>` : ''}${r.act ? `<button class="btn sm ghost" data-act="${k}">${esc(r.act[0])}</button>` : ''}</div></div>` },
+  /* 연결 상태 창 맨 위에 넣는 전체 점검표 */
+  html(){ const t = this.at ? `${hm(this.at)} 점검` : '아직 점검 전';
+    return `<div class="nc-box"><div class="nc-bh"><b>접속 점검</b><span class="dim">${t} · 열 때마다 저절로 해요</span><button class="btn sm ghost" data-a="again">다시 점검</button></div>
+      <div class="nc-l">${CHECKS.map(([k, nm]) => this.row(k, nm)).join('')}</div>
+      <label class="nc-opt"><input type="checkbox" data-a="card" ${store.get('ncCard', true) !== false ? 'checked' : ''}> 안 되는 곳이 있으면 왼쪽 아래 카드로 알려 주기</label>
+      <label class="nc-opt"><input type="checkbox" data-a="okToast" ${store.get('ncOkToast', true) ? 'checked' : ''}> 모두 정상일 때도 잠깐 알려 주기</label></div>` },
+  bind(root){
+    root.querySelectorAll('[data-act]').forEach(b => b.onclick = () => { const r = this.res[b.dataset.act]; r && r.act && r.act[1]() });
+    root.querySelectorAll('[data-a="again"]').forEach(b => b.onclick = async () => { b.disabled = true; b.textContent = '점검 중…'; await this.run('manual');
+      const box = root.querySelector('.nc-box'); if(box){ box.outerHTML = this.html(); this.bind(root) } else if(root.isConnected){ b.disabled = false; b.textContent = '다시 점검' } });
+    const ok = root.querySelector('[data-a="okToast"]'); if(ok) ok.onchange = () => store.set('ncOkToast', ok.checked);
+    const cd = root.querySelector('[data-a="card"]'); if(cd) cd.onchange = () => store.set('ncCard', cd.checked) }
+};
+/* 언제 점검하나: 열고 2.5초 뒤, 인터넷이 다시 붙을 때, 10분 넘게 다른 데 있다 돌아올 때, 바이낸스가 막거나 풀릴 때 */
+window.addEventListener('DOMContentLoaded', () => {
+  LC.bus && LC.bus.on('tickers', () => { lastTick = Date.now() });
+  LC.bus && LC.bus.on('netCool', ({ until }) => { setTimeout(() => NC.run('cool'), 300); clearTimeout(NC._endT); NC._endT = setTimeout(() => NC.run('cool-end'), Math.max(5000, until - Date.now() + 4000)) });
+  setTimeout(() => NC.run('open'), 2500);
+  window.addEventListener('online', () => setTimeout(() => NC.run('online'), 1500));
+  window.addEventListener('offline', () => NC.run('offline'));
+  let hidAt = 0; document.addEventListener('visibilitychange', () => { if(document.hidden){ hidAt = Date.now(); return } if(hidAt && Date.now() - hidAt > 10 * 6e4) NC.run('wake') });
+});
+})();
 
 ;
 /* js/app.js */
@@ -6637,12 +6819,14 @@ const app = LC.app = {
     const el = $('hStat'); if(!el) return;
     const rows = () => Object.entries(LC.health).map(([host, h]) => ({ host, h, st: h.streak >= 2 ? 2 : h.streak === 1 || h.ms > 2500 ? 1 : 0 })).sort((a, b) => b.st - a.st || a.host.localeCompare(b.host));
     const draw = () => { const R = rows(), bad = R.filter(r => r.st === 2).length, slow = R.filter(r => r.st === 1).length, c = this.v && this.v._conn, live = !c || c.ok, off = navigator.onLine === false;
-      el.className = 'hb hstat ' + (off || !live || bad ? 'bad' : slow ? 'slow' : 'ok');
-      el.innerHTML = `<i></i>${off ? '인터넷 끊김' : !live ? '실시간 다시 연결 중' : bad ? `데이터 ${bad}곳 실패` : slow ? `데이터 ${slow}곳 느림` : '연결 정상'}` };
+      const nb = LC.netCheck ? LC.netCheck.bad().length : 0, cu = LC.netCool && LC.netCool();
+      el.className = 'hb hstat ' + (off || !live || bad || nb || cu ? 'bad' : slow ? 'slow' : 'ok');
+      el.innerHTML = `<i></i>${off ? '인터넷 끊김' : cu ? `바이낸스 ${LC.pad(new Date(cu).getHours())}:${LC.pad(new Date(cu).getMinutes())}까지 쉬는 중` : nb ? `점검: 안 되는 곳 ${nb}` : !live ? '실시간 다시 연결 중' : bad ? `데이터 ${bad}곳 실패` : slow ? `데이터 ${slow}곳 느림` : '연결 정상'}` };
+    LC.bus && LC.bus.on('netCheck', draw); LC.bus && LC.bus.on('netCool', draw);
     el.onclick = () => { const R = rows(), nm = ['정상', '느림', '실패'], c = this.v && this.v._conn;
-      LC.modal('연결 상태', `<p class="muted">실시간 시세: <b>${!c || c.ok ? (c && c.via === 'bybit' ? '예비(바이비트)로 연결됨' : '연결됨') : '다시 연결 중'}</b>${this.v && this.v._lag != null ? ` · 지연 ${(this.v._lag / 1000).toFixed(2)}초` : ''}</p>
+      LC.modal('연결 상태', `${LC.netCheck ? LC.netCheck.html() : ''}<h4 class="hs-h">주소별 기록</h4><p class="muted">실시간 시세: <b>${!c || c.ok ? (c && c.via === 'bybit' ? '예비(바이비트)로 연결됨' : '연결됨') : '다시 연결 중'}</b>${this.v && this.v._lag != null ? ` · 지연 ${(this.v._lag / 1000).toFixed(2)}초` : ''}</p>
         <div class="hs-l">${R.map(r => `<div class="hs-r s${r.st}"><i></i><b>${esc(r.host)}</b><span class="num dim">${r.h.ms ? Math.round(r.h.ms) + 'ms' : '-'}</span><span class="dim">${r.h.n}번 중 ${r.h.fail}번 실패${r.st === 2 && r.h.err ? ' · ' + esc(r.h.err) : ''}</span><em>${nm[r.st]}</em></div>`).join('') || '<div class="empty">아직 기록이 없어요</div>'}</div>
-        <p class="muted" style="margin-top:10px">이 탭을 연 뒤부터의 기록이에요. 한 곳이 실패해도 차트 시세는 따로 들어와요.</p>`) };
+        <p class="muted" style="margin-top:10px">이 탭을 연 뒤부터의 기록이에요. 한 곳이 실패해도 차트 시세는 따로 들어와요.</p>`, mb => { if(LC.netCheck){ LC.netCheck.hide(); LC.netCheck.bind(mb) } }) };
     draw(); setInterval(draw, 4000); window.addEventListener('online', draw); window.addEventListener('offline', draw) },
   showPanel(id){
     if(!this.panels.find(p => p.id === id)) id = this.panels[0].id;

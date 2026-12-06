@@ -114,11 +114,16 @@ class ChartView {
     if(this.market === 'hl'){ const r = await LC.hlm.klines(this.sym, this.tf); return since ? r.filter(b => b.time >= since) : r }
     /* 페이지가 뜨자마자(스크립트를 받기도 전에) 미리 걸어 둔 요청이 있으면 그 결과를 써요 */
     const E = window.__early; if(E && E.k === `${this.sym}|${this.market}|${this.tf}` && Date.now() - E.t < 20000){ window.__early = null; const er = await E.p; if(er && er.length){ const m = er.map(k => ({time:Math.floor(k[0]/1000), open:+k[1], high:+k[2], low:+k[3], close:+k[4], volume:+k[5], tbv:+k[9]})); LC.earlyUsed = true; if(!since) return m; if(m[0].time <= since) return m.filter(b => b.time >= since) } }
-    const rows = await LC.getJSON(`${this.rest}/klines?symbol=${this.sym}&interval=${this.tf}&limit=1000${since ? '&startTime=' + since * 1000 : ''}`);
-    return rows.map(k => ({time:Math.floor(k[0]/1000), open:+k[1], high:+k[2], low:+k[3], close:+k[4], volume:+k[5], tbv:+k[9]})) }
+    try{ const rows = await LC.getJSON(`${this.rest}/klines?symbol=${this.sym}&interval=${this.tf}&limit=1000${since ? '&startTime=' + since * 1000 : ''}`, undefined, 1);
+      if(!since) this._bk = false; return rows.map(k => ({time:Math.floor(k[0]/1000), open:+k[1], high:+k[2], low:+k[3], close:+k[4], volume:+k[5], tbv:+k[9]})) }
+    catch(e){ /* 바이낸스가 막혔거나 응답이 없으면 바이비트에서 같은 종목 봉을 받아 보여 줘요 (실시간 시세도 바이비트 예비가 있어요) */
+      const alt = await this.fetchBybit(since).catch(() => null); if(!alt || !alt.length) throw e; if(!since) this._bk = true; return alt } }
+  async fetchBybit(since){ const I = { '1m':'1', '3m':'3', '5m':'5', '15m':'15', '30m':'30', '1h':'60', '2h':'120', '4h':'240', '12h':'720', '1d':'D', '1w':'W' }[this.tf]; if(!I) return null;
+    const d = await LC.getJSON(`https://api.bybit.com/v5/market/kline?category=${this.market === 'spot' ? 'spot' : 'linear'}&symbol=${this.sym}&interval=${I}&limit=1000${since ? '&start=' + since * 1000 : ''}`, 9000);
+    const L = (d && d.result && d.result.list) || []; return L.map(k => ({ time: Math.floor(+k[0] / 1000), open:+k[1], high:+k[2], low:+k[3], close:+k[4], volume:+k[5] })).reverse() }
   /* 연결이 끊겼다 다시 붙거나 잠자기에서 깨면, 끊긴 동안의 봉을 받아 채워요. 마지막 봉도 다시 받아서 덜 반영된 값을 고쳐요 */
   /* 지금 봉 묶음을 기기에 저장해요 (최근 1500봉, 종목·분봉 조합 40개까지) */
-  saveDisk(){ if(!this.loadedSym || !this._ck || this.market === 'hl' || this.replay || !this.candles || this.candles.length < 50) return;
+  saveDisk(){ if(!this.loadedSym || !this._ck || this.market === 'hl' || this.replay || this._bk || !this.candles || this.candles.length < 50) return;
     const ck = this._ck, c = this.candles.slice(-1500); LC.idb.set('kc:' + ck, { t: Date.now(), c, noMore: this.candles.length <= 1500 && !!this.noMore }).then(() => LC.idb.get('kcIdx')).then(ix => { ix = (ix || []).filter(k => k !== ck); ix.push(ck);
       const drop = ix.splice(0, Math.max(0, ix.length - 40)); drop.forEach(k => LC.idb.del('kc:' + k).catch(() => {})); return LC.idb.set('kcIdx', ix) }).catch(() => {}) }
   async backfill(tok = this.tok){
@@ -140,7 +145,7 @@ class ChartView {
     this._pfT = setTimeout(next, 2500) }
   async load(){
     /* 떠나는 봉 묶음은 잠깐 기억해 둬요 (분봉을 오갈 때 바로 보이게) */
-    if(this.loadedSym && this._ck && this.candles && this.candles.length && !this.replay){ KC.delete(this._ck); KC.set(this._ck, { t: Date.now(), c: this.candles, noMore: this.noMore }); while(KC.size > 14) KC.delete(KC.keys().next().value); this.saveDisk() }
+    if(this.loadedSym && this._ck && this.candles && this.candles.length && !this.replay && !this._bk){ KC.delete(this._ck); KC.set(this._ck, { t: Date.now(), c: this.candles, noMore: this.noMore }); while(KC.size > 14) KC.delete(KC.keys().next().value); this.saveDisk() }
     const tok = this.tok = Math.random(), ck = `${this.sym}|${this.market}|${this.tf}`; let hit = KC.get(ck), fresh = hit && Date.now() - hit.t < 30 * 6e4;
     this.closeStreams(); this.replayExit(true); this.noMore = false; this.loadedSym = null; this._lastMsg = 0; this._lag = null; this.inds.forEach(i => { i._alReady = false });
     const ld = this.q('.cv-load'); ld.hidden = false; ld.innerHTML = '<div class="cv-sk"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>';
@@ -160,12 +165,16 @@ class ChartView {
       if(this._vSym !== this.sym + this.market) this.resetView(false); else { const ts = this.chart.timeScale(); if(ts.options().barSpacing < 1) ts.applyOptions({ barSpacing: 6 });   /* 봉이 점처럼 눌려 있으면 기본 굵기로 */
         this.scrollNow() } this._vSym = this.sym + this.market; this.loadedSym = this.sym; this._ck = ck;
       ld.hidden = true; if(fresh) this.backfill(tok); this.prefetchTf();
+      if(this._bk){ const cu = LC.netCool(this.market === 'spot' ? 'api.binance.com' : 'fapi.binance.com'), hm = cu ? `${LC.pad(new Date(cu).getHours())}:${LC.pad(new Date(cu).getMinutes())}까지` : '지금';
+        if(!LC._bkToast || Date.now() - LC._bkToast > 5 * 6e4){ LC._bkToast = Date.now(); LC.toast(`바이낸스가 ${hm} 응답하지 않아서 바이비트 봉으로 보여 드려요. 풀리면 저절로 바이낸스로 돌아가요.`, 'alert', 8000) }
+        clearTimeout(this._bkT); this._bkT = setTimeout(() => { if(tok === this.tok && this._bk) this.load() }, Math.max(30000, (cu || 0) - Date.now() + 3000)) }
     }catch(e){ if(tok !== this.tok) return;
-      ld.innerHTML = `<div class="cv-err">${/늦어요/.test(e.message) ? '거래소 응답이 너무 늦어요.' : '데이터를 못 불러왔어요. 종목이나 인터넷 연결을 확인해 주세요.'}<button class="btn sm" data-retry>다시 시도</button></div>`;
+      const cu = e && e.cool ? LC.netCool(this.market === 'spot' ? 'api.binance.com' : 'fapi.binance.com') : 0;
+      ld.innerHTML = `<div class="cv-err">${cu ? `바이낸스가 요청이 많다고 ${LC.pad(new Date(cu).getHours())}:${LC.pad(new Date(cu).getMinutes())}까지 막아 두었어요. 풀리면 저절로 다시 불러와요.` : /늦어요/.test(e.message) ? '거래소 응답이 너무 늦어요.' : '데이터를 못 불러왔어요. 종목이나 인터넷 연결을 확인해 주세요.'}<button class="btn sm" data-retry>다시 시도</button></div>`;
       ld.querySelector('[data-retry]').onclick = () => this.load();
       /* 저절로도 다시 시도해요: 5초, 10초, 20초… (최대 1분 간격). 인터넷이 다시 붙으면 바로 */
       this._loadTry = (this._loadTry || 0) + 1; clearTimeout(this._loadT); const again = () => { clearTimeout(this._loadT); window.removeEventListener('online', again); if(tok === this.tok) this.load() };
-      this._loadT = setTimeout(again, Math.min(6e4, 5000 * 2 ** (this._loadTry - 1))); window.addEventListener('online', again, { once:true }); return }
+      this._loadT = setTimeout(again, cu ? Math.max(5000, cu - Date.now() + 2500) : Math.min(6e4, 5000 * 2 ** (this._loadTry - 1))); window.addEventListener('online', again, { once:true }); return }
     this._loadTry = 0;
     this.prevPrice = this.last && this.last.close;
     this._down = false;
@@ -214,7 +223,7 @@ class ChartView {
     this.loadingMore = true; const tok = this.tok; let fail = false; this.moreBadge(true);
     try{
       const end = this.candles[0].time*1000 - 1, ms = this.tf === '1M' ? 0 : (LC.TFMS[this.tf] || 0), lim = this.market === 'futures' ? 1500 : 1000;
-      const one = e => LC.getJSON(`${this.rest}/klines?symbol=${this.sym}&interval=${this.tf}&limit=${lim}&endTime=${e}`);
+      const one = e => LC.getJSON(`${this.rest}/klines?symbol=${this.sym}&interval=${this.tf}&limit=${lim}&endTime=${e}`, undefined, 1);
       let more;
       if(this.market === 'hl') more = await LC.hlm.klines(this.sym, this.tf, end);
       else { const [a, b] = await Promise.all([one(end), ms ? one(end - lim * ms).catch(() => []) : []]), by = new Map();
@@ -225,7 +234,8 @@ class ChartView {
       this.candles = old.concat(this.candles);
       this.shown = this.candles; this.renderAll(); this._moreErr = 0;
     }catch(e){ fail = tok === this.tok } finally{ this.loadingMore = false; this.moreBadge(false);
-      if(fail){ this._moreErr = (this._moreErr || 0) + 1; if(this._moreErr <= 2) setTimeout(() => { if(tok === this.tok) this.edgeCheck() }, 1500); else { this._moreErr = 0; this.moreBadge(true, '과거 봉을 받지 못했어요. 차트를 조금 움직이면 다시 해 봐요') } } }
+      const cu = fail && LC.netCool(this.market === 'spot' ? 'api.binance.com' : 'fapi.binance.com'); if(cu){ this._moreErr = 0; this.moreBadge(true, `바이낸스가 ${LC.pad(new Date(cu).getHours())}:${LC.pad(new Date(cu).getMinutes())}까지 쉬는 중이라 과거 봉은 그 뒤에 받아요`) }
+      else if(fail){ this._moreErr = (this._moreErr || 0) + 1; if(this._moreErr <= 2) setTimeout(() => { if(tok === this.tok) this.edgeCheck() }, 1500); else { this._moreErr = 0; this.moreBadge(true, '과거 봉을 받지 못했어요. 차트를 조금 움직이면 다시 해 봐요') } } }
   }
   get last(){ return this.candles[this.candles.length-1] }
   set(sym, market){ this.sym = sym; if(market) this.market = market; this.load(); this.app.save() }

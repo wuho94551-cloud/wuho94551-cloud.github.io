@@ -48,15 +48,68 @@ const hmark = (u, ok, ms, err) => { let host = ''; try{ host = new URL(u, locati
   if(ok){ h.streak = 0; h.ms = h.ms ? h.ms * .6 + ms * .4 : ms; h.okAt = h.t } else { h.fail++; h.streak++; h.err = String(err || '').slice(0, 80) } };
 function fetchT(u, opt = {}, ms = 12000){ const c = new AbortController(), t = setTimeout(() => c.abort(), ms), t0 = Date.now();
   return fetch(u, { ...opt, signal: c.signal }).then(r => { hmark(u, r.ok, Date.now() - t0, r.status); return r }, e => { const slow = e && e.name === 'AbortError'; hmark(u, false, 0, slow ? '응답 없음' : (e && e.message) || '연결 실패'); throw slow ? new Error('응답이 너무 늦어요') : e }).finally(() => clearTimeout(t)) }
-/* 거래소가 요청이 너무 많다고(429) 하거나 잠깐 막으면(418), 그 거래소에는 정한 시간 동안 요청을 쉬어요 */
+/* 바이낸스 요청 한도 지키기
+   거래소는 같은 인터넷 주소에서 1분에 쓸 수 있는 요청 무게를 정해 둬요 (선물 2400, 현물 6000). 넘기면 429, 그 뒤에도 계속 보내면 418로 몇 분에서 며칠까지 막아요.
+   우호 탭을 여러 개 열어도 주소는 하나라서, 탭끼리 최근 1분 사용량과 쉬는 시각을 localStorage로 같이 봐요 (동기화·백업에 안 들어가게 lcx: 이름).
+   보통 요청은 한도의 약 58%, 지금 보는 차트를 불러오는 요청은 약 83%까지만 쓰고, 넘칠 것 같으면 차례를 기다려요.
+   같은 주소를 동시에 부르면 한 번만 보내고, 전체 종목 시세처럼 큰 목록은 20초 동안 기억해서 다른 탭과도 나눠 써요. */
+const RL = { 'fapi.binance.com': [1400, 2000], 'api.binance.com': [3500, 5000] };
+const lsJ = (k, d) => { try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d }catch(e){ return d } };
+const lsS = (k, v) => { try{ localStorage.setItem(k, JSON.stringify(v)) }catch(e){} };
 const coolUntil = {}, coolMsg = {};
-async function getJSON(u, ms){ let host = ''; try{ host = new URL(u).host }catch(e){}
-  if(coolUntil[host] > Date.now()) throw new Error('요청을 잠시 쉬는 중이에요');
-  const r = await fetchT(u, {}, ms);
-  if(r.status === 429 || r.status === 418){ const ra = +r.headers.get('retry-after'); const wait = (ra > 0 ? ra * 1000 : r.status === 418 ? 5 * 6e4 : 6e4); coolUntil[host] = Date.now() + Math.min(wait, 30 * 6e4);
-    if(!coolMsg[host] || Date.now() - coolMsg[host] > 5 * 6e4){ coolMsg[host] = Date.now(); setTimeout(() => LC.toast && LC.toast(`${host.split('.').slice(-2, -1)[0] || host} 요청이 너무 많아서 ${Math.ceil(Math.min(wait, 30 * 6e4) / 6e4)}분 쉬어요. 실시간 시세는 계속 들어와요.`, 'alert', 8000)) }
-    throw new Error('요청을 잠시 쉬는 중이에요') }
-  if(!r.ok) throw new Error(r.status); return r.json() }
+const coolOf = host => Math.max(coolUntil[host] || 0, +lsJ('lcx:cool:' + host, 0) || 0);
+function setCool(host, until, why){ until = Math.min(until, Date.now() + 3 * 864e5); coolUntil[host] = Math.max(coolUntil[host] || 0, until);
+  if(until > (+lsJ('lcx:cool:' + host, 0) || 0)) lsS('lcx:cool:' + host, until);
+  const mk = 'lcx:coolMsg:' + host, last = Math.max(coolMsg[host] || 0, +lsJ(mk, 0) || 0);
+  if(Date.now() - last > 5 * 6e4){ coolMsg[host] = Date.now(); lsS(mk, Date.now()); const d = new Date(until), hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`, who = /binance/.test(host) ? '바이낸스' : host;
+    setTimeout(() => LC.toast && LC.toast(`${who}가 ${why === 418 ? '요청이 너무 많다고 잠깐 막아서' : '요청이 많다고 해서'} ${hm}까지 새 요청을 쉬어요. 가격은 실시간 연결로 계속 들어와요.`, 'alert', 9000)) }
+  LC.bus && LC.bus.emit('netCool', { host, until }) }
+/* 요청 하나의 무게 (바이낸스 안내 기준, 모르는 건 1~2) */
+const wOf = url => { const p = url.pathname, q = url.searchParams, lim = +q.get('limit') || 500, one = q.has('symbol'), spot = url.host === 'api.binance.com';
+  if(p.startsWith('/futures/data/')) return 1;
+  if(/[kK]lines$/.test(p)) return spot ? 2 : lim < 100 ? 1 : lim < 500 ? 2 : lim <= 1000 ? 5 : 10;
+  if(p.endsWith('/ticker/24hr')) return one ? (spot ? 2 : 1) : (spot ? 80 : 40);
+  if(p.endsWith('/ticker/price') || p.endsWith('/ticker/bookTicker')) return one ? (spot ? 2 : 1) : (spot ? 4 : 2);
+  if(p.endsWith('/premiumIndex')) return one ? 1 : 10;
+  if(p.endsWith('/depth')) return spot ? (lim <= 100 ? 5 : lim <= 500 ? 25 : lim <= 1000 ? 50 : 250) : (lim <= 50 ? 2 : lim <= 100 ? 5 : lim <= 500 ? 10 : 20);
+  if(p.endsWith('/exchangeInfo')) return spot ? 20 : 1;
+  if(p.endsWith('/aggTrades')) return spot ? 4 : 20;
+  return spot ? 2 : 1 };
+const usedW = host => { const now = Math.floor(Date.now() / 1000); let s = 0; for(const [t, w] of lsJ('lcx:rl:' + host, [])) if(now - t < 61) s += w; return s };
+const spendW = (host, w) => { const now = Math.floor(Date.now() / 1000), L = lsJ('lcx:rl:' + host, []).filter(([t]) => now - t < 61), z = L[L.length - 1];
+  if(z && z[0] === now) z[1] += w; else L.push([now, w]); lsS('lcx:rl:' + host, L) };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const coolErr = () => Object.assign(new Error('요청을 잠시 쉬는 중이에요'), { cool: true });
+async function slot(host, w, pri){ const cap = RL[host][pri ? 1 : 0], t0 = Date.now();
+  for(;;){ if(coolOf(host) > Date.now()) throw coolErr();
+    const u = usedW(host); if(u + w <= cap || u === 0){ spendW(host, w); return }
+    if(Date.now() - t0 > (pri ? 25000 : 120000)) throw new Error('요청이 밀려 있어요');
+    await sleep(400 + Math.random() * 600) } }
+/* 같은 주소 동시 요청은 하나로 묶고, 큰 목록은 잠깐 기억해요. 다른 탭이 받은 큰 목록도 BroadcastChannel로 받아 둬요 */
+const INF = new Map(), MEMO = new Map();
+const memoMs = url => { if(url.searchParams.has('symbol')) return 0; const p = url.pathname; return /\/ticker\/(24hr|price|bookTicker)$|\/premiumIndex$/.test(p) ? 20000 : p.endsWith('/exchangeInfo') ? 6e5 : 0 };
+let BC = null; try{ BC = new BroadcastChannel('lcx-net'); BC.onmessage = e => { const d = e.data || {}; if(d.u && typeof d.text === 'string' && d.t && Date.now() - d.t < 6e5) MEMO.set(d.u, { t: d.t, text: d.text }) } }catch(e){}
+/* pri: 지금 보는 차트를 불러오는 요청이면 1 (한도를 조금 더 쓰고 덜 기다려요) */
+async function getJSON(u, ms, pri){ let url = null; try{ url = new URL(u) }catch(e){} const host = url ? url.host : '';
+  if(!url || !RL[host]){ if(coolOf(host) > Date.now()) throw coolErr(); const r = await fetchT(u, {}, ms);
+    if(r.status === 429 || r.status === 418){ const ra = +r.headers.get('retry-after'); setCool(host, Date.now() + (ra > 0 ? ra * 1000 : 6e4), r.status); throw coolErr() }
+    if(!r.ok) throw new Error(r.status); return r.json() }
+  const keep = memoMs(url), m = MEMO.get(u); if(keep && m && Date.now() - m.t < keep) return JSON.parse(m.text);
+  if(coolOf(host) > Date.now()) throw coolErr();
+  if(!INF.has(u)) INF.set(u, (async () => { try{
+      await slot(host, wOf(url), pri);
+      const r = await fetchT(u, {}, ms);
+      if(r.status === 429 || r.status === 418){ let until = 0; try{ const j = await r.json(), mm = /until (\d{12,14})/.exec((j && j.msg) || ''); if(mm) until = +mm[1] + 3000 }catch(e){}
+        const ra = +r.headers.get('retry-after'); if(!until && ra > 0) until = Date.now() + ra * 1000; if(!until) until = Date.now() + (r.status === 418 ? 10 * 6e4 : 65000);
+        setCool(host, until, r.status); throw coolErr() }
+      if(!r.ok) throw new Error(r.status);
+      const text = await r.text(); if(keep){ const t = Date.now(); MEMO.set(u, { t, text }); try{ BC && BC.postMessage({ u, t, text }) }catch(e){} } return text
+    } finally { INF.delete(u) } })());
+  return JSON.parse(await INF.get(u)) }
+/* 지금 쉬는 중이면 끝나는 시각(ms), 아니면 0 */
+const netCool = (host = 'fapi.binance.com') => { const c = coolOf(host); return c > Date.now() ? c : 0 };
+/* 최근 1분 동안 이 주소(모든 탭 합계)에 쓴 요청 무게 */
+const netUsed = (host = 'fapi.binance.com') => usedW(host);
 
 /* 자동 재연결 웹소켓. onOpen(ws)에서 구독 메시지를 보낼 수 있어요 */
 let visAt = 0; document.addEventListener('visibilitychange', () => { if(!document.hidden) visAt = Date.now() });
@@ -173,7 +226,7 @@ LC.LG_ICON = { eye: ic('<path d="M1.5 9S4.3 4 9 4s7.5 5 7.5 5-2.8 5-7.5 5S1.5 9 
   up: ic('<path d="M5 11l4-4 4 4"/>'), down: ic('<path d="M5 7l4 4 4-4"/>') };
 /* 불러오는 동안 보여 줄 회색 줄 */
 const skel = (n = 6, cls = '') => `<div class="skel-wrap ${cls}">${'<div class="skel-row"></div>'.repeat(n)}</div>`;
-Object.assign(LC, { health, hmark, clockSkew, tradeHub, idb, fetchT, bigAlert, chime, skel, $, esc, store, TF, TFMS, EP, autoPrec, fmtN, fmtPx, fmtBig, fmtPct, fmtChg, pad, fmtClock, fmtDur, getJSON, openWS, beep, toast, notify, modal, download });
+Object.assign(LC, { health, hmark, clockSkew, tradeHub, idb, fetchT, bigAlert, chime, skel, $, esc, store, TF, TFMS, EP, autoPrec, fmtN, fmtPx, fmtBig, fmtPct, fmtChg, pad, fmtClock, fmtDur, getJSON, netCool, netUsed, openWS, beep, toast, notify, modal, download });
 })();
 
 ;
@@ -216,6 +269,7 @@ function tombTrack(k, v){ if(!Array.isArray(v)) return; const old = store.get(k,
 /* 사이트가 기대하는 서버 버전. 이보다 낮으면 새 서버 코드를 붙여넣으라고 알려요 */
 const NEED_V = '1.5', oldV = i => !!(i && i.ok !== false && (parseFloat(i.v) || 0) < parseFloat(NEED_V));
 const S = LC.srv = {
+  need: NEED_V,
   get url(){ return (store.get('srvUrl', '') || '').replace(/\/+$/, '') },
   get code(){ return store.get('srvCode', '') },
   get on(){ return !!this.url },
