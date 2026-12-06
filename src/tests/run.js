@@ -339,6 +339,44 @@ test('작도 여러 개 고르기 · Ctrl+C/V/X/A · 설정창 함께 바꾸기 
 });
 test('휴대폰 화면: 열리고 지표 창이 뜬다', async p => {
   await p.evaluate(() => LC.app.indModal()); await p.waitForTimeout(300); ok(await p.$('.ixn'), '지표 창'); await p.click('.modal .x') }, { viewport:{ width:390, height:800 } });
+test('휴대폰 구조: 차트가 화면 대부분을 쓰고, 아래에 시간 단위·그리기 줄과 목록·차트·지표·알림·메뉴 탭이 있다', async p => {
+  const disp = s => p.evaluate(q => { const e = document.querySelector(q); return e ? getComputedStyle(e).display : 'none' }, s);
+  const r = await p.evaluate(() => { const R = s => { const b = document.querySelector(s).getBoundingClientRect(); return { h: Math.round(b.height), top: Math.round(b.top), bottom: Math.round(b.bottom) } };
+    return { sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight, iw: innerWidth, ih: innerHeight, main: R('.main'), bar: R('#mbar'), nav: R('#mnav'),
+      tfsIn: !!document.querySelector('#mbar #tfs'), tfN: document.querySelectorAll('#mbar #tfs [data-tf]').length, draw: !!document.querySelector('#mbar #mDraw'), undo: !!document.querySelector('#mbar [data-m=undo]'), navN: document.querySelectorAll('#mnav [data-n]').length } });
+  ok(r.sw <= r.iw && r.sh <= r.ih, '화면이 옆이나 아래로 밀리면 안 돼요 ' + JSON.stringify(r));
+  ok(r.main.h >= r.ih * .7, '차트 높이 ' + r.main.h + ' / ' + r.ih);
+  ok(r.main.bottom <= r.bar.top + 1 && r.bar.bottom <= r.nav.top + 1 && r.nav.bottom <= r.ih + 1, '차트 → 시간 단위 줄 → 탭 순서 ' + JSON.stringify(r));
+  ok(r.tfsIn && r.tfN >= 6 && r.draw && r.undo && r.navN === 5, '아래 줄 ' + JSON.stringify(r));
+  eq(await disp('aside'), 'none', '목록은 처음엔 숨겨요'); eq(await disp('#rail'), 'none', '오른쪽 아이콘 줄'); eq(await disp('#bbar'), 'none', '아래 상태줄'); eq(await disp('.mtf'), 'none', '차트 위 요약 띠');
+  await p.click('#mbar #tfs [data-tf="5m"]'); await p.waitForTimeout(800); eq(await p.evaluate(() => LC.app.v.tf), '5m', '아래 줄에서 분봉 바꾸기');
+  await p.click('#mnav [data-n=list]'); await p.waitForTimeout(300);
+  let s = await p.evaluate(() => ({ h: Math.round(document.querySelector('aside').getBoundingClientRect().height), on: document.querySelector('#mnav .on').dataset.n, pn: LC.app.panelId }));
+  ok((await disp('aside')) !== 'none' && s.h > 300 && s.on === 'list' && s.pn === 'list', '목록 탭 ' + JSON.stringify(s));
+  await p.click('#mnav [data-n=chart]'); await p.waitForTimeout(300); eq(await disp('aside'), 'none', '차트 탭을 누르면 목록이 닫혀요');
+  await p.click('#mnav [data-n=menu]'); await p.waitForTimeout(300);
+  const m = await p.evaluate(() => ({ p: document.querySelectorAll('.msheet [data-p]').length, rg: document.querySelectorAll('.msheet [data-rg]').length, t: document.querySelectorAll('.msheet [data-t]').length, w: document.querySelectorAll('.msheet [data-w]').length, mk: document.querySelectorAll('.msheet [data-mk]').length }));
+  ok(m.p >= 10 && m.rg === 6 && m.t >= 10 && m.w >= 5 && m.mk === 2, '메뉴 ' + JSON.stringify(m));
+  await p.click('.msheet [data-p=flow]'); await p.waitForTimeout(300);
+  s = await p.evaluate(() => ({ on: document.querySelector('#mnav .on').dataset.n, pn: LC.app.panelId, sheet: !!document.querySelector('.msheet') }));
+  ok((await disp('aside')) !== 'none' && s.on === 'menu' && s.pn === 'flow' && !s.sheet, '메뉴에서 창 열기 ' + JSON.stringify(s));
+  await p.click('#asideClose'); await p.waitForTimeout(200); eq(await disp('aside'), 'none', '✕를 누르면 차트로 돌아와요');
+  await p.click('#mnav [data-n=menu]'); await p.waitForTimeout(200); await p.click('.msheet [data-rg="1d"]'); await p.waitForTimeout(800); eq(await p.evaluate(() => LC.app.v.tf), '1d', '메뉴의 기간 단추');
+  await p.click('#mbar #mDraw'); await p.waitForTimeout(200); ok(await p.$('.msheet [data-k=trend]'), '그리기 도구 고르기'); await p.click('.msheet [data-k=trend]'); await p.waitForTimeout(200);
+  ok(await p.evaluate(() => LC.app.tool === 'trend' && document.querySelector('#mDraw').classList.contains('on')), '그리는 중 표시');
+  await p.click('#mbar #mDraw'); await p.waitForTimeout(200); eq(await p.evaluate(() => LC.app.tool), 'cross', '끝내기');
+  await p.click('#mnav [data-n=ind]'); await p.waitForTimeout(300); ok(await p.$('.ixn'), '지표 탭을 누르면 지표 창'); await p.click('.modal .x'); await p.waitForTimeout(200);
+  await p.setViewportSize({ width:1400, height:850 }); await p.waitForTimeout(600);
+  const d = await p.evaluate(() => ({ tfs: !!document.querySelector('header #tfs'), draw: !!document.querySelector('.main > #mDraw') }));
+  ok(d.tfs && d.draw && (await disp('#mbar')) === 'none' && (await disp('#mnav')) === 'none' && (await disp('aside')) !== 'none' && (await disp('#rail')) !== 'none', '넓어지면 원래 배치로 ' + JSON.stringify(d));
+  /* 마우스로 쓰는 낮은 창은 그대로, 가로로 눕힌 휴대폰(터치)은 휴대폰 배치 */
+  await p.setViewportSize({ width:1000, height:420 }); await p.waitForTimeout(400); eq(await disp('#mnav'), 'none', '마우스로 쓰는 낮은 창');
+  const ctx = await p.context().browser().newContext({ viewport:{ width:844, height:390 }, isMobile:true, hasTouch:true }), q = await ctx.newPage();
+  try{ await mock(q); await q.addInitScript(() => { try{ localStorage.setItem('lc_tourDone', 'true'); localStorage.setItem('lc_ncCard', 'false'); localStorage.setItem('lc_briefDay', JSON.stringify(new Date(Date.now() + 9*36e5).toISOString().slice(0, 10))) }catch(e){} });
+    await q.goto(DIST + 'index.html'); await q.waitForTimeout(3000);
+    const l = await q.evaluate(() => ({ sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight, iw: innerWidth, ih: innerHeight, main: Math.round(document.querySelector('.main').getBoundingClientRect().height), nav: getComputedStyle(document.querySelector('#mnav')).display, phone: LC.app.isPhone }));
+    ok(l.phone && l.nav !== 'none' && l.main >= 240 && l.sw <= l.iw && l.sh <= l.ih, '가로 휴대폰 ' + JSON.stringify(l)) } finally { await ctx.close() }
+}, { viewport:{ width:393, height:662 } });
 test('스캘핑 페이지: 오류 없이 열린다', async p => { ok((await p.evaluate(() => document.body.innerText.length)) > 50) }, { page:'scalp.html' });
 test('뉴스 페이지: 오류 없이 열린다', async p => { ok((await p.evaluate(() => document.body.innerText.length)) > 50) }, { page:'news.html' });
 

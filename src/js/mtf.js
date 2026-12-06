@@ -46,6 +46,7 @@ const M = LC.mtf = {
       const cls = !d ? '' : d.tr > 0 ? 'up' : d.tr < 0 ? 'dn' : '', arrow = !d ? '·' : d.tr > 0 ? '▲' : d.tr < 0 ? '▼' : '–';
       const rs = d && d.rsi != null ? Math.round(d.rsi) : null, rc = rs == null ? '' : rs >= 70 ? 'hot' : rs <= 30 ? 'cold' : '';
       return `<button data-tf="${tf}" class="${cls} ${v && v.tf === tf ? 'cur' : ''}" title="${n}: VWT 추세 ${d ? (d.tr > 0 ? '상승' : '하락') : '불러오는 중'}${rs != null ? ' · RSI ' + rs : ''} (누르면 이 분봉으로)"><b>${n}</b><i>${arrow}</i><small class="${rc}">${rs == null ? '' : rs}</small></button>` }).join('');
+    LC.app && LC.app.mTfMarks && LC.app.mTfMarks();
   }
 };
 M.init();

@@ -20,6 +20,7 @@ const ITEMS = [
   ['scalp', '스캘핑 현황', '상위 종목 상대 강도 한눈에 (새 페이지)', I('<path d="M3 12h4l3-7 4 14 3-7h4"/>')]
 ];
 const W = LC.widgets = {
+  items: ITEMS,
   menu(btn){
     document.querySelectorAll('.ctxm').forEach(m => m.remove());
     const m = document.createElement('div'); m.className = 'ctxm wmenu';

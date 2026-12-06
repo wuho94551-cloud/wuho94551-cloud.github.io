@@ -916,3 +916,53 @@ button.hchip{background:none;font-family:inherit}#hNorm[hidden]{display:none}#hN
 .ad-it{display:flex;align-items:center;gap:6px;padding:3px 6px 3px 22px;border-radius:5px;cursor:pointer}.ad-it:hover{background:var(--hover)}.ad-it span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ad-it em{font-style:normal;color:var(--dim);font-size:12px}
 .ad-f{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line)}.ad-f .btn:first-child{flex:1}
 @media(max-width:700px){.ad-card{left:8px;bottom:8px;width:calc(100% - 16px)}}
+/* ===== 휴대폰 구조 (760px 이하, 또는 가로로 눕힌 휴대폰): 차트가 화면 대부분을 쓰고, 시간 단위·그리기 줄과 아래 탭은 엄지가 닿는 아래쪽에 둬요 ===== */
+#mbar,#mnav{display:none}
+@media(max-width:760px),(max-height:500px) and (pointer:coarse){
+  .app,.app.aside-off{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto;height:100vh;height:100dvh;padding:0;gap:0}
+  header{grid-row:1;grid-column:1;height:auto;min-height:44px;padding:5px 10px;gap:8px;overflow:hidden}
+  header > .sep,header #mkt,header #typeSel,header #btnInd,header #btnAl,header .right{display:none!important}
+  header .symbtn{flex:none;max-width:56%;overflow:hidden;text-overflow:ellipsis}
+  header #hLast{font-size:17px}header #hChg{min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .main{grid-row:2;grid-column:1;min-height:0}
+  #bbar,#rail,#tools,.topbar{display:none!important}
+  aside{display:none!important}
+  .app.m-pn aside{display:flex!important;grid-row:2/4;grid-column:1;z-index:15;border:0;border-radius:0}
+  .app.m-pn #asideHead{display:flex}
+  .pn[data-p=list] .detail,.pn[data-p=list] .lgrip{display:none}
+  #asideClose{font-size:0!important;min-width:34px;min-height:30px}#asideClose::after{content:'✕';font-size:15px}
+  #mbar{display:flex;grid-row:3;grid-column:1;align-items:center;gap:2px;min-height:46px;padding:0 4px 0 6px;background:var(--panel);border-top:1px solid var(--line)}
+  #mbar #tfs{flex:1;min-width:0;display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;background:none;padding:0;border-radius:0}
+  #mbar #tfs::-webkit-scrollbar{display:none}
+  #mbar #tfs button{position:relative;flex:none;min-width:38px;height:36px;padding:0 7px;border-radius:8px;font-size:14px;color:var(--dim);background:none}
+  #mbar #tfs button.mt-up::after,#mbar #tfs button.mt-dn::after{content:'';position:absolute;left:50%;bottom:2px;width:14px;height:3px;margin-left:-7px;border-radius:2px;background:var(--up)}
+  #mbar #tfs button.mt-dn::after{background:var(--down)}
+  #mbar #tfs button.on{color:var(--ink);background:var(--hover);font-weight:600}
+  #mbar #tfs .tf-more{min-width:28px;padding:0 5px;color:var(--faint)}
+  #mbar .mb-sep{flex:none;width:1px;height:22px;background:var(--line2);margin:0 3px}
+  #mbar .mb-b,#mbar #mDraw{flex:none;position:static;display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:42px;height:36px;padding:0 8px;border:0;border-radius:8px;background:none;box-shadow:none;color:var(--ink);font-size:13px}
+  #mbar svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  #mbar #mDraw span{display:none}#mbar #mDraw.on{background:var(--accent);color:#fff}#mbar #mDraw.on span{display:inline}
+  #mnav{display:grid;grid-row:4;grid-column:1;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--panel);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+  #mnav button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:54px;padding:4px 0;font-size:11px;color:var(--faint);background:none;border:0}
+  #mnav button.on{color:var(--accent)}
+  #mnav svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+  #mnav .al-dot{position:absolute;top:8px;left:calc(50% + 7px);width:7px;height:7px;border-radius:50%;background:var(--down)}
+  #toasts{left:10px;right:10px;bottom:calc(112px + env(safe-area-inset-bottom));max-width:none}
+  #alStrip{bottom:calc(112px + env(safe-area-inset-bottom))}
+  .mtf{display:none!important}
+  .cv-lat{bottom:34px;left:50px}
+  .more-b,.cmp-lg{bottom:34px}
+  .mm{max-height:86dvh;overflow-y:auto;overscroll-behavior:contain}
+  .mm h6{margin:14px 2px 8px;font-size:12px;font-weight:600;color:var(--faint)}
+  .mm .ms-h + h6{margin-top:2px}
+  .mm .ms-g{grid-template-columns:repeat(auto-fill,minmax(80px,1fr))}
+  .mm .ms-g button.on{box-shadow:inset 0 0 0 1px var(--accent);color:var(--accent)}
+  .mm-row{display:flex;flex-wrap:wrap;gap:6px}
+  .mm-row + .mm-row,.mm-row + .ms-g{margin-top:8px}
+  .mm-row button,.mm-row select{height:34px;padding:0 12px;border-radius:8px;background:var(--panel2);color:var(--ink);font-size:13px;border:0;font-family:inherit}
+  .mm-row button.on{background:rgba(var(--acc-rgb),.16);color:var(--accent)}
+}
+/* 가로로 눕힌 휴대폰: 위아래 줄을 얇게 해서 차트 높이를 더 줘요 */
+@media(max-height:500px) and (pointer:coarse){header{min-height:38px;padding:3px 10px}#mbar{min-height:40px}#mbar #tfs button,#mbar .mb-b,#mbar #mDraw{height:32px}#mnav button{min-height:40px;flex-direction:row;gap:6px;font-size:12px}#mnav svg{width:20px;height:20px}#mnav .al-dot{top:9px;left:calc(50% + 2px)}}
+@media(max-width:340px){header .brand{display:none}header .symbtn{padding:5px 8px}header #hLast{font-size:16px}}

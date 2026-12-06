@@ -72,8 +72,8 @@ const app = LC.app = {
     const Q = new URLSearchParams(location.search), qs = Q.get('s'), qm = ['futures','spot','hl'].includes(Q.get('m')) ? Q.get('m') : (qs && qs.includes(':') ? 'hl' : 'futures');
     if(qs && /^[A-Za-z0-9]{1,12}:?[A-Za-z0-9]{1,24}$/.test(qs)){ const qt = Q.get('t'); cfgs[0] = { ...cfgs[0], sym:qs, market:qm, ...(qt && LC.TF.some(x => x[0] === qt) ? { tf:qt } : {}) }; history.replaceState(null, '', location.pathname + location.hash) }
     this.applyLayout(this.layout, cfgs);
-    this.buildAside();
-    { const qp = Q.get('panel'); if(qp && this.panels.some(p => p.id === qp)){ setTimeout(() => { this.toggleAside && this.asideHidden && this.toggleAside(false); this.showPanel(qp) }, 300); history.replaceState(null, '', location.pathname + location.hash) } }
+    this.buildAside(); this.buildPhone();
+    { const qp = Q.get('panel'); if(qp && this.panels.some(p => p.id === qp)){ setTimeout(() => { if(this.isPhone) return this.mPanel(qp); this.toggleAside && this.asideHidden && this.toggleAside(false); this.showPanel(qp) }, 300); history.replaceState(null, '', location.pathname + location.hash) } }
     this.loadInfo('futures'); this.loadInfo('spot'); this.watchWake(); LC.brief && LC.brief.auto();
     setInterval(() => { this.views.forEach(v => v.tick()); this.updateHeader(); this.updateFunding() }, 1000);
     document.addEventListener('keydown', e => this.onKey(e));
@@ -156,7 +156,7 @@ const app = LC.app = {
     /* 시간 단위: 자주 쓰는 것만 보이고 나머지는 ▾ 안에 */
     this.drawTfs = () => { const fav = store.get('tfFav', ['1m','5m','15m','1h','4h','1d']), cur = this.v && this.v.tf;
       const show = LC.TF.filter(([k]) => fav.includes(k) || k === cur);
-      $('tfs').innerHTML = show.map(([k,n]) => `<button data-tf="${k}" class="${k === cur ? 'on' : ''}">${n}</button>`).join('') + '<button data-x="more" class="tf-more" title="다른 시간 단위">▾</button>' };
+      $('tfs').innerHTML = show.map(([k,n]) => `<button data-tf="${k}" class="${k === cur ? 'on' : ''}">${n}</button>`).join('') + '<button data-x="more" class="tf-more" title="다른 시간 단위">▾</button>'; this.mTfMarks && this.mTfMarks() };
     this.drawTfs();
     $('tfs').onclick = e => { const b = e.target.closest('button'); if(!b || !this.v) return;
       if(b.dataset.x === 'more'){ const r = b.getBoundingClientRect(), fav = store.get('tfFav', ['1m','5m','15m','1h','4h','1d']);
@@ -399,8 +399,8 @@ const app = LC.app = {
   tour(force){
     if(!force && store.get('tourDone', false)) return;
     const S = [['#tfs', '시간 단위', '자주 쓰는 시간 단위가 여기 있어요. ▾를 누르면 다른 단위를 고르고 즐겨찾기를 바꿀 수 있어요. 지표는 옆의 지표 버튼에서 넣어요.'],
-      ['aside', '종목 목록', '오른쪽 목록에서 종목을 눌러 차트를 바꿔요. ☆을 누르면 내 목록에 담겨요. 키보드 / 를 눌러도 찾을 수 있어요.'],
-      ['#btnAl', '알림', '가격선, 급등락, 펀딩비, 거래대금 알림을 한곳에서 관리해요. 텔레그램을 이어 두면 창을 닫아도 휴대폰으로 받아요.']];
+      this.isPhone ? ['#mnav [data-n=list]', '종목 목록', '아래 목록 탭에서 종목을 눌러 차트를 바꿔요. ☆을 누르면 내 목록에 담겨요. 차트 탭을 누르면 다시 차트로 와요.'] : ['aside', '종목 목록', '오른쪽 목록에서 종목을 눌러 차트를 바꿔요. ☆을 누르면 내 목록에 담겨요. 키보드 / 를 눌러도 찾을 수 있어요.'],
+      [this.isPhone ? '#mnav [data-n=al]' : '#btnAl', '알림', '가격선, 급등락, 펀딩비, 거래대금 알림을 한곳에서 관리해요. 텔레그램을 이어 두면 창을 닫아도 휴대폰으로 받아요.']];
     let i = 0; const ov = document.createElement('div'); ov.className = 'tour'; document.body.appendChild(ov);
     const end = () => { ov.remove(); store.set('tourDone', true); removeEventListener('resize', show) };
     const show = () => { const [sel, t, d] = S[i], el = document.querySelector(sel), r = el && el.offsetParent ? el.getBoundingClientRect() : null;
@@ -464,7 +464,94 @@ const app = LC.app = {
     if(this.v) this.panels.forEach(p => p.onSymbol && p.onSymbol(this.v));
     this.renderTabs();
   },
-  toggleAside(hide){ this.asideHidden = hide; store.set('asideHidden', hide); document.querySelector('aside').style.display = hide ? 'none' : ''; document.querySelector('.app').classList.toggle('aside-off', hide);
+  /* 휴대폰 (760px 이하, 또는 가로로 눕힌 휴대폰): 차트 아래에 시간 단위·그리기·되돌리기 줄, 맨 아래에 목록 · 차트 · 지표 · 알림 · 메뉴 탭.
+     위 메뉴의 시간 단위 칸과 그리기 단추를 옮겨 와서 같은 동작을 그대로 써요. 넓어지면 제자리로 돌려놔요 */
+  buildPhone(){
+    const mq = matchMedia('(max-width:760px), (max-height:500px) and (pointer:coarse)'), bar = $('mbar'), nav = $('mnav'), tfs = $('tfs'), md = $('mDraw');
+    if(!bar || !nav || !tfs) return;
+    const svg = p => `<svg viewBox="0 0 24 24">${p}</svg>`, home = document.createComment('tfs');
+    tfs.parentNode.insertBefore(home, tfs);
+    bar.innerHTML = '<span class="mb-sep"></span><button class="mb-b" data-m="undo" title="작도 되돌리기" aria-label="작도 되돌리기">' + svg('<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/>') + '</button>';
+    bar.onclick = e => { const b = e.target.closest('[data-m]'); if(!b || !this.v) return; if(b.dataset.m === 'undo') this.v.drawings.undo() };
+    const NAV = [['list', '목록', '<path d="M4 6h16M4 12h16M4 18h16"/>'],
+      ['chart', '차트', '<path d="M8 3.5v3.5M8 17v3.5M16 3.5v2.5M16 16v4.5"/><rect x="5.5" y="7" width="5" height="10" rx="1"/><rect x="13.5" y="6" width="5" height="10" rx="1"/>'],
+      ['ind', '지표', '<path d="M3 17l5-6 4 4 9-10"/><path d="M15 5h6v6"/>'],
+      ['al', '알림', '<path d="M6 16v-5a6 6 0 0112 0v5l2 2H4z"/><path d="M10 20.5a2 2 0 004 0"/>'],
+      ['menu', '메뉴', '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>']];
+    nav.innerHTML = NAV.map(([k, n, p]) => `<button data-n="${k}">${svg(p)}<span>${n}</span></button>`).join('');
+    nav.onclick = e => { const b = e.target.closest('[data-n]'); if(!b) return; const k = b.dataset.n;
+      document.querySelectorAll('.msheet').forEach(x => x.remove());
+      if(k === 'chart') return this.mPanel(false);
+      if(k === 'list') return this.mPn && this.panelId === 'list' ? this.mPanel(false) : this.mPanel('list');
+      if(k === 'ind') return this.indModal();
+      if(k === 'al') return $('btnAl').click();
+      if(k === 'menu') return this.mMenu() };
+    const dot = () => { const b = nav.querySelector('[data-n=al]'), d = b && b.querySelector('.al-dot'), on = store.get('alertUnseen', false); if(!b) return; if(on && !d) b.insertAdjacentHTML('beforeend', '<i class="al-dot"></i>'); else if(!on && d) d.remove() };
+    window.addEventListener('lc-alert', dot); dot();
+    const place = () => { const on = this.isPhone = mq.matches;
+      if(on){ if(tfs.parentNode !== bar) bar.insertBefore(tfs, bar.firstChild); if(md && md.parentNode !== bar) bar.insertBefore(md, bar.querySelector('[data-m=undo]')) }
+      else { if(tfs.parentNode === bar) home.parentNode.insertBefore(tfs, home.nextSibling); if(md && md.parentNode === bar) document.querySelector('.main').appendChild(md); if(this.mPn) this.mPanel(false) }
+      this.mNavSync(); this.mTfMarks() };
+    mq.addEventListener ? mq.addEventListener('change', place) : mq.addListener(place);
+    place();
+  },
+  /* 휴대폰: 차트 위 '여러 분봉 요약' 띠 대신, 아래 시간 단위 칸 밑에 그 분봉 추세를 초록(위)·빨강(아래) 짧은 줄로 보여 줘요 */
+  mTfMarks(){ const D = this.isPhone && LC.mtf && LC.mtf.on ? LC.mtf.data || {} : {};
+    document.querySelectorAll('#tfs [data-tf]').forEach(b => { const d = D[b.dataset.tf], up = !!d && d.tr > 0, dn = !!d && d.tr < 0; b.classList.toggle('mt-up', up); b.classList.toggle('mt-dn', dn);
+      if(up || dn) b.title = b.textContent + ' 추세: ' + (up ? '위 방향' : '아래 방향') + (d.rsi != null ? ' · RSI ' + Math.round(d.rsi) : ''); else b.removeAttribute('title') }) },
+  mNavSync(){ const nav = $('mnav'); if(!nav) return; const k = !this.mPn ? 'chart' : this.panelId === 'list' ? 'list' : 'menu';
+    nav.querySelectorAll('[data-n]').forEach(b => b.classList.toggle('on', b.dataset.n === k)) },
+  /* 휴대폰에서 오른쪽 창은 차트 자리를 덮는 한 화면이에요 (닫으면 다시 차트) */
+  mPanel(id){ this.mPn = !!id; document.querySelector('.app').classList.toggle('m-pn', this.mPn); if(id) this.showPanel(id); this.mNavSync(); window.dispatchEvent(new Event('resize')) },
+  /* 휴대폰 메뉴: 위 메뉴·아래 줄·오른쪽 줄에 있던 나머지를 한 장에 모아요 */
+  mMenu(){
+    document.querySelectorAll('.msheet').forEach(x => x.remove());
+    const svg = p => `<svg viewBox="0 0 24 24">${p}</svg>`, v = this.v, WI = ((LC.widgets && LC.widgets.items) || []).filter(x => x !== '-');
+    const NM = { ind:'차트 지표', tb:'돌파 스캐너', fs:'페이드 스캐너', ews:'타점 스캐너', flow:'체결·청산', book:'호가', move:'급등락', journal:'매매 일지', arb:'차익', news:'뉴스', x:'X 피드', whale:'고래', paper:'가상 매매', pf:'포트폴리오' };
+    const PN = this.panels.filter(p => p.id !== 'list'), pIc = p => p.icon || (RAIL[p.id] && RAIL[p.id][1]) || '<circle cx="12" cy="12" r="6"/>';
+    const T = [['replay', v && v.replay ? '리플레이 끝' : '리플레이', '<path d="M11 6l-6 6 6 6zM19 6l-6 6 6 6z"/>'],
+      ['bt', '백테스트', '<path d="M4 4v16h16"/><path d="M7 14l4-4 3 3 5-6"/>'],
+      ['find', '무엇이든 찾기', '<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>'],
+      ['set', '차트 설정', '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>'],
+      ['shot', '그림 저장', '<rect x="3" y="7" width="18" height="13" rx="2.5"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8.5 7l1.5-3h4l1.5 3"/>'],
+      ['theme', this.theme === 'light' ? '어두운 화면' : '밝은 화면', '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 000 16z" fill="currentColor"/>'],
+      ['cal', '경제 일정', '<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>'],
+      ['srv', '텔레그램·서버', '<path d="M21 4L3 11l6 2.5M21 4l-4 16-8-6.5M21 4L9 13.5V19l3-3"/>'],
+      ['stat', '연결 상태', '<path d="M2.5 9a14 14 0 0119 0M5.5 12.5a9.5 9.5 0 0113 0M8.5 16a5 5 0 017 0"/><circle cx="12" cy="19.3" r="1"/>'],
+      ['log', '업데이트', '<path d="M12 3l2.2 5.5L20 9.3l-4.4 3.8L17 19l-5-3.2L7 19l1.4-5.9L4 9.3l5.8-.8z"/>'],
+      ['scalp', '스캘핑 화면', '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>'],
+      ['news', '뉴스판', '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h10M7 16h6"/>'],
+      ['tour', '처음 안내', '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 114 2c-.9.6-1.5 1.1-1.5 2.2M12 17.2v.1"/>']];
+    const pct = $('btnPct').classList.contains('on');
+    const sh = document.createElement('div'); sh.className = 'msheet';
+    sh.innerHTML = `<div class="ms-in mm"><div class="ms-h"><b>메뉴</b><small class="dim">${esc(v ? v.sym + ' · ' + (LC.TF.find(t => t[0] === v.tf) || [0, v.tf])[1] : '')}</small></div>
+      <h6>창</h6><div class="ms-g">${PN.map(p => `<button data-p="${p.id}" class="${this.mPn && this.panelId === p.id ? 'on' : ''}">${svg(pIc(p))}<span>${esc(NM[p.id] || p.label)}</span></button>`).join('')}</div>
+      <h6>차트</h6>
+      <div class="mm-row"><button data-mk="futures" class="${v && v.market === 'futures' ? 'on' : ''}">선물</button><button data-mk="spot" class="${v && v.market === 'spot' ? 'on' : ''}">현물</button>
+        <select data-a="type" aria-label="차트 종류">${CHART_TYPES.map(([k, n]) => `<option value="${k}"${v && v.type === k ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
+        <button data-a="pct" class="${pct ? 'on' : ''}" title="퍼센트 눈금">%</button><button data-a="logs" class="${v && v.log ? 'on' : ''}" title="로그 눈금">log</button></div>
+      <div class="mm-row">${RANGES.map(([n, tf]) => `<button data-rg="${tf}" title="${esc(n)} 보기">${esc(n)}</button>`).join('')}</div>
+      <div class="ms-g">${T.map(([k, n, p]) => `<button data-t="${k}">${svg(p)}<span>${esc(n)}</span></button>`).join('')}</div>
+      ${WI.length ? `<h6>위젯 · 시장 자료</h6><div class="ms-g">${WI.map(x => `<button data-w="${esc(x[0])}">${x[3]}<span>${esc(x[1])}</span></button>`).join('')}</div>` : ''}
+      <div class="ms-f"><button data-a="close">닫기</button></div></div>`;
+    document.body.appendChild(sh);
+    const go = f => { sh.remove(); f() };
+    sh.onchange = e => { if(e.target.dataset.a === 'type' && this.v){ this.v.setType(e.target.value); $('typeSel').value = e.target.value } };
+    sh.onclick = e => { if(e.target === sh) return sh.remove(); const b = e.target.closest('button'); if(!b) return; const d = b.dataset;
+      if(d.a === 'close') return sh.remove();
+      if(d.p) return go(() => this.mPanel(d.p));
+      if(d.mk){ const t = $('mkt').querySelector(`[data-m="${d.mk}"]`); return go(() => t && t.click()) }
+      if(d.a === 'pct'){ $('btnPct').click(); b.classList.toggle('on', $('btnPct').classList.contains('on')); sh.querySelector('[data-a=logs]').classList.toggle('on', !!(this.v && this.v.log)); return }
+      if(d.a === 'logs'){ $('btnLog').click(); b.classList.toggle('on', !!(this.v && this.v.log)); sh.querySelector('[data-a=pct]').classList.toggle('on', $('btnPct').classList.contains('on')); return }
+      if(d.rg) return go(() => { if(this.v){ this.v.setTf(d.rg); this.syncHeader() } });
+      if(d.w) return go(() => LC.widgets.open(d.w));
+      const sym = this.v ? '?s=' + encodeURIComponent(this.v.sym) : '';
+      const A = { replay:() => $('btnReplay').click(), bt:() => LC.bt && LC.bt.open(), find:() => $('btnFind').click(), set:() => $('btnSet').click(), shot:() => $('btnShot').click(),
+        theme:() => $('btnTheme').click(), cal:() => $('calChip').click(), srv:() => LC.srv && LC.srv.open(), stat:() => $('hStat').click(), log:() => $('btnLog2').click(),
+        scalp:() => { location.href = 'scalp.html' + sym }, news:() => { location.href = 'news.html' + sym }, tour:() => this.tour(true) };
+      if(A[d.t]) go(A[d.t]) };
+  },
+  toggleAside(hide){ if(this.isPhone) return this.mPanel(hide ? false : (this.panelId || 'list')); this.asideHidden = hide; store.set('asideHidden', hide); document.querySelector('aside').style.display = hide ? 'none' : ''; document.querySelector('.app').classList.toggle('aside-off', hide);
     document.querySelector('.app').style.setProperty('--asideW', hide ? '0px' : store.get('asideW', 340) + 'px');
     this.drawRail && this.drawRail(); window.dispatchEvent(new Event('resize')) },
   /* 탭을 30초 넘게 안 봤다가 다시 보면, 그 사이 빠졌을 수 있는 봉을 채워요 */
@@ -497,8 +584,8 @@ const app = LC.app = {
     $('asideClose').onclick = () => this.toggleAside(true);
     this.drawRail && this.drawRail();
     document.querySelectorAll('#asideBody .pn').forEach(el => el.hidden = el.dataset.p !== id);
-    this.panels.forEach(p => p.onShow && p.onShow(p.id === id)); store.set('panel', id);
-  }
+    this.panels.forEach(p => p.onShow && p.onShow(p.id === id)); store.set('panel', id); this.mNavSync && this.mNavSync();
+  },
 };
 window.addEventListener('DOMContentLoaded', () => app.init());
 })();

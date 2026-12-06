@@ -33,7 +33,7 @@ const palette = {
     add('보기', '뉴스 화면', () => { location.href = 'news.html' });
     add('보기', '밝은/어두운 화면 바꾸기', () => app.setTheme(app.theme === 'light' ? 'dark' : 'light'), '', '테마 다크 라이트');
     add('보기', '전체 화면', () => $('btnFull').click());
-    add('보기', '오른쪽 창 접기/펴기', () => app.toggleAside(!app.asideHidden));
+    add('보기', '오른쪽 창 접기/펴기', () => app.toggleAside(app.isPhone ? !!app.mPn : !app.asideHidden));
     add('설정', '차트 설정 (색·배경·격자)', () => LC.chartStyle.modal(), '오른쪽 클릭');
     add('설정', '내 서버 · 텔레그램 · 동기화 · 백업', () => LC.srv.open(), '', '파일 백업 복원 내보내기');
     add('설정', '위험 설정: 1R을 금액으로 (계좌 · 한 번에 잃을 %)', () => LC.riskModal(), '', '리스크 손절 금액 R 달러');
@@ -290,7 +290,7 @@ const fitRow = (sel, order) => { const el = document.querySelector(sel); if(!el 
 /* 숨긴 버튼은 위 메뉴 끝의 ⋯ 하나에 모아요 (Ctrl+K를 몰라도 찾을 수 있게) */
 const hiddenCtl = () => [...document.querySelectorAll('header [data-fit="x"], #bbar [data-fit="x"]')].filter(e => (e.tagName === 'BUTTON' || e.tagName === 'SELECT') && !e.hidden && !e.closest('#tfs') && !e.closest('#ranges'));
 const moreName = e => ((e.getAttribute('aria-label') || e.title || e.innerText || '').split(/[(:·]/)[0].trim() || e.innerText.trim() || e.id);
-LC.fitBars = () => { const mb = document.getElementById('btnMore'); if(innerWidth <= 760){ document.querySelectorAll('header [data-fit], #bbar [data-fit]').forEach(x => x.removeAttribute('data-fit')); if(mb) mb.hidden = true; return }
+LC.fitBars = () => { const mb = document.getElementById('btnMore'); if(innerWidth <= 760 || (LC.app && LC.app.isPhone)){ document.querySelectorAll('header [data-fit], #bbar [data-fit]').forEach(x => x.removeAttribute('data-fit')); if(mb) mb.hidden = true; return }
   if(mb && mb.hidden && document.querySelector('header [data-fit], #bbar [data-fit]')){ mb.hidden = false; document.querySelectorAll('header [data-fit]').forEach(x => x.removeAttribute('data-fit')) }
   FIT.forEach(([s, o]) => { try{ fitRow(s, o) }catch(e){} }); if(mb){ const n = hiddenCtl().length; if(!n && !mb.hidden){ mb.hidden = true } else if(n && mb.hidden){ mb.hidden = false; try{ fitRow(FIT[0][0], FIT[0][1]) }catch(e){} } } };
 document.addEventListener('click', e => { const mb = e.target.closest && e.target.closest('#btnMore'); if(!mb) return; e.stopPropagation(); const r = mb.getBoundingClientRect(), items = [];
