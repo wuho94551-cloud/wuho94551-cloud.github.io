@@ -177,7 +177,9 @@ function toast(msg, cls = '', ms = 5000){
 /* 큰 페이지 알림: 위에 작은 꼬리표, 가운데 굵은 제목, 아래 한 줄 설명. 소리도 같이 내요.
    사이트를 안 보고 있을 땐(다른 탭·다른 프로그램) 윈도우 알림도 띄워요. 탭이 열려 있으면 소리는 나요 */
 const TONES = { up:[[660, .12], [880, .16]], down:[[880, .12], [620, .18]], pull:[[740, .07], [740, .07], [520, .16]], alert:[[990, .16], [1320, .18]] };
-function chime(tone = 'alert'){ const v = Math.max(0, Math.min(1, +(store.get('alertVol', 0.6)))); if(!v) return; let t = 0;
+function chime(tone = 'alert', force){ const v = Math.max(0, Math.min(1, +(store.get('alertVol', 0.6)))); if(!v) return; let t = 0;
+  /* 차트 설정 → 알림 → 울릴 때 소리: auto(오르면 오르는 소리, 내리면 내리는 소리) / 한 가지로 고정 / 끔 */
+  const pref = force ? tone : store.get('alertTone', 'auto'); if(pref === 'off') return; if(pref !== 'auto' && TONES[pref]) tone = pref;
   (TONES[tone] || TONES.alert).forEach(([f, d]) => { setTimeout(() => beep(f, d + .05, .22 * v), t * 1000); t += d + .04 }) }
 let bigQ = [], bigOn = false;
 /* 알림 종류: 가격·작도선 / 지표 / 호가 벽. 종류별로 끄거나, 잠깐 조용히 해 둘 수 있고, 울린 건 기록에 남아요 */
@@ -189,6 +191,7 @@ function bigAlert(o){
   if(mute[kind] || quiet) return;
   chime(o.tone || 'alert');
   try{ if(document.hidden && store.get('alertDesk', true) && 'Notification' in window && Notification.permission === 'granted') new Notification(`${o.tag ? '[' + o.tag + '] ' : ''}${o.title}`, { body: `${o.dirText ? o.dirText + ' · ' : ''}${o.sub || ''}`, tag: 'wuho-' + (o.tag || 'a'), renotify: true }) }catch(e){}
+  if(store.get('alertBig', true) === false){ toast(`${o.tag ? '[' + o.tag + '] ' : ''}${o.title}${o.sub ? ' · ' + o.sub : ''}`, o.dir === 'down' ? 'err' : 'ok', 5000); return }   /* 차트 위 큰 알림 끔 → 작은 알림만 */
   bigQ.push(o); if(!bigOn) bigNext() }
 function bigNext(){
   const o = bigQ.shift(); if(!o){ bigOn = false; return } bigOn = true;
@@ -465,7 +468,12 @@ const DEF = theme => { const light = theme === 'light';
     vGrid:true, vGridColor: light ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.045)', hGrid:true, hGridColor: light ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.045)',
     crossMode:'0', crossColor: light ? '#8a8e96' : '#6b6f78', crossStyle:'3',
     textColor: light ? '#5f636b' : '#8b8f98', fontSize:11, lastLine:true, lastLabel:true,
-    watermark:false, legendOHLC:true, legendVals:true, countdown:true, prevClose:false, precision:'auto', legendTitle:true, legendChange:true, scaleLabels:true, indLabels:true } };
+    watermark:false, legendOHLC:true, legendVals:true, countdown:true, prevClose:false, precision:'auto', legendTitle:true, legendChange:true, scaleLabels:true, indLabels:true,
+    /* 2026-12 설정 창 확장 */
+    pal:'wuho', bgPreset:'', swapUD:false, titleFmt:'full', legendVol:false, invert:false, rightOffset:8, marginTop:12, marginBottom:14, crossWidth:1,
+    sepColor:'', scaleBorder:'', wmColor:'', wheelZoom:true, kinetic:false, time12:false, alertLines:true, alertPlus:true } };
+/* 배경이 밝은지 (밝은 배경이면 칸 경계·십자선 꼬리표를 밝은 쪽 색으로) */
+const lumOf = c => { const h = parseColor(c).hex, r = parseInt(h.slice(1, 3), 16), g = parseInt(h.slice(3, 5), 16), b = parseInt(h.slice(5, 7), 16); return (r * .299 + g * .587 + b * .114) / 255 };
 /* 예전에 한 종목에만 저장하던 정밀도는 종목별 목록으로 옮겨요 */
 const CS0 = store.get('chartStyle', {}); if(CS0.precSym && CS0.precision && CS0.precision !== 'auto'){ CS0.precBy = { ...(CS0.precBy || {}), [CS0.precSym]: CS0.precision } } delete CS0.precSym; delete CS0.precision;
 const CS = LC.chartStyle = {
@@ -474,7 +482,9 @@ const CS = LC.chartStyle = {
   precFor(sym){ return (this.user.precBy || {})[sym] || 'auto' },
   set(k, v){ if(k === 'precision'){ const sym = LC.app && LC.app.v ? LC.app.v.sym : null; const P = this.user.precBy = { ...(this.user.precBy || {}) }; if(sym){ if(v === 'auto') delete P[sym]; else P[sym] = v } }
     else this.user[k] = v; store.set('chartStyle', this.user); this.applyAll() },
+  setMany(o){ Object.assign(this.user, o); store.set('chartStyle', this.user); this.applyAll() },
   reset(){ this.user = {}; store.set('chartStyle', {}); this.applyAll() },
+  DEF, lumOf,
   applyAll(){ (LC.app ? LC.app.views : []).forEach(v => this.apply(v)) },
   mainOpts(type){ const S = this.get(), o = { priceLineVisible:S.lastLine, lastValueVisible:S.lastLabel };
     if((type === 'candle' || type === 'ha') && !S.bodyVisible) Object.assign(o, { priceLineVisible:false, lastValueVisible:false });
@@ -486,14 +496,23 @@ const CS = LC.chartStyle = {
     if(type === 'area'){ const c = parseColor(S.lineColor); Object.assign(o, { lineColor:S.lineColor, lineWidth:+S.lineWidth, topColor:mkColor(c.hex, .35), bottomColor:mkColor(c.hex, 0) }) }
     return o },
   apply(v){
-    const S = this.get(), light = LC.app && LC.app.theme === 'light', border = light ? '#d6dce4' : 'rgba(255,255,255,0.08)';
-    const line = (c) => ({ color:c, style:+S.crossStyle, width:1, labelBackgroundColor: light ? '#5b6678' : '#2b3647' });
+    const S = this.get(); let light = LC.app && LC.app.theme === 'light'; try{ light = lumOf(S.bg1) > .55 }catch(e){}
+    const border = S.scaleBorder || (light ? '#d6dce4' : 'rgba(255,255,255,0.08)'), sep = S.sepColor || border;
+    const line = (c) => ({ color:c, style:+S.crossStyle, width:Math.max(1, Math.min(4, +S.crossWidth || 1)), labelBackgroundColor: light ? '#5b6678' : '#2b3647' });
     v.chart.applyOptions({
       layout:{ background: S.bgType === 'gradient' ? { type:L.ColorType.VerticalGradient, topColor:S.bg1, bottomColor:S.bg2 } : { type:L.ColorType.Solid, color:S.bg1 },
-        textColor:S.textColor, fontSize:+S.fontSize, fontFamily:LC.FONT, panes:{ separatorColor:border, separatorHoverColor: light ? '#b8c2cf' : 'rgba(255,255,255,0.2)' } },
+        textColor:S.textColor, fontSize:+S.fontSize, fontFamily:LC.FONT, panes:{ separatorColor:sep, separatorHoverColor: light ? '#b8c2cf' : 'rgba(255,255,255,0.2)' } },
       grid:{ vertLines:{ visible:S.vGrid, color:S.vGridColor }, horzLines:{ visible:S.hGrid, color:S.hGridColor } },
       crosshair:{ mode:+S.crossMode, vertLine:line(S.crossColor), horzLine:line(S.crossColor) },
-      rightPriceScale:{ borderColor:border }, timeScale:{ borderColor:border } });
+      handleScale:{ mouseWheel: S.wheelZoom !== false }, kineticScroll:{ mouse: !!S.kinetic },
+      rightPriceScale:{ borderColor:border, invertScale: !!S.invert, scaleMargins:{ top: Math.max(0, Math.min(40, +S.marginTop)) / 100, bottom: Math.max(0, Math.min(40, +S.marginBottom)) / 100 } }, timeScale:{ borderColor:border } });
+    /* 오른쪽 여백은 바뀔 때만 (넣을 때마다 차트가 맨 오른쪽으로 튀어요) */
+    const ro = Math.max(0, Math.min(60, +S.rightOffset || 0)); if(v._ro !== ro){ if(v._ro != null || ro !== 8) v.chart.timeScale().applyOptions({ rightOffset: ro }); v._ro = ro }
+    /* 시간 글자: 24시간 / 오전·오후 */
+    if(v._t12 !== !!S.time12){ v._t12 = !!S.time12; const hm = d => S.time12 ? `${d.getHours() < 12 ? '오전' : '오후'} ${(d.getHours() % 12) || 12}:${LC.pad(d.getMinutes())}` : LC.pad(d.getHours()) + ':' + LC.pad(d.getMinutes());
+      v.chart.applyOptions({ timeScale:{ tickMarkFormatter:(t, type) => { const d = new Date(t*1000); return type===0 ? String(d.getFullYear()) : type===1 ? (d.getMonth()+1)+'월' : type===2 ? (d.getMonth()+1)+'/'+d.getDate() : hm(d) } },
+        localization:{ locale:'ko-KR', timeFormatter:t => { const d = new Date(t*1000); return `${d.getFullYear()}-${LC.pad(d.getMonth()+1)}-${LC.pad(d.getDate())} ${hm(d)}` } } }) }
+    v.setTitle && v.setTitle(); v.box.classList.toggle('lg-vol', !!S.legendVol);
     v.series.applyOptions(this.mainOpts(v.type)); v.lastLabel && v.lastLabel();
     const ck = S.borderUp + S.borderDown + S.upColor + S.downColor + S.borderVisible; if(v.indColorKey !== ck){ const first = v.indColorKey == null; v.indColorKey = ck; if(!first && v.shown && v.shown.length) v.updateInds(true) }
     /* 정밀도는 바꿀 때 보던 종목에만 써요 (BTC에서 1로 맞춘 게 0.08짜리 코인에 가면 눈금이 전부 0이 돼요) */
@@ -503,61 +522,13 @@ const CS = LC.chartStyle = {
     v.box.classList.toggle('no-title', !S.legendTitle); v.box.classList.toggle('no-chg', !S.legendChange);
     v.box.classList.toggle('no-ohlc', !S.legendOHLC); v.box.classList.toggle('no-vals', !S.legendVals); v.box.classList.toggle('no-cd', !S.countdown);
     try{
-      if(S.watermark && L.createTextWatermark){ const lines = [{ text:v.sym.replace(/USDT$/, '') + (v.market === 'futures' ? ' · 무기한' : ''), color: light ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.05)', fontSize:64, fontFamily:LC.FONT, fontStyle:'700' }];
+      if(S.watermark && L.createTextWatermark){ const lines = [{ text:v.sym.replace(/USDT$/, '') + (v.market === 'futures' ? ' · 무기한' : ''), color: S.wmColor || (light ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.05)'), fontSize:64, fontFamily:LC.FONT, fontStyle:'700' }];
         if(v.wm) v.wm.applyOptions({ lines }); else v.wm = L.createTextWatermark(v.chart.panes()[0], { horzAlign:'center', vertAlign:'center', lines }) }
       else if(v.wm){ v.wm.detach(); v.wm = null }
     }catch(e){}
   },
-  /* 설정 창: 왼쪽 메뉴 + 오른쪽 항목, 바꾸면 바로 보이고 취소하면 되돌려요 */
-  modal(){
-    const S = this.get(), snap = JSON.stringify(this.user);
-    const F = LC.panels.find(p => p.id === 'flow');
-    const chk = (k, t) => `<label class="srow"><span><input type="checkbox" data-sk="${k}" ${S[k] ? 'checked' : ''}> ${t}</span></label>`;
-    const pair = (t, ck, a, b) => `<div class="srow"><span>${ck ? `<input type="checkbox" data-sk="${ck}" ${S[ck] ? 'checked' : ''}> ` : ''}${t}</span><span class="sctl">${colorField(a, S[a])}${b ? colorField(b, S[b]) : ''}</span></div>`;
-    const col = (k, t, ck) => pair(t, ck, k);
-    const sel = (k, t, opts) => `<label class="srow"><span>${t}</span><select data-sk="${k}">${opts.map(([v, n]) => `<option value="${v}" ${String(S[k]) === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
-    const I = p => `<svg viewBox="0 0 24 24">${p}</svg>`;
-    const NAV = [
-      ['심볼', I('<path d="M8 4v16M16 6v12"/><rect x="5.5" y="8" width="5" height="8" rx="1"/><rect x="13.5" y="9" width="5" height="6" rx="1"/>'), [
-        '<h6>캔들</h6>', chk('prevClose', '이전 종가에 따라 봉 색 결정'), pair('바디', 'bodyVisible', 'upColor', 'downColor'), pair('경계선', 'borderVisible', 'borderUp', 'borderDown'), pair('윅', 'wickVisible', 'wickUp', 'wickDown'),
-        '<h6>라인·영역 차트</h6>', col('lineColor', '선 색'), sel('lineWidth', '선 굵기', [['1','1'],['2','2'],['3','3'],['4','4']]),
-        '<h6>데이터 수정</h6>', sel('precision', '정밀도', [['auto','기본 (거래소 호가 단위)'],['0','1'],['1','0.1'],['2','0.01'],['3','0.001'],['4','0.0001'],['5','0.00001'],['6','0.000001'],['8','0.00000001']]),
-        '<label class="srow"><span>타임존</span><select disabled><option>(UTC+9) 서울</option></select></label>' ]],
-      ['스테이터스 라인', I('<path d="M4 6h16M4 12h10M4 18h13"/>'), [ chk('legendTitle', '심볼 이름'), chk('legendOHLC', '시가·고가·저가·종가'), chk('legendChange', '봉 변화량'), chk('legendVals', '지표 값'), chk('countdown', '봉 마감까지 남은 시간') ]],
-      ['스케일 및 라인', I('<path d="M5 4v16h15"/><path d="M9 14l3-3 3 2 4-5"/>'), [ col('textColor', '눈금 글자'), sel('fontSize', '글자 크기', [['10','10'],['11','11'],['12','12'],['13','13'],['14','14']]),
-        chk('lastLabel', '현재가 눈금 라벨'), chk('lastLine', '현재가 가로선'), chk('indLabels', '지표 값 눈금 라벨'),
-        '<h6>십자선</h6>', col('crossColor', '선 색'), sel('crossStyle', '선 모양', DASH), sel('crossMode', '움직임', [['0','자유롭게'],['1','봉 종가에 붙기']]) ]],
-      ['캔버스', I('<path d="M4 20l4-1 11-11-3-3L5 16z"/>'), [ sel('bgType', '배경', [['solid','단색'],['gradient','그라데이션']]), pair('배경 색 (위 / 아래)', null, 'bg1', 'bg2'),
-        '<h6>그리드 라인</h6>', col('vGridColor', '세로', 'vGrid'), col('hGridColor', '가로', 'hGrid'),
-        '<h6>워터마크</h6>', chk('watermark', '차트 가운데 종목 이름') ]],
-      ['차트 위 표시', I('<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/>'), [ `<label class="srow"><span><input type="checkbox" id="stBub" ${F && F.cfg.bubbles ? 'checked' : ''}> 큰 체결·청산 동그라미</span></label>`,
-        `<label class="srow"><span><input type="checkbox" id="stMap" ${(LC.panels.find(p => p.id === 'whale') || {cfg:{}}).cfg.map ? 'checked' : ''}> 하이퍼리퀴드 고래 청산 지도</span></label>` ]]
-    ];
-    const tpls = LC.store.get('styleTpl', {});
-    const html = `<div class="sx"><nav class="sx-nav">${NAV.map(([n, ic], i) => `<button data-t="${i}" class="${i ? '' : 'on'}">${ic}<span>${n}</span></button>`).join('')}</nav>
-      <div class="sx-body">${NAV.map(([n, , rows], i) => `<div class="st-pane" data-t="${i}" ${i ? 'hidden' : ''}>${rows.join('')}</div>`).join('')}</div></div>
-      <div class="sx-foot"><select id="stTpl"><option value="">템플릿</option><option value="__save">현재 설정 저장…</option><option value="__def">기본값으로</option>${Object.keys(tpls).map(n => `<option value="t:${esc(n)}">${esc(n)}</option>`).join('')}</select>
-        <span style="flex:1"></span><button class="btn" id="stCancel">취소</button><button class="btn pri" id="stOk">확인</button></div>`;
-    let ok = false;
-    LC.modal('설정', html, (mb, close) => {
-      const sync = () => { const s = this.get(); mb.querySelectorAll('[data-sk]').forEach(el => { if(el.type === 'checkbox') el.checked = !!s[el.dataset.sk]; else el.value = String(s[el.dataset.sk]) });
-        mb.querySelectorAll('[data-ck]').forEach(el => { el.dataset.v = s[el.dataset.ck]; el.querySelector('i').style.background = s[el.dataset.ck] }) };
-      mb.querySelector('.sx-nav').onclick = e => { const b = e.target.closest('button'); if(!b) return;
-        mb.querySelectorAll('.sx-nav button').forEach(x => x.classList.toggle('on', x === b)); mb.querySelectorAll('.st-pane').forEach(p => p.hidden = p.dataset.t !== b.dataset.t) };
-      mb.addEventListener('input', e => { const ck = e.target.closest('[data-ck]'); if(ck) return this.set(ck.dataset.ck, readColor(ck));
-        const k = e.target.dataset.sk; if(k) this.set(k, e.target.type === 'checkbox' ? e.target.checked : e.target.value) });
-      mb.addEventListener('change', e => { const k = e.target.dataset && e.target.dataset.sk; if(k && e.target.tagName === 'SELECT') this.set(k, e.target.value) });
-      mb.querySelector('#stBub').onchange = e => { if(!F) return; F.cfg.bubbles = e.target.checked; store.set('flowCfg', F.cfg); const c = F.el && F.el.querySelector('[data-c=bubbles]'); if(c) c.checked = e.target.checked };
-      mb.querySelector('#stMap').onchange = e => { const W = LC.panels.find(p => p.id === 'whale'); if(!W) return; W.cfg.map = e.target.checked; store.set('whaleCfg', W.cfg); const c = W.el && W.el.querySelector('[data-c=map]'); if(c) c.checked = e.target.checked };
-      mb.querySelector('#stTpl').onchange = e => { const v = e.target.value; e.target.value = '';
-        if(v === '__def'){ this.reset(); sync() }
-        else if(v === '__save'){ const n = (prompt('템플릿 이름') || '').trim(); if(!n) return; const t = LC.store.get('styleTpl', {}); t[n] = {...this.user}; LC.store.set('styleTpl', t);
-          const o = document.createElement('option'); o.value = 't:' + n; o.textContent = n; e.target.appendChild(o); LC.toast(`템플릿 "${n}" 저장했어요`) }
-        else if(v.startsWith('t:')){ const t = LC.store.get('styleTpl', {})[v.slice(2)]; if(t){ this.user = {...t}; store.set('chartStyle', this.user); this.applyAll(); sync() } } };
-      mb.querySelector('#stCancel').onclick = close;
-      mb.querySelector('#stOk').onclick = () => { ok = true; close() };
-    }, 'mid', () => { document.querySelectorAll('.cpop').forEach(x => x.remove()); if(!ok){ this.user = JSON.parse(snap); store.set('chartStyle', this.user); this.applyAll() } });
-  }
+  /* 설정 창은 chartset.js 에 있어요 (LC.chartStyle.modal) */
+  modal(){ LC.toast('설정 창을 불러오지 못했어요. 새로고침해 주세요.', 'err') }
 };
 
 /* 오른쪽 클릭 메뉴 */
@@ -570,6 +541,195 @@ LC.ctxMenu = (x, y, items) => {
   const off = e => { if(!m.contains(e.target)){ m.remove(); document.removeEventListener('mousedown', off, true) } };
   setTimeout(() => document.addEventListener('mousedown', off, true));
   m.onclick = e => { const b = e.target.closest('button'); if(!b) return; m.remove(); document.removeEventListener('mousedown', off, true); items[+b.dataset.i][1]() };
+};
+})();
+
+;
+/* js/chartset.js */
+/* 차트 설정 창: 위에 찾기, 왼쪽 목차, 오른쪽은 한 장으로 죽 이어지는 항목들.
+   바꾸면 바로 차트에 보이고, 취소(또는 Esc·바깥 누르기)하면 창을 열기 전으로 되돌려요. 모든 칸(분할 화면)에 같이 적용돼요.
+   style.js 의 LC.chartStyle 값(바꾼 것만 저장)을 그대로 쓰고, 몇 가지는 원래 쓰던 저장 이름(peekOn·alertTone 등)에 둬요. */
+(() => {
+const { store, esc } = LC, CS = LC.chartStyle, { colorField, readColor } = LC.color;
+const byId = id => document.getElementById(id);
+const I = p => `<svg viewBox="0 0 24 24">${p}</svg>`;
+/* 차트 바탕 4가지 (배경·격자·눈금 글자·십자선 색을 같이 바꿔요) */
+const BGS = [
+  ['dark', '어두움', { bgType:'solid', bg1:'#0b0c0f', bg2:'#14161b', vGridColor:'rgba(255,255,255,0.045)', hGridColor:'rgba(255,255,255,0.045)', textColor:'#8b8f98', crossColor:'#6b6f78' }],
+  ['gray', '회색', { bgType:'solid', bg1:'#1d2027', bg2:'#252932', vGridColor:'rgba(255,255,255,0.06)', hGridColor:'rgba(255,255,255,0.06)', textColor:'#9ba1ab', crossColor:'#7c818b' }],
+  ['light', '밝음', { bgType:'solid', bg1:'#ffffff', bg2:'#eef2f7', vGridColor:'rgba(0,0,0,0.06)', hGridColor:'rgba(0,0,0,0.06)', textColor:'#5f636b', crossColor:'#8a8e96' }],
+  ['paper', '종이', { bgType:'solid', bg1:'#f5efe3', bg2:'#ece3d0', vGridColor:'rgba(70,50,20,0.08)', hGridColor:'rgba(70,50,20,0.08)', textColor:'#6d6150', crossColor:'#9a8d78' }] ];
+/* 색 묶음 9가지: [이름, [상승, 하락]]. 우호 기본은 속이 빈 캔들이고, 배경 밝기에 맞춰 하락 색이 달라요 */
+const PALS = [['wuho', '우호 기본', null], ['classic', '초록·빨강', ['#26a69a', '#ef5350']], ['kr', '한국식', ['#e8414e', '#2f6fe0']], ['neon', '형광', ['#00e5a0', '#ff2d6f']],
+  ['sea', '바다', ['#29c5d6', '#6274d8']], ['dusk', '노을', ['#ffb547', '#e2626b']], ['pastel', '파스텔', ['#8fd3c8', '#f3a0bd']], ['mono', '흑백', ['#e3e5e8', '#7a7f88']], ['forest', '숲', ['#8cc152', '#b0876b']]];
+const CANDLE = ['upColor', 'downColor', 'borderUp', 'borderDown', 'wickUp', 'wickDown', 'bodyVisible', 'borderVisible', 'wickVisible', 'lineColor'];
+const lightOf = c => { try{ return CS.lumOf(c) > .55 }catch(e){ return false } };
+const palVals = (id, light) => { if(id === 'wuho'){ const D = CS.DEF(light ? 'light' : 'dark'); return Object.fromEntries(CANDLE.map(k => [k, D[k]])) }
+  const P = PALS.find(x => x[0] === id); if(!P) return {}; const [u, d] = P[2];
+  return { upColor:u, downColor:d, borderUp:u, borderDown:d, wickUp:u, wickDown:d, bodyVisible:true, borderVisible:true, wickVisible:true, lineColor:u } };
+const swapVals = S => ({ upColor:S.downColor, downColor:S.upColor, borderUp:S.borderDown, borderDown:S.borderUp, wickUp:S.wickDown, wickDown:S.wickUp });
+/* 작은 캔들 그림 (카드 미리보기) */
+const mini = (bg, up, dn, hollow) => { const K = [[8, 7, 25, 11, 19, 1], [18, 10, 26, 13, 21, 0], [28, 4, 21, 7, 15, 1], [38, 2, 18, 5, 12, 1], [48, 6, 23, 9, 17, 0]];
+  return `<svg class="cs-mini" viewBox="0 0 56 30" preserveAspectRatio="xMidYMid meet" style="background:${esc(bg)}">${K.map(([x, hi, lo, t, b, u]) => { const c = esc(u ? up : dn);
+    return `<line x1="${x}" y1="${hi}" x2="${x}" y2="${lo}" stroke="${c}" stroke-width="1.1"/><rect x="${x - 2.6}" y="${t}" width="5.2" height="${b - t}" rx=".6" fill="${hollow && u ? 'none' : c}" stroke="${c}" stroke-width="1"/>` }).join('')}</svg>` };
+const lc = s => String(s || '').toLowerCase();
+const SKEYS = ['peekOn', 'alertTone', 'alertBig', 'alertVol', 'drawDef'];
+const TONE_OPTS = [['auto', '방향 따라 (오르면 높게 · 내리면 낮게)'], ['alert', '띵동 두 번'], ['up', '짧게 올라가는 소리'], ['pull', '톡톡톡 세 번'], ['off', '소리 끔']];
+
+CS.modal = function(){
+  const v0 = LC.app && LC.app.v, snap = JSON.stringify(this.user), snapS = Object.fromEntries(SKEYS.map(k => [k, JSON.stringify(store.get(k, null))]));
+  const th0 = LC.app && LC.app.theme, type0 = v0 && v0.type; let mode0 = 0; try{ mode0 = v0 ? v0.chart.priceScale('right').options().mode : 0 }catch(e){}
+  let ok = false, B = null, Q = '';
+  const F = LC.panels && LC.panels.find(p => p.id === 'flow'), W = LC.panels && LC.panels.find(p => p.id === 'whale');
+  const curMode = () => { const v = LC.app && LC.app.v; try{ return v ? v.chart.priceScale('right').options().mode : 0 }catch(e){ return 0 } };
+  const setMode = m => { const v = LC.app && LC.app.v; if(!v) return; m = +m; v.log = m === 1; v.chart.priceScale('right').applyOptions({ mode: m });
+    const bl = byId('btnLog'), bp = byId('btnPct'); bl && bl.classList.toggle('on', m === 1); bp && bp.classList.toggle('on', m === 2) };
+  /* 항목 그리기 도우미: data-q 는 찾기에 쓰는 글자예요 */
+  const row = (label, ctl, kw = '') => `<div class="cs-row" data-q="${esc(lc(label.replace(/<[^>]+>/g, '') + ' ' + kw))}"><span>${label}</span><span class="sctl">${ctl}</span></div>`;
+  const note = t => `<p class="cs-note" data-q="${esc(lc(t))}">${t}</p>`;
+  const grp = (title, items, kw = '') => `<div class="cs-g" data-q="${esc(lc(title + ' ' + kw))}"><h5>${title}</h5>${items.join('')}</div>`;
+  const chk = (k, on) => `<input type="checkbox" data-sk="${k}" ${on ? 'checked' : ''}>`;
+  const seg = (k, val, opts) => `<span class="cs-seg" data-seg="${k}">${opts.map(([v, n]) => `<button type="button" data-v="${v}" class="${String(val) === String(v) ? 'on' : ''}">${n}</button>`).join('')}</span>`;
+  const sel = (k, val, opts) => `<select data-sk="${k}">${opts.map(([v, n]) => `<option value="${esc(v)}" ${String(val) === String(v) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
+  const num = (k, val, min, max) => `<input class="inp num cs-num" type="number" data-sk="${k}" data-num="1" min="${min}" max="${max}" step="1" value="${esc(val)}">`;
+  const col = (k, val) => colorField(k, val);
+  const SECS = () => { const S = CS.get(), light = lightOf(S.bg1), dd = (store.get('drawDef', {}) || {}).alert || {}, vol = +store.get('alertVol', 0.6);
+    const W0 = palVals('wuho', light), prevCols = S.pal && S.pal !== 'wuho' ? palVals(S.pal, light) : W0, sw = o => S.swapUD ? { ...o, ...swapVals(o) } : o;
+    const types = byId('typeSel') ? [...byId('typeSel').options].map(o => [o.value, o.textContent]) : [];
+    const grid = S.vGrid && S.hGrid ? 'both' : S.vGrid ? 'v' : S.hGrid ? 'h' : 'none';
+    return [
+    ['테마', I('<circle cx="12" cy="12" r="8.5"/><circle cx="8.5" cy="10" r="1.2"/><circle cx="12" cy="7.5" r="1.2"/><circle cx="15.5" cy="10" r="1.2"/><path d="M12 20.5c-1.5 0-2-1-1.5-2.2.6-1.4-.4-2.3-1.8-2.3H7"/>'), '배경 색 묶음 팔레트 다크 라이트', [
+      grp('차트 바탕', [`<div class="cs-cards" data-q="차트 바탕 배경 어두움 회색 밝음 종이">${BGS.map(([id, nm, b]) => { const c = sw(S.pal && S.pal !== 'wuho' ? palVals(S.pal, lightOf(b.bg1)) : palVals('wuho', lightOf(b.bg1)));
+          return `<button type="button" class="cs-card ${S.bgPreset === id ? 'on' : ''}" data-act="bg:${id}">${mini(b.bg1, c.borderUp, c.borderDown, !c.bodyVisible)}<span>${nm}</span></button>` }).join('')}</div>`,
+        note('차트 칸 배경만 바뀌어요. 사이트 전체 밝기는 아래 "화면"의 "사이트 밝기"나 위 메뉴의 해·달 단추로 바꿔요.')], '배경'),
+      grp('색 묶음', [`<div class="cs-pals" data-q="색 묶음 팔레트 우호 기본 초록 빨강 한국식 형광 바다 노을 파스텔 흑백 숲">${PALS.map(([id, nm]) => { const c = palVals(id, light);
+          return `<button type="button" class="cs-pal ${S.pal === id ? 'on' : ''}" data-act="pal:${id}"><span class="cs-dots"><i style="background:${esc(c.borderUp)}"></i><i style="background:${esc(c.borderDown)}"></i></span>${nm}</button>` }).join('')}</div>`,
+        note('캔들 몸통·테두리·심지와 라인 차트 색을 한 번에 바꿔요. 거래량 막대처럼 캔들 색을 따르는 지표도 같이 바뀌어요.')], '팔레트 캔들 색'),
+      grp('상승·하락 색', [`<div class="cs-sw" data-q="상승 하락 색 서로 바꾸기 반대">${[[0, '그대로', '상승 · 하락 색 그대로'], [1, '서로 바꾸기', '상승 칸에 하락 색, 하락 칸에 상승 색']].map(([k, nm, sub]) => { const c = k ? swapVals(prevCols) : prevCols;
+          return `<button type="button" class="cs-card ${!!S.swapUD === !!k ? 'on' : ''}" data-act="swap:${k}">${mini(S.bg1, c.borderUp, c.borderDown, !prevCols.bodyVisible)}<span><b>${nm}</b><small>${sub}</small></span></button>` }).join('')}</div>`,
+        note('작도와 지표가 따로 가진 색은 그대로예요. 캔들 색을 하나씩 고르려면 아래 "봉 모양"의 "캔들"에서 바꿔요.')], '반대 뒤집기') ], `<button type="button" class="cs-rnd" data-act="rnd" title="바탕과 색 묶음을 아무거나 골라 봐요 (마음에 안 들면 취소)">${I('<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.2"/><circle cx="15" cy="15" r="1.2"/><circle cx="15" cy="9" r="1.2"/><circle cx="9" cy="15" r="1.2"/>')}무작위</button>`],
+    ['화면', I('<rect x="3" y="4.5" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16.5V20"/>'), '밝기 글자 크기 마우스 여백', [
+      grp('밝기와 글자', [row('사이트 밝기', seg('appTheme', LC.app ? LC.app.theme || 'dark' : 'dark', [['dark', '어둡게'], ['light', '밝게']]), '테마 다크 라이트'),
+        row('차트 눈금 글자 크기', seg('fontSize', String(S.fontSize), [['10', '작게'], ['11', '보통'], ['13', '크게'], ['15', '아주 크게']]), '폰트'),
+        note('사이트 밝기는 위 줄·목록·창까지 전체가 바뀌어요. 눈금 글자 크기는 가격·시간 눈금 글자예요.')]),
+      grp('마우스', [row('마우스 휠로 확대·축소', chk('wheelZoom', S.wheelZoom !== false), '스크롤 줌'),
+        row('끌다가 놓으면 미끄러지듯 이어서 밀기', chk('kinetic', !!S.kinetic), '관성 스크롤'),
+        row('왼쪽 버튼 꾹 누르면 가격 거리·사건 이름표 보기', chk('@peekOn', store.get('peekOn', true) !== false), '꾹 눌러 보기 스윕 거래량 롱프레스'),
+        note('꾹 눌러 보기를 켜 두면 차트를 0.35초 넘게 누르고 있을 때 누른 가격까지 몇 %인지와 근처 스윕·거래량 몇 배·돌파 같은 이름표가 떠요. 짧게 끌면 예전처럼 차트가 밀려요.')]),
+      grp('여백', [row('오른쪽 빈칸 (봉 수)', num('rightOffset', S.rightOffset, 0, 60), '오른쪽 여백 마진'),
+        row('위 여백 (%)', num('marginTop', S.marginTop, 0, 40), '마진'), row('아래 여백 (%)', num('marginBottom', S.marginBottom, 0, 40), '마진'),
+        note('오른쪽 빈칸은 마지막 봉 오른쪽에 비워 둘 봉 개수예요. 위·아래 여백은 가격 칸 높이에서 비워 둘 비율이에요.')]) ]],
+    ['봉 모양', I('<path d="M8 4v16M16 6v12"/><rect x="5.5" y="8" width="5" height="8" rx="1"/><rect x="13.5" y="9" width="5" height="6" rx="1"/>'), '캔들 종류 정밀도 시간', [
+      grp('차트 종류', [row('지금 칸 차트 종류', sel('@type', v0 ? v0.type : 'candle', types), '캔들 바 라인 영역 하이킨아시')]),
+      grp('캔들', [row('앞 봉 종가와 견줘 색 정하기', chk('prevClose', !!S.prevClose), '이전 종가 기준'),
+        note('켜면 봉 색을 그 봉 시가 대신 바로 앞 봉 종가와 견줘 정해요 (앞 봉보다 높게 끝나면 상승 색).'),
+        row('몸통 · 상승 · 하락', chk('bodyVisible', S.bodyVisible) + col('upColor', S.upColor) + col('downColor', S.downColor), '바디'),
+        row('테두리 · 상승 · 하락', chk('borderVisible', S.borderVisible) + col('borderUp', S.borderUp) + col('borderDown', S.borderDown), '경계선'),
+        row('심지 · 상승 · 하락', chk('wickVisible', S.wickVisible) + col('wickUp', S.wickUp) + col('wickDown', S.wickDown), '윅 꼬리'),
+        row('빠르게 고르기', ['wuho', 'classic', 'kr'].map(id => `<button type="button" class="cs-chip" data-act="pal:${id}">${PALS.find(p => p[0] === id)[1]}</button>`).join(''), '프리셋')]),
+      grp('라인·영역 차트', [row('선 색', col('lineColor', S.lineColor)), row('선 굵기', seg('lineWidth', String(S.lineWidth), [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4']]))]),
+      grp('숫자와 시간', [row('가격 소수 자리 (이 종목)', sel('precision', S.precision, [['auto', '기본 (거래소 호가 단위)'], ['0', '1'], ['1', '0.1'], ['2', '0.01'], ['3', '0.001'], ['4', '0.0001'], ['5', '0.00001'], ['6', '0.000001'], ['8', '0.00000001']]), '정밀도 소수점'),
+        row('시간 글자', seg('time12', S.time12 ? '1' : '0', [['0', '24시간 (14:30)'], ['1', '오전·오후 (오후 2:30)']]), '시간 형식 12시간'),
+        row('시간대', '<b class="cs-fix">한국 (UTC+9)</b>', '타임존'),
+        note('소수 자리는 지금 보는 종목에만 저장돼요. 시간은 모두 한국 시간이에요.')]) ]],
+    ['상태줄', I('<path d="M4 6h16M4 12h10M4 18h13"/>'), '범례 레전드 종목 이름 시고저종', [
+      grp('종목', [row('종목 이름', chk('legendTitle', S.legendTitle) + sel('titleFmt', S.titleFmt, [['full', '전체 (BTCUSDT.P · 4시간 · BINANCE)'], ['short', '짧게 (BTC · 4시간)'], ['sym', '종목만 (BTCUSDT.P)']]), '제목'),
+        row('시가·고가·저가·종가', chk('legendOHLC', S.legendOHLC), 'ohlc'), row('봉 변화량 (가격 · %)', chk('legendChange', S.legendChange)), row('거래량', chk('legendVol', !!S.legendVol), '볼륨')]),
+      grp('지표', [row('지표 값', chk('legendVals', S.legendVals))]),
+      grp('시간', [row('봉 마감까지 남은 시간 (가격 꼬리표 아래)', chk('countdown', S.countdown), '카운트다운')]) ]],
+    ['눈금과 선', I('<path d="M5 4v16h15"/><path d="M9 14l3-3 3 2 4-5"/>'), '가격 눈금 로그 퍼센트 꼬리표 십자선', [
+      grp('가격 눈금', [row('눈금 방식 (지금 칸)', seg('scaleMode', String(curMode()), [['0', '보통'], ['1', '로그'], ['2', '퍼센트'], ['3', '100 기준']]), '로그 퍼센트 인덱스'),
+        row('눈금 뒤집기 (위아래 반대로)', chk('invert', !!S.invert), '반전 인버트'),
+        note('퍼센트는 화면 맨 왼쪽 봉을 0%로, 100 기준은 그 봉을 100으로 놓고 보여 줘요. 아래 줄의 % · 로그 단추와 같은 설정이에요.')]),
+      grp('꼬리표와 선', [row('현재가 꼬리표', chk('lastLabel', S.lastLabel), '라벨'), row('현재가 가로선', chk('lastLine', S.lastLine), '라인'), row('지표 값 꼬리표 (아래 칸 지표)', chk('indLabels', S.indLabels), '라벨')]),
+      grp('십자선', [row('선 색 · 모양', col('crossColor', S.crossColor) + sel('crossStyle', String(S.crossStyle), [['0', '실선'], ['1', '점선'], ['2', '파선'], ['3', '긴 파선']])),
+        row('굵기', seg('crossWidth', String(S.crossWidth || 1), [['1', '1px'], ['2', '2px'], ['3', '3px'], ['4', '4px']])),
+        row('움직임', sel('crossMode', String(S.crossMode), [['0', '자유롭게'], ['1', '종가에 붙기'], ['3', '시·고·저·종에 붙기'], ['2', '숨기기']]), '자석 크로스헤어')], '크로스헤어') ]],
+    ['캔버스', I('<rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M3.5 10h17M10 4.5v15"/>'), '배경 격자 워터마크 칸 나눔', [
+      grp('배경', [row('배경 칠하기', sel('bgType', S.bgType, [['solid', '단색'], ['gradient', '위아래 그라데이션']]) + col('bg1', S.bg1) + (S.bgType === 'gradient' ? col('bg2', S.bg2) : ''), '그라데이션')]),
+      grp('격자', [row('격자선', seg('grid', grid, [['both', '세로·가로'], ['v', '세로만'], ['h', '가로만'], ['none', '없음']]), '그리드'),
+        row('세로 격자 색', col('vGridColor', S.vGridColor)), row('가로 격자 색', col('hGridColor', S.hGridColor))], '그리드'),
+      grp('선과 글자', [row('칸 나눔 선', col('sepColor', S.sepColor || (light ? '#d6dce4' : '#24272e')), '구분선 패널'), row('눈금 테두리', col('scaleBorder', S.scaleBorder || (light ? '#d6dce4' : '#24272e')), '경계'),
+        row('눈금 글자', col('textColor', S.textColor), '폰트 색')]),
+      grp('워터마크', [row('가운데 종목 이름', chk('watermark', !!S.watermark) + col('wmColor', S.wmColor || (light ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.05)')))]),
+      grp('차트 위 표시', [row('큰 체결·청산 동그라미', `<input type="checkbox" id="csBub" ${F && F.cfg.bubbles ? 'checked' : ''}>`, '버블'),
+        row('하이퍼리퀴드 고래 청산 지도', `<input type="checkbox" id="csMap" ${W && W.cfg.map ? 'checked' : ''}>`, '고래')]) ]],
+    ['알림', I('<path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 004 0"/>'), '가격 알림 소리 팝업', [
+      grp('가격 알림', [row('차트에 알림 선 보이기', chk('alertLines', S.alertLines !== false)), row('새 알림 선 색', col('@alertColor', dd.color || '#ff9f1c')),
+        row('가격 눈금 옆 + 단추 (누르면 그 가격에 알림)', chk('alertPlus', S.alertPlus !== false), '플러스 버튼'),
+        note('알림은 왼쪽 도구 막대의 종 모양, Alt+A, 가격 눈금 옆 + 단추로 만들어요. 알림 선을 끌면 가격이 옮겨지고, 두 번 누르면 고치거나 지울 수 있어요.')]),
+      grp('울릴 때', [row('소리', sel('@alertTone', store.get('alertTone', 'auto'), TONE_OPTS) + '<button type="button" class="cs-chip" data-act="tone">▶ 들어 보기</button>', '사운드'),
+        row('소리 크기', `<input type="range" min="0" max="1" step="0.05" data-sk="@alertVol" value="${vol}"><b class="num cs-vol">${vol ? Math.round(vol * 100) + '%' : '끔'}</b>`, '볼륨'),
+        row('차트 위에 큰 알림 띄우기', chk('@alertBig', store.get('alertBig', true) !== false), '팝업'),
+        note('큰 알림을 끄면 오른쪽 아래 작은 알림만 떠요. 이 탭이 열려 있을 때 울리고, 알림 기록·바탕화면 알림·텔레그램은 위 메뉴 "알림"에서 관리해요.')]) ]] ] };
+  const html = () => SECS().map(([nm, , kw, groups, extra], i) => `<section class="cs-sec" data-s="${i}" data-q="${esc(lc(nm))}"><h4>${nm}${extra || ''}</h4>${groups.join('')}</section>`).join('')
+    + '<div class="cs-empty" hidden></div>';
+  const shell = `<label class="cs-find">${I('<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>')}<input id="csQ" type="search" placeholder="설정 찾기 (예: 격자, 소리, 여백, 로그)" autocomplete="off"></label>
+    <div class="cs-mid"><nav class="cs-nav">${SECS().map(([nm, ic], i) => `<button type="button" data-s="${i}" class="${i ? '' : 'on'}">${ic}<span>${nm}</span></button>`).join('')}</nav><div class="cs-body">${html()}</div></div>
+    <div class="row-end"><button class="btn" id="csTpl" title="지금 설정을 이름 붙여 저장하거나 불러와요">템플릿 ▾</button><button class="btn" id="csReset" title="차트 설정을 처음 값으로 (취소를 누르면 되돌아가요)">초기화</button><span class="sp"></span><button class="btn" id="csCancel">취소</button><button class="btn pri" id="csOk">확인</button></div>`;
+  LC.modal('차트 설정', shell, (mb, close) => { mb.parentNode.classList.add('sdlg'); B = mb.querySelector('.cs-body'); const nav = mb.querySelector('.cs-nav'), qi = mb.querySelector('#csQ');
+    const spy = () => { if(Q) return; let cur = 0; const st = B.scrollTop; B.querySelectorAll('.cs-sec').forEach(s => { if(s.offsetTop - 40 <= st) cur = +s.dataset.s });
+      if(st + B.clientHeight >= B.scrollHeight - 4){ const L = [...B.querySelectorAll('.cs-sec')].pop(); if(L) cur = +L.dataset.s }
+      nav.querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.s === cur)) };
+    const filter = () => { const q = lc(Q.trim()); let any = false;
+      B.querySelectorAll('.cs-sec').forEach(sec => { const sm = !q || sec.dataset.q.includes(q); let sAny = false;
+        sec.querySelectorAll('.cs-g').forEach(g => { const gm = sm || g.dataset.q.includes(q); let gAny = false;
+          g.querySelectorAll('[data-q]').forEach(r => { const m = gm || r.dataset.q.includes(q); r.hidden = !m; if(m) gAny = true }); g.hidden = !gAny; if(gAny) sAny = true });
+        sec.hidden = !sAny; if(sAny) any = true });
+      const em = B.querySelector('.cs-empty'); em.hidden = any; em.textContent = any ? '' : `"${Q.trim()}"에 맞는 설정이 없어요. 다른 말로 찾아보세요 (예: 색, 눈금, 알림).`;
+      nav.querySelectorAll('button').forEach(b => { const s = B.querySelector(`.cs-sec[data-s="${b.dataset.s}"]`); b.classList.toggle('dim', !!q && (!s || s.hidden)); if(q) b.classList.remove('on') });
+      if(!q) spy() };
+    const render = () => { const st = B.scrollTop; B.innerHTML = html(); filter(); B.scrollTop = st; spy() };
+    B.addEventListener('scroll', spy, { passive: true });
+    qi.oninput = () => { Q = qi.value; filter(); B.scrollTop = 0 };
+    nav.onclick = e => { const b = e.target.closest('[data-s]'); if(!b) return; if(Q){ Q = ''; qi.value = ''; filter() } const s = B.querySelector(`.cs-sec[data-s="${b.dataset.s}"]`); if(s) B.scrollTo({ top: s.offsetTop - 4 }) };
+    /* 값 바꾸기 */
+    const setStore = (k, v) => { if(k === 'alertColor'){ const D = store.get('drawDef', {}) || {}; D.alert = { ...(D.alert || {}), color: v }; store.set('drawDef', D); return }
+      store.set(k, v); if(k === 'alertVol'){ const b = B.querySelector('.cs-vol'); if(b) b.textContent = +v ? Math.round(v * 100) + '%' : '끔' } };
+    const setKey = (k, v) => { if(k[0] === '@'){ k = k.slice(1); if(k === 'type'){ const vw = LC.app && LC.app.v; if(vw){ vw.setType(v); const ts = byId('typeSel'); if(ts) ts.value = v } return } return setStore(k, v) }
+      if(CANDLE.includes(k)) CS.setMany({ [k]: v, pal: '' }); else if(k === 'bgType' || k === 'bg1'){ CS.setMany({ [k]: v, bgPreset: '' }); if(k === 'bgType') render() } else CS.set(k, v) };
+    mb.addEventListener('input', e => { const t = e.target, ck = t.closest && t.closest('[data-ck]'); if(ck) return setKey(ck.dataset.ck, readColor(ck));
+      const k = t.dataset && t.dataset.sk; if(!k) return; setKey(k, t.type === 'checkbox' ? t.checked : t.dataset.num || t.type === 'range' ? +t.value : t.value) });
+    B.addEventListener('click', e => { const sg = e.target.closest('[data-seg] [data-v]'); if(sg){ const k = sg.closest('[data-seg]').dataset.seg, v = sg.dataset.v;
+        sg.parentNode.querySelectorAll('[data-v]').forEach(x => x.classList.toggle('on', x === sg));
+        if(k === 'grid') CS.setMany({ vGrid: v === 'both' || v === 'v', hGrid: v === 'both' || v === 'h' });
+        else if(k === 'appTheme'){ LC.app && LC.app.setTheme(v); render() }
+        else if(k === 'scaleMode') setMode(v);
+        else if(k === 'time12') CS.set('time12', v === '1');
+        else if(k === 'crossWidth') CS.set('crossWidth', +v);
+        else CS.set(k, v);
+        return }
+      const a = e.target.closest('[data-act]'); if(!a) return; const [act, arg] = a.dataset.act.split(':'), S = CS.get();
+      if(act === 'bg'){ const b = BGS.find(x => x[0] === arg)[2], o = { ...b, bgPreset: arg }, Wn = S.swapUD ? { ...palVals('wuho', lightOf(S.bg1)), ...swapVals(palVals('wuho', lightOf(S.bg1))) } : palVals('wuho', lightOf(S.bg1));
+        /* 캔들이 우호 기본 색 그대로면 새 바탕 밝기에 맞는 기본 색으로 (밝은 바탕에 밝은 회색 캔들이 안 보이지 않게) */
+        if(S.pal === 'wuho' && CANDLE.every(k => CS.user[k] === undefined || String(S[k]) === String(Wn[k]))){ const nw = palVals('wuho', lightOf(b.bg1)); Object.assign(o, nw, S.swapUD ? swapVals(nw) : {}) }
+        CS.setMany(o); render() }
+      else if(act === 'pal'){ const o = { ...palVals(arg, lightOf(S.bg1)), pal: arg }; if(S.swapUD) Object.assign(o, swapVals(o)); CS.setMany(o); render() }
+      else if(act === 'swap'){ const want = arg === '1'; if(!!S.swapUD !== want) CS.setMany({ ...swapVals(S), swapUD: want }); render() }
+      else if(act === 'rnd'){ const pick = (L, cur) => { const R = L.filter(x => x[0] !== cur); return R[Math.floor(Math.random() * R.length)] };
+        const [bid, , b] = pick(BGS, S.bgPreset), [pid] = pick(PALS, S.pal); CS.setMany({ ...b, bgPreset: bid, ...palVals(pid, lightOf(b.bg1)), pal: pid, swapUD: false }); render() }
+      else if(act === 'tone'){ const t = store.get('alertTone', 'auto'); if(t === 'off') LC.toast('소리를 꺼 두었어요. 위에서 다른 소리를 고르면 들려요.', '', 3000); else if(!(+store.get('alertVol', 0.6))) LC.toast('소리 크기가 0이에요', '', 2500); else LC.chime(t === 'auto' ? 'up' : t, true) } });
+    mb.querySelector('#csBub').onchange = e => { if(!F) return; F.cfg.bubbles = e.target.checked; store.set('flowCfg', F.cfg); const c = F.el && F.el.querySelector('[data-c=bubbles]'); if(c) c.checked = e.target.checked };
+    mb.querySelector('#csMap').onchange = e => { if(!W) return; W.cfg.map = e.target.checked; store.set('whaleCfg', W.cfg); const c = W.el && W.el.querySelector('[data-c=map]'); if(c) c.checked = e.target.checked };
+    /* 템플릿: 지금 설정을 이름 붙여 저장 · 불러오기 · 지우기 */
+    mb.querySelector('#csTpl').onclick = e => { const r = e.currentTarget.getBoundingClientRect(), T = store.get('styleTpl', {}) || {}, names = Object.keys(T);
+      const save = () => { const n = (prompt('템플릿 이름 (같은 이름이면 덮어써요)') || '').trim(); if(!n) return; const T2 = store.get('styleTpl', {}) || {}; T2[n] = { ...CS.user }; store.set('styleTpl', T2); LC.toast(`템플릿 "${n}"을 저장했어요`, 'ok', 2500) };
+      const load = n => { const t = (store.get('styleTpl', {}) || {})[n]; if(!t) return; CS.user = { ...t }; store.set('chartStyle', CS.user); CS.applyAll(); render(); LC.toast(`템플릿 "${n}"을 불러왔어요`, 'ok', 2000) };
+      /* 메뉴는 단추 위로 펼쳐요 (창 아래쪽이라 아래로 펴면 잘려요) */
+      const up = items => { LC.ctxMenu(r.left, r.bottom, items); const m = document.querySelector('.ctxm'); if(m) m.style.top = Math.max(6, r.top - m.getBoundingClientRect().height - 6) + 'px' };
+      const del = () => up(names.map(n => [`"${n}" 지우기`, () => { const T2 = store.get('styleTpl', {}) || {}; delete T2[n]; store.set('styleTpl', T2); LC.toast(`템플릿 "${n}"을 지웠어요`, '', 2000) }]));
+      up([['지금 설정을 템플릿으로 저장…', save], ...(names.length ? ['-', ...names.map(n => [n, () => load(n), '불러오기']), '-', ['템플릿 지우기…', del]] : [])]) };
+    mb.querySelector('#csReset').onclick = () => { CS.reset(); ['peekOn', 'alertTone', 'alertBig'].forEach(k => store.set(k, k === 'alertTone' ? 'auto' : true));
+      const D = store.get('drawDef', {}) || {}; if(D.alert){ delete D.alert.color; store.set('drawDef', D) } render(); LC.toast('차트 설정을 처음 값으로 돌렸어요. 취소를 누르면 되돌아가요.', '', 3500) };
+    mb.querySelector('#csCancel').onclick = close;
+    mb.querySelector('#csOk').onclick = () => { ok = true; close() };
+    setTimeout(() => qi.focus({ preventScroll: true }), 30);
+  }, 'csdlg', () => { document.querySelectorAll('.cpop,.ctxm').forEach(x => x.remove()); if(ok) return;
+    CS.user = JSON.parse(snap); store.set('chartStyle', CS.user);
+    SKEYS.forEach(k => { const o = JSON.parse(snapS[k]); if(o === null){ try{ localStorage.removeItem('lc_' + k) }catch(e){} } else store.set(k, o) });
+    if(LC.app && th0 && LC.app.theme !== th0) LC.app.setTheme(th0);
+    const v = LC.app && LC.app.v; if(v && v === v0){ if(type0 && v.type !== type0){ v.setType(type0); const ts = byId('typeSel'); if(ts) ts.value = type0 } if(curMode() !== mode0) setMode(mode0) }
+    CS.applyAll() });
 };
 })();
 
@@ -1287,7 +1447,8 @@ class Drawings {
     if(this.v.bubbles) this.v.bubbles.draw(ctx, this, A);
     (LC.overlays || []).forEach(o => { try{ o.draw(ctx, this, A) }catch(e){} });
     const hidden = this.app && this.app.drawHidden;
-    const list = hidden ? [] : this.items.filter(i => !i.hidden);
+    const noAl = LC.chartStyle && LC.chartStyle.user.alertLines === false;   /* 차트 설정 → 알림 → 알림 선 보이기 */
+    const list = hidden ? [] : this.items.filter(i => !i.hidden && !(noAl && i.type === 'alert'));
     if(this.draft) list.push(this.draft);
     if(this.measure) list.push(this.measure);
     this._nr = [];   /* 이번 화면에 놓인 메모 자리 (서로 겹치면 위아래로 비켜요) */
@@ -1867,7 +2028,7 @@ class ChartView {
     const tok = this.tok = Math.random(), ck = `${this.sym}|${this.market}|${this.tf}`; let hit = KC.get(ck), fresh = hit && Date.now() - hit.t < 30 * 6e4;
     this.closeStreams(); this.replayExit(true); this.noMore = false; this.loadedSym = null; this._lastMsg = 0; this._lag = null; this.inds.forEach(i => { i._alReady = false });
     const ld = this.q('.cv-load'); ld.hidden = false; ld.innerHTML = '<div class="cv-sk"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>';
-    this.q('.lg-t').textContent = this.market === 'hl' ? `${this.sym.split(':')[1] || this.sym} · ${(LC.TF.find(x=>x[0]===this.tf)||[,''])[1]} · HYPERLIQUID ${(this.sym.split(':')[0] || '').toUpperCase()}` : `${this.sym}${this.market==='futures'?'.P':''} · ${(LC.TF.find(x=>x[0]===this.tf)||[,''])[1]} · BINANCE`;
+    this.setTitle();
     this.q('.lg-mk').innerHTML = LC.session ? LC.session.badge(this.sym, this.market) : '';
     this.drawings.load(); if(this.bubbles) this.bubbles.items = []; if(this.wm) LC.chartStyle.apply(this);
     try{
@@ -2183,7 +2344,24 @@ class ChartView {
   }
 
   /* 범례 */
+  /* 범례 제목: 전체 (BTCUSDT.P · 4시간 · BINANCE) / 짧게 (BTC · 4시간) / 종목만 (BTCUSDT.P) — 차트 설정 → 상태줄 */
+  setTitle(){ const el = this.q('.lg-t'); if(!el) return; const f = (LC.chartStyle && LC.chartStyle.get().titleFmt) || 'full', tfn = (LC.TF.find(x=>x[0]===this.tf)||[,''])[1];
+    const hl = this.market === 'hl', base = hl ? (this.sym.split(':')[1] || this.sym) : this.sym.replace(/USDT$/, ''), full = hl ? `${this.sym.split(':')[1] || this.sym} · ${tfn} · HYPERLIQUID ${(this.sym.split(':')[0] || '').toUpperCase()}` : `${this.sym}${this.market==='futures'?'.P':''} · ${tfn} · BINANCE`;
+    el.textContent = f === 'short' ? `${base} · ${tfn}` : f === 'sym' ? (hl ? base : `${this.sym}${this.market==='futures'?'.P':''}`) : full }
+  /* 가격 눈금 옆 + 단추: 십자선 높이에 붙어 다니고, 누르면 그 가격에 알림 선을 만들어요 (차트 설정 → 알림에서 끄기) */
+  plusMove(p){ let b = this._plus; const S = LC.chartStyle ? LC.chartStyle.get() : {};
+    const hide = () => { if(b && !b.matches(':hover')) b.hidden = true };   /* 단추 위로 올라가면 차트는 마우스가 나갔다고 알려도 단추는 남겨 둬요 */
+    if(S.alertPlus === false || this.replay || !p || !p.point || this.app.tool !== 'cross' || (this.peek && this.peek.on)) return hide();
+    let pi = 0; try{ pi = p.paneIndex != null ? p.paneIndex : 0 }catch(e){} if(pi !== 0) return hide();
+    const w = this.chart.timeScale().width(), h = this.chart.panes()[0].getHeight(), y = p.point.y; if(y < 8 || y > h - 8) return hide();
+    const price = this.series.coordinateToPrice(y); if(price == null || !(price > 0)) return hide();
+    if(!b){ b = this._plus = document.createElement('button'); b.className = 'cv-plus'; b.type = 'button'; b.textContent = '+'; b.setAttribute('aria-label', '이 가격에 알림 만들기'); this.box.appendChild(b);
+      b.addEventListener('mousedown', e => e.stopPropagation(), true); b.addEventListener('pointerdown', e => e.stopPropagation(), true); b.onmouseleave = () => { b.hidden = true };
+      b.onclick = e => { e.stopPropagation(); const pr = +b.dataset.p, last = this.shown[this.shown.length - 1]; if(!(pr > 0) || !last) return;
+        this.drawings.add({ type:'alert', pts:[{ t: last.time, p: pr }] }); LC.toast(`${LC.fmtN(pr, this.prec)}에 가격 알림을 걸었어요`, 'ok', 2500); b.hidden = true } }
+    b.dataset.p = price; b.title = `${LC.fmtN(price, this.prec)}에 가격 알림 만들기`; b.style.left = (w - 20) + 'px'; b.style.top = (y - 9) + 'px'; b.hidden = false }
   onCross(p){
+    this.plusMove(p);
     this.hovering = !!(p && p.time);
     const b = p && p.time ? this.shown.find(x => x.time === p.time) : null;
     this.hoverBar = b; this.setLegend(b || this.shown[this.shown.length-1]);
@@ -2191,7 +2369,8 @@ class ChartView {
   setLegend(b){
     if(!b) return; const pr = this.prec, cls = b.close >= b.open ? 'up' : 'down', d = b.close - b.open;
     this.q('.lg-o').innerHTML = ['시','고','저','종'].map((k, i) => `<i>${k}</i><span class="num ${cls}">${LC.fmtN([b.open,b.high,b.low,b.close][i], pr)}</span>`).join('')
-      + `<span class="num lg-chg ${cls}">${d>=0?'+':''}${LC.fmtN(d, pr)} (${LC.fmtPct(b.open ? d/b.open*100 : 0)})</span>`;
+      + `<span class="num lg-chg ${cls}">${d>=0?'+':''}${LC.fmtN(d, pr)} (${LC.fmtPct(b.open ? d/b.open*100 : 0)})</span>`
+      + `<span class="lg-v"><i>거래량</i><span class="num">${LC.fmtBig(b.volume || 0)}</span></span>`;
     this.box.querySelectorAll('.lgr').forEach(row => { const ind = this.inds.find(i => i.id === row.dataset.id); if(!ind) return;
       const vals = ind.def.series.map((s, si) => { const p = ind.style.plots[si]; if((p && !p.visible) || !(ind.data[s.key] || []).length || ind.key === 'EW') return ''; const arr = ind.data[s.key] || []; let v = null;
         for(let i = arr.length-1; i >= 0 && i >= arr.length-1500; i--) if(arr[i].time <= b.time){ if(arr[i].time === b.time || ind.def.async) v = arr[i].value; break }
@@ -6423,6 +6602,11 @@ const Rd = LC.radar = {
 /* js/changelog.js */
 /* 업데이트 내역: 맨 위가 가장 최근. 종류는 '새 기능' / '바뀜' / '고침' */
 LC.CHANGELOG = [
+  { d:'2026-12-06', t:'차트 설정 창을 새로 만들었어요', items:[
+    ['새 기능', '차트 설정 창 위에 "설정 찾기"가 생겼어요. "격자", "소리", "여백"처럼 치면 맞는 항목만 남아요. 왼쪽 목차(테마 · 화면 · 봉 모양 · 상태줄 · 눈금과 선 · 캔버스 · 알림)를 누르면 그 자리로 가고, 내리면 목차가 따라와요.'],
+    ['새 기능', '테마: 차트 바탕 4가지(어두움 · 회색 · 밝음 · 종이), 색 묶음 9가지(우호 기본 · 초록·빨강 · 한국식 · 형광 · 바다 · 노을 · 파스텔 · 흑백 · 숲), 상승·하락 색 서로 바꾸기, "무작위"를 넣었어요. 아래쪽 "템플릿"으로 지금 설정을 이름 붙여 저장·불러오기·지우기 하고, "초기화"로 처음 값으로 돌려요 (취소하면 창을 열기 전으로 돌아가요).'],
+    ['새 기능', '새 항목: 눈금 뒤집기, 눈금 방식(보통 · 로그 · 퍼센트 · 100 기준), 오른쪽 빈칸·위아래 여백, 십자선 굵기와 "시·고·저·종에 붙기"·숨기기, 시간 글자 오전·오후, 칸 나눔 선·눈금 테두리·워터마크 색, 범례 제목 모양(전체 · 짧게 · 종목만)과 거래량, 마우스 휠 확대 끄기, 놓으면 미끄러지듯 밀기, 꾹 눌러 보기 끄기.'],
+    ['새 기능', '알림: 차트에 알림 선 보이기/숨기기, 새 알림 선 색, 울릴 때 소리 고르기와 "들어 보기", 소리 크기, 차트 위 큰 알림 끄기(끄면 작은 알림만), 가격 눈금 옆 + 단추(누르면 그 가격에 바로 알림 선)를 넣었어요.'] ] },
   { d:'2026-12-06', t:'오토 드로잉, 꾹 눌러 보기', items:[
     ['새 기능', '왼쪽 작도 도구 막대의 "오토 드로잉"(반짝이는 화살표)을 누르면 지금 보이는 구간을 규칙으로 읽어서 선을 대신 그려 줘요. 구간 최고점·최저점, 아직 안 깨진 직전 큰 고점·저점, 지지·저항(몇 번 돌아섰는지), 추세선(몇 번 닿았는지), 유동성 스윕, 매물대(천장·바닥을 다진 자리), 지금 호가의 매수벽·매도벽, 1~5파 번호, 피보나치 되돌림까지요. 작은 커서들이 하나씩 그리는 모습을 보여 주고, 끝나면 요약 카드가 떠요.'],
     ['새 기능', '요약 카드에서 "그대로 적용"을 누르면 전부, "골라서 적용"을 누르면 분류·줄마다 골라서 진짜 작도로 넣어요. 목록에 마우스를 올리면 그 줄만 진하게 보여요. 넣은 뒤 마음에 안 들면 Ctrl+Z 한 번에 다 빠져요. 적용하기 전에는 미리보기라 저장되지 않아요.'],

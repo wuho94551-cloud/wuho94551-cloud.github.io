@@ -176,7 +176,9 @@ function toast(msg, cls = '', ms = 5000){
 /* 큰 페이지 알림: 위에 작은 꼬리표, 가운데 굵은 제목, 아래 한 줄 설명. 소리도 같이 내요.
    사이트를 안 보고 있을 땐(다른 탭·다른 프로그램) 윈도우 알림도 띄워요. 탭이 열려 있으면 소리는 나요 */
 const TONES = { up:[[660, .12], [880, .16]], down:[[880, .12], [620, .18]], pull:[[740, .07], [740, .07], [520, .16]], alert:[[990, .16], [1320, .18]] };
-function chime(tone = 'alert'){ const v = Math.max(0, Math.min(1, +(store.get('alertVol', 0.6)))); if(!v) return; let t = 0;
+function chime(tone = 'alert', force){ const v = Math.max(0, Math.min(1, +(store.get('alertVol', 0.6)))); if(!v) return; let t = 0;
+  /* 차트 설정 → 알림 → 울릴 때 소리: auto(오르면 오르는 소리, 내리면 내리는 소리) / 한 가지로 고정 / 끔 */
+  const pref = force ? tone : store.get('alertTone', 'auto'); if(pref === 'off') return; if(pref !== 'auto' && TONES[pref]) tone = pref;
   (TONES[tone] || TONES.alert).forEach(([f, d]) => { setTimeout(() => beep(f, d + .05, .22 * v), t * 1000); t += d + .04 }) }
 let bigQ = [], bigOn = false;
 /* 알림 종류: 가격·작도선 / 지표 / 호가 벽. 종류별로 끄거나, 잠깐 조용히 해 둘 수 있고, 울린 건 기록에 남아요 */
@@ -188,6 +190,7 @@ function bigAlert(o){
   if(mute[kind] || quiet) return;
   chime(o.tone || 'alert');
   try{ if(document.hidden && store.get('alertDesk', true) && 'Notification' in window && Notification.permission === 'granted') new Notification(`${o.tag ? '[' + o.tag + '] ' : ''}${o.title}`, { body: `${o.dirText ? o.dirText + ' · ' : ''}${o.sub || ''}`, tag: 'wuho-' + (o.tag || 'a'), renotify: true }) }catch(e){}
+  if(store.get('alertBig', true) === false){ toast(`${o.tag ? '[' + o.tag + '] ' : ''}${o.title}${o.sub ? ' · ' + o.sub : ''}`, o.dir === 'down' ? 'err' : 'ok', 5000); return }   /* 차트 위 큰 알림 끔 → 작은 알림만 */
   bigQ.push(o); if(!bigOn) bigNext() }
 function bigNext(){
   const o = bigQ.shift(); if(!o){ bigOn = false; return } bigOn = true;

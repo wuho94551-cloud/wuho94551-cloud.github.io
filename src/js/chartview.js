@@ -149,7 +149,7 @@ class ChartView {
     const tok = this.tok = Math.random(), ck = `${this.sym}|${this.market}|${this.tf}`; let hit = KC.get(ck), fresh = hit && Date.now() - hit.t < 30 * 6e4;
     this.closeStreams(); this.replayExit(true); this.noMore = false; this.loadedSym = null; this._lastMsg = 0; this._lag = null; this.inds.forEach(i => { i._alReady = false });
     const ld = this.q('.cv-load'); ld.hidden = false; ld.innerHTML = '<div class="cv-sk"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>';
-    this.q('.lg-t').textContent = this.market === 'hl' ? `${this.sym.split(':')[1] || this.sym} · ${(LC.TF.find(x=>x[0]===this.tf)||[,''])[1]} · HYPERLIQUID ${(this.sym.split(':')[0] || '').toUpperCase()}` : `${this.sym}${this.market==='futures'?'.P':''} · ${(LC.TF.find(x=>x[0]===this.tf)||[,''])[1]} · BINANCE`;
+    this.setTitle();
     this.q('.lg-mk').innerHTML = LC.session ? LC.session.badge(this.sym, this.market) : '';
     this.drawings.load(); if(this.bubbles) this.bubbles.items = []; if(this.wm) LC.chartStyle.apply(this);
     try{
@@ -465,7 +465,24 @@ class ChartView {
   }
 
   /* 범례 */
+  /* 범례 제목: 전체 (BTCUSDT.P · 4시간 · BINANCE) / 짧게 (BTC · 4시간) / 종목만 (BTCUSDT.P) — 차트 설정 → 상태줄 */
+  setTitle(){ const el = this.q('.lg-t'); if(!el) return; const f = (LC.chartStyle && LC.chartStyle.get().titleFmt) || 'full', tfn = (LC.TF.find(x=>x[0]===this.tf)||[,''])[1];
+    const hl = this.market === 'hl', base = hl ? (this.sym.split(':')[1] || this.sym) : this.sym.replace(/USDT$/, ''), full = hl ? `${this.sym.split(':')[1] || this.sym} · ${tfn} · HYPERLIQUID ${(this.sym.split(':')[0] || '').toUpperCase()}` : `${this.sym}${this.market==='futures'?'.P':''} · ${tfn} · BINANCE`;
+    el.textContent = f === 'short' ? `${base} · ${tfn}` : f === 'sym' ? (hl ? base : `${this.sym}${this.market==='futures'?'.P':''}`) : full }
+  /* 가격 눈금 옆 + 단추: 십자선 높이에 붙어 다니고, 누르면 그 가격에 알림 선을 만들어요 (차트 설정 → 알림에서 끄기) */
+  plusMove(p){ let b = this._plus; const S = LC.chartStyle ? LC.chartStyle.get() : {};
+    const hide = () => { if(b && !b.matches(':hover')) b.hidden = true };   /* 단추 위로 올라가면 차트는 마우스가 나갔다고 알려도 단추는 남겨 둬요 */
+    if(S.alertPlus === false || this.replay || !p || !p.point || this.app.tool !== 'cross' || (this.peek && this.peek.on)) return hide();
+    let pi = 0; try{ pi = p.paneIndex != null ? p.paneIndex : 0 }catch(e){} if(pi !== 0) return hide();
+    const w = this.chart.timeScale().width(), h = this.chart.panes()[0].getHeight(), y = p.point.y; if(y < 8 || y > h - 8) return hide();
+    const price = this.series.coordinateToPrice(y); if(price == null || !(price > 0)) return hide();
+    if(!b){ b = this._plus = document.createElement('button'); b.className = 'cv-plus'; b.type = 'button'; b.textContent = '+'; b.setAttribute('aria-label', '이 가격에 알림 만들기'); this.box.appendChild(b);
+      b.addEventListener('mousedown', e => e.stopPropagation(), true); b.addEventListener('pointerdown', e => e.stopPropagation(), true); b.onmouseleave = () => { b.hidden = true };
+      b.onclick = e => { e.stopPropagation(); const pr = +b.dataset.p, last = this.shown[this.shown.length - 1]; if(!(pr > 0) || !last) return;
+        this.drawings.add({ type:'alert', pts:[{ t: last.time, p: pr }] }); LC.toast(`${LC.fmtN(pr, this.prec)}에 가격 알림을 걸었어요`, 'ok', 2500); b.hidden = true } }
+    b.dataset.p = price; b.title = `${LC.fmtN(price, this.prec)}에 가격 알림 만들기`; b.style.left = (w - 20) + 'px'; b.style.top = (y - 9) + 'px'; b.hidden = false }
   onCross(p){
+    this.plusMove(p);
     this.hovering = !!(p && p.time);
     const b = p && p.time ? this.shown.find(x => x.time === p.time) : null;
     this.hoverBar = b; this.setLegend(b || this.shown[this.shown.length-1]);
@@ -473,7 +490,8 @@ class ChartView {
   setLegend(b){
     if(!b) return; const pr = this.prec, cls = b.close >= b.open ? 'up' : 'down', d = b.close - b.open;
     this.q('.lg-o').innerHTML = ['시','고','저','종'].map((k, i) => `<i>${k}</i><span class="num ${cls}">${LC.fmtN([b.open,b.high,b.low,b.close][i], pr)}</span>`).join('')
-      + `<span class="num lg-chg ${cls}">${d>=0?'+':''}${LC.fmtN(d, pr)} (${LC.fmtPct(b.open ? d/b.open*100 : 0)})</span>`;
+      + `<span class="num lg-chg ${cls}">${d>=0?'+':''}${LC.fmtN(d, pr)} (${LC.fmtPct(b.open ? d/b.open*100 : 0)})</span>`
+      + `<span class="lg-v"><i>거래량</i><span class="num">${LC.fmtBig(b.volume || 0)}</span></span>`;
     this.box.querySelectorAll('.lgr').forEach(row => { const ind = this.inds.find(i => i.id === row.dataset.id); if(!ind) return;
       const vals = ind.def.series.map((s, si) => { const p = ind.style.plots[si]; if((p && !p.visible) || !(ind.data[s.key] || []).length || ind.key === 'EW') return ''; const arr = ind.data[s.key] || []; let v = null;
         for(let i = arr.length-1; i >= 0 && i >= arr.length-1500; i--) if(arr[i].time <= b.time){ if(arr[i].time === b.time || ind.def.async) v = arr[i].value; break }

@@ -1,6 +1,6 @@
 /* 우호: 서비스 워커. 시세·뉴스 같은 데이터는 절대 저장하지 않고 늘 인터넷에서 받아요.
    저장하는 건 사이트 자체 파일(?v=해시가 붙은 js·css·lib)뿐이에요. 내용이 바뀌면 주소가 바뀌니 낡은 파일이 나올 일이 없어요. */
-const CACHE = 'wuho-c688233bdf';
+const CACHE = 'wuho-927bc8dff3';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('wuho-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

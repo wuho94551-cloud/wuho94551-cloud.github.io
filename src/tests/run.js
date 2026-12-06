@@ -420,6 +420,36 @@ test('오토 드로잉: 커서가 그린 뒤 요약 카드, 그대로 적용 · 
   ok(memo, '메모를 비우면 지워져요');
 });
 
+test('차트 설정 창: 찾기 · 색 묶음 · 상승/하락 바꾸기 · 눈금 뒤집기 · 취소하면 되돌리고 확인하면 저장', async p => {
+  await p.click('#btnSet'); await p.waitForTimeout(300);
+  ok(await p.$('.modal.csdlg'), '새 설정 창'); eq(await p.$$eval('.cs-nav button', b => b.length), 7, '목차 7개');
+  await p.click('.cs-pal[data-act="pal:kr"]'); await p.waitForTimeout(150);
+  let r = await p.evaluate(() => ({ pal: LC.chartStyle.user.pal, up: LC.chartStyle.get().upColor, body: LC.chartStyle.get().bodyVisible, s: LC.app.v.series.options().upColor }));
+  eq([r.pal, r.up, r.body, r.s], ['kr', '#e8414e', true, '#e8414e'], '한국식 색 묶음');
+  await p.click('.cs-card[data-act="swap:1"]'); await p.waitForTimeout(150);
+  r = await p.evaluate(() => ({ up: LC.chartStyle.get().upColor, dn: LC.chartStyle.get().downColor, sw: LC.chartStyle.user.swapUD })); eq([r.up, r.dn, r.sw], ['#2f6fe0', '#e8414e', true], '상승·하락 서로 바꾸기');
+  await p.click('.cs-card[data-act="bg:light"]'); await p.waitForTimeout(150);
+  eq(await p.evaluate(() => LC.chartStyle.get().bg1), '#ffffff', '밝은 바탕');
+  await p.click('.cs-nav button[data-s="4"]'); await p.waitForTimeout(150);
+  await p.check('input[data-sk="invert"]'); await p.waitForTimeout(100);
+  ok(await p.evaluate(() => LC.app.v.chart.priceScale('right').options().invertScale), '눈금 뒤집기');
+  await p.click('.cs-seg[data-seg="scaleMode"] [data-v="1"]'); await p.waitForTimeout(100);
+  ok(await p.evaluate(() => LC.app.v.chart.priceScale('right').options().mode === 1 && document.getElementById('btnLog').classList.contains('on')), '로그 눈금과 아래 단추');
+  await p.check('input[data-sk="legendVol"]'); ok(await p.evaluate(() => LC.app.v.box.classList.contains('lg-vol')), '범례 거래량');
+  await p.fill('#csQ', '격자'); await p.waitForTimeout(100);
+  const vis = await p.$$eval('.cs-row', rs => rs.filter(r => r.offsetParent).map(r => r.dataset.q)); ok(vis.length >= 3 && vis.length <= 6 && vis.every(q => /격자|그리드/.test(q)), '격자 찾기: ' + vis.join(' | '));
+  await p.fill('#csQ', '');
+  await p.click('#csCancel'); await p.waitForTimeout(250);
+  r = await p.evaluate(() => ({ u: JSON.stringify(LC.chartStyle.user), inv: LC.app.v.chart.priceScale('right').options().invertScale, mode: LC.app.v.chart.priceScale('right').options().mode, vol: LC.app.v.box.classList.contains('lg-vol'), saved: localStorage.getItem('lc_chartStyle') }));
+  eq([r.u, r.inv, r.mode, r.vol], ['{}', false, 0, false], '취소하면 다 되돌아가요'); ok(!r.saved || r.saved === '{}', '저장도 되돌려요');
+  await p.click('#btnSet'); await p.waitForTimeout(250); await p.click('.cs-pal[data-act="pal:classic"]'); await p.click('#csOk'); await p.waitForTimeout(150);
+  eq(await p.evaluate(() => (JSON.parse(localStorage.getItem('lc_chartStyle')) || {}).pal), 'classic', '확인하면 저장돼요');
+  /* 가격 눈금 옆 + 단추: 십자선 높이에 붙고, 누르면 그 가격에 알림 선 */
+  const b = await box(p); await p.mouse.move(b.x + b.w * .5, b.y + b.h * .3); await p.waitForTimeout(150);
+  const pl = await p.$('.cv-plus:not([hidden])'); ok(pl, '+ 단추가 보여요'); const pb = await pl.boundingBox(); await p.mouse.move(pb.x + 9, pb.y + 9); await p.waitForTimeout(80); await p.mouse.click(pb.x + 9, pb.y + 9); await p.waitForTimeout(150);
+  ok(await p.evaluate(() => LC.app.v.drawings.items.some(i => i.type === 'alert')), '+ 단추로 알림 선이 생겨요');
+});
+
 (async () => {
   const b = await pw.chromium.launch({ args:['--no-sandbox'] }); let fail = 0; const t0 = Date.now();
   for(const t of T){ if(only && !t.name.includes(only)) continue;

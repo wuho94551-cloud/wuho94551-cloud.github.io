@@ -424,7 +424,8 @@ class Drawings {
     if(this.v.bubbles) this.v.bubbles.draw(ctx, this, A);
     (LC.overlays || []).forEach(o => { try{ o.draw(ctx, this, A) }catch(e){} });
     const hidden = this.app && this.app.drawHidden;
-    const list = hidden ? [] : this.items.filter(i => !i.hidden);
+    const noAl = LC.chartStyle && LC.chartStyle.user.alertLines === false;   /* 차트 설정 → 알림 → 알림 선 보이기 */
+    const list = hidden ? [] : this.items.filter(i => !i.hidden && !(noAl && i.type === 'alert'));
     if(this.draft) list.push(this.draft);
     if(this.measure) list.push(this.measure);
     this._nr = [];   /* 이번 화면에 놓인 메모 자리 (서로 겹치면 위아래로 비켜요) */
