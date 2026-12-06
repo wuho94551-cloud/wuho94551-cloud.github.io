@@ -305,6 +305,7 @@ class Drawings {
         : `<div class="srow"><label>굵기 · 모양</label><span class="sctl"><select id="dsW" title="굵기">${WIDTHS.map(w => `<option value="${w}" ${w === W ? 'selected' : ''}>${w}px</option>`).join('')}</select>
             <select id="dsD" title="선 모양">${DASH_N.map((n, k) => `<option value="${k}" ${k === Dd ? 'selected' : ''}>${n}</option>`).join('')}</select></span></div>`}
         ${FILLED.includes(it.type) ? `<h6>채우기</h6><div class="srow"><label>진하기</label><span class="sctl"><input type="range" id="dsF" min="0" max="60" value="${Math.round((it.fill != null ? it.fill : .12) * 100)}"><b class="num" id="dsFv">${Math.round((it.fill != null ? it.fill : .12) * 100)}%</b></span></div>` : ''}
+        ${!txt && it.type !== 'alert' ? `<h6>메모</h6><div class="srow"><label>선 옆 글</label><span class="sctl"><input class="inp" id="dsMemo" maxlength="60" value="${LC.esc(it.note || '')}" placeholder="비우면 안 보여요"></span></div>` : ''}
         ${['hline','hray'].includes(it.type) ? `<h6>이름표</h6><div class="srow"><label><input type="checkbox" id="dsLab" ${it.noLabel ? '' : 'checked'}> 오른쪽에 가격 표시</label></div>` : ''}
         ${it.type === 'pos' ? (() => { const rc = Object.assign({ acct:'', pct:1 }, LC.store.get('riskCfg', {})); return `<h6>위험 계산</h6>
           <div class="srow"><label>내 계좌 (USDT)</label><span class="sctl"><input class="inp num" type="number" step="any" min="0" id="dsAc" value="${rc.acct || ''}" placeholder="예: 5000"></span></div>
@@ -340,6 +341,7 @@ class Drawings {
         else { it.width = +q('#dsW').value; it.dash = +q('#dsD').value }
         if(q('#dsF')){ it.fill = q('#dsF').value / 100; q('#dsFv').textContent = q('#dsF').value + '%' }
         if(q('#dsLab')) it.noLabel = !q('#dsLab').checked;
+        if(q('#dsMemo')){ const m = q('#dsMemo').value.trim(); if(m) it.note = m; else delete it.note }
         if(q('#dsAc')) LC.store.set('riskCfg', { acct: parseFloat(q('#dsAc').value) || null, pct: parseFloat(q('#dsRk').value) || 1 });
         mb.querySelectorAll('[data-pi]').forEach(el => { const v = parseFloat(el.value); if(isFinite(v) && v > 0){ const i = +el.dataset.pi; it.pts[i].p = v;
           if(it.type === 'alert' && Math.abs(v - JSON.parse(snap).pts[i].p) > 1e-12){ it.fired = false; it.id = null; delete it.dir } } });
@@ -355,7 +357,7 @@ class Drawings {
   listModal(){
     const prec = this.v.prec;
     const body = () => this.items.length ? this.items.map((it, i) => `<div class="dl-row ${it.hidden ? 'off' : ''}" data-i="${i}"><i class="dl-c" style="background:${LC.esc(it.color)}"></i>
-        <span class="dl-n">${NAMES[it.type] || it.type}${it.type === 'text' ? ` <small class="dim">${LC.esc((it.text || '').slice(0, 20))}</small>` : ''}</span><span class="dl-p num dim">${LC.fmtN(it.pts[0].p, prec)}</span>
+        <span class="dl-n">${NAMES[it.type] || it.type}${it.type === 'text' ? ` <small class="dim">${LC.esc((it.text || '').slice(0, 20))}</small>` : it.note ? ` <small class="dim">${LC.esc(String(it.note).slice(0, 20))}</small>` : ''}</span><span class="dl-p num dim">${LC.fmtN(it.pts[0].p, prec)}</span>
         <button data-a="eye" title="${it.hidden ? '보이기' : '숨기기'}">${it.hidden ? BI.eyeOff : BI.eye}</button><button data-a="lock" class="${it.locked ? 'on' : ''}" title="잠그기">${it.locked ? BI.lock : BI.unlock}</button><button data-a="del" title="지우기">${BI.trash}</button></div>`).reverse().join('')
       : '<div class="empty">이 종목에 그린 게 없어요</div>';
     LC.modal(`작도 목록 · ${this.v.sym}`, `<div class="dl">${body()}</div><div class="row-end"><button class="btn" id="dlShow">모두 보이기</button><button class="btn" id="dlUndo">되돌리기</button></div>`, mb => {
@@ -425,10 +427,12 @@ class Drawings {
     const list = hidden ? [] : this.items.filter(i => !i.hidden);
     if(this.draft) list.push(this.draft);
     if(this.measure) list.push(this.measure);
+    this._nr = [];   /* 이번 화면에 놓인 메모 자리 (서로 겹치면 위아래로 비켜요) */
     for(const it of list) this.drawItem(ctx, it, A);
     ctx.restore();
     (hidden ? [] : this.sels()).forEach(s => { const col = LC.color.parseColor(s.color).hex, r = s === this.sel ? 5 : 4;
       s.pts.forEach(q => { const px = this.tToX(q.t), py = this.pToY(q.p); if(px == null || py == null) return; ctx.setLineDash([]); ctx.beginPath(); ctx.arc(px, py, r, 0, 7); ctx.fillStyle = '#0b0c0f'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = col; ctx.stroke() }) });
+    (LC.overlaysTop || []).forEach(o => { try{ o.draw(ctx, this, A) }catch(e){} });
   }
   label(ctx, txt, x, y, bg, fg = '#0b0c0f', align = 'left'){
     ctx.font = '11px  "Noto Sans KR", sans-serif'; const w = ctx.measureText(txt).width + 8;
@@ -518,7 +522,21 @@ class Drawings {
       case 'text': { const fs = it.size || 13; ctx.font = fs + 'px  "Noto Sans KR", sans-serif'; ctx.textBaseline = 'alphabetic'; const w = ctx.measureText(it.text||'').width;
         ctx.globalAlpha = it.noBg ? 0 : 0.85; ctx.fillStyle = '#131922'; ctx.fillRect(a.x-4, a.y-fs-4, w+8, fs+9); ctx.globalAlpha = 1; ctx.fillStyle = col; ctx.fillText(it.text||'', a.x, a.y); break }
     }
+    if(it.note && it.type !== 'text') this.noteLab(ctx, it, P, A, col);
   }
+  /* 선 옆 메모 (오토 드로잉이 붙이는 '저항 · 3번 돌아섬' 같은 글, 설정 창에서 고칠 수 있어요).
+     가로선은 오른쪽 가격표 왼쪽 위, 상자는 안쪽 왼쪽 위, 나머지는 두 번째 점 위에 놓아요 */
+  noteLab(ctx, it, P, A, col){ const [a, b] = P, F = '11px "Noto Sans KR", sans-serif', txt = String(it.note).slice(0, 60);
+    ctx.save(); ctx.setLineDash([]); ctx.font = F; const tw = ctx.measureText(txt).width + 10; let x, y;
+    if(it.type === 'hline' || it.type === 'hray'){ const pw = it.noLabel ? 0 : ctx.measureText(LC.fmtN(it.pts[0].p, this.v.prec)).width + 14; x = A.w - 2 - pw - tw; y = a.y - 10; if(it.type === 'hray') x = Math.max(a.x + 4, x) }
+    else if(it.type === 'rect' && b){ x = Math.min(a.x, b.x) + 3; y = Math.min(a.y, b.y) + 11 }
+    else if(b){ x = b.x + 6; y = b.y - 12 } else { x = a.x + 6; y = a.y - 12 }
+    x = Math.max(2, Math.min(A.w - tw - 2, x)); y = Math.max(9, Math.min(A.h - 9, y));
+    const R = this._nr || (this._nr = []), hit = yy => R.some(r => x < r.x + r.w && x + tw > r.x && Math.abs(yy - r.y) < 17);
+    if(hit(y)) for(const dy of [-18, 18, -36, 36, -54, 54]){ const yy = Math.max(9, Math.min(A.h - 9, y + dy)); if(!hit(yy)){ y = yy; break } }
+    R.push({ x, y, w: tw });
+    ctx.globalAlpha = .85; ctx.fillStyle = document.documentElement.dataset.theme === 'light' ? '#ffffff' : '#131922'; ctx.fillRect(x, y - 8, tw, 16);
+    ctx.globalAlpha = 1; ctx.fillStyle = col; ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.fillText(txt, x + 5, y + .5); ctx.restore() }
 }
 LC.Drawings = Drawings;
 LC.DRAW_TOOLS = { TWO, ONE, NAMES };

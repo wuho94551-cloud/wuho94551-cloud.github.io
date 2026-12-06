@@ -387,6 +387,39 @@ test('요청 한도: 같은 요청은 한 번만, 큰 목록은 잠깐 기억, �
   await p.waitForTimeout(200); ok(n24 <= 2, '전체 시세 요청 수: ' + n24);
 });
 
+test('꾹 눌러 보기: 누르고 있으면 이름표가 뜨고 차트는 안 밀리며, 짧게 끌면 예전처럼 밀린다', async p => {
+  const b = await box(p), X = b.x + b.w * .6, Y = b.y + b.h * .45, vr = () => p.evaluate(() => JSON.stringify(LC.app.v.chart.timeScale().getVisibleLogicalRange()));
+  const n = await p.evaluate(() => LC.peek.events(LC.app.v.shown).length); ok(n > 0, '사건이 하나도 없어요');
+  const v0 = await vr(); await p.mouse.move(X, Y); await p.mouse.down(); await p.waitForTimeout(600);
+  ok(await p.evaluate(() => LC.app.v.peek.on), '꾹 누르면 켜져요');
+  await p.mouse.move(X - 80, Y + 30, { steps: 5 }); await p.waitForTimeout(150); const v1 = await vr(); await p.mouse.up(); await p.waitForTimeout(150);
+  eq(v1, v0, '누르고 있는 동안은 차트가 안 밀려요');
+  const r = await p.evaluate(() => ({ on: LC.app.v.peek.on, hs: LC.app.v.chart.options().handleScroll.pressedMouseMove })); ok(!r.on && r.hs, '떼면 꺼지고 끌기가 돌아와요: ' + JSON.stringify(r));
+  await p.mouse.move(X, Y); await p.mouse.down(); await p.mouse.move(X - 150, Y, { steps: 8 }); await p.mouse.up(); await p.waitForTimeout(150);
+  ok((await vr()) !== v1, '짧게 끌면 차트가 밀려요');
+});
+test('오토 드로잉: 커서가 그린 뒤 요약 카드, 그대로 적용 · 골라서 적용 · 한 번에 되돌리기', async p => {
+  await p.click('#tools [data-act="autoDraw"]'); await p.waitForTimeout(400);
+  const n = await p.evaluate(() => LC.autoDraw.st && LC.autoDraw.st.items.length); ok(n >= 3, '그릴 줄 수 ' + n);
+  ok(await p.$('#adProg'), '그리는 중 표시'); await p.click('#adProg [data-a="skip"]'); await p.waitForTimeout(200);
+  ok(/보이는 \d+봉 동안/.test(await p.$eval('#adCard .ad-sum', e => e.textContent)), '요약 문장');
+  eq(await p.evaluate(() => LC.app.v.drawings.items.length), 0, '적용 전에는 저장 안 해요');
+  await p.click('#adCard [data-a="all"]'); await p.waitForTimeout(200);
+  const r = await p.evaluate(() => { const L = LC.app.v.drawings.items; return { n: L.length, notes: L.filter(x => x.note).length, saved: (JSON.parse(localStorage.getItem('lc_dr_' + LC.app.v.sym)) || []).length, card: !!document.getElementById('adCard') } });
+  eq(r.n, n, '전부 들어가요'); ok(r.notes >= 1, '선 옆 메모'); eq(r.saved, n, '저장돼요'); ok(!r.card, '카드는 닫혀요');
+  await p.mouse.click(5, 300); await p.keyboard.press('Control+z'); await p.waitForTimeout(200); eq(await p.evaluate(() => LC.app.v.drawings.items.length), 0, 'Ctrl+Z 한 번에 다 빠져요');
+  await p.click('#tools [data-act="autoDraw"]'); await p.waitForTimeout(300); await p.click('#adProg [data-a="skip"]'); await p.waitForTimeout(150);
+  await p.click('#adCard [data-a="pick"]'); await p.waitForTimeout(150);
+  const cat = await p.$eval('#adCard input[data-cat]', e => e.dataset.cat), k = await p.evaluate(c => LC.autoDraw.st.items.filter(x => x.cat === c).length, cat);
+  await p.click(`#adCard input[data-cat="${cat}"]`); await p.waitForTimeout(100);
+  eq(await p.$eval('#adCard [data-a="ok"]', e => e.textContent), `선택한 ${n - k}개 적용`, '고른 개수');
+  await p.click('#adCard [data-a="ok"]'); await p.waitForTimeout(200);
+  const m = await p.evaluate(c => ({ n: LC.app.v.drawings.items.length }), cat); eq(m.n, n - k, '고른 것만 들어가요');
+  /* 메모는 설정 창에서 고치고 지울 수 있어요 */
+  const memo = await p.evaluate(() => { const d = LC.app.v.drawings, it = d.items.find(x => x.note); d.settings(it); const el = document.getElementById('dsMemo'); el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('dsOk').click(); return it.note === undefined });
+  ok(memo, '메모를 비우면 지워져요');
+});
+
 (async () => {
   const b = await pw.chromium.launch({ args:['--no-sandbox'] }); let fail = 0; const t0 = Date.now();
   for(const t of T){ if(only && !t.name.includes(only)) continue;

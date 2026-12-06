@@ -34,7 +34,7 @@ class ChartView {
     });
     this.makeMain();
     this.bubbles = LC.Bubbles ? new LC.Bubbles() : null;
-    this.drawings = new LC.Drawings(this);
+    this.drawings = new LC.Drawings(this); this.peek = LC.peek ? new LC.peek.Peek(this) : null;
     this.chart.subscribeCrosshairMove(p => { this.onCross(p); if(p.sourceEvent !== undefined || p.point) this.app.syncCross(this, p) });
     this.chart.timeScale().subscribeVisibleTimeRangeChange(r => this.app.syncRange(this, r));
     this.chart.subscribeClick(p => this.onClick(p));
@@ -70,7 +70,7 @@ class ChartView {
     this.load();
   }
   cfg(){ return { sym:this.sym, market:this.market, tf:this.tf, type:this.type, inds:this.inds.map(i => ({key:i.key, params:i.params, color:i.color, hidden:i.hidden && !(this._indHid || []).includes(i.id), style:i.style})) } }
-  destroy(){ this.closeStreams(); this.replayExit(true); this.drawings.destroy(); this.chart.remove(); this.box.remove() }
+  destroy(){ this.closeStreams(); this.replayExit(true); this.drawings.destroy(); this.peek && this.peek.destroy(); this.chart.remove(); this.box.remove() }
 
   makeMain(){
     if(this.series) this.chart.removeSeries(this.series);

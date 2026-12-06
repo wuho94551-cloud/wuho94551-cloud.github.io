@@ -289,7 +289,9 @@ const app = LC.app = {
     this.groupPick = store.get('toolPick', {});
     const btn = ([g, list]) => { if(g === 'zoomOut') return `<button data-act="zoomOut" title="축소 (확대 전 화면으로)" aria-label="축소">${svg('<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.5 10.5h6"/>')}</button>`; const k = this.groupPick[g] && list.includes(this.groupPick[g]) ? this.groupPick[g] : list[0], t = T[k];
       return `<div class="tg" data-g="${g}"><button data-tool="${k}" title="${t[1]}" aria-label="${t[1]}">${svg(t[2])}</button>${list.length > 1 ? `<button class="fly" data-fly="${g}" title="더 보기" aria-label="${t[1]} 묶음 펼치기"><svg viewBox="0 0 8 8"><path d="M2 1l3 3-3 3"/></svg></button>` : ''}</div>` };
+    const AD_ICON = '<path d="M5 4l5.6 13.4 2-5.4 5.4-2z"/><path d="M17.5 2.5v4M15.5 4.5h4M19.5 14v3M18 15.5h3"/>';
     const draw = () => { $('tools').innerHTML = GROUPS.map(btn).join('')
+      + `<button data-act="autoDraw" class="${LC.autoDraw && LC.autoDraw.st ? 'on' : ''}" title="오토 드로잉: 보이는 구간에 추세선·지지·저항·스윕·매물대 등을 대신 그려요 (골라서 넣을 수 있어요)" aria-label="오토 드로잉">${svg(AD_ICON)}</button>`
       + '<span class="tsep"></span>' + EXTRA.map(([k,t,p,act]) => `<button data-${act ? 'act' : 'x'}="${k}" title="${t}" aria-label="${t}">${svg(p)}</button>`).join('')
       + '<span class="tsep"></span>' + EXTRA2.map(([k,t,p]) => `<button data-act="${k}" title="${t}" aria-label="${t}">${svg(p)}</button>`).join(''); this.syncTools() };
     draw();
@@ -308,6 +310,7 @@ const app = LC.app = {
       const act = b.dataset.act, D = this.v && this.v.drawings;
       if(act){ if(!D) return; const r = b.getBoundingClientRect();
         if(act === 'zoomOut') return D.zoomOut();
+        if(act === 'autoDraw') return LC.autoDraw && (LC.autoDraw.st ? LC.autoDraw.close() : LC.autoDraw.run(this.v));
         if(act === 'objList') return D.listModal();
         if(act === 'memo') return this.memo();
         if(act === 'clear') return this.eraser(this.tool !== 'eraser');
@@ -330,7 +333,7 @@ const app = LC.app = {
       const sh = document.createElement('div'); sh.className = 'msheet';
       sh.innerHTML = `<div class="ms-in"><div class="ms-h"><b>그리기</b><small class="dim">고른 뒤 차트를 눌러 점을 찍거나 끌어서 그려요</small></div>
         <div class="ms-g">${LIST.map(k => `<button data-k="${k}">${svg(T[k][2])}<span>${esc(T[k][1].replace(/ \(.*$/, ''))}</span></button>`).join('')}</div>
-        <div class="ms-f"><button data-a="magnet" class="${this.magnet ? 'on' : ''}">자석 ${this.magnet ? '켬' : '끔'}</button><button data-a="erase">지우개</button><button data-a="undo">되돌리기</button><button data-a="list">작도 목록</button><button data-a="close">닫기</button></div></div>`;
+        <div class="ms-f"><button data-a="magnet" class="${this.magnet ? 'on' : ''}">자석 ${this.magnet ? '켬' : '끔'}</button><button data-a="erase">지우개</button><button data-a="undo">되돌리기</button><button data-a="list">작도 목록</button><button data-a="auto">오토 드로잉</button><button data-a="close">닫기</button></div></div>`;
       document.body.appendChild(sh);
       sh.onclick = e => { const k = e.target.closest('[data-k]'), a = e.target.closest('[data-a]');
         if(e.target === sh || (a && a.dataset.a === 'close')) return sh.remove();
@@ -339,7 +342,8 @@ const app = LC.app = {
         if(a.dataset.a === 'magnet'){ this.magnet = !this.magnet; store.set('magnet', this.magnet); this.syncTools(); a.classList.toggle('on', this.magnet); a.textContent = '자석 ' + (this.magnet ? '켬' : '끔') }
         if(a.dataset.a === 'undo') D.undo();
         if(a.dataset.a === 'erase'){ sh.remove(); this.eraser(true); this.hint('지울 작도를 누르거나 손가락으로 지나가세요') }
-        if(a.dataset.a === 'list'){ sh.remove(); D.listModal() } };
+        if(a.dataset.a === 'list'){ sh.remove(); D.listModal() }
+        if(a.dataset.a === 'auto'){ sh.remove(); LC.autoDraw && LC.autoDraw.run(this.v) } };
     };
     this.mDrawSync();
   },
@@ -388,7 +392,7 @@ const app = LC.app = {
   keysHelp(){
     const K = [['Ctrl + K', '무엇이든 찾기 (기능·종목·지표·설정)'], ['/', '종목 찾기'], ['I', '지표 넣기·빼기'], ['?', '이 단축키 안내'], ['Esc', '그리기 취소 · 선택 풀기 · 창 닫기'], ['1 ~ 9', '위에 보이는 시간 단위 차례로 (1분, 5분…)'], ['Del', '고른 그림 지우기'], ['Ctrl + Z', '그리기 되돌리기'], ['Ctrl + 클릭', '그림 여러 개 고르기 (Shift + 클릭도 돼요)'], ['Ctrl + A', '이 차트 그림 모두 고르기'], ['Ctrl + C', '고른 그림 복사'], ['Ctrl + X', '고른 그림 잘라내기'], ['Ctrl + V', '붙여넣기 (다른 칸·다른 종목에도 돼요)'],
       ['Alt + T', '추세선'], ['Alt + H', '수평선'], ['Alt + V', '수직선'], ['Alt + R', '네모'], ['Alt + F', '피보나치'], ['Alt + A', '가격 알림선'],
-      ['Shift + →', '리플레이에서 한 봉 앞으로'], ['마우스 휠', '차트 확대·축소'], ['오른쪽 클릭', '차트 설정']];
+      ['Shift + →', '리플레이에서 한 봉 앞으로'], ['마우스 휠', '차트 확대·축소'], ['왼쪽 버튼 꾹 누르기', '누른 가격까지 거리(%)와 근처 사건(스윕·거래량 몇 배·돌파·장악형·다이버전스) 이름표 보기'], ['오른쪽 클릭', '차트 설정']];
     LC.modal('단축키', `<div class="kh">${K.map(([k, d]) => `<div><span>${k.split(' + ').map(x => `<kbd>${esc(x)}</kbd>`).join(' + ')}</span><em>${d}</em></div>`).join('')}</div>`);
   },
   /* 처음 온 사람에게 3단계로 화면을 짚어 줘요 */
