@@ -14,6 +14,12 @@ const NAMES = { trend:'추세선', ray:'반직선', ext:'연장선', arrow:'화�
 const DEFAULT_COLOR = {alert:'#ff9f1c', pos:'#5b9cf6', text:'#e6e8ec', prange:'#5b9cf6'};
 const WIDTHS = [1, 1.5, 2, 3, 4], DASHES = [[], [1.5, 3], [5, 4], [10, 6]], DASH_N = ['실선', '점선', '파선', '긴 파선'], SIZES = [11, 13, 16, 20, 24, 32];
 const FILLED = ['rect','ellipse','channel','prange','xabcd'];
+/* 모양 항목: 설정창 "함께 바꾸기"에서 써요. 종류에 맞는 항목만 옮겨요 (글자 크기는 글자에만, 채우기는 도형에만) */
+const STY = ['color','width','dash','fill','size','noBg','noLabel'];
+const styFits = (k, x) => k === 'color' || ((k === 'width' || k === 'dash') && x.type !== 'text') || (k === 'fill' && FILLED.includes(x.type)) || ((k === 'size' || k === 'noBg') && x.type === 'text') || (k === 'noLabel' && ['hline','hray'].includes(x.type));
+const getSty = x => Object.fromEntries(STY.map(k => [k, x[k]]));
+const setSty = (x, src, keys) => keys.forEach(k => { if(src[k] === undefined) delete x[k]; else x[k] = src[k] });
+const FLAT_T = ['hline','alert'];   /* 시간이 의미 없는 것 (옮겨도 시간은 그대로) */
 /* 도구마다 마지막으로 쓴 색·굵기·모양을 기억해서 다음에 그릴 때 그대로 써요 */
 const defOf = t => Object.assign({ color: DEFAULT_COLOR[t] || COLORS[0] }, (LC.store.get('drawDef', {}) || {})[t] || {});
 const SV = p => `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
@@ -28,7 +34,7 @@ const uid = () => Math.random().toString(36).slice(2, 9);
 
 class Drawings {
   constructor(view){
-    this.v = view; this.items = []; this.sel = null; this.draft = null; this.drag = null; this.undoStack = [];
+    this.v = view; this.items = []; this.sel = null; this.msel = null; this.draft = null; this.drag = null; this.undoStack = [];
     const cv = this.cv = document.createElement('canvas'); cv.className = 'draw-layer';
     view.box.appendChild(cv);
     this.ctx = cv.getContext('2d');
@@ -54,12 +60,46 @@ class Drawings {
   destroy(){ this.dead = true; (this._win || []).forEach(([t, f]) => window.removeEventListener(t, f)); this._win = []; this.cv.remove(); this.bar.remove() }
   get app(){ return LC.app }
   key(){ return 'dr_' + this.v.sym }
-  load(){ this.items = LC.store.get(this.key(), []); this.sel = null; this.draft = null; this.undoStack = []; this.updateBar() }
+  load(){ this.items = LC.store.get(this.key(), []); this.sel = null; this.msel = null; this.draft = null; this.undoStack = []; this.updateBar() }
   save(){ LC.store.set(this.key(), this.items); this.app && this.app.views.forEach(o => { if(o !== this.v && o.sym === this.v.sym) o.drawings.load() }) }
   snapshot(){ this.undoStack.push(JSON.stringify(this.items)); if(this.undoStack.length > 50) this.undoStack.shift() }
-  undo(){ const s = this.undoStack.pop(); if(s){ this.items = JSON.parse(s); this.sel = null; this.save(); this.updateBar() } }
-  clear(){ if(!this.items.length) return; this.snapshot(); this.items = []; this.sel = null; this.save(); this.updateBar() }
-  remove(it){ this.snapshot(); this.items = this.items.filter(x => x !== it); if(this.sel === it) this.sel = null; this.save(); this.updateBar() }
+  undo(){ const s = this.undoStack.pop(); if(s){ this.items = JSON.parse(s); this.sel = null; this.msel = null; this.save(); this.updateBar() } }
+  clear(){ if(!this.items.length) return; this.snapshot(); this.items = []; this.sel = null; this.msel = null; this.save(); this.updateBar() }
+  remove(it){ this.snapshot(); this.items = this.items.filter(x => x !== it); if(this.msel){ this.msel = this.msel.filter(x => x !== it); if(this.msel.length < 2) this.msel = null } if(this.sel === it) this.sel = this.msel ? this.msel[this.msel.length - 1] : null; this.save(); this.updateBar() }
+  /* 여러 개 고르기: Ctrl(⌘)·Shift+클릭으로 더하고 빼요. msel이 있으면 그게 고른 전부, 없으면 sel 하나 */
+  sels(){ const L = this.msel && this.msel.length > 1 ? this.msel : this.sel ? [this.sel] : []; return L.filter(i => this.items.includes(i)) }
+  setSel(list){ list = (list || []).filter(i => this.items.includes(i) && !i.hidden); this.msel = list.length > 1 ? list : null; this.sel = list.length ? list[list.length - 1] : null; this.updateBar() }
+  removeMany(list){ if(!list.length) return; this.snapshot(); this.items = this.items.filter(x => !list.includes(x)); this.sel = null; this.msel = null; this.save(); this.updateBar() }
+  selectAll(){ const L = this.items.filter(i => !i.hidden); if(!L.length) return false; this.setSel(L); return true }
+  /* 복사본: 시간은 dt초 옮기고 가격은 k배. 알림·일지 연결은 새로 하고, 잠금·숨김은 풀어요 */
+  copies(list, dt, k){ return list.map(o => { const c = JSON.parse(JSON.stringify(o)); c.id = c.type === 'alert' ? null : uid(); c.fired = false; c.alarmFired = false; delete c.dir; delete c.jid; delete c.hidden; delete c.locked;
+    c.pts = c.pts.map(p => ({ t: FLAT_T.includes(c.type) ? p.t : p.t + dt, p: p.p * k })); return c }) }
+  insert(list){ if(!list.length) return; this.snapshot(); this.items.push(...list); this.save(); this.setSel(list) }
+  /* Ctrl+C·X: 고른 작도를 기기에 기억해요 (다른 칸·다른 종목·새로고침 뒤에도 붙일 수 있어요) */
+  copy(cut){ const L = this.sels(); if(!L.length) return false; const c = this.bars(), last = c[c.length - 1];
+    LC.store.set('drawClip', { sym: this.v.sym, ref: last ? last.close : null, n: 0, items: JSON.parse(JSON.stringify(L)) });
+    if(cut) this.removeMany(L);
+    LC.toast(`${L.length}개 ${cut ? '잘라 뒀어요' : '복사했어요'} · Ctrl+V로 붙여요`, 'ok'); return true }
+  /* Ctrl+V: 같은 종목이면 5봉씩 옆에, 다른 종목이면 지금 가격 비율로 옮겨 붙여요. 붙일 자리가 화면 밖이면 지금 보는 곳 가운데로 */
+  paste(){ const C = LC.store.get('drawClip', null), c = this.bars(); if(!C || !Array.isArray(C.items) || !C.items.length || !c.length) return 0;
+    const same = C.sym === this.v.sym, last = c[c.length - 1], sec = this.tfSec(), k = !same && C.ref > 0 && last.close > 0 ? last.close / C.ref : 1;
+    C.n = (C.n || 0) + 1; LC.store.set('drawClip', C);
+    const list = this.copies(C.items.filter(x => x && Array.isArray(x.pts) && x.pts.length), same ? 5 * C.n * sec : 0, k);
+    const A = this.area(), t0 = this.xToT(0), t1 = this.xToT(A.w), pTop = this.yToP(0), pBot = this.yToP(A.h);
+    const ts = list.filter(x => !FLAT_T.includes(x.type)).flatMap(x => x.pts.map(p => p.t)), ps = list.filter(x => x.type !== 'vline').flatMap(x => x.pts.map(p => p.p));
+    if(ts.length && t0 != null && t1 != null){ const lo = Math.min(...ts), hi = Math.max(...ts);
+      if(hi < t0 || lo > t1){ const dt = Math.round(((t0 + t1) / 2 - (lo + hi) / 2) / sec) * sec; list.forEach(x => { if(!FLAT_T.includes(x.type)) x.pts.forEach(p => p.t += dt) }) } }
+    if(ps.length && pTop != null && pBot != null){ const lo = Math.min(...ps), hi = Math.max(...ps);
+      if(hi < pBot || lo > pTop){ const dp = (pTop + pBot) / 2 - (lo + hi) / 2; list.forEach(x => { if(x.type !== 'vline') x.pts.forEach(p => p.p += dp) }) } }
+    this.insert(list); return list.length }
+  /* 다른 종목에 저장된 같은 종류 작도에도 모양 항목을 넣어요 (그 종목을 연 다른 칸은 다시 불러요) */
+  otherKeys(){ const mine = 'lc_' + this.key(), ks = []; for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(k && k.startsWith('lc_dr_') && k !== mine) ks.push(k) } return ks }
+  otherCount(type){ let n = 0; this.otherKeys().forEach(k => { try{ const a = JSON.parse(localStorage.getItem(k)); if(Array.isArray(a)) n += a.filter(x => x && x.type === type).length }catch(e){} }); return n }
+  spreadOthers(src, keys){ let n = 0;
+    this.otherKeys().forEach(k => { const a = LC.store.get(k.slice(3), null); if(!Array.isArray(a)) return; let ch = 0;
+      a.forEach(x => { if(x && x.type === src.type && Array.isArray(x.pts)){ setSty(x, src, keys.filter(q => styFits(q, x))); ch++ } });
+      if(ch){ LC.store.set(k.slice(3), a); n += ch; (this.app ? this.app.views : []).forEach(o => { if(o !== this.v && o.drawings && 'lc_' + o.drawings.key() === k) o.drawings.load() }) } });
+    return n }
 
   /* 좌표 변환: 시간(초) ↔ x, 가격 ↔ y */
   bars(){ return this.v.shown }
@@ -122,12 +162,18 @@ class Drawings {
       stop(); return;
     }
     if(this.app && this.app.drawLocked) return;
-    const hit = this.hitTest(x, y);
-    if(hit){
-      this.sel = hit.item; this.updateBar();
-      if(!hit.item.locked){ this.snapshot(); this.drag = { item: hit.item, handle: hit.handle, start: this.ptAt(x, y), orig: JSON.parse(JSON.stringify(hit.item.pts)), moved:false } }
+    const hit = this.hitTest(x, y), add = !touch && (e.ctrlKey || e.metaKey || e.shiftKey), cur = this.sels();
+    if(hit && add){ const it = hit.item; this.setSel(cur.includes(it) ? cur.filter(q => q !== it) : [...cur, it]); stop(); return }
+    if(hit){ const it = hit.item;
+      if(hit.handle == null && cur.length > 1 && cur.includes(it)){
+        /* 고른 묶음 안의 것을 끌면 묶음째 옮겨요. 움직이지 않고 떼면 그것 하나만 골라요 */
+        this.sel = it; this.updateBar(); const mv = cur.filter(q => !q.locked); if(mv.length) this.snapshot();
+        this.drag = { group: mv, item: it, handle: null, start: this.ptAt(x, y), origs: mv.map(q => JSON.parse(JSON.stringify(q.pts))), moved:false, cx: e.clientX, cy: e.clientY };
+      } else {
+        this.setSel([it]);
+        if(!it.locked){ this.snapshot(); this.drag = { item: it, handle: hit.handle, start: this.ptAt(x, y), orig: JSON.parse(JSON.stringify(it.pts)), moved:false } } }
       stop();
-    } else if(this.sel){ this.sel = null; this.updateBar() }
+    } else if(!add && cur.length) this.setSel([])
   }
   onHover(e){
     const {x, y} = this.pos(e);
@@ -142,6 +188,9 @@ class Drawings {
     if(this._erase){ if(!e.buttons && e.pointerType !== 'touch'){ this._erase = false; return } const {x, y} = this.pos(e), h = this.hitTest(x, y); if(h) this.remove(h.item); return }
     if(!this.drag) return;
     const {x, y} = this.pos(e); const pt = this.ptAt(x, y); if(!pt || !this.drag.start) return;
+    if(this.drag.group){ const g = this.drag; if(!g.group.length || (!g.moved && Math.hypot(e.clientX - g.cx, e.clientY - g.cy) < 4)) return; g.moved = true;
+      const dt = pt.t - g.start.t, dp = pt.p - g.start.p;
+      g.group.forEach((q, k) => { q.pts = g.origs[k].map(o => ({ t: FLAT_T.includes(q.type) ? o.t : o.t + dt, p: q.type === 'vline' ? o.p : o.p + dp })); if(q.type === 'alert'){ q.fired = false; q.id = null; delete q.dir } }); return }
     const d = this.drag, it = d.item; d.moved = true;
     if(d.handle == null){
       const dt = pt.t - d.start.t, dp = pt.p - d.start.p;
@@ -155,11 +204,11 @@ class Drawings {
       if(it.type === 'pos' && d.handle === 0){ const dp = pt.p - d.orig[0].p; it.pts[1].p = d.orig[1].p + dp; it.pts[2].p = d.orig[2].p + dp }
     }
   }
-  onUp(){ this._erase = false; if(this.drag){ if(this.drag.moved) this.save(); else this.undoStack.pop(); this.drag = null } }
+  onUp(){ this._erase = false; const d = this.drag; if(!d) return; this.drag = null; if(d.moved) this.save(); else { if(!d.group || d.group.length) this.undoStack.pop(); if(d.group) this.setSel([d.item]) } }
   onDbl(e){ const {x, y} = this.pos(e); const hit = this.hitTest(x, y);
     if(!hit) return; e.stopPropagation(); e.preventDefault();
     if(hit.item.type === 'text') this.askText(t => { if(t){ this.snapshot(); hit.item.text = t; this.save() } }, hit.item.text);
-    else { this.sel = hit.item; this.updateBar(); this.settings(hit.item) } }
+    else { if(!this.sels().includes(hit.item)) this.setSel([hit.item]); this.settings(hit.item) } }
   finishDraft(){
     const d = this.draft; this.draft = null;
     if(d.type === 'zoom'){ this.zoomTo(d); this.app && this.app.setTool('cross'); return }
@@ -169,7 +218,7 @@ class Drawings {
   }
   add(it){
     this.snapshot(); it.id = it.id || uid(); Object.assign(it, { ...defOf(it.type), ...it });
-    this.items.push(it); this.sel = it; this.save(); this.updateBar();
+    this.items.push(it); this.sel = it; this.msel = null; this.save(); this.updateBar();
     if(this.app && !this.app.keepTool) this.app.setTool('cross');
   }
   askText(cb, cur = ''){
@@ -182,25 +231,25 @@ class Drawings {
 
   /* 선택된 개체 도구 막대: 끌어서 옮길 수 있고, 색·굵기·선 모양·설정·잠금·지우기·더보기 */
   remember(it){ const all = LC.store.get('drawDef', {}) || {}; all[it.type] = { color:it.color, width:it.width, dash:it.dash, ...(it.type === 'text' ? { size:it.size } : {}) }; LC.store.set('drawDef', all) }
-  change(it, f){ if(!this._chg || this._chg !== it){ this.snapshot(); this._chg = it; clearTimeout(this._chgT) } this._chgT = setTimeout(() => this._chg = null, 1200); f(it); this.save(); this.remember(it) }
+  change(it, f, ok){ const L = this.msel && this.msel.includes(it) ? this.sels() : [it]; if(!this._chg || this._chg !== it){ this.snapshot(); this._chg = it; clearTimeout(this._chgT) } this._chgT = setTimeout(() => this._chg = null, 1200); L.forEach(x => { if(!ok || ok(x)) f(x) }); this.save(); this.remember(it) }
   placeBar(){ const b = this.bar, pos = LC.store.get('selBarPos', null), W = this.v.box.clientWidth, H = this.v.box.clientHeight;
     if(pos){ b.style.right = 'auto'; b.style.left = Math.max(4, Math.min(W - b.offsetWidth - 4, pos.x)) + 'px'; b.style.top = Math.max(4, Math.min(H - b.offsetHeight - 4, pos.y)) + 'px' }
     else { b.style.left = 'auto'; b.style.right = '74px'; b.style.top = '8px' } }
   updateBar(){
-    const it = this.sel;
+    const it = this.sel, L = this.sels(), many = L.length > 1, allLock = L.length && L.every(x => x.locked);
     if(!it || !this.items.includes(it)){ this.bar.style.display = 'none'; document.querySelectorAll('.cpop.for-draw').forEach(p => p.close ? p.close() : p.remove()); return }
     const txt = it.type === 'text', W = it.width || 1.5, Dd = +it.dash || 0, bs = ['solid','dotted','dashed','dashed'][Dd];
     this.bar.style.display = 'flex';
-    this.bar.innerHTML = `<span class="sb-grip" title="끌어서 옮기기 (두 번 누르면 제자리)">${BI.grip}</span><span class="sb-name">${NAMES[it.type] || ''}</span><span class="sb-sep"></span>
-      <button data-a="color" title="색">${txt ? BI.T : BI.pen}<i class="sb-cu" style="background:${LC.esc(it.color)}"></i></button>
+    this.bar.innerHTML = `<span class="sb-grip" title="끌어서 옮기기 (두 번 누르면 제자리)">${BI.grip}</span><span class="sb-name">${many ? `${L.length}개 고름` : NAMES[it.type] || ''}</span><span class="sb-sep"></span>
+      <button data-a="color" title="${many ? '색 (고른 것 모두)' : '색'}">${txt ? BI.T : BI.pen}<i class="sb-cu" style="background:${LC.esc(it.color)}"></i></button>
       ${txt ? `<button data-a="size" class="sb-w" title="글자 크기"><span class="sb-px num">${it.size || 13}px</span></button>`
         : `<button data-a="width" class="sb-w" title="선 굵기"><i class="sb-ln" style="border-top-width:${Math.max(1, Math.round(W))}px"></i><span class="sb-px num">${W}px</span></button>
       <button data-a="dash" class="sb-w" title="선 모양: ${DASH_N[Dd]}"><i class="sb-ln wide" style="border-top-style:${bs}"></i></button>`}
-      ${it.type === 'pos' && LC.journal ? `<span class="sb-sep"></span><button data-a="jr" class="sb-jr ${it.jid ? 'on' : ''}" title="매매 일지에 기록 (진입·손절·목표가 채워져요)">${BI.book}<span class="sb-px">${it.jid ? '일지 ✓' : '일지'}</span></button>` : ''}
+      ${!many && it.type === 'pos' && LC.journal ? `<span class="sb-sep"></span><button data-a="jr" class="sb-jr ${it.jid ? 'on' : ''}" title="매매 일지에 기록 (진입·손절·목표가 채워져요)">${BI.book}<span class="sb-px">${it.jid ? '일지 ✓' : '일지'}</span></button>` : ''}
       <span class="sb-sep"></span>
-      <button data-a="set" title="설정">${BI.gear}</button>
-      <button data-a="lock" class="${it.locked ? 'on' : ''}" title="${it.locked ? '잠금 풀기' : '잠그기 (움직이지 않게)'}">${it.locked ? BI.lock : BI.unlock}</button>
-      <button data-a="del" title="지우기 (Delete)">${BI.trash}</button>
+      <button data-a="set" title="${many ? '설정 (고른 것 모두에 적용)' : '설정'}">${BI.gear}</button>
+      <button data-a="lock" class="${allLock ? 'on' : ''}" title="${allLock ? '잠금 풀기' : '잠그기 (움직이지 않게)'}">${allLock ? BI.lock : BI.unlock}</button>
+      <button data-a="del" title="${many ? '고른 것 모두 지우기 (Delete)' : '지우기 (Delete)'}">${BI.trash}</button>
       <button data-a="more" title="더 보기">${BI.more}</button>`;
     this.placeBar();
     this.bar.onmousedown = e => e.stopPropagation();
@@ -213,20 +262,22 @@ class Drawings {
     this.bar.onclick = e => { const b = e.target.closest('button'); if(!b) return; const r = b.getBoundingClientRect(), a = b.dataset.a;
       if(a === 'color'){ const open = document.querySelector('.cpop.for-draw'); if(open){ open.close(); return }
         const pop = LC.color.pick(b, it.color, v => { this.change(it, x => x.color = v); b.querySelector('.sb-cu').style.background = v }); pop.classList.add('for-draw') }
-      else if(a === 'width') LC.ctxMenu(r.left, r.bottom + 4, WIDTHS.map(w => [`${w === W ? '✓ ' : '　'}${w}px`, () => { this.change(it, x => x.width = w); this.updateBar() }]));
-      else if(a === 'dash') LC.ctxMenu(r.left, r.bottom + 4, DASH_N.map((n, k) => [`${k === Dd ? '✓ ' : '　'}${n}`, () => { this.change(it, x => x.dash = k); this.updateBar() }]));
-      else if(a === 'size') LC.ctxMenu(r.left, r.bottom + 4, SIZES.map(z => [`${z === (it.size || 13) ? '✓ ' : '　'}${z}px`, () => { this.change(it, x => x.size = z); this.updateBar() }]));
+      else if(a === 'width') LC.ctxMenu(r.left, r.bottom + 4, WIDTHS.map(w => [`${w === W ? '✓ ' : '　'}${w}px`, () => { this.change(it, x => x.width = w, x => x.type !== 'text'); this.updateBar() }]));
+      else if(a === 'dash') LC.ctxMenu(r.left, r.bottom + 4, DASH_N.map((n, k) => [`${k === Dd ? '✓ ' : '　'}${n}`, () => { this.change(it, x => x.dash = k, x => x.type !== 'text'); this.updateBar() }]));
+      else if(a === 'size') LC.ctxMenu(r.left, r.bottom + 4, SIZES.map(z => [`${z === (it.size || 13) ? '✓ ' : '　'}${z}px`, () => { this.change(it, x => x.size = z, x => x.type === 'text'); this.updateBar() }]));
       else if(a === 'set') this.settings(it);
       else if(a === 'jr') LC.journal.fromPos(it, this.v);
-      else if(a === 'lock'){ it.locked = !it.locked; this.save(); this.updateBar() }
-      else if(a === 'del') this.remove(it);
+      else if(a === 'lock'){ const S = this.sels(), on = !S.every(x => x.locked); S.forEach(x => x.locked = on); this.save(); this.updateBar() }
+      else if(a === 'del') this.removeMany(this.sels());
+      else if(a === 'more' && many){ const S = this.sels(); LC.ctxMenu(r.right - 190, r.bottom + 4, [['복사 (Ctrl+C)', () => this.copy()], ['복제', () => this.insert(this.copies(S, 5 * this.tfSec(), 1))], ['맨 앞으로', () => this.order(S, 1)], ['맨 뒤로', () => this.order(S, -1)],
+        ['숨기기', () => { S.forEach(x => x.hidden = true); this.save(); this.setSel([]) }], '-', ['작도 목록…', () => this.listModal()], ['이 종목 작도 모두 지우기', () => this.clear()]]) }
       else if(a === 'more') LC.ctxMenu(r.right - 190, r.bottom + 4, [...(ALARM.includes(it.type) ? [[it.alarm && !it.alarmFired ? '🔔 알림 끄기' : '🔔 가격이 닿으면 알림', () => { const on = !(it.alarm && !it.alarmFired); this.change(it, x => { x.alarm = on; x.alarmFired = false });
-          LC.toast(on ? '켰어요. 가격이 이 선을 넘으면 한 번 소리와 함께 알려요 (추세선은 오른쪽으로 이어서 봐요)' : '알림을 껐어요', 'ok') }], '-'] : []), ['복제', () => this.clone(it)], ['맨 앞으로', () => this.order(it, 1)], ['맨 뒤로', () => this.order(it, -1)],
-        ['숨기기', () => { it.hidden = true; this.sel = null; this.save(); this.updateBar() }], '-', ['작도 목록…', () => this.listModal()], ['이 종목 작도 모두 지우기', () => this.clear()]]);
+          LC.toast(on ? '켰어요. 가격이 이 선을 넘으면 한 번 소리와 함께 알려요 (추세선은 오른쪽으로 이어서 봐요)' : '알림을 껐어요', 'ok') }], '-'] : []), ['복사 (Ctrl+C)', () => this.copy()], ['복제', () => this.clone(it)], ['맨 앞으로', () => this.order(it, 1)], ['맨 뒤로', () => this.order(it, -1)],
+        ['숨기기', () => { it.hidden = true; this.save(); this.setSel([]) }], '-', ['작도 목록…', () => this.listModal()], ['이 종목 작도 모두 지우기', () => this.clear()]]);
     };
   }
-  clone(it){ const c = JSON.parse(JSON.stringify(it)), sh = 5 * this.tfSec(); c.id = null; c.fired = false; c.alarmFired = false; delete c.dir; c.pts.forEach(p => p.t += sh); this.add(c) }
-  order(it, d){ this.snapshot(); this.items = this.items.filter(x => x !== it); d > 0 ? this.items.push(it) : this.items.unshift(it); this.save() }
+  clone(it){ this.insert(this.copies([it], 5 * this.tfSec(), 1)) }
+  order(it, d){ const L = Array.isArray(it) ? it : [it]; this.snapshot(); const rest = this.items.filter(x => !L.includes(x)); this.items = d > 0 ? rest.concat(L) : L.concat(rest); this.save() }
   /* 확대 도구: 끌어서 고른 시간만큼 크게. 축소 버튼은 바로 전 화면으로 돌아가요 */
   zoomTo(d){ const ts = this.v.chart.timeScale(), a = this.tToL(d.pts[0].t), b = this.tToL(d.pts[1].t); if(a == null || b == null || Math.abs(b - a) < 3) return;
     (this.v.zoomStack = this.v.zoomStack || []).push(ts.getVisibleLogicalRange()); ts.setVisibleLogicalRange({ from:Math.min(a, b), to:Math.max(a, b) }) }
@@ -236,10 +287,16 @@ class Drawings {
   /* 작도 설정 창: 모양 / 좌표 (바꾸면 바로 보여요, 취소하면 되돌려요) */
   settings(it){
     const C = LC.color, snap = JSON.stringify(it), prec = this.v.prec, txt = it.type === 'text', W = it.width || 1.5, Dd = +it.dash || 0;
+    /* 함께 바꾸기: 이것만 · 고른 것 · 이 종목 같은 종류 · 모든 종목 같은 종류. 이 창에서 바꾼 모양 항목만 옮겨 가요 */
+    const L = this.sels(), many = L.length > 1 && L.includes(it), nm = NAMES[it.type] || '작도', same = this.items.filter(x => x.type === it.type), nAll = same.length + this.otherCount(it.type);
+    const SC = LC.store.get('dsScope', {}) || {}; let scope = many ? 'sel' : SC[it.type] === 'sym' && same.length > 1 ? 'sym' : 'one';
+    const scOpts = [['one', '이것만'], ...(many ? [['sel', `고른 ${L.length}개`]] : []), ...(same.length > 1 ? [['sym', `이 종목 ${nm} ${same.length}개`]] : []), ...(nAll > same.length ? [['all', `모든 종목 ${nm} ${nAll}개`]] : [])];
+    const hook = {};
     const PN = it.type === 'pos' ? ['진입','손절','목표'] : it.type === 'xabcd' ? ['X','A','B','C','D'] : it.type === 'channel' ? ['점 1','점 2','폭'] : it.type === 'fibext' ? ['A (시작)','B (끝)','C (되돌림)'] : it.pts.length > 1 ? ['시작','끝'] : ['가격'];
     const tstr = t => new Date(t * 1000).toLocaleString('ko-KR', { timeZone:'Asia/Seoul', hour12:false, month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' });
     const html = `<div class="sub-tabs st-tabs"><button data-t="0" class="on">모양</button>${it.type === 'vline' ? '' : '<button data-t="1">좌표</button>'}</div>
       <div class="st-pane ds" data-t="0">
+        ${scOpts.length > 1 ? `<h6>함께 바꾸기</h6><div class="seg" id="dsScope" role="radiogroup">${scOpts.map(([k, t]) => `<button type="button" role="radio" data-s="${k}" class="${k === scope ? 'on' : ''}" aria-checked="${k === scope}">${LC.esc(t)}</button>`).join('')}</div><p class="ds-note" id="dsNote" hidden></p>` : ''}
         <h6>${txt ? '글자' : '선'}</h6>
         <div class="srow"><label>색</label><span class="sctl">${C.colorField('dc', it.color)}</span></div>
         ${txt ? `<div class="srow"><label>글자</label><span class="sctl"><input class="inp" id="dsTxt" maxlength="120" value="${LC.esc(it.text || '')}"></span></div>
@@ -262,6 +319,22 @@ class Drawings {
       mb.querySelector('.st-tabs').onclick = e => { const b = e.target.closest('button'); if(!b) return;
         mb.querySelectorAll('.st-tabs button').forEach(x => x.classList.toggle('on', x === b)); mb.querySelectorAll('.st-pane').forEach(p => p.hidden = p.dataset.t !== b.dataset.t) };
       const q = s => mb.querySelector(s);
+      const o0 = JSON.parse(snap); let tg = [], tgo = [];
+      /* 비어 있는 값은 기본값으로 보고 견줘요 (창을 열기만 해도 1.5px·12%가 채워져서 바뀐 걸로 치면 안 돼요) */
+      const DEFV = { width:1.5, dash:0, fill:.12, size:13, noBg:false, noLabel:false }, nv = (k, x) => x == null ? DEFV[k] : x;
+      const changed = () => STY.filter(k => JSON.stringify(nv(k, it[k])) !== JSON.stringify(nv(k, o0[k])));
+      const pick = s => s === 'sel' ? L.filter(x => x !== it && this.items.includes(x)) : s === 'sym' || s === 'all' ? this.items.filter(x => x !== it && x.type === it.type) : [];
+      const restore = () => tg.forEach((x, i) => setSty(x, tgo[i], STY));
+      const spread = () => { restore(); tg = pick(scope); tgo = tg.map(getSty); const ch = changed(); tg.forEach(x => setSty(x, it, ch.filter(k => styFits(k, x)))) };
+      const note = () => { const el = q('#dsNote'); if(!el) return;
+        el.textContent = scope === 'one' ? '' : scope === 'all' ? `확인을 누르면 다른 종목에 그려 둔 ${nm}에도 바꾼 항목이 들어가요 (모두 ${nAll}개). 다른 종목 것은 Ctrl+Z로 되돌릴 수 없어요.`
+          : `${scope === 'sel' ? `고른 ${L.length}개` : `이 종목 ${nm} ${same.length}개`}가 같이 바뀌어요. 바꾼 항목만 옮겨 가고, 안 건드린 색·굵기는 각자 그대로예요.`; el.hidden = !el.textContent };
+      const sc = q('#dsScope'); if(sc) sc.onclick = e => { const b = e.target.closest('[data-s]'); if(!b) return; scope = b.dataset.s;
+        sc.querySelectorAll('[data-s]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b) }); spread(); this.save(); note() };
+      note();
+      hook.restore = restore;
+      hook.done = () => { if(scope !== 'sel'){ const S2 = LC.store.get('dsScope', {}) || {}; S2[it.type] = scope === 'one' ? 'one' : 'sym'; LC.store.set('dsScope', S2) }
+        const ch = changed(); if(scope === 'all' && ch.length){ const n = this.spreadOthers(it, ch); LC.toast(`이 종목 ${tg.length + 1}개${n ? `, 다른 종목 ${n}개` : ''}의 ${nm} 모양을 바꿨어요`, 'ok') } };
       const read = () => { it.color = C.readColor(q('[data-ck="dc"]'));
         if(txt){ it.text = q('#dsTxt').value; it.size = +q('#dsSize').value; it.noBg = !q('#dsBg').checked }
         else { it.width = +q('#dsW').value; it.dash = +q('#dsD').value }
@@ -270,12 +343,13 @@ class Drawings {
         if(q('#dsAc')) LC.store.set('riskCfg', { acct: parseFloat(q('#dsAc').value) || null, pct: parseFloat(q('#dsRk').value) || 1 });
         mb.querySelectorAll('[data-pi]').forEach(el => { const v = parseFloat(el.value); if(isFinite(v) && v > 0){ const i = +el.dataset.pi; it.pts[i].p = v;
           if(it.type === 'alert' && Math.abs(v - JSON.parse(snap).pts[i].p) > 1e-12){ it.fired = false; it.id = null; delete it.dir } } });
-        this.save(); this.updateBar() };
+        spread(); this.save(); this.updateBar() };
       mb.addEventListener('input', read); mb.addEventListener('change', read);
       q('#dsDef').onclick = () => { read(); this.remember(it); q('#dsDef').textContent = '기본으로 저장했어요' };
       q('#dsCancel').onclick = close; q('#dsOk').onclick = () => { ok = true; close() };
     }, 'mid', () => { document.querySelectorAll('.cpop').forEach(x => x.remove());
-      if(!ok){ const o = JSON.parse(snap); Object.keys(it).forEach(k => delete it[k]); Object.assign(it, o); this.undoStack.pop(); this.save(); this.updateBar() } });
+      if(!ok){ hook.restore && hook.restore(); const o = JSON.parse(snap); Object.keys(it).forEach(k => delete it[k]); Object.assign(it, o); this.undoStack.pop(); this.save(); this.updateBar() }
+      else hook.done && hook.done() });
   }
   /* 작도 목록: 이 종목에 그린 것들을 한눈에 (숨기기·잠그기·지우기) */
   listModal(){
@@ -287,10 +361,10 @@ class Drawings {
     LC.modal(`작도 목록 · ${this.v.sym}`, `<div class="dl">${body()}</div><div class="row-end"><button class="btn" id="dlShow">모두 보이기</button><button class="btn" id="dlUndo">되돌리기</button></div>`, mb => {
       const L = mb.querySelector('.dl'), re = () => { L.innerHTML = body() };
       L.onclick = e => { const r = e.target.closest('.dl-row'); if(!r) return; const it = this.items[+r.dataset.i], a = (e.target.closest('button') || {}).dataset?.a; if(!it) return;
-        if(a === 'eye'){ it.hidden = !it.hidden; if(it.hidden && this.sel === it) this.sel = null; this.save() }
+        if(a === 'eye'){ it.hidden = !it.hidden; this.save(); if(it.hidden) this.setSel(this.sels().filter(x => x !== it)) }
         else if(a === 'lock'){ it.locked = !it.locked; this.save() }
         else if(a === 'del') this.remove(it);
-        else if(!it.hidden){ this.sel = it; this.app && this.app.setTool('cross') }
+        else if(!it.hidden){ this.setSel([it]); this.app && this.app.setTool('cross') }
         this.updateBar(); re() };
       mb.querySelector('#dlShow').onclick = () => { this.items.forEach(i => i.hidden = false); this.save(); re() };
       mb.querySelector('#dlUndo').onclick = () => { this.undo(); re() };
@@ -299,16 +373,16 @@ class Drawings {
 
   /* 맞춤 검사 */
   hitTest(x, y){
-    if(this.app && this.app.drawHidden) return null;
+    if((this.app && this.app.drawHidden) || (!this.v.loadedSym && !this.v.replay)) return null;
     const A = this.area();
     const segD = (px, py, x1, y1, x2, y2) => { const dx = x2-x1, dy = y2-y1; const L = dx*dx+dy*dy; let t = L ? ((px-x1)*dx+(py-y1)*dy)/L : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(px-x1-t*dx, py-y1-t*dy) };
-    const list = this.sel ? [this.sel, ...this.items.filter(i => i !== this.sel).reverse()] : [...this.items].reverse();
+    const S = this.sels(), list = [...S.slice().reverse(), ...this.items.filter(i => !S.includes(i)).reverse()];
     for(const it of list){
       if(it.hidden) continue;
       const P = it.pts.map(p => ({x: this.tToX(p.t), y: this.pToY(p.p)}));
       if(P.some(p => p.x == null || p.y == null)) continue;
       const TOL = Math.max(6, (it.width || 1.5) / 2 + 4);
-      if(it === this.sel) for(let i=0;i<P.length;i++) if(Math.hypot(P[i].x-x, P[i].y-y) < 8) return {item:it, handle:i};
+      if(S.includes(it)) for(let i=0;i<P.length;i++) if(Math.hypot(P[i].x-x, P[i].y-y) < 8) return {item:it, handle:i};
       const [a, b] = P; let hit = false;
       switch(it.type){
         case 'trend': case 'measure': case 'arrow': hit = segD(x,y,a.x,a.y,b.x,b.y) < TOL; break;
@@ -341,6 +415,8 @@ class Drawings {
     if(cv.width !== Math.round(W*dpr) || cv.height !== Math.round(H*dpr)){ cv.width = Math.round(W*dpr); cv.height = Math.round(H*dpr); cv.style.width = W+'px'; cv.style.height = H+'px' }
     ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,W,H);
     if(!this.bars().length) return;
+    /* 분봉·종목을 바꿔 새 봉을 받는 동안은 그리지 않아요. 예전 봉에 새 분봉 간격을 섞어 계산하면 오른쪽(미래)으로 뻗은 박스가 잠깐 찌그러져 보여요 */
+    if(!this.v.loadedSym && !this.v.replay) return;
     const A = this.area();
     ctx.save(); ctx.beginPath(); ctx.rect(0,0,A.w,A.h); ctx.clip();
     if(this.v.bubbles) this.v.bubbles.draw(ctx, this, A);
@@ -351,10 +427,8 @@ class Drawings {
     if(this.measure) list.push(this.measure);
     for(const it of list) this.drawItem(ctx, it, A);
     ctx.restore();
-    if(this.sel && !hidden && this.items.includes(this.sel)){
-      const a = this.sel.pts.map(p => ({x:this.tToX(p.t), y:this.pToY(p.p)}));
-      a.forEach(p => { if(p.x==null||p.y==null) return; ctx.setLineDash([]); ctx.beginPath(); ctx.arc(p.x,p.y,5,0,7); ctx.fillStyle = '#0b0c0f'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = LC.color.parseColor(this.sel.color).hex; ctx.stroke() });
-    }
+    (hidden ? [] : this.sels()).forEach(s => { const col = LC.color.parseColor(s.color).hex, r = s === this.sel ? 5 : 4;
+      s.pts.forEach(q => { const px = this.tToX(q.t), py = this.pToY(q.p); if(px == null || py == null) return; ctx.setLineDash([]); ctx.beginPath(); ctx.arc(px, py, r, 0, 7); ctx.fillStyle = '#0b0c0f'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = col; ctx.stroke() }) });
   }
   label(ctx, txt, x, y, bg, fg = '#0b0c0f', align = 'left'){
     ctx.font = '11px  "Noto Sans KR", sans-serif'; const w = ctx.measureText(txt).width + 8;

@@ -302,6 +302,41 @@ test('새 지표: 엘리엇 타점 표시기 · 시장 상황판이 계산되고
   await p.evaluate(() => { const D = LC.app.v.drawings, t = Math.floor(Date.now() / 1000), it = { type:'rect', color:'#5b9cf6', pts:[{ t: t - 3600, p: 57000 }, { t: t - 600, p: 58000 }] }; D.items.push(it); D.sel = it; D.updateBar(); D.settings(it) }); await p.waitForTimeout(200);
   ok(await p.evaluate(() => !!document.querySelector('.modal.sdlg .st-tabs') && document.querySelectorAll('.modal.sdlg h6').length >= 2 && /사각형/.test(document.querySelector('.sel-bar .sb-name').textContent)), '설정 창 새 모양·막대 이름표');
   await p.click('#dsCancel') });
+test('작도 여러 개 고르기 · Ctrl+C/V/X/A · 설정창 함께 바꾸기 · 탭 전환 때 분봉별 지표 숨김', async p => {
+  await p.evaluate(() => { const v = LC.app.v, D = v.drawings, A = D.area(), pt = (fx, fy) => ({ t: D.xToT(A.w * fx), p: D.yToP(A.h * fy) }); D.items = []; D.save();
+    D.add({ type:'rect', color:'#f0616d', pts:[pt(.15,.15), pt(.3,.3)] }); D.add({ type:'rect', color:'#26c6a0', pts:[pt(.35,.5), pt(.5,.65)] });
+    D.add({ type:'rect', color:'#5b9cf6', fill:.3, pts:[pt(.6,.2), pt(.75,.35)] }); D.add({ type:'trend', color:'#f0b90b', pts:[pt(.2,.8), pt(.7,.7)] }); D.setSel([]) });
+  const at = i => p.evaluate(i => { const v = LC.app.v, D = v.drawings, it = D.items[i], r = v.box.getBoundingClientRect(), xs = it.pts.map(q => D.tToX(q.t)), ys = it.pts.map(q => D.pToY(q.p));
+    return it.type === 'rect' ? { x: r.left + xs[0] + 3, y: r.top + (ys[0] + ys[1]) / 2 } : { x: r.left + (xs[0] + xs[1]) / 2, y: r.top + (ys[0] + ys[1]) / 2 } }, i);
+  const sel = () => p.evaluate(() => { const D = LC.app.v.drawings; return D.sels().map(x => D.items.indexOf(x)).join(',') });
+  const pts = () => p.evaluate(() => JSON.stringify(LC.app.v.drawings.items.map(x => x.pts)));
+  let a = await at(0), b = await at(1); await p.mouse.click(a.x, a.y); await p.keyboard.down('Control'); await p.mouse.click(b.x, b.y); await p.keyboard.up('Control');
+  eq(await sel(), '0,1', 'Ctrl+클릭으로 더하기'); ok(await p.$eval('.sel-bar .sb-name', e => e.textContent === '2개 고름'), '막대에 고른 개수');
+  const p0 = JSON.parse(await pts()); await p.mouse.move(a.x, a.y); await p.mouse.down(); await p.mouse.move(a.x + 40, a.y + 30, { steps: 5 }); await p.mouse.up();
+  const p1 = JSON.parse(await pts()); ok(p1[0][0].t - p0[0][0].t === p1[1][0].t - p0[1][0].t && p1[0][0].t !== p0[0][0].t && JSON.stringify(p1[2]) === JSON.stringify(p0[2]), '묶음째 옮기기 (안 고른 건 그대로)');
+  await p.keyboard.press('Control+z'); eq(JSON.parse(await pts()), p0, '되돌리기 한 번에');
+  a = await at(0); b = await at(1); await p.mouse.click(a.x, a.y); await p.keyboard.down('Shift'); await p.mouse.click(b.x, b.y); await p.keyboard.up('Shift');
+  await p.keyboard.press('Control+c'); await p.keyboard.press('Control+v');
+  const r = await p.evaluate(() => { const D = LC.app.v.drawings, I = D.items; return { n: I.length, sel: D.sels().map(x => I.indexOf(x)).join(','), off: (I[4].pts[0].t - I[0].pts[0].t) / D.tfSec(), col: I[5].color, nid: I[4].id !== I[0].id } });
+  eq(r, { n:6, sel:'4,5', off:5, col:'#26c6a0', nid:true }, '복사·붙여넣기 (5봉 옆, 새 것이 골라짐)');
+  await p.keyboard.press('Control+x'); eq(await p.evaluate(() => LC.app.v.drawings.items.length), 4, '잘라내기'); await p.keyboard.press('Control+v'); eq(await p.evaluate(() => LC.app.v.drawings.items.length), 6, '잘라낸 것 붙이기');
+  await p.keyboard.press('Delete'); await p.mouse.click(700, 420); await p.keyboard.press('Control+a'); eq(await sel(), '0,1,2,3', 'Ctrl+A'); await p.keyboard.press('Escape'); eq(await sel(), '', 'Esc로 풀기');
+  /* 설정창: 이 종목 사각형 모두 → 바꾼 항목(채우기)만 옮기고 색은 각자. 취소하면 되돌림 */
+  await p.evaluate(() => { const D = LC.app.v.drawings; D.setSel([D.items[2]]); D.settings(D.items[2]) }); await p.waitForTimeout(150);
+  await p.click('#dsScope [data-s="sym"]'); await p.evaluate(() => { const r = document.querySelector('#dsF'); r.value = 50; r.dispatchEvent(new Event('input', { bubbles:true })) });
+  const S = () => p.evaluate(() => LC.app.v.drawings.items.map(x => [x.color, x.fill ?? null, x.width ?? null].join('|')).join(' '));
+  eq(await S(), '#f0616d|0.5| #26c6a0|0.5| #5b9cf6|0.5|1.5 #f0b90b||', '바로 보이고 색은 그대로'); await p.click('#dsCancel'); eq(await S(), '#f0616d|| #26c6a0|| #5b9cf6|0.3| #f0b90b||', '취소하면 되돌림');
+  await p.evaluate(() => { const D = LC.app.v.drawings; D.setSel([D.items[0]]); D.settings(D.items[0]) }); await p.waitForTimeout(150); await p.click('#dsScope [data-s="sym"]'); await p.selectOption('#dsW', '3'); await p.click('#dsOk');
+  eq(await S(), '#f0616d|0.12|3 #26c6a0||3 #5b9cf6|0.3|3 #f0b90b||', '확인하면 남고 채우기는 각자');
+  await p.evaluate(() => { LC.store.set('dr_ETHUSDT', [{ id:'e1', type:'rect', color:'#ffffff', pts:[{t:1,p:1},{t:2,p:2}] }]); const D = LC.app.v.drawings; D.settings(D.items[1]) }); await p.waitForTimeout(150);
+  eq(await p.$eval('#dsScope .on', e => e.dataset.s), 'sym', '고른 범위를 기억'); await p.click('#dsScope [data-s="all"]'); await p.selectOption('#dsD', '2'); await p.click('#dsOk');
+  eq(await p.evaluate(() => LC.store.get('dr_ETHUSDT')[0].dash), 2, '모든 종목에도');
+  /* 탭 전환으로 분봉이 바뀌면 분봉별 숨김이 새 분봉에 맞아야 해요 */
+  const t = await p.evaluate(async () => { const A = LC.app, v = A.v; v.addInd('RSI'); const ind = v.inds.find(i => i.key === 'RSI'); ind.style.tfs = ['4h']; v.applyIndStyle(ind);
+    A.ctabs = [{ sym:'BTCUSDT', market:'futures', tf:'1m' }, { sym:'BTCUSDT', market:'futures', tf:'4h' }]; A.ctabOn = 0; A.saveTabs(); A.goTab(1); await new Promise(r => setTimeout(r, 1500));
+    const off4 = ind.tfOff; A.goTab(0); await new Promise(r => setTimeout(r, 1500)); return [off4, ind.tfOff] });
+  eq(t, [true, false], '탭 전환 분봉별 숨김');
+});
 test('휴대폰 화면: 열리고 지표 창이 뜬다', async p => {
   await p.evaluate(() => LC.app.indModal()); await p.waitForTimeout(300); ok(await p.$('.ixn'), '지표 창'); await p.click('.modal .x') }, { viewport:{ width:390, height:800 } });
 test('스캘핑 페이지: 오류 없이 열린다', async p => { ok((await p.evaluate(() => document.body.innerText.length)) > 50) }, { page:'scalp.html' });
