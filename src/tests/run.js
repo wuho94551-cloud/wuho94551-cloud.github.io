@@ -450,6 +450,33 @@ test('차트 설정 창: 찾기 · 색 묶음 · 상승/하락 바꾸기 · 눈�
   ok(await p.evaluate(() => LC.app.v.drawings.items.some(i => i.type === 'alert')), '+ 단추로 알림 선이 생겨요');
 });
 
+test('내 지표 3종: ICT 타점 · 파동 후보 · 올인원 v4가 계산되고, 설정 창 이름과 마우스 설명 풍선이 뜬다', async p => {
+  const r = await p.evaluate(() => { const D = LC.IND.DEFS, mk = (step, n) => { let sd = 777, rr = () => (sd = (sd * 16807) % 2147483647) / 2147483647, q = 100, tr = 0; const c = [];
+      for(let i = 0; i < n; i++){ if(i % 60 === 0) tr = (rr() - .5) * .004; const o = q, cl = o * (1 + tr + (rr() - .5) * .012), h = Math.max(o, cl) * (1 + rr() * .006), l = Math.min(o, cl) * (1 - rr() * .006);
+        c.push({ time: 1764547200 + i * step, open: o, high: h, low: l, close: cl, volume: 100 + rr() * 400 * (1 + 30 * Math.abs(cl / o - 1)) }); q = cl } return c };
+    const i3 = D.ICT3.calc(mk(300, 3000), D.ICT3.params, {}, { tf:'5m', prec:4 }), bw = D.BWJ.calc(mk(3600, 2000), D.BWJ.params, {}, { tf:'1h', prec:4 }), a4 = D.AIO4.calc(mk(3600, 2000), { ...D.AIO4.params, dirM:1 }, {}, { tf:'1h', prec:4 });
+    return { i3: i3._sh.panel.length, bw: bw._sh.panel.length, a4: a4._sh.panel.length, a4t: a4._sh.texts.length, a4rib: a4._sh.pl.ribs.length, a4paths: a4._sh.pl.paths.length, a4e: a4.e101.length,
+      g: ['ICT3', 'BWJ', 'AIO4'].every(k => LC.IND.GUIDE[k] && LC.IND.META[k]), names: ['ICT3', 'BWJ', 'AIO4'].map(k => D[k].label + ' ' + D[k].desc + ' ' + JSON.stringify(D[k].labels)).join(' | ') } });
+  ok(r.i3 >= 3 && r.bw >= 5 && r.a4 >= 12, '상태판 ' + JSON.stringify(r)); ok(r.a4t > 50 && r.a4rib === 2 && r.a4paths >= 8 && r.a4e > 1000, '올인원 그림 ' + JSON.stringify(r)); ok(r.g, '보는 법');
+  ok(!/김봉찬|Bong|kintaro/i.test(r.names), '지표 이름·설명에 사람·상표 이름이 없어야 해요');
+  await p.evaluate(() => { LC.app.v.setTf('1h'); LC.app.syncHeader() }); await p.waitForTimeout(1200);
+  await p.evaluate(() => LC.app.v.addInd('AIO4')); await p.waitForTimeout(1500);
+  const s = await p.evaluate(() => { const ind = LC.app.v.inds.find(i => i.key === 'AIO4'), S = ind.data._sh; return { panel: S.panel.length, rib: S.pl.ribs.length, e: (ind.data.e101 || []).length, chips: ind.def.chips(ind).length } });
+  ok(s.panel >= 12 && s.rib === 2 && s.e > 100 && s.chips === 2, '차트 위 올인원 ' + JSON.stringify(s));
+  /* 설정 창: 지표마다 붙인 원본 이름표 */
+  await p.evaluate(() => { const v = LC.app.v; v.editInd(v.inds.find(i => i.key === 'AIO4')) }); await p.waitForTimeout(400);
+  ok(await p.evaluate(() => { const t = document.querySelector('.modal').innerText; return t.includes('진입 최소 점수 (0~10)') && t.includes('통합 진입 방향') && t.includes('3. 눌림 구간') }), '설정 창 이름표');
+  await p.click('#indCancel'); await p.waitForTimeout(200);
+  /* 마우스 설명 풍선: 설명이 붙은 표시 위에 올리면 떠요 */
+  const pos = await p.evaluate(() => { const v = LC.app.v, ind = v.inds.find(i => i.key === 'AIO4'), c = v.candles, b = c[c.length - 5];
+    ind.data._sh.texts.push({ time: b.time, price: b.close, mid: true, text: '◆', col: 'u', tip: '시험용 설명 풍선' }); v.chart.applyOptions({});
+    const x = v.chart.timeScale().timeToCoordinate(b.time), y = v.series.priceToCoordinate(b.close), rc = v.box.querySelector('.cv-chart').getBoundingClientRect(); return { x: rc.left + x, y: rc.top + y } });
+  await p.mouse.move(pos.x - 40, pos.y - 40); await p.waitForTimeout(120); await p.mouse.move(pos.x, pos.y); await p.waitForTimeout(300);
+  ok(await p.evaluate(() => { const el = document.querySelector('.cv-stip'); return !!el && !el.hidden && el.textContent === '시험용 설명 풍선' }), '마우스를 올리면 설명 풍선이 떠요');
+  await p.mouse.move(pos.x, pos.y - 120); await p.waitForTimeout(200);
+  ok(await p.evaluate(() => { const el = document.querySelector('.cv-stip'); return !el || el.hidden }), '벗어나면 풍선이 사라져요');
+  await p.evaluate(() => { const v = LC.app.v; [...v.inds].forEach(i => { if(i.key !== 'VOL') v.removeInd(i) }) }) });
+
 (async () => {
   const b = await pw.chromium.launch({ args:['--no-sandbox'] }); let fail = 0; const t0 = Date.now();
   for(const t of T){ if(only && !t.name.includes(only)) continue;

@@ -420,7 +420,8 @@ class ChartView {
       : UI.sel && UI.sel[k] ? `<select class="inp" data-k="${k}" data-num="1">${UI.sel[k].map(([val, name]) => `<option value="${val}" ${+P[k] === val ? 'selected' : ''}>${LC.esc(name)}</option>`).join('')}</select>`
       : `<input class="inp" type="number" step="any" min="0" data-k="${k}" value="${LC.esc(P[k])}">`;
     /* 입력 칸 한 줄. 지표가 ui(묶음·스위치·고르기)를 정해 두면 그 모양으로, 아니면 예전처럼 숫자 칸으로 */
-    const prow = k => UI.bool && UI.bool.includes(k) ? `<label class="p-chk">${field(k)}<span>${LC.esc(LC.IND.PARAM_LABEL[k] || k)}</span></label>` : `<label>${LC.IND.PARAM_LABEL[k] || k}${field(k)}</label>`;
+    const plab = k => (D.labels && D.labels[k]) || LC.IND.PARAM_LABEL[k] || k;   /* 지표마다 따로 붙인 이름이 있으면 그걸로 */
+    const prow = k => UI.bool && UI.bool.includes(k) ? `<label class="p-chk">${field(k)}<span>${LC.esc(plab(k))}</span></label>` : `<label>${LC.esc(plab(k))}${field(k)}</label>`;
     const pform = () => { if(!UI.groups) return keys.filter(k => !(UI.hide || []).includes(k)).map(prow).join(''); const used = new Set(); let h = UI.groups.map(([name, ks, note]) => { const on = ks.filter(k => k in P); on.forEach(k => used.add(k)); return on.length ? `<h6 class="p-grp">${LC.esc(name)}</h6>${note ? `<p class="muted p-note">${LC.esc(note)}</p>` : ''}${on.map(prow).join('')}` : '' }).join('');
       return h + keys.filter(k => !used.has(k) && !(UI.hide || []).includes(k)).map(prow).join('') };
     const dashSel = (attr, v) => `<select ${attr} title="선 모양">${LC.DASH.map(([k, n]) => `<option value="${k}" ${String(v) === k ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
@@ -481,8 +482,21 @@ class ChartView {
       b.onclick = e => { e.stopPropagation(); const pr = +b.dataset.p, last = this.shown[this.shown.length - 1]; if(!(pr > 0) || !last) return;
         this.drawings.add({ type:'alert', pts:[{ t: last.time, p: pr }] }); LC.toast(`${LC.fmtN(pr, this.prec)}에 가격 알림을 걸었어요`, 'ok', 2500); b.hidden = true } }
     b.dataset.p = price; b.title = `${LC.fmtN(price, this.prec)}에 가격 알림 만들기`; b.style.left = (w - 20) + 'px'; b.style.top = (y - 9) + 'px'; b.hidden = false }
+  /* 지표가 그린 작은 글자(ⓘ, 결과 R, ×)에 마우스를 올리면 설명 풍선 */
+  shapeTip(p){ let el = this._stip; const hide = () => { if(el) el.hidden = true };
+    let pi = 0; try{ pi = p && p.paneIndex != null ? p.paneIndex : 0 }catch(e){}
+    if(!p || !p.point || this.replay || pi !== 0) return hide();
+    const ts = this.chart.timeScale(), x0 = p.point.x, y0 = p.point.y; let best = null, bd = 1e9;
+    for(const ind of this.inds){ if(ind.hidden || ind.tfOff) continue; const S = ind.data && ind.data._sh; if(!S) continue;
+      for(const t of (S.texts || []).concat(S.marks || [])){ if(!t.tip) continue; const x = ts.timeToCoordinate(t.time); if(x == null || Math.abs(x - x0) > 12) continue; const yp = this.series.priceToCoordinate(t.price); if(yp == null) continue;
+        const y = t.d != null ? yp + (t.d > 0 ? 16 : -16) : t.mid ? yp : yp + (t.up ? -13 - (t.off || 0) : 13 + (t.off || 0)), d = Math.abs(x - x0) + Math.abs(y - y0); if(Math.abs(y - y0) < 14 && d < bd){ bd = d; best = t } } }
+    if(!best) return hide();
+    if(!el){ el = this._stip = document.createElement('div'); el.className = 'cv-stip'; this.box.appendChild(el) }
+    if(el.textContent !== best.tip) el.textContent = best.tip; el.hidden = false;
+    const W = this.box.clientWidth, H = this.box.clientHeight, w = el.offsetWidth, h = el.offsetHeight;
+    el.style.left = Math.max(4, x0 + 16 + w > W ? x0 - 16 - w : x0 + 16) + 'px'; el.style.top = Math.max(4, Math.min(H - h - 4, y0 + 14)) + 'px' }
   onCross(p){
-    this.plusMove(p);
+    this.plusMove(p); this.shapeTip(p);
     this.hovering = !!(p && p.time);
     const b = p && p.time ? this.shown.find(x => x.time === p.time) : null;
     this.hoverBar = b; this.setLegend(b || this.shown[this.shown.length-1]);

@@ -124,24 +124,48 @@ class IndFill {
       if(F.kind === 'shapes'){
         /* 상자·선·화살표를 그리는 공용 층 (ICT, 신호 지표). 가격 좌표는 캔들 기준이라 선이 없는 지표도 그려져요 */
         const S = ind.data[F.key]; if(!S) return; const main = this.v.series, Ym = p => { const y = (ind.def.overlay ? main : se).priceToCoordinate(p); return y == null ? null : y * vr };
-        const col = (c, a) => mkColor(parseColor(c === 'u' ? st.color : c === 'd' ? (st.color2 || st.color) : c === 'n' ? '#8d95a5' : c).hex, a);
+        let light = null; const isLight = () => { if(light == null){ light = false; try{ light = lumOf(LC.chartStyle.get().bg1) > .55 }catch(e){} } return light };
+        /* 'u' 롱 색, 'd' 숏 색, 'n' 회색, 'w' 흰색 (밝은 배경에서는 진한 회색) */
+        const col = (c, a) => mkColor(parseColor(c === 'u' ? st.color : c === 'd' ? (st.color2 || st.color) : c === 'n' ? '#8d95a5' : c === 'w' ? (isLight() ? '#434651' : '#ffffff') : c).hex, a);
         const fs = Math.round(10 * vr); ctx.font = `600 ${fs}px ${LC.FONT}`;
-        (S.boxes || []).forEach(b => { const x1 = X(b.t1), x2 = b.t2 == null ? W : X(b.t2), y1 = Ym(b.hi), y2 = Ym(b.lo); if(x1 == null || x2 == null || y1 == null || y2 == null || x2 < 0 || x1 > W) return;
+        const Hb = sc.bitmapSize.height;
+        /* 봉마다 값이 있는 선과 띠 (S.pl.t = 봉 시각). 보이는 구간만 이진 탐색으로 골라 그려요 */
+        const PL = S.pl, PT = PL && PL.t; let pi0 = 0, pi1 = -1, pxs = null;
+        if(PT && PT.length > 1){ const N = PT.length, xs = i => { const x = X(PT[i]); return x == null ? Infinity : x }; let a = 0, b = N - 1;
+          while(a < b){ const m = (a + b) >> 1; if(xs(m) < -30 * hr) a = m + 1; else b = m } pi0 = Math.max(0, a - 1); a = pi0; b = N - 1;
+          while(a < b){ const m = (a + b + 1) >> 1; if(xs(m) > W + 30 * hr) b = m - 1; else a = m } pi1 = Math.min(N - 1, a + 1);
+          pxs = new Float64Array(pi1 - pi0 + 1); for(let i = pi0; i <= pi1; i++){ const x = X(PT[i]); pxs[i - pi0] = x == null ? NaN : x } }
+        const PX = i => pxs[i - pi0], fin = v => v != null && isFinite(v);
+        if(pxs) (PL.ribs || []).forEach(r => { const A = r.a, B = r.b, K = r.k, ok = i => fin(A[i]) && fin(B[i]) && fin(PX(i)) && fin(Ym(A[i])) && fin(Ym(B[i]));
+          const draw = (s, e) => { ctx.beginPath(); for(let i = s - 1; i <= e; i++){ const x = PX(i), y = Ym(A[i]); i === s - 1 ? ctx.moveTo(x, y) : ctx.lineTo(x, y) }
+            for(let i = e; i >= s - 1; i--) ctx.lineTo(PX(i), Ym(B[i])); ctx.closePath(); const cc = r.cols[K[s]]; ctx.fillStyle = col(cc[0], cc[1]); ctx.fill() };
+          let s = null; for(let i = pi0 + 1; i <= pi1 + 1; i++){ const good = i <= pi1 && K[i] >= 0 && ok(i - 1) && ok(i); if(s != null && (!good || K[i] !== K[s])){ draw(s, i - 1); s = null } if(good && s == null) s = i } });
+        (S.boxes || []).forEach(b => { const x1 = X(b.t1), x2 = b.t2 == null ? W : X(b.t2), y1 = b.full ? 0 : Ym(b.hi), y2 = b.full ? Hb : Ym(b.lo); if(x1 == null || x2 == null || y1 == null || y2 == null || x2 < 0 || x1 > W) return;
           const w = Math.max(x2 - x1, 2 * hr); ctx.fillStyle = col(b.col, b.a ?? .14); ctx.fillRect(x1, y1, w, y2 - y1);
-          if(b.border){ ctx.strokeStyle = col(b.col, .45); ctx.lineWidth = hr; ctx.strokeRect(x1 + hr / 2, y1, w - hr, y2 - y1) }
+          if(b.border){ ctx.strokeStyle = col(b.col, b.ba ?? .45); ctx.lineWidth = hr; ctx.strokeRect(x1 + hr / 2, y1, w - hr, y2 - y1) }
           if(b.label && w > 30 * hr){ ctx.fillStyle = col(b.col, .9); ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(b.label, Math.max(x1, 0) + 4 * hr, y1 + 2 * vr) } });
+        if(pxs) (PL.paths || []).forEach(q => { const Vv = q.v, c0 = col(q.col, q.a ?? .85), k = q.kind || 'line';
+          if(k === 'dot' || k === 'cross'){ const r = (q.r || 1.3) * hr; ctx.fillStyle = c0; ctx.strokeStyle = c0; ctx.lineWidth = hr;
+            for(let i = pi0; i <= pi1; i++){ const x = PX(i), y = fin(Vv[i]) ? Ym(Vv[i]) : null; if(!fin(x) || y == null) continue;
+              if(k === 'dot'){ ctx.beginPath(); ctx.arc(x, y, r, 0, 6.3); ctx.fill() } else { const d = 2.5 * hr; ctx.beginPath(); ctx.moveTo(x - d, y); ctx.lineTo(x + d, y); ctx.moveTo(x, y - d); ctx.lineTo(x, y + d); ctx.stroke() } } return }
+          ctx.beginPath(); ctx.setLineDash(q.dash ? [4 * hr, 3 * hr] : []); let on = false, py = null;
+          for(let i = pi0; i <= pi1; i++){ const x = PX(i), y = fin(Vv[i]) ? Ym(Vv[i]) : null; if(!fin(x) || y == null){ on = false; continue }
+            if(!on){ ctx.moveTo(x, y); on = true } else { if(k === 'step') ctx.lineTo(x, py); ctx.lineTo(x, y) } py = y }
+          ctx.strokeStyle = c0; ctx.lineWidth = (q.w || 1) * hr; ctx.stroke(); ctx.setLineDash([]) });
         (S.lines || []).forEach(l => { const x1 = X(l.t1), x2 = l.t2 == null ? W : X(l.t2), y = Ym(l.p); if(x1 == null || x2 == null || y == null || x2 < 0 || x1 > W) return;
-          ctx.beginPath(); ctx.setLineDash(l.dash ? [4 * hr, 3 * hr] : []); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.strokeStyle = col(l.col, l.a ?? .85); ctx.lineWidth = (l.w || 1.2) * hr; ctx.stroke(); ctx.setLineDash([]);
+          ctx.beginPath(); ctx.setLineDash(l.dot ? [1.5 * hr, 2.5 * hr] : l.dash ? [4 * hr, 3 * hr] : []); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.strokeStyle = col(l.col, l.a ?? .85); ctx.lineWidth = (l.w || 1.2) * hr; ctx.stroke(); ctx.setLineDash([]);
           if(l.label){ ctx.fillStyle = col(l.col, .95); ctx.textBaseline = 'bottom'; if(l.t2 == null){ ctx.textAlign = 'right'; ctx.fillText(l.label, W - 6 * hr, y - 2 * vr) } else { ctx.textAlign = 'center'; ctx.fillText(l.label, (Math.max(x1, 0) + Math.min(x2, W)) / 2, y - 2 * vr) } } });
         (S.dots || []).forEach(d => { const x = X(d.time), y = Ym(d.p || 0); if(x == null || y == null || x < -5 || x > W + 5) return; ctx.fillStyle = d.col; ctx.beginPath(); ctx.arc(x, y, Math.max(1.5 * hr, Math.min(3 * hr, (ts.options().barSpacing || 6) * hr * .32)), 0, 6.3); ctx.fill() });
         (S.marks || []).forEach(m => { const x = X(m.time), y0 = Ym(m.price); if(x == null || y0 == null || x < -20 || x > W + 20) return; const up = m.d > 0, c = col(up ? 'u' : 'd', 1), s = 5 * hr, y = y0 + (up ? 8 : -8) * vr;
           ctx.fillStyle = c; ctx.beginPath(); if(up){ ctx.moveTo(x, y); ctx.lineTo(x - s, y + s * 1.5); ctx.lineTo(x + s, y + s * 1.5) } else { ctx.moveTo(x, y); ctx.lineTo(x - s, y - s * 1.5); ctx.lineTo(x + s, y - s * 1.5) } ctx.closePath(); ctx.fill();
           if(m.text){ ctx.textAlign = 'center'; ctx.textBaseline = up ? 'top' : 'bottom'; ctx.fillText(m.text, x, y + (up ? s * 1.5 + 2 * vr : -s * 1.5 - 2 * vr)) } });
-        (S.segs || []).forEach(g => { const x1 = X(g.t1), x2 = X(g.t2), y1 = Ym(g.p1), y2 = Ym(g.p2); if(x1 == null || x2 == null || y1 == null || y2 == null || Math.max(x1, x2) < 0 || Math.min(x1, x2) > W) return;
-          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.strokeStyle = col(g.col, g.a ?? .85); ctx.lineWidth = (g.w || 1.2) * hr; ctx.stroke() });
-        (S.texts || []).forEach(t => { const x = X(t.time), y0 = Ym(t.price); if(x == null || y0 == null || x < -30 || x > W + 30) return; const y = y0 + (t.up ? -7 : 7) * vr; ctx.textAlign = 'center'; ctx.textBaseline = t.up ? 'bottom' : 'top';
-          if(t.bg){ const w = ctx.measureText(t.text).width + 8 * hr, h = fs + 4 * vr; ctx.fillStyle = t.bg; ctx.fillRect(x - w / 2, t.up ? y - h + 1 * vr : y - 1 * vr, w, h) }
-          ctx.fillStyle = col(t.col, 1); ctx.fillText(t.text, x, t.up ? y - (t.bg ? 1 * vr : 0) : y + (t.bg ? 1 * vr : 0)) });
+        (S.segs || []).forEach(g => { const x1 = X(g.t1), x2 = X(g.t2), y1 = Ym(g.p1), y2 = Ym(g.p2); if(x1 == null || x2 == null || y1 == null || y2 == null || (Math.max(x1, x2) < 0 && !g.ext) || Math.min(x1, x2) > W) return;
+          let xe = x2, ye = y2; if(g.ext && x2 > x1 && x2 < W){ ye = y1 + (y2 - y1) * (W - x1) / (x2 - x1); xe = W }   /* 오른쪽 끝까지 늘린 추세선 */
+          ctx.beginPath(); ctx.setLineDash(g.dot ? [1.5 * hr, 2.5 * hr] : g.dash ? [4 * hr, 3 * hr] : []); ctx.moveTo(x1, y1); ctx.lineTo(xe, ye); ctx.strokeStyle = col(g.col, g.a ?? .85); ctx.lineWidth = (g.w || 1.2) * hr; ctx.stroke(); ctx.setLineDash([]) });
+        (S.texts || []).forEach(t => { const x = X(t.time), y0 = Ym(t.price); if(x == null || y0 == null || x < -30 || x > W + 30) return; const y = t.mid ? y0 : y0 + (t.up ? -7 - (t.off || 0) : 7 + (t.off || 0)) * vr; ctx.textAlign = 'center'; ctx.textBaseline = t.mid ? 'middle' : t.up ? 'bottom' : 'top';
+          const f1 = t.sz ? Math.round(t.sz * vr) : t.big ? Math.round(13 * vr) : fs; ctx.font = `600 ${f1}px ${LC.FONT}`;
+          if(t.bg || t.bgc){ const w = ctx.measureText(t.text).width + 8 * hr, h = f1 + 4 * vr; ctx.fillStyle = t.bgc ? col(t.bgc, t.bga ?? 1) : t.bg; ctx.fillRect(x - w / 2, t.mid ? y - h / 2 : t.up ? y - h + 1 * vr : y - 1 * vr, w, h) }
+          const hasBg = !!(t.bg || t.bgc) && !t.mid; ctx.fillStyle = col(t.col, t.a ?? 1); ctx.fillText(t.text, x, t.up ? y - (hasBg ? 1 * vr : 0) : y + (hasBg ? 1 * vr : 0)) });
         /* 상태판: 지금 할 일과 가격을 왼쪽 위(지표 이름 줄 아래) 카드로. 오른쪽은 가격표가 쓰니까 비워 둬요. 좁은 화면에서는 글자를 줄이고 긴 값은 잘라요 */
         if(S.panel && S.panel.length){ const cssW = W / hr, small = cssW < 560, f2 = Math.round((small ? 10 : 11) * vr), lh = f2 + 7 * vr, pad = 8 * hr, rows = small ? S.panel.slice(0, 3) : S.panel; ctx.font = `600 ${f2}px ${LC.FONT}`; ctx.textBaseline = 'middle';
           const maxW = Math.min(W * (small ? .78 : .5), 430 * hr), kw = Math.max(...rows.map(r => ctx.measureText(r[0]).width)), fit = (s, w) => { if(ctx.measureText(s).width <= w) return s; let t = s; while(t.length > 1 && ctx.measureText(t + '…').width > w) t = t.slice(0, -1); return t + '…' };

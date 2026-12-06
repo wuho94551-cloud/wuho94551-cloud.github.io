@@ -360,24 +360,48 @@ class IndFill {
       if(F.kind === 'shapes'){
         /* 상자·선·화살표를 그리는 공용 층 (ICT, 신호 지표). 가격 좌표는 캔들 기준이라 선이 없는 지표도 그려져요 */
         const S = ind.data[F.key]; if(!S) return; const main = this.v.series, Ym = p => { const y = (ind.def.overlay ? main : se).priceToCoordinate(p); return y == null ? null : y * vr };
-        const col = (c, a) => mkColor(parseColor(c === 'u' ? st.color : c === 'd' ? (st.color2 || st.color) : c === 'n' ? '#8d95a5' : c).hex, a);
+        let light = null; const isLight = () => { if(light == null){ light = false; try{ light = lumOf(LC.chartStyle.get().bg1) > .55 }catch(e){} } return light };
+        /* 'u' 롱 색, 'd' 숏 색, 'n' 회색, 'w' 흰색 (밝은 배경에서는 진한 회색) */
+        const col = (c, a) => mkColor(parseColor(c === 'u' ? st.color : c === 'd' ? (st.color2 || st.color) : c === 'n' ? '#8d95a5' : c === 'w' ? (isLight() ? '#434651' : '#ffffff') : c).hex, a);
         const fs = Math.round(10 * vr); ctx.font = `600 ${fs}px ${LC.FONT}`;
-        (S.boxes || []).forEach(b => { const x1 = X(b.t1), x2 = b.t2 == null ? W : X(b.t2), y1 = Ym(b.hi), y2 = Ym(b.lo); if(x1 == null || x2 == null || y1 == null || y2 == null || x2 < 0 || x1 > W) return;
+        const Hb = sc.bitmapSize.height;
+        /* 봉마다 값이 있는 선과 띠 (S.pl.t = 봉 시각). 보이는 구간만 이진 탐색으로 골라 그려요 */
+        const PL = S.pl, PT = PL && PL.t; let pi0 = 0, pi1 = -1, pxs = null;
+        if(PT && PT.length > 1){ const N = PT.length, xs = i => { const x = X(PT[i]); return x == null ? Infinity : x }; let a = 0, b = N - 1;
+          while(a < b){ const m = (a + b) >> 1; if(xs(m) < -30 * hr) a = m + 1; else b = m } pi0 = Math.max(0, a - 1); a = pi0; b = N - 1;
+          while(a < b){ const m = (a + b + 1) >> 1; if(xs(m) > W + 30 * hr) b = m - 1; else a = m } pi1 = Math.min(N - 1, a + 1);
+          pxs = new Float64Array(pi1 - pi0 + 1); for(let i = pi0; i <= pi1; i++){ const x = X(PT[i]); pxs[i - pi0] = x == null ? NaN : x } }
+        const PX = i => pxs[i - pi0], fin = v => v != null && isFinite(v);
+        if(pxs) (PL.ribs || []).forEach(r => { const A = r.a, B = r.b, K = r.k, ok = i => fin(A[i]) && fin(B[i]) && fin(PX(i)) && fin(Ym(A[i])) && fin(Ym(B[i]));
+          const draw = (s, e) => { ctx.beginPath(); for(let i = s - 1; i <= e; i++){ const x = PX(i), y = Ym(A[i]); i === s - 1 ? ctx.moveTo(x, y) : ctx.lineTo(x, y) }
+            for(let i = e; i >= s - 1; i--) ctx.lineTo(PX(i), Ym(B[i])); ctx.closePath(); const cc = r.cols[K[s]]; ctx.fillStyle = col(cc[0], cc[1]); ctx.fill() };
+          let s = null; for(let i = pi0 + 1; i <= pi1 + 1; i++){ const good = i <= pi1 && K[i] >= 0 && ok(i - 1) && ok(i); if(s != null && (!good || K[i] !== K[s])){ draw(s, i - 1); s = null } if(good && s == null) s = i } });
+        (S.boxes || []).forEach(b => { const x1 = X(b.t1), x2 = b.t2 == null ? W : X(b.t2), y1 = b.full ? 0 : Ym(b.hi), y2 = b.full ? Hb : Ym(b.lo); if(x1 == null || x2 == null || y1 == null || y2 == null || x2 < 0 || x1 > W) return;
           const w = Math.max(x2 - x1, 2 * hr); ctx.fillStyle = col(b.col, b.a ?? .14); ctx.fillRect(x1, y1, w, y2 - y1);
-          if(b.border){ ctx.strokeStyle = col(b.col, .45); ctx.lineWidth = hr; ctx.strokeRect(x1 + hr / 2, y1, w - hr, y2 - y1) }
+          if(b.border){ ctx.strokeStyle = col(b.col, b.ba ?? .45); ctx.lineWidth = hr; ctx.strokeRect(x1 + hr / 2, y1, w - hr, y2 - y1) }
           if(b.label && w > 30 * hr){ ctx.fillStyle = col(b.col, .9); ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(b.label, Math.max(x1, 0) + 4 * hr, y1 + 2 * vr) } });
+        if(pxs) (PL.paths || []).forEach(q => { const Vv = q.v, c0 = col(q.col, q.a ?? .85), k = q.kind || 'line';
+          if(k === 'dot' || k === 'cross'){ const r = (q.r || 1.3) * hr; ctx.fillStyle = c0; ctx.strokeStyle = c0; ctx.lineWidth = hr;
+            for(let i = pi0; i <= pi1; i++){ const x = PX(i), y = fin(Vv[i]) ? Ym(Vv[i]) : null; if(!fin(x) || y == null) continue;
+              if(k === 'dot'){ ctx.beginPath(); ctx.arc(x, y, r, 0, 6.3); ctx.fill() } else { const d = 2.5 * hr; ctx.beginPath(); ctx.moveTo(x - d, y); ctx.lineTo(x + d, y); ctx.moveTo(x, y - d); ctx.lineTo(x, y + d); ctx.stroke() } } return }
+          ctx.beginPath(); ctx.setLineDash(q.dash ? [4 * hr, 3 * hr] : []); let on = false, py = null;
+          for(let i = pi0; i <= pi1; i++){ const x = PX(i), y = fin(Vv[i]) ? Ym(Vv[i]) : null; if(!fin(x) || y == null){ on = false; continue }
+            if(!on){ ctx.moveTo(x, y); on = true } else { if(k === 'step') ctx.lineTo(x, py); ctx.lineTo(x, y) } py = y }
+          ctx.strokeStyle = c0; ctx.lineWidth = (q.w || 1) * hr; ctx.stroke(); ctx.setLineDash([]) });
         (S.lines || []).forEach(l => { const x1 = X(l.t1), x2 = l.t2 == null ? W : X(l.t2), y = Ym(l.p); if(x1 == null || x2 == null || y == null || x2 < 0 || x1 > W) return;
-          ctx.beginPath(); ctx.setLineDash(l.dash ? [4 * hr, 3 * hr] : []); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.strokeStyle = col(l.col, l.a ?? .85); ctx.lineWidth = (l.w || 1.2) * hr; ctx.stroke(); ctx.setLineDash([]);
+          ctx.beginPath(); ctx.setLineDash(l.dot ? [1.5 * hr, 2.5 * hr] : l.dash ? [4 * hr, 3 * hr] : []); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.strokeStyle = col(l.col, l.a ?? .85); ctx.lineWidth = (l.w || 1.2) * hr; ctx.stroke(); ctx.setLineDash([]);
           if(l.label){ ctx.fillStyle = col(l.col, .95); ctx.textBaseline = 'bottom'; if(l.t2 == null){ ctx.textAlign = 'right'; ctx.fillText(l.label, W - 6 * hr, y - 2 * vr) } else { ctx.textAlign = 'center'; ctx.fillText(l.label, (Math.max(x1, 0) + Math.min(x2, W)) / 2, y - 2 * vr) } } });
         (S.dots || []).forEach(d => { const x = X(d.time), y = Ym(d.p || 0); if(x == null || y == null || x < -5 || x > W + 5) return; ctx.fillStyle = d.col; ctx.beginPath(); ctx.arc(x, y, Math.max(1.5 * hr, Math.min(3 * hr, (ts.options().barSpacing || 6) * hr * .32)), 0, 6.3); ctx.fill() });
         (S.marks || []).forEach(m => { const x = X(m.time), y0 = Ym(m.price); if(x == null || y0 == null || x < -20 || x > W + 20) return; const up = m.d > 0, c = col(up ? 'u' : 'd', 1), s = 5 * hr, y = y0 + (up ? 8 : -8) * vr;
           ctx.fillStyle = c; ctx.beginPath(); if(up){ ctx.moveTo(x, y); ctx.lineTo(x - s, y + s * 1.5); ctx.lineTo(x + s, y + s * 1.5) } else { ctx.moveTo(x, y); ctx.lineTo(x - s, y - s * 1.5); ctx.lineTo(x + s, y - s * 1.5) } ctx.closePath(); ctx.fill();
           if(m.text){ ctx.textAlign = 'center'; ctx.textBaseline = up ? 'top' : 'bottom'; ctx.fillText(m.text, x, y + (up ? s * 1.5 + 2 * vr : -s * 1.5 - 2 * vr)) } });
-        (S.segs || []).forEach(g => { const x1 = X(g.t1), x2 = X(g.t2), y1 = Ym(g.p1), y2 = Ym(g.p2); if(x1 == null || x2 == null || y1 == null || y2 == null || Math.max(x1, x2) < 0 || Math.min(x1, x2) > W) return;
-          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.strokeStyle = col(g.col, g.a ?? .85); ctx.lineWidth = (g.w || 1.2) * hr; ctx.stroke() });
-        (S.texts || []).forEach(t => { const x = X(t.time), y0 = Ym(t.price); if(x == null || y0 == null || x < -30 || x > W + 30) return; const y = y0 + (t.up ? -7 : 7) * vr; ctx.textAlign = 'center'; ctx.textBaseline = t.up ? 'bottom' : 'top';
-          if(t.bg){ const w = ctx.measureText(t.text).width + 8 * hr, h = fs + 4 * vr; ctx.fillStyle = t.bg; ctx.fillRect(x - w / 2, t.up ? y - h + 1 * vr : y - 1 * vr, w, h) }
-          ctx.fillStyle = col(t.col, 1); ctx.fillText(t.text, x, t.up ? y - (t.bg ? 1 * vr : 0) : y + (t.bg ? 1 * vr : 0)) });
+        (S.segs || []).forEach(g => { const x1 = X(g.t1), x2 = X(g.t2), y1 = Ym(g.p1), y2 = Ym(g.p2); if(x1 == null || x2 == null || y1 == null || y2 == null || (Math.max(x1, x2) < 0 && !g.ext) || Math.min(x1, x2) > W) return;
+          let xe = x2, ye = y2; if(g.ext && x2 > x1 && x2 < W){ ye = y1 + (y2 - y1) * (W - x1) / (x2 - x1); xe = W }   /* 오른쪽 끝까지 늘린 추세선 */
+          ctx.beginPath(); ctx.setLineDash(g.dot ? [1.5 * hr, 2.5 * hr] : g.dash ? [4 * hr, 3 * hr] : []); ctx.moveTo(x1, y1); ctx.lineTo(xe, ye); ctx.strokeStyle = col(g.col, g.a ?? .85); ctx.lineWidth = (g.w || 1.2) * hr; ctx.stroke(); ctx.setLineDash([]) });
+        (S.texts || []).forEach(t => { const x = X(t.time), y0 = Ym(t.price); if(x == null || y0 == null || x < -30 || x > W + 30) return; const y = t.mid ? y0 : y0 + (t.up ? -7 - (t.off || 0) : 7 + (t.off || 0)) * vr; ctx.textAlign = 'center'; ctx.textBaseline = t.mid ? 'middle' : t.up ? 'bottom' : 'top';
+          const f1 = t.sz ? Math.round(t.sz * vr) : t.big ? Math.round(13 * vr) : fs; ctx.font = `600 ${f1}px ${LC.FONT}`;
+          if(t.bg || t.bgc){ const w = ctx.measureText(t.text).width + 8 * hr, h = f1 + 4 * vr; ctx.fillStyle = t.bgc ? col(t.bgc, t.bga ?? 1) : t.bg; ctx.fillRect(x - w / 2, t.mid ? y - h / 2 : t.up ? y - h + 1 * vr : y - 1 * vr, w, h) }
+          const hasBg = !!(t.bg || t.bgc) && !t.mid; ctx.fillStyle = col(t.col, t.a ?? 1); ctx.fillText(t.text, x, t.up ? y - (hasBg ? 1 * vr : 0) : y + (hasBg ? 1 * vr : 0)) });
         /* 상태판: 지금 할 일과 가격을 왼쪽 위(지표 이름 줄 아래) 카드로. 오른쪽은 가격표가 쓰니까 비워 둬요. 좁은 화면에서는 글자를 줄이고 긴 값은 잘라요 */
         if(S.panel && S.panel.length){ const cssW = W / hr, small = cssW < 560, f2 = Math.round((small ? 10 : 11) * vr), lh = f2 + 7 * vr, pad = 8 * hr, rows = small ? S.panel.slice(0, 3) : S.panel; ctx.font = `600 ${f2}px ${LC.FONT}`; ctx.textBaseline = 'middle';
           const maxW = Math.min(W * (small ? .78 : .5), 430 * hr), kw = Math.max(...rows.map(r => ctx.measureText(r[0]).width)), fit = (s, w) => { if(ctx.measureText(s).width <= w) return s; let t = s; while(t.length > 1 && ctx.measureText(t + '…').width > w) t = t.slice(0, -1); return t + '…' };
@@ -2299,7 +2323,8 @@ class ChartView {
       : UI.sel && UI.sel[k] ? `<select class="inp" data-k="${k}" data-num="1">${UI.sel[k].map(([val, name]) => `<option value="${val}" ${+P[k] === val ? 'selected' : ''}>${LC.esc(name)}</option>`).join('')}</select>`
       : `<input class="inp" type="number" step="any" min="0" data-k="${k}" value="${LC.esc(P[k])}">`;
     /* 입력 칸 한 줄. 지표가 ui(묶음·스위치·고르기)를 정해 두면 그 모양으로, 아니면 예전처럼 숫자 칸으로 */
-    const prow = k => UI.bool && UI.bool.includes(k) ? `<label class="p-chk">${field(k)}<span>${LC.esc(LC.IND.PARAM_LABEL[k] || k)}</span></label>` : `<label>${LC.IND.PARAM_LABEL[k] || k}${field(k)}</label>`;
+    const plab = k => (D.labels && D.labels[k]) || LC.IND.PARAM_LABEL[k] || k;   /* 지표마다 따로 붙인 이름이 있으면 그걸로 */
+    const prow = k => UI.bool && UI.bool.includes(k) ? `<label class="p-chk">${field(k)}<span>${LC.esc(plab(k))}</span></label>` : `<label>${LC.esc(plab(k))}${field(k)}</label>`;
     const pform = () => { if(!UI.groups) return keys.filter(k => !(UI.hide || []).includes(k)).map(prow).join(''); const used = new Set(); let h = UI.groups.map(([name, ks, note]) => { const on = ks.filter(k => k in P); on.forEach(k => used.add(k)); return on.length ? `<h6 class="p-grp">${LC.esc(name)}</h6>${note ? `<p class="muted p-note">${LC.esc(note)}</p>` : ''}${on.map(prow).join('')}` : '' }).join('');
       return h + keys.filter(k => !used.has(k) && !(UI.hide || []).includes(k)).map(prow).join('') };
     const dashSel = (attr, v) => `<select ${attr} title="선 모양">${LC.DASH.map(([k, n]) => `<option value="${k}" ${String(v) === k ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
@@ -2360,8 +2385,21 @@ class ChartView {
       b.onclick = e => { e.stopPropagation(); const pr = +b.dataset.p, last = this.shown[this.shown.length - 1]; if(!(pr > 0) || !last) return;
         this.drawings.add({ type:'alert', pts:[{ t: last.time, p: pr }] }); LC.toast(`${LC.fmtN(pr, this.prec)}에 가격 알림을 걸었어요`, 'ok', 2500); b.hidden = true } }
     b.dataset.p = price; b.title = `${LC.fmtN(price, this.prec)}에 가격 알림 만들기`; b.style.left = (w - 20) + 'px'; b.style.top = (y - 9) + 'px'; b.hidden = false }
+  /* 지표가 그린 작은 글자(ⓘ, 결과 R, ×)에 마우스를 올리면 설명 풍선 */
+  shapeTip(p){ let el = this._stip; const hide = () => { if(el) el.hidden = true };
+    let pi = 0; try{ pi = p && p.paneIndex != null ? p.paneIndex : 0 }catch(e){}
+    if(!p || !p.point || this.replay || pi !== 0) return hide();
+    const ts = this.chart.timeScale(), x0 = p.point.x, y0 = p.point.y; let best = null, bd = 1e9;
+    for(const ind of this.inds){ if(ind.hidden || ind.tfOff) continue; const S = ind.data && ind.data._sh; if(!S) continue;
+      for(const t of (S.texts || []).concat(S.marks || [])){ if(!t.tip) continue; const x = ts.timeToCoordinate(t.time); if(x == null || Math.abs(x - x0) > 12) continue; const yp = this.series.priceToCoordinate(t.price); if(yp == null) continue;
+        const y = t.d != null ? yp + (t.d > 0 ? 16 : -16) : t.mid ? yp : yp + (t.up ? -13 - (t.off || 0) : 13 + (t.off || 0)), d = Math.abs(x - x0) + Math.abs(y - y0); if(Math.abs(y - y0) < 14 && d < bd){ bd = d; best = t } } }
+    if(!best) return hide();
+    if(!el){ el = this._stip = document.createElement('div'); el.className = 'cv-stip'; this.box.appendChild(el) }
+    if(el.textContent !== best.tip) el.textContent = best.tip; el.hidden = false;
+    const W = this.box.clientWidth, H = this.box.clientHeight, w = el.offsetWidth, h = el.offsetHeight;
+    el.style.left = Math.max(4, x0 + 16 + w > W ? x0 - 16 - w : x0 + 16) + 'px'; el.style.top = Math.max(4, Math.min(H - h - 4, y0 + 14)) + 'px' }
   onCross(p){
-    this.plusMove(p);
+    this.plusMove(p); this.shapeTip(p);
     this.hovering = !!(p && p.time);
     const b = p && p.time ? this.shown.find(x => x.time === p.time) : null;
     this.hoverBar = b; this.setLegend(b || this.shown[this.shown.length-1]);
@@ -5180,7 +5218,7 @@ function open(app){
       R.innerHTML = `<div class="ixp-cv"><canvas></canvas><span>${d.async ? '실시간 자료라 켜면 바로 받아와요' : '켜면 이렇게 보여요'}</span></div>
         <h3>${esc(d.label)}</h3><div class="ixp-meta">${d.overlay ? ICON.over + ' 차트 위' : ICON.pane + ' 아래 칸'} · ${esc(d.cat || '')}${d.futuresOnly ? ' · 선물 전용' : ''}${d.alert ? ' · 🔔 알림 지원' : ''}</div>
         <p class="ixp-desc">${esc(d.desc || '')}</p>${HELP[k] || (LC.IND.GUIDE[k] || {}).sig ? `<div class="ixp-help"><b>보는 법</b>${esc(HELP[k] || LC.IND.GUIDE[k].sig)}</div>` : ''}${(LC.IND.GUIDE[k] || {}).tf ? `<div class="ixp-guide"><b>맞는 분봉</b>${esc(LC.IND.GUIDE[k].tf)}</div>` : ''}<div class="ixp-how"><button class="btn" data-ia="how">색 뜻과 신호 자세히 보기</button></div>
-        ${ps.length ? `<div class="ixp-lbl">기본값 · 넣은 뒤 ⚙에서 바꿔요</div><div class="ixp-par">${ps.map(([p, x]) => `<span>${esc(LC.IND.PARAM_LABEL[p] || p)} <b>${esc(String(x))}</b></span>`).join('')}</div>` : ''}
+        ${ps.length ? `<div class="ixp-lbl">기본값 · 넣은 뒤 ⚙에서 바꿔요</div><div class="ixp-par">${ps.map(([p, x]) => `<span>${esc((d.labels && d.labels[p]) || LC.IND.PARAM_LABEL[p] || p)} <b>${esc(String(x))}</b></span>`).join('')}</div>` : ''}
         <div class="sp"></div>
         <div class="ixp-btns"><button class="btn pri" data-ia="add">${n ? '하나 더 넣기' : '차트에 넣기'}</button>${n ? `<button class="btn" data-ia="set">⚙ 설정</button><button class="btn" data-ia="off">끄기${n > 1 ? ` (${n}개)` : ''}</button>` : ''}
           <button class="btn ixp-fav ${favs.includes(k) ? 'on' : ''}" data-fav="${k}">★ ${favs.includes(k) ? '즐겨찾기됨' : '즐겨찾기'}</button></div>`;
@@ -6009,6 +6047,1125 @@ LC.IND.ewCore = ewCore; LC.IND.ewHist = hist; LC.IND.ewAbove = aboveMa; LC.IND.e
 })();
 
 ;
+/* js/ind5.js */
+/* 내 지표 3차: ③ ICT 스윕·CHoCH 타점 v4.3 (ICT3). 직접 만든 파인 스크립트를 규칙 그대로 옮긴 것.
+   봉마다 원본과 같은 순서로 계산해요: 보유 → 지정가 대기 → CHoCH 뒤 FVG/OB → 스윕 뒤 CHoCH → 진입 계획 → 새 스윕 → 취소 → 종료.
+   상위 프레임(방향 · 횡보 · POI · 일봉) 값은 원본의 lookahead + [1]처럼 "직전에 마감된 상위 봉" 값만 써요.
+   상위 봉은 거래소에서 따로 받고(10분마다 새로), 차트에 있는 구간은 차트 봉을 묶어서 늘 최신으로 맞춰요.
+   표의 "지난 신호 성과"는 이 사이트에서 불러온 봉으로 직접 계산한 값이에요 (원본도 같은 방식). */
+(() => {
+const { DEFS, PARAM_LABEL } = LC.IND;
+const hist = (...a) => LC.IND.ewHist ? LC.IND.ewHist(...a) : null;
+const GY = '#787b86', OR = '#ff9800', BL = '#2962ff', PU = '#9c27b0', FU = '#e040fb', WH = '#e9ecf2', MU = '#5d606b';
+const SH = { kind:'shapes', key:'_sh', color:'#089981', color2:'#f23645', name:'롱 색 / 숏 색' };
+const SEC = { '1m':60, '3m':180, '5m':300, '15m':900, '30m':1800, '1h':3600, '2h':7200, '4h':14400, '6h':21600, '8h':28800, '12h':43200, '1d':86400, '3d':259200, '1w':604800 };
+const TFN = { '15m':'15분', '1h':'1H', '4h':'4H' };
+const fin = x => x != null && isFinite(x);
+const px = (x, v) => !fin(x) ? '-' : LC.fmtN ? LC.fmtN(x, v && v.prec != null ? v.prec : LC.autoPrec(x)) : String(x);
+/* 파인의 str.tostring(x, "#.##")처럼 끝의 0은 빼요 */
+const nf = (x, d) => { if(!fin(x)) return '-'; const s = String(+(+x).toFixed(d)); return s === '-0' ? '0' : s };
+const pc = x => nf(x * 100, 2) + '%';
+const dirT = d => d === 1 ? '상승' : d === -1 ? '하락' : '중립';
+const nz = x => x == null ? NaN : x;
+
+/* ta.atr: 첫 14봉 평균으로 시작하는 RMA */
+const atrOf = (B, p = 14) => { const o = new Array(B.length).fill(null); let r = null, s = 0;
+  for(let i = 0; i < B.length; i++){ const b = B[i], tr = i === 0 ? b.high - b.low : Math.max(b.high - b.low, Math.abs(b.high - B[i - 1].close), Math.abs(b.low - B[i - 1].close));
+    if(r == null){ s += tr; if(i === p - 1){ r = s / p; o[i] = r } } else { r = (r * (p - 1) + tr) / p; o[i] = r } } return o };
+/* ta.pivothigh/low(L, L): 봉 i에서 확인되는 i-L 봉. 왼쪽은 같은 값까지 허용, 오른쪽은 더 낮아야(높아야) 해요 */
+const pivH = (B, i, L) => { const m = i - L; if(m - L < 0) return null; const x = B[m].high; for(let k = m - L; k <= i; k++){ if(k === m) continue; if(k < m ? B[k].high > x : B[k].high >= x) return null } return x };
+const pivL = (B, i, L) => { const m = i - L; if(m - L < 0) return null; const x = B[m].low; for(let k = m - L; k <= i; k++){ if(k === m) continue; if(k < m ? B[k].low < x : B[k].low <= x) return null } return x };
+/* ta.highest/lowest(n): 지금 봉 포함 n봉. 봉이 모자라면 null */
+const hiN = (B, i, n) => { if(i < n - 1) return null; let x = -Infinity; for(let k = i - n + 1; k <= i; k++) if(B[k].high > x) x = B[k].high; return x };
+const loN = (B, i, n) => { if(i < n - 1) return null; let x = Infinity; for(let k = i - n + 1; k <= i; k++) if(B[k].low < x) x = B[k].low; return x };
+
+/* 상위 봉: 거래소에서 받은 봉 + 차트 봉을 묶은 최신 구간. 차트 분봉으로 나눠떨어지지 않으면 받은 봉만 써요 */
+const htfBars = (c, tf, cSec, v, lim) => { const s = SEC[tf], can = s >= cSec && s % cSec === 0, net = !!(v && v.market !== 'hl' && v.sym && lim);
+  const rows = net ? hist(v.market, v.sym, tf, v, lim) : null, wait = net && rows == null, agg = [];
+  if(can){ let cur = null; for(const b of c){ const k = Math.floor(b.time / s) * s; if(!cur || cur.time !== k){ cur = { time:k, open:b.open, high:b.high, low:b.low, close:b.close, volume:+b.volume || 0 }; agg.push(cur) } else { if(b.high > cur.high) cur.high = b.high; if(b.low < cur.low) cur.low = b.low; cur.close = b.close; cur.volume += +b.volume || 0 } } }
+  if(!rows || !rows.length) return { bars: agg, wait };
+  if(!agg.length) return { bars: rows, wait };
+  const t0 = c[0].time % s === 0 ? agg[0].time : (agg[1] ? agg[1].time : Infinity);
+  return { bars: rows.filter(r => r.time < t0).concat(agg.filter(a => a.time >= t0)), wait } };
+/* 차트 봉마다 "직전에 마감된 상위 봉" 번호 (lookahead + [1]) */
+const prevIdx = (B, s, c) => { const o = new Int32Array(c.length); let j = 0;
+  for(let i = 0; i < c.length; i++){ const t = c[i].time; while(j + 1 < B.length && B[j + 1].time <= t) j++; o[i] = !B.length || B[j].time > t ? -1 : B[j].time === Math.floor(t / s) * s ? j - 1 : j } return o };
+/* 차트 봉이 마감될 때 이미 마감된 상위(또는 같은) 봉 번호 (lookahead 없음) */
+const closedIdx = (B, s, c, cSec) => { const o = new Int32Array(c.length); let j = 0;
+  for(let i = 0; i < c.length; i++){ const te = c[i].time + cSec; while(j < B.length && B[j].time + s <= te) j++; o[i] = j - 1 } return o };
+
+/* f_struct: 외부 고·저점으로만 추세를 봐요 (내부 고·저점은 유동성) */
+function fStruct(B, L){ const N = B.length, D = new Array(N), RH = new Array(N), RL = new Array(N);
+  let d = 0, hL = null, lL = null, loH = null, hiL = null, extL = null, extH = null, legHi = null, legLo = null;
+  for(let i = 0; i < N; i++){ const b = B[i], ph = pivH(B, i, L), pl = pivL(B, i, L), lowL = loN(B, i, L), highL = hiN(B, i, L);
+    if(ph != null){ hL = ph; loH = lowL } else if(loH != null) loH = Math.min(loH, b.low);
+    if(pl != null){ lL = pl; hiL = highL } else if(hiL != null) hiL = Math.max(hiL, b.high);
+    legHi = legHi == null ? b.high : Math.max(legHi, b.high); legLo = legLo == null ? b.low : Math.min(legLo, b.low);
+    if(d === 1 && extL != null && b.close < extL){ d = -1; extH = legHi; legLo = b.low; lL = null }
+    else if(d === -1 && extH != null && b.close > extH){ d = 1; extL = legLo; legHi = b.high; hL = null }
+    else { if(d >= 0 && hL != null && b.close > hL){ if(d === 0) legHi = b.high; d = 1; extL = loH; hL = null }
+      if(d <= 0 && lL != null && b.close < lL){ if(d === 0) legLo = b.low; d = -1; extH = hiL; lL = null } }
+    D[i] = d; RH[i] = d === 1 ? legHi : d === -1 ? extH : null; RL[i] = d === 1 ? extL : d === -1 ? legLo : null }
+  return { D, RH, RL } }
+/* f_htf: 방향, 레인지(외부 고·저점 사이, 없으면 최근 n봉), 최근 24봉 동안 방향이 뒤집힌 횟수. 봉마다의 값 (쓸 때는 직전 봉 것) */
+function fHtf(B, L, n){ const S = fStruct(B, L), N = B.length, o = new Array(N), ch = new Array(N); let run = 0;
+  for(let i = 0; i < N; i++){ ch[i] = i > 0 && S.D[i] !== S.D[i - 1] ? 1 : 0; run += ch[i]; if(i >= 24) run -= ch[i - 24];
+    const okR = S.RH[i] != null && S.RL[i] != null && S.RH[i] > S.RL[i];
+    o[i] = { d: S.D[i], hi: okR ? S.RH[i] : hiN(B, i, n), lo: okR ? S.RL[i] : loN(B, i, n), fl: i >= 23 ? run : null } }
+  return o }
+/* f_poiZ: 상위 FVG + 그 FVG를 만든 첫 봉(OB)까지를 한 구역으로 최대 10개. 몸통 마감으로 끝이 뚫리면 지우고, 처음 닿으면 OB 부분만 빼요.
+   안 쓴 구역이 stack개 이상이면 가장 깊은 것, 아니면 지금가에 가장 가까운 것 */
+function poiZ(B, maxZ, obOnce, stack){ const N = B.length, o = new Array(N), bz = [], sz = [];
+  for(let i = 0; i < N; i++){ const b = B[i];
+    for(let k = bz.length - 1; k >= 0; k--){ const z = bz[k]; if(b.close < z.b) bz.splice(k, 1); else if(b.low <= z.t){ if(z.u === 0 && obOnce) z.b = z.f; z.u++ } }
+    for(let k = sz.length - 1; k >= 0; k--){ const z = sz[k]; if(b.close > z.t) sz.splice(k, 1); else if(b.high >= z.b){ if(z.u === 0 && obOnce) z.t = z.f; z.u++ } }
+    if(i >= 2){ const b1 = B[i - 1], b2 = B[i - 2];
+      if(b.low > b2.high && b1.close > b1.open){ bz.push({ t: b.low, f: b2.high, b: b2.low, u: 0 }); if(bz.length > maxZ) bz.shift() }
+      if(b.high < b2.low && b1.close < b1.open){ sz.push({ t: b2.high, f: b2.low, b: b.high, u: 0 }); if(sz.length > maxZ) sz.shift() } }
+    let nbT = null, nbB = null, dbT = null, dbB = null, nbU = 0, nsT = null, nsB = null, dsT = null, dsB = null, nsU = 0;
+    for(const z of bz) if(z.b < b.close){ if(nbT == null || z.t > nbT){ nbT = z.t; nbB = z.b } if(z.u === 0){ nbU++; if(dbT == null || z.t < dbT){ dbT = z.t; dbB = z.b } } }
+    for(const z of sz) if(z.t > b.close){ if(nsB == null || z.b < nsB){ nsB = z.b; nsT = z.t } if(z.u === 0){ nsU++; if(dsB == null || z.b > dsB){ dsB = z.b; dsT = z.t } } }
+    const bS = nbU >= stack, sS = nsU >= stack;
+    o[i] = { bT: bS ? dbT : nbT, bB: bS ? dbB : nbB, sT: sS ? dsT : nsT, sB: sS ? dsB : nsB } }
+  return o }
+
+/* CHoCH 다리 안에서 가장 최근 FVG / OB (지금 봉부터 거꾸로) */
+const fvgUp = (c, i, nn, mz) => { if(mz == null) return null; for(let k = 0; k <= nn; k++){ const j = i - k; if(j - 2 < 0) continue; if(c[j].low > c[j - 2].high && c[j].low - c[j - 2].high >= mz) return { t: c[j].low, b: c[j - 2].high, o: c[j - 2].low } } return null };
+const fvgDn = (c, i, nn, mz) => { if(mz == null) return null; for(let k = 0; k <= nn; k++){ const j = i - k; if(j - 2 < 0) continue; if(c[j].high < c[j - 2].low && c[j - 2].low - c[j].high >= mz) return { t: c[j - 2].low, b: c[j].high, o: c[j - 2].high } } return null };
+const obUp = (c, i, nn) => { for(let k = 0; k <= nn + 3; k++){ const j = i - k; if(j < 0) break; if(c[j].close < c[j].open) return { t: c[j].high, b: c[j].low } } return null };
+const obDn = (c, i, nn) => { for(let k = 0; k <= nn + 3; k++){ const j = i - k; if(j < 0) break; if(c[j].close > c[j].open) return { t: c[j].high, b: c[j].low } } return null };
+/* 1차 목표: 진입 전 고점/저점 → 너무 가까우면 레인지 50% → 그것도 가까우면 2차 목표 하나로 */
+const fTp1 = (d, e, lx, mid, opp, minD) => { const g = x => x == null ? NaN : d === 1 ? x - e : e - x, gL = g(lx), gM = g(mid), gO = g(opp); return gL >= minD && gL < gO ? lx : gM >= minD && gM < gO ? mid : opp };
+const kstH = t => (((t + 32400) % 86400) + 86400) % 86400 / 3600;
+const inSes = (h, s, e) => { s = +s; e = +e; return s === e ? false : s < e ? h >= s && h < e : h >= s || h < e };
+
+function ict(c, p, st, v){
+  const n = c.length, sig = new Array(n).fill(0), R = Math.round;
+  const cSec = (v && SEC[v.tf]) || (n > 1 ? c[1].time - c[0].time : 300), tfOk = cSec <= 900;
+  if(!tfOk) return { x: [], _sh:{ panel:[['안내', '1분~15분봉 차트에서 사용하세요 (5분봉 권장)', 'd']] }, _sig: sig, _st:{ tfOk: false } };
+  if(n < 30) return { x: [], _sh:{ panel:[['안내', '봉이 모자라요', GY]] }, _sig: sig, _st:{ tfOk: true } };
+  /* ── 입력 ── */
+  const auto = +p.tfAuto !== 0, biasTf = auto ? (cSec <= 60 ? '1h' : '4h') : (+p.biasTf === 60 ? '1h' : '4h'), chopTf = auto ? (cSec <= 60 ? '15m' : '1h') : '1h',
+    poiTf = auto ? (cSec <= 60 ? '15m' : cSec <= 300 ? '1h' : '4h') : (+p.poiTf === 15 ? '15m' : +p.poiTf === 240 ? '4h' : '1h'), fTxt = TFN[biasTf], cTxt = TFN[chopTf];
+  const dirBoth = +p.dirM !== 0, hSw = Math.max(1, R(+p.hSw)), rngN = Math.max(5, R(+p.rngN)), usePD = +p.usePD !== 0, pdHigh = +p.pdSel === 1, chopN = Math.max(1, R(+p.chopN)), useBtc = +p.useBtc !== 0;
+  const recl = Math.max(1, R(+p.recl)), chWave = +p.chM === 0, waveN = Math.max(2, R(+p.waveN)), sL = Math.max(1, R(+p.swL)), mssN = Math.max(3, R(+p.mssN)), pdTol = +p.pdTol, fvgMin = +p.fvgMin, entMid = +p.entM === 1, fillN = Math.max(1, R(+p.fillN)), usePdPool = +p.pdPool !== 0;
+  const oppBlk = +p.oppBlk !== 0, oppN = Math.max(1, R(+p.oppN)), capTp = +p.capTp !== 0, stackN = Math.max(2, R(+p.stackN)), showPoi = +p.showPoi !== 0, modeSel = R(+p.modeSel), poiOne = +p.poiOne !== 0, maxRe = Math.max(1, R(+p.maxRe)),
+    slowBe = +p.slowBe !== 0, slowN = Math.max(2, R(+p.slowN)), slowR = +p.slowR, useInv = +p.useInv !== 0, useTl = +p.useTl !== 0, useIdm = +p.useIdm !== 0, tgtN = Math.max(10, R(+p.tgtN));
+  const slBuf = +p.slBuf, minMult = +p.minMult, minTp = +p.minTp, minRR = +p.minRR, tp1Pct = +p.tp1Pct, beMove = +p.beMove !== 0, feePct = +p.fee;
+  const maxDay = Math.max(1, R(+p.maxDay)), timeEx = +p.timeEx !== 0, maxLoss = Math.max(1, R(+p.maxLoss)), pumpBlk = +p.pumpBlk !== 0;
+  const showBg = +p.bg !== 0, showPools = +p.pools !== 0, showTbl = +p.tbl !== 0, showSkip = +p.skip !== 0, full = +p.tblM === 1, showZn = +p.zn !== 0, showStr = +p.str !== 0, showSwDot = +p.swDot !== 0;
+  const MODE = ['둘 다 (킬존 스윕 + POI 안 스윕)', '아서 (POI 안 스윕만, 종일)', '세션 (킬존 스윕만)'][modeSel] || '';
+  /* ── 상위 프레임 ── */
+  let wait = false; const G = (tf, lim) => { const r = htfBars(c, tf, cSec, v, lim); if(r.wait) wait = true; return r.bars };
+  const Bb = G(biasTf, 1000), Bc = chopTf === biasTf ? Bb : G(chopTf, 1000), Bp = poiTf === biasTf ? Bb : poiTf === chopTf ? Bc : G(poiTf, 1000), Bd = G('1d', 1000),
+    B5 = 300 % cSec === 0 ? htfBars(c, '5m', cSec, null, 0).bars : G('5m', 300), Bh = biasTf === '1h' ? Bb : chopTf === '1h' ? Bc : poiTf === '1h' ? Bp : G('1h', 1000);
+  const Hb = fHtf(Bb, hSw, rngN), Hc = Bc === Bb ? Hb : fHtf(Bc, hSw, rngN), PZ = poiZ(Bp, 10, poiOne, stackN), DA = atrOf(Bd, 14);
+  const R5 = B5.map((b, k) => { if(k < 11) return null; let s = 0; for(let q = k - 11; q <= k; q++) s += (B5[q].high - B5[q].low) / B5[q].close; return s / 12 });
+  const cv = [0]; Bh.forEach((b, k) => cv.push(cv[k] + (+b.volume || 0)));
+  const HX = Bh.map((b, k) => { const s24 = k >= 23 ? cv[k + 1] - cv[k - 23] : null, s192 = k >= 191 ? cv[k + 1] - cv[k - 191] : null;
+    return { chg: k >= 24 ? b.close / Bh[k - 24].close - 1 : null, vx: s24 != null && s192 != null && s192 - s24 > 0 ? s24 * 7 / (s192 - s24) : null } });
+  const isBtc = !!(v && v.sym && /^BTC/.test(v.sym));
+  let Ht = null, it = null; if(useBtc && !isBtc && v && v.market !== 'hl'){ const rows = hist('futures', 'BTCUSDT', biasTf, v, 1000); if(rows == null) wait = true; else if(rows.length){ Ht = fHtf(rows, hSw, rngN); it = prevIdx(rows, SEC[biasTf], c) } }
+  const ib = prevIdx(Bb, SEC[biasTf], c), ic = prevIdx(Bc, SEC[chopTf], c), ip = prevIdx(Bp, SEC[poiTf], c), id = prevIdx(Bd, 86400, c), i5 = closedIdx(B5, 300, c, cSec), ih = closedIdx(Bh, 3600, c, cSec);
+  const atr = atrOf(c, 14);
+  /* ── 스윕 감지 (꼬리로 넘고 종가는 다시 안쪽). 레벨마다 상태를 따로 가져요 ── */
+  const mkSw = lo => { let ext = null, b0 = null, used = false; return (i, b, lvl, act, nd) => { let hit = false, hx = null;
+    if(nd){ ext = null; b0 = null; used = false }
+    if(lvl != null && !used){ const over = lo ? b.low < lvl : b.high > lvl;
+      if(!act){ if(over) used = true }
+      else { if(over){ if(ext == null) b0 = i; ext = ext == null ? (lo ? b.low : b.high) : lo ? Math.min(ext, b.low) : Math.max(ext, b.high) }
+        if(ext != null){ if(lo ? b.close > lvl : b.close < lvl){ hit = true; hx = ext; used = true; ext = null; b0 = null } else if(i - b0 >= recl - 1){ used = true; ext = null; b0 = null } } } }
+    return [hit, hx] } };
+  const swAL = mkSw(true), swAH = mkSw(false), swLL = mkSw(true), swLH = mkSw(false), swPL = mkSw(true), swPH = mkSw(false);
+  /* ── 상태 ── */
+  let asiaH = null, asiaL = null, lonH = null, lonL = null, asiaDone = false, lonDone = false;
+  let upRun = 0, upRunHi = null, waveHi = null, dnRun = 0, dnRunLo = null, waveLo = null, lastPH = null, lastPL = null;
+  let pl1 = null, pl2 = null, pl1B = null, pl2B = null, ph1 = null, ph2 = null, ph1B = null, ph2B = null, tlLoUsed = false, tlHiUsed = false, idLoUsed = false, idHiUsed = false;
+  let stt = 0, dir = 0, ct = false, sName = '', sPool = 0, sEnt = 0, sPoi = false, sKz = false, sZone = null, lastZone = null, zoneCnt = 0, zOb = null, hBar = null, mfe = 0,
+    sExt = null, tMid = NaN, tOpp = NaN, chLvl = null, chLim = null, legX = null, sBar = null, mBar = null, fBar = null, zTop = null, zBot = null, zKind = '',
+    ent = null, sl = null, curSL = null, risk = null, tp1 = null, tp2 = null, mult = null, widened = false, tp1Hit = false, real = 0;
+  const rejN = [], rejC = [], rej = k => { const x = rejN.indexOf(k); if(x < 0){ rejN.push(k); rejC.push(1) } else rejC[x]++ };
+  let nSw = 0, nSet = 0, nFil = 0, nDay = 0, nDays = 0, dayLoss = 0, dayStop = false, nT = 0, nW = 0, sumR = 0, sumWin = 0, sumLoss = 0;
+  const cN = new Array(13).fill(0), cW = new Array(13).fill(0), cR = new Array(13).fill(0), eN = [0, 0, 0, 0], eR = [0, 0, 0, 0];
+  const boxes = [], lines = [], texts = [], marks = [], dots = [], ev = {}, bgs = [], segs = {}, poolLines = [];
+  let pl = null, planTxt = '', bgCur = null;
+  /* 유동성 선: 값이 이어지는 동안 한 줄 (파인의 plot.style_linebr) */
+  const seg = (k, val, t, col, a) => { const s = segs[k]; if(val == null || !fin(val)){ segs[k] = null; return } if(s && s.p === val){ s.t2 = t; return } segs[k] = { t1: t, t2: t, p: val, col, a, w: 1, key: k }; poolLines.push(segs[k]) };
+  let h4Dir = null, h1Dir = null, btcDir = null, biasDir = 0, chop = false, h4Mid = null, pdh = null, pdl = null, dAtr = null, avgR5 = null, chg24 = null, volX24 = null, pump = false, poiBT = null, poiBB = null, poiST = null, poiSB = null;
+  const DBG = Array.isArray(p._dbg) ? p._dbg : null;   /* 교차 확인용 기록 (테스트에서만) */
+  let inAsia = false, inLonW = false, inNyW = false, inSb = false, inLunch = false, inNyPm = false;
+  for(let i = 0; i < n; i++){ const b = c[i], t = b.time, h = kstH(t), nd = i > 0 && Math.floor(t / 86400) !== Math.floor(c[i - 1].time / 86400);
+    /* 상위 프레임 값 (직전 마감 봉) */
+    const hb = ib[i] >= 0 ? Hb[ib[i]] : null, hc = ic[i] >= 0 ? Hc[ic[i]] : null; h4Dir = hb ? hb.d : null; h1Dir = hc ? hc.d : null;
+    const h4Hi = hb ? hb.hi : null, h4Lo = hb ? hb.lo : null, h1Hi = hc ? hc.hi : null, h1Lo = hc ? hc.lo : null, h1Fl = hc ? hc.fl : null;
+    const dd = id[i]; pdh = dd >= 0 ? Bd[dd].high : null; pdl = dd >= 0 ? Bd[dd].low : null; dAtr = dd >= 0 ? DA[dd] : null; const pdm = fin(pdh) && fin(pdl) ? (pdh + pdl) / 2 : null;
+    avgR5 = i5[i] >= 0 ? R5[i5[i]] : null; const hx = ih[i] >= 0 ? HX[ih[i]] : null; chg24 = hx ? hx.chg : null; volX24 = hx ? hx.vx : null;
+    h4Mid = pdHigh ? (fin(h4Hi) && fin(h4Lo) ? (h4Hi + h4Lo) / 2 : null) : (fin(h1Hi) && fin(h1Lo) ? (h1Hi + h1Lo) / 2 : null);
+    const pz = ip[i] >= 0 ? PZ[ip[i]] : null; poiBT = pz ? pz.bT : null; poiBB = pz ? pz.bB : null; poiST = pz ? pz.sT : null; poiSB = pz ? pz.sB : null;
+    pump = fin(chg24) && fin(volX24) && chg24 >= 0.05 && volX24 >= 3; chop = fin(h1Fl) && h1Fl >= chopN;
+    btcDir = Ht && it[i] >= 0 ? Ht[it[i]].d : null; const btcOkL = isBtc || !useBtc || btcDir === 1, btcOkS = isBtc || !useBtc || btcDir === -1;
+    biasDir = chop ? 0 : h4Dir === 1 && btcOkL ? 1 : h4Dir === -1 && btcOkS ? -1 : 0;
+    /* 세션과 유동성 풀 (한국 시간). 하루 기준은 거래소 일봉 (UTC 0시 = 한국 9시) */
+    inAsia = inSes(h, p.aS, p.aE); inLonW = inSes(h, p.lwS, p.lwE); const inLonR = inSes(h, p.lrS, p.lrE); inNyW = inSes(h, p.nwS, p.nwE); inSb = inSes(h, p.sbS, p.sbE); const inFlat = inSes(h, p.fS, p.fE); inLunch = inSes(h, 19, 21); inNyPm = inSes(h, 3.5, 6);
+    if(nd){ asiaH = asiaL = lonH = lonL = null; asiaDone = lonDone = false }
+    if(inAsia){ asiaH = asiaH == null ? b.high : Math.max(asiaH, b.high); asiaL = asiaL == null ? b.low : Math.min(asiaL, b.low) } else if(asiaH != null) asiaDone = true;
+    if(inLonR){ lonH = lonH == null ? b.high : Math.max(lonH, b.high); lonL = lonL == null ? b.low : Math.min(lonL, b.low) } else if(lonH != null) lonDone = true;
+    const asiaMid = asiaH != null ? (asiaH + asiaL) / 2 : null, lonMid = lonH != null ? (lonH + lonL) / 2 : null;
+    /* CHoCH 기준선: 반대 색 캔들 waveN개 이상이 한 파동, 그 파동의 고점/저점 */
+    if(b.close > b.open){ upRun++; upRunHi = upRun === 1 ? b.high : Math.max(upRunHi, b.high) } else { if(upRun >= waveN) waveHi = Math.max(upRunHi, b.high); upRun = 0 }
+    if(b.close < b.open){ dnRun++; dnRunLo = dnRun === 1 ? b.low : Math.min(dnRunLo, b.low) } else { if(dnRun >= waveN) waveLo = Math.min(dnRunLo, b.low); dnRun = 0 }
+    const pvH = pivH(c, i, sL), pvL = pivL(c, i, sL); if(pvH != null) lastPH = pvH; if(pvL != null) lastPL = pvL;
+    /* 세션 풀 스윕 */
+    const actLon = inLonW && asiaDone, actNy = inNyW && lonDone;
+    const [bAsia, xAsiaL] = swAL(i, b, asiaDone ? asiaL : null, actLon, nd), [sAsia, xAsiaH] = swAH(i, b, asiaDone ? asiaH : null, actLon, nd),
+      [bLon, xLonL] = swLL(i, b, lonDone ? lonL : null, actNy, nd), [sLon, xLonH] = swLH(i, b, lonDone ? lonH : null, actNy, nd),
+      [bPd, xPdl] = swPL(i, b, pdl, actNy && usePdPool, nd), [sPd, xPdh] = swPH(i, b, pdh, actNy && usePdPool, nd);
+    let swDir = 0, swExt = null, swLvl = null, swMid = null, swOpp = null, swName = '', swPool = 0;
+    if(bPd){ swDir = 1; swExt = xPdl; swLvl = pdl; swMid = pdm; swOpp = pdh; swName = '전일 저점(PDL)'; swPool = 2 }
+    else if(bLon){ swDir = 1; swExt = xLonL; swLvl = lonL; swMid = lonMid; swOpp = lonH; swName = '런던 저점'; swPool = 1 }
+    else if(bAsia){ swDir = 1; swExt = xAsiaL; swLvl = asiaL; swMid = asiaMid; swOpp = asiaH; swName = '아시아 저점'; swPool = 0 }
+    const anyBear = sPd || sLon || sAsia;
+    if(anyBear && swDir === 1) swDir = 0;
+    else if(sPd){ swDir = -1; swExt = xPdh; swLvl = pdh; swMid = pdm; swOpp = pdl; swName = '전일 고점(PDH)'; swPool = 2 }
+    else if(sLon){ swDir = -1; swExt = xLonH; swLvl = lonH; swMid = lonMid; swOpp = lonL; swName = '런던 고점'; swPool = 1 }
+    else if(sAsia){ swDir = -1; swExt = xAsiaH; swLvl = asiaH; swMid = asiaMid; swOpp = asiaL; swName = '아시아 고점'; swPool = 0 }
+    /* 추가 스윕: 추세선 유동성, 내부 고·저 (세션 풀 스윕이 없는 봉에서만) */
+    if(pvL != null){ pl2 = pl1; pl2B = pl1B; pl1 = pvL; pl1B = i - sL; tlLoUsed = false; idLoUsed = false }
+    if(pvH != null){ ph2 = ph1; ph2B = ph1B; ph1 = pvH; ph1B = i - sL; tlHiUsed = false; idHiUsed = false }
+    const tlLo = pl2 != null && pl1 > pl2 && pl1B !== pl2B ? pl1 + (pl1 - pl2) / (pl1B - pl2B) * (i - pl1B) : null;
+    const tlHi = ph2 != null && ph1 < ph2 && ph1B !== ph2B ? ph1 + (ph1 - ph2) / (ph1B - ph2B) * (i - ph1B) : null;
+    const kzNow = inLonW || inNyW, inBPoi = poiBT != null && b.low <= poiBT && b.close >= poiBB, inSPoi = poiSB != null && b.high >= poiSB && b.close <= poiST;
+    const lwN = loN(c, i, oppN), hgN = hiN(c, i, oppN), nearBPoi = poiBT != null && lwN != null && lwN <= poiBT && b.close >= poiBB, nearSPoi = poiSB != null && hgN != null && hgN >= poiSB && b.close <= poiST;
+    const actLo = modeSel === 2 ? kzNow : modeSel === 1 ? inBPoi : kzNow || inBPoi, actHi = modeSel === 2 ? kzNow : modeSel === 1 ? inSPoi : kzNow || inSPoi;
+    const tlLoSw = useTl && actLo && !tlLoUsed && tlLo != null && b.low < tlLo && b.close > tlLo, tlHiSw = useTl && actHi && !tlHiUsed && tlHi != null && b.high > tlHi && b.close < tlHi;
+    const idLoSw = useIdm && actLo && !idLoUsed && pl1 != null && b.low < pl1 && b.close > pl1, idHiSw = useIdm && actHi && !idHiUsed && ph1 != null && b.high > ph1 && b.close < ph1;
+    const rngHi = hiN(c, i, tgtN), rngLo = loN(c, i, tgtN), sessAny = bPd || bLon || bAsia || anyBear, xBull = tlLoSw || idLoSw, xBear = tlHiSw || idHiSw;
+    if(!sessAny && xBull && !xBear){ swDir = 1; swExt = b.low; swLvl = tlLoSw ? tlLo : pl1; swOpp = rngHi; swMid = rngHi != null ? (b.low + rngHi) / 2 : null; swName = tlLoSw ? '추세선 유동성' : '내부 저점(IDM)'; swPool = tlLoSw ? 3 : 4 }
+    if(!sessAny && xBear && !xBull){ swDir = -1; swExt = b.high; swLvl = tlHiSw ? tlHi : ph1; swOpp = rngLo; swMid = rngLo != null ? (b.high + rngLo) / 2 : null; swName = tlHiSw ? '추세선 유동성' : '내부 고점(IDM)'; swPool = tlHiSw ? 3 : 4 }
+    if(tlLoSw) tlLoUsed = true; if(tlHiSw) tlHiUsed = true; if(idLoSw) idLoUsed = true; if(idHiSw) idHiUsed = true;
+    if(nd){ nDay = 0; nDays++; dayLoss = 0; dayStop = false }
+    const legN = stt === 1 || stt === 2 ? Math.min(Math.max(i - sBar, 0), 60) : 0, mz = atr[i] != null ? fvgMin * atr[i] : null;
+    let res = null, endWhy = '', endKind = 0, cancelWhy = '', planNow = false, mktNow = false, evSetup = false, evFill = false;
+    const feeR = !fin(risk) || risk === 0 ? 0 : feePct / 100 * ent / risk, single = tp1 === tp2 || tp1Pct >= 100 || tp1Pct <= 0, w1 = single ? 1 : tp1Pct / 100;
+    /* ── 4: 보유 중 ── */
+    if(stt === 4){ mfe = Math.max(mfe, dir === 1 ? b.high - ent : ent - b.low);
+      const hitSL = dir === 1 ? b.low <= curSL : b.high >= curSL, hitT1 = !tp1Hit && (dir === 1 ? b.high >= tp1 : b.low <= tp1), hitT2 = dir === 1 ? b.high >= tp2 : b.low <= tp2, r1 = Math.abs(tp1 - ent) / risk, r2 = Math.abs(tp2 - ent) / risk;
+      if(hitSL){ const slR = (dir === 1 ? curSL - ent : ent - curSL) / risk; res = real + (1 - (tp1Hit ? w1 : 0)) * slR - feeR; endWhy = tp1Hit ? (slR >= 0 ? '1차 익절 후 본절 청산' : '1차 익절 후 손절') : '손절'; endKind = tp1Hit ? 1 : 0 }   /* 같은 봉에서 손절과 익절이 겹치면 손절 (보수적) */
+      else { if(hitT1){ tp1Hit = true; if(single){ res = r1 - feeR; endWhy = '목표 도달'; endKind = 2 } else { real = w1 * r1; if(beMove){ curSL = ent; if(pl) pl.lS.p = ent } } }
+        if(res == null && tp1Hit && hitT2){ res = real + (1 - w1) * r2 - feeR; endWhy = '2차 목표 도달'; endKind = 2 }
+        if(res == null && inFlat && timeEx){ const cr = (dir === 1 ? b.close - ent : ent - b.close) / risk; res = real + (1 - (tp1Hit ? w1 : 0)) * cr - feeR; endWhy = '시간 청산'; endKind = 3 } } }
+    /* 느린 진행 → 본절 (수익 중일 때만) */
+    if(stt === 4 && res == null && slowBe && !tp1Hit && curSL !== ent && i - hBar >= slowN && mfe < slowR * risk && (dir === 1 ? b.close > ent : b.close < ent)){ curSL = ent; if(pl) pl.lS.p = ent; planTxt += '\n느린 진행 → 손절을 본절로 이동' }
+    /* ── 3: 지정가 대기 ── */
+    if(stt === 3){ const filled = dir === 1 ? b.low <= ent : b.high >= ent, missed = dir === 1 ? b.high >= tp2 : b.low <= tp2;
+      if(filled){ stt = 4; evFill = true; tp1Hit = false; real = 0; curSL = sl; hBar = i; mfe = 0; if(dir === 1 ? b.low <= sl : b.high >= sl){ res = -1 - feeR; endWhy = '손절 (진입한 봉에서)' } }
+      else if(missed) cancelWhy = '리테스트 없이 목표 도달 (놓침)';
+      else if(i - fBar >= fillN) cancelWhy = '리테스트 시간 초과';
+      else if(inFlat && timeEx) cancelWhy = '진입 시간 종료';
+      else { legX = dir === 1 ? Math.max(legX, b.high) : Math.min(legX, b.low); tp1 = fTp1(dir, ent, legX, tMid, tp2, minTp / 100 * ent); if(pl) pl.l1.p = tp1 } }   /* 진입 전 고점/저점이 갱신되면 1차 목표도 따라가요 */
+    /* ── 2: CHoCH 다음 봉에서 FVG 확인, 없으면 OB ── */
+    if(stt === 2){ legX = dir === 1 ? Math.max(legX, b.high) : Math.min(legX, b.low);
+      const F = dir === 1 ? fvgUp(c, i, legN, mz) : fvgDn(c, i, legN, mz), O = F ? null : dir === 1 ? obUp(c, i, legN) : obDn(c, i, legN);
+      if(F){ zTop = F.t; zBot = F.b; zKind = 'FVG'; zOb = F.o; planNow = true } else if(O){ zTop = O.t; zBot = O.b; zKind = 'OB'; zOb = null; planNow = true } else cancelWhy = 'CHoCH 다리에 FVG/OB 없음' }
+    /* ── 1: 스윕 후 CHoCH 대기 ── */
+    if(stt === 1){ legX = dir === 1 ? Math.max(legX, b.high) : Math.min(legX, b.low);
+      const backOut = dir === 1 ? b.close < sExt : b.close > sExt;   /* 스윕 끝(이전까지 가장 깊은 꼬리)을 몸통으로 넘어야 이탈 */
+      if(dir === 1 && b.low < sExt) sExt = b.low; if(dir === -1 && b.high > sExt) sExt = b.high;
+      const choch = dir === 1 ? b.close > chLvl : b.close < chLvl, inHalf = dir === 1 ? b.close <= chLim : b.close >= chLim;
+      if(backOut) cancelWhy = '스윕 끝 밖에서 몸통 마감 (이탈)';
+      else if(choch && !inHalf) cancelWhy = 'CHoCH가 50% 바깥 (손익비 나쁨)';
+      else if(choch){ mBar = i; const F = dir === 1 ? fvgUp(c, i, legN, mz) : fvgDn(c, i, legN, mz); if(F){ zTop = F.t; zBot = F.b; zKind = 'FVG'; zOb = F.o; planNow = true } else stt = 2 }
+      else { const IV = useInv && inHalf ? (dir === 1 ? fvgDn(c, i, 30, mz) : fvgUp(c, i, 30, mz)) : null;
+        if(IV && (dir === 1 ? b.close > IV.t && c[i - 1].close <= IV.t && IV.b > sExt : b.close < IV.b && c[i - 1].close >= IV.b && IV.t < sExt)){ mBar = i; zTop = IV.t; zBot = IV.b; zKind = '역FVG'; zOb = null; mktNow = true; planNow = true }   /* 되돌림 중의 반대 FVG를 몸통으로 뚫고 마감 → 그 마감에 바로 진입 */
+        else if(i - sBar >= mssN) cancelWhy = 'CHoCH 없음 (시간 초과)' } }
+    /* ── 진입 계획 ── */
+    if(planNow){ ent = mktNow ? b.close : entMid ? (zTop + zBot) / 2 : dir === 1 ? zTop : zBot;
+      const entOk = mktNow || (dir === 1 ? ent < b.close : ent > b.close);
+      /* FVG로 진입하면 FVG가 OB까지 다 채워질 수 있으므로 손절은 OB와 스윕 끝 중 더 바깥 */
+      const slBase = mktNow ? sExt : dir === 1 ? Math.min(sExt, zOb != null ? zOb : zBot) : Math.max(sExt, zOb != null ? zOb : zTop), av = nz(atr[i]);
+      const slRaw = dir === 1 ? slBase - slBuf * av : slBase + slBuf * av, minD = avgR5 == null ? 0 : minMult * avgR5 * ent, d0 = Math.abs(ent - slRaw);
+      widened = d0 < minD; risk = Math.max(d0, minD); sl = dir === 1 ? ent - risk : ent + risk; mult = !fin(avgR5) || avgR5 === 0 ? null : risk / (avgR5 * ent);
+      tp2 = ct ? tMid : tOpp;
+      if(capTp && dir === -1 && poiBT != null && poiBT < ent && poiBT > tp2) tp2 = poiBT;
+      if(capTp && dir === 1 && poiSB != null && poiSB > ent && poiSB < tp2) tp2 = poiSB;
+      const g2 = dir === 1 ? tp2 - ent : ent - tp2; tp1 = fTp1(dir, ent, legX, tMid, tp2, minTp / 100 * ent);
+      if(!entOk) cancelWhy = '가격이 이미 진입 자리 아래/위로 지나감';
+      else if(!fin(g2) || !fin(risk) || risk <= 0) cancelWhy = '자료 부족 (상위 프레임·ATR 준비 중)';
+      else if(g2 < minTp / 100 * ent) cancelWhy = `익절 폭 부족 (${nf(minTp, 4)}% 미만)`;
+      else if(g2 / risk < minRR) cancelWhy = `손익비 부족 (${nf(g2 / risk, 1)}R)`;
+      else { stt = mktNow ? 4 : 3; sEnt = mktNow ? 1 : 0; fBar = i; evSetup = true;
+        if(mktNow){ evFill = true; tp1Hit = false; real = 0; curSL = sl; hBar = i; mfe = 0 }
+        const rr1 = Math.abs(tp1 - ent) / risk, rr2 = g2 / risk, fR = feePct / 100 * ent / risk, L = dir === 1 ? '롱' : '숏';
+        planTxt = `${L} 셋업 · ${sName} 스윕 → CHoCH → ${zKind}`;
+        if(ct) planTxt += '\n역추세라 목표는 레인지 50%까지만';
+        planTxt += `\n진입 ${px(ent, v)}${mktNow ? ' (시장가, 역FVG 몸통 관통)' : ` (지정가, ${zKind})`}`;
+        planTxt += `\n손절 ${px(sl, v)} (${pc(risk / ent)}, 5분봉 평균 폭의 ${nf(mult, 1)}배)`;
+        if(widened) planTxt += '\n  구조상 손절이 너무 좁아 최소 폭으로 넓혔습니다';
+        if(tp1 !== tp2) planTxt += `\n1차 ${px(tp1, v)} (${nf(rr1, 1)}R) → 일부 익절 + 본절`;
+        planTxt += `\n${tp1 !== tp2 ? '2차 ' : '목표 '}${px(tp2, v)} (${nf(rr2, 1)}R, ${pc(g2 / ent)})`;
+        planTxt += `\n본전에 필요한 승률 ${nf((1 + fR) / (rr2 + 1) * 100, 0)}% (수수료 포함)`;
+        planTxt += `\n${fTxt} ${dirT(h4Dir)} · ${cTxt} ${dirT(h1Dir)}${isBtc || !useBtc ? '' : ' · BTC ' + dirT(btcDir)}`;
+        /* 차트를 가리지 않는 표시: 진입 봉부터 얇은 선, 옅은 구역 */
+        const u = dir === 1 ? 'u' : 'd', t2 = c[Math.min(i + 1, n - 1)].time;
+        pl = { zone: { t1: c[Math.max(0, i - 2)].time, t2, hi: Math.max(zTop, zBot), lo: Math.min(zTop, zBot), col: u, a: .06 },
+          lE: { t1: t, t2, p: ent, col: u, a: .8, w: 1 }, lS: { t1: t, t2, p: sl, col: dir === 1 ? 'd' : 'u', a: .7, w: 1, dash: true },
+          l1: { t1: t, t2, p: tp1, col: u, a: .6, w: 1, dot: true }, l2: { t1: t, t2, p: tp2, col: u, a: .7, w: 1, dash: true },
+          bTP: showZn ? { t1: t, t2, hi: Math.max(tp2, ent), lo: Math.min(tp2, ent), col: 'u', a: .06 } : null, bSL: showZn ? { t1: t, t2, hi: Math.max(ent, sl), lo: Math.min(ent, sl), col: 'd', a: .06 } : null,
+          info: { time: t, price: dir === 1 ? b.high : b.low, up: dir === 1, text: 'ⓘ', col: u, tip: planTxt, off: 2 } };
+        boxes.push(pl.zone); if(pl.bTP) boxes.push(pl.bTP, pl.bSL); lines.push(pl.lE, pl.lS, pl.l1, pl.l2); texts.push(pl.info); nSet++;
+        if(showStr){ texts.push({ time: c[sBar].time, price: dir === 1 ? c[sBar].low : c[sBar].high, up: dir !== 1, text: 's', col: GY, tip: sName + ' 스윕 (꼬리로 넘고 안쪽 마감)', off: 12 }); lines.push({ t1: c[sBar].time, t2: c[mBar].time, p: chLvl, col: u, a: .4, w: 1, dot: true }) } } }
+    /* ── 새 스윕 → 셋업 시작 (세션 풀 스윕이 나오면 아직 진입 전인 추세선·내부 스윕 셋업은 양보) ── */
+    if((stt === 1 || stt === 2) && swDir !== 0 && swPool <= 2 && sPool >= 3 && !cancelWhy && !planNow) stt = 0;
+    const startOk = stt === 0 && swDir !== 0 && !cancelWhy && res == null && !dayStop && !(inFlat && timeEx);
+    if(startOk && nDay >= maxDay) rej(`하루 최대 진입 ${maxDay}회 도달`);
+    if(startOk && nDay < maxDay){ nSw++;
+      const inPoi = swDir === 1 ? poiBT != null && swExt <= poiBT && b.close >= poiBB : poiSB != null && swExt >= poiSB && b.close <= poiST, okPoi = modeSel !== 1 || inPoi, zid = swDir === 1 ? poiBT : poiSB;
+      const okOpp = !oppBlk || (swDir === 1 ? !nearSPoi : !nearBPoi), okRe = !inPoi || lastZone == null || zid !== lastZone || zoneCnt < maxRe;
+      const okDir = dirBoth || swDir === biasDir, okPump = !(pumpBlk && pump && swDir === 1), okZone = !usePD || swDir !== biasDir || h4Mid == null || (swDir === 1 ? swExt < h4Mid : swExt > h4Mid);
+      /* 50% 기준: 스윕 끝~반대편 유동성과 직전 다리(최근 tgtN봉의 고점 → 스윕 끝) 중 더 넓은 쪽 */
+      const limS = swOpp == null ? NaN : swExt + pdTol / 100 * (swOpp - swExt), limL = swDir === 1 ? (rngHi == null ? null : swExt + pdTol / 100 * (rngHi - swExt)) : (rngLo == null ? null : swExt - pdTol / 100 * (swExt - rngLo));
+      const lim = limL == null ? limS : swDir === 1 ? Math.max(limS, limL) : Math.min(limS, limL), cWv = swDir === 1 ? waveHi : waveLo, cP = swDir === 1 ? lastPH : lastPL;
+      const wOk = chWave && cWv != null && (swDir === 1 ? cWv > b.close && cWv <= lim : cWv < b.close && cWv >= lim), pOk = cP != null && (swDir === 1 ? cP > b.close && cP <= lim : cP < b.close && cP >= lim);
+      if(okDir && okPump && okZone && okPoi && okOpp && okRe && (wOk || pOk)){ stt = 1; dir = swDir; ct = swDir !== biasDir; sPoi = inPoi; sKz = kzNow; sZone = inPoi ? zid : null; sName = swName; sPool = swPool;
+        sExt = swExt; tMid = nz(swMid); tOpp = nz(swOpp); chLvl = wOk ? cWv : cP; chLim = lim; legX = swDir === 1 ? b.high : b.low; sBar = i }
+      else { const why = !okDir ? '상위 방향과 반대' : !okPump ? '급등 코인 롱 금지' : !okZone ? (swDir === 1 ? '디스카운트가 아님' : '프리미엄이 아님') : !okPoi ? '상위 POI 밖' : !okOpp ? (swDir === 1 ? '상위 저항 구역에서 롱' : '상위 지지 구역에서 숏') : !okRe ? `같은 POI 진입 ${maxRe}회 초과` : '50% 안쪽에 CHoCH 기준선 없음';
+        rej(why); if(showSkip) texts.push({ time: t, price: swExt, up: swDir !== 1, text: '×', col: GY, tip: `${swName} 스윕, 건너뜀: ${why}` }) } }
+    /* ── 취소 ── */
+    if(cancelWhy){ rej(cancelWhy.split(' (')[0]);
+      if(stt === 3 && pl){ [pl.zone, pl.bTP, pl.bSL, pl.lE, pl.lS, pl.l1, pl.l2].forEach(o => { if(o) o.del = true }); pl.info.text = '×'; pl.info.col = GY; pl.info.tip = planTxt + '\n\n취소: ' + cancelWhy }
+      else if(showSkip) texts.push({ time: t, price: dir === 1 ? b.low : b.high, up: dir !== 1, text: '×', col: GY, tip: `${sName} 스윕 셋업 취소: ${cancelWhy}` });
+      stt = 0 }
+    /* ── 종료 ── */
+    if(res != null){ nT++; sumR += res; if(res > 0){ nW++; sumWin += res; dayLoss = 0 } else { sumLoss += -res; dayLoss++ }
+      if(dayLoss >= maxLoss) dayStop = true;
+      [sPool, dir === 1 ? 5 : 6, 7 + sEnt, sPoi ? 9 : 10, sKz ? 11 : 12].forEach(k => { cN[k]++; cR[k] += res; if(res > 0) cW[k]++ });
+      eN[endKind]++; eR[endKind] += res;
+      const rTxt = (res > 0 ? '+' : '') + nf(res, 2) + 'R', tip = planTxt + '\n\n결과: ' + endWhy + ' ' + rTxt + ' (수수료 후)';
+      texts.push({ time: t, price: dir === 1 ? b.high : b.low, up: dir === 1, text: rTxt, col: res > 0 ? 'u' : 'd', tip, off: evFill ? 14 : 0 });
+      if(pl) pl.info.tip = tip + (dayStop ? '\n연속 손절 한도 도달: 오늘 신호 중단' : '');
+      stt = 0 }
+    if(evFill && sZone != null){ if(sZone === lastZone) zoneCnt++; else { lastZone = sZone; zoneCnt = 1 } }   /* 같은 POI 진입 횟수 (재진입 제한용) */
+    if((stt === 3 || stt === 4) && pl){ pl.lE.t2 = pl.lS.t2 = pl.l1.t2 = pl.l2.t2 = t;
+      if(pl.bTP){ pl.bTP.t2 = pl.bSL.t2 = t; if(stt === 4 && curSL === ent){ pl.bSL.hi = pl.bSL.lo = ent } }
+      if(stt === 3) pl.zone.t2 = t }
+    if(evFill){ nFil++; nDay++; if(pl){ pl.info.time = t; pl.info.price = dir === 1 ? b.high : b.low } }
+    /* 타점 표시 (캔들 위·아래) */
+    if(evFill){ marks.push({ time: t, price: dir === 1 ? b.low : b.high, d: dir }); sig[i] = dir }
+    if(evSetup && !evFill) texts.push({ time: t, price: dir === 1 ? b.low : b.high, up: dir !== 1, text: '◆', col: dir === 1 ? 'u' : 'd' });
+    if(showSwDot && swDir !== 0) dots.push({ time: t, price: swDir === 1 ? b.low : b.high, up: swDir !== 1, text: '•', col: MU, off: evFill || evSetup ? 14 : 0 });
+    if(evSetup || evFill || res != null){ const sym = v && v.sym ? v.sym : '', L = dir === 1 ? '롱' : '숏', m = [];
+      if(evSetup) m.push(`${L} 셋업 (${sym}): 진입 ${px(ent, v)} / 손절 ${px(sl, v)} / 목표 ${px(tp2, v)}`);
+      if(evFill) m.push(`${L} 진입 체결 (${sym}): ${px(ent, v)}`);
+      if(res != null) m.push(`매매 종료 (${sym}): ${endWhy} ${nf(res, 2)}R`);
+      ev[i] = { up: dir === 1, msg: m.join(' · ') } }
+    if(DBG) DBG.push([i, swDir, stt, evSetup ? 1 : 0, evFill ? 1 : 0, res == null ? null : +res.toFixed(6), cancelWhy, biasDir, poiBT, poiSB, nSw, nSet]);
+    /* 킬존 배경 */
+    const bk = !showBg ? null : inSb ? 'sb' : inNyW ? 'ny' : inLonW ? 'lon' : inAsia ? 'asia' : null;
+    if(bgCur && bgCur.k !== bk){ bgCur.t2 = t; bgCur = null }
+    if(bk && !bgCur){ bgCur = { k: bk, t1: t, t2: t, full: true, col: { sb: FU, ny: PU, lon: BL, asia: OR }[bk], a: bk === 'sb' ? .12 : .07 }; bgs.push(bgCur) } else if(bgCur) bgCur.t2 = t;
+    /* 유동성 선 */
+    if(showPools){ seg('aH', asiaDone ? asiaH : null, t, OR, .9); seg('aL', asiaDone ? asiaL : null, t, OR, .9); seg('lH', lonDone ? lonH : null, t, BL, .9); seg('lL', lonDone ? lonL : null, t, BL, .9);
+      seg('pH', nd ? null : pdh, t, GY, .9); seg('pL', nd ? null : pdl, t, GY, .9); seg('pM', nd ? null : pdm, t, GY, .4) }
+  }
+  /* ── 화면 마무리 ── */
+  const last = c[n - 1], lt = last.time, keep = o => !o.del;
+  /* 진행 중인 매매: 선을 오른쪽 끝까지 늘리고 가격 꼬리표 */
+  if((stt === 3 || stt === 4) && pl){ [pl.lE, pl.lS, pl.l1, pl.l2].forEach(l => { l.t2 = null });
+    pl.lE.label = (stt === 3 ? '대기 ' : '') + '진입 ' + px(ent, v); pl.lS.p = curSL != null && stt === 4 ? curSL : sl; pl.lS.label = (stt === 4 && curSL === ent ? '본절 ' : '손절 ') + px(pl.lS.p, v);
+    if(!tp1Hit && tp1 !== tp2) pl.l1.label = '1차 ' + px(tp1, v); pl.l2.label = '목표 ' + px(tp2, v) }
+  const outBoxes = bgs.slice(-80).concat(boxes.filter(keep).slice(-150));
+  if(showPoi){ const t1 = c[Math.max(0, n - 41)].time;
+    if(poiBT != null && poiBB != null) outBoxes.push({ t1, t2: null, hi: poiBT, lo: poiBB, col: 'u', a: .05, border: true, label: '상위 매수 POI' });
+    if(poiST != null && poiSB != null) outBoxes.push({ t1, t2: null, hi: poiST, lo: poiSB, col: 'd', a: .05, border: true, label: '상위 매도 POI' }) }
+  const PN = { aH:'아시아 고', aL:'아시아 저', lH:'런던 고', lL:'런던 저', pH:'PDH', pL:'PDL' };
+  poolLines.forEach(s => { if(segs[s.key] === s && s.t2 === lt){ s.t2 = null; if(PN[s.key]) s.label = PN[s.key] } });
+  const outLines = poolLines.filter(s => s.t2 == null || s.t2 >= c[Math.max(0, n - 1500)].time).slice(-120).concat(lines.filter(keep).slice(-200));
+  /* ── 방향성 표 ── */
+  const panel = [], b = last, fg = WH;
+  if(showTbl){
+    const biasTxt = chop ? `횡보 (${cTxt} 방향이 자주 뒤집힘) → 쉬기` : biasDir === 1 ? '롱 우위' : biasDir === -1 ? '숏 우위' : h4Dir != null && h4Dir !== 0 ? 'BTC와 방향 불일치 → 관망 (역추세는 50%까지)' : '중립 → 관망';
+    panel.push(['종합 방향', wait ? '상위 프레임 봉을 받는 중…' : biasTxt, wait ? GY : biasDir === 1 ? 'u' : biasDir === -1 ? 'd' : fg]);
+    panel.push(['구조', `${fTxt} ${dirT(h4Dir)} · ${cTxt} ${dirT(h1Dir)}${isBtc || !useBtc ? '' : ' · BTC ' + dirT(btcDir)} · POI ${TFN[poiTf]}`, fg]);
+    const disc = fin(h4Mid) && b.close < h4Mid, pzTxt = pdHigh ? fTxt : cTxt;
+    let zTxt = disc ? `디스카운트 (${pzTxt} 50% 아래)` : `프리미엄 (${pzTxt} 50% 위)`; zTxt += biasDir === 1 ? (disc ? ' → 롱 자리' : ' → 눌림 대기') : biasDir === -1 ? (disc ? ' → 반등 대기' : ' → 숏 자리') : '';
+    panel.push(['위치', fin(h4Mid) ? zTxt : '-', fg]);
+    const pdX = fin(dAtr) && dAtr > 0 ? (pdh - pdl) / dAtr : null, pdTxt = pdX >= 1.3 ? '넓음 → 내부 50%·FVG 타겟 우선' : pdX != null && pdX <= 0.7 ? '좁음 → 한쪽 스윕 후 확장 가능성' : '보통';
+    panel.push(['전일 레인지', pdX == null ? '일봉 자료를 받는 중…' : `${nf(pdX, 1)}배 (일봉 ATR 대비) · ${pdTxt}`, fg]);
+    let aTxt = '아직 형성 전'; if(asiaH != null){ const aX = fin(dAtr) && dAtr > 0 ? (asiaH - asiaL) / dAtr : NaN; aTxt = (asiaDone ? '' : '형성 중 · ') + (aX <= 0.35 ? '박스권 → 한쪽 끝 스윕 후 반대 끝 타겟' : '추세 → 끝단 오버슈팅 반전 또는 50% 눌림 후 지속') }
+    panel.push(['아시아', aTxt, fg]);
+    let lTxt = '아직 형성 전'; if(lonH != null && asiaH != null){ const upB = lonH > asiaH, dnB = lonL < asiaL;
+      lTxt = upB && dnB ? '아시아 양쪽 모두 건드림 → 뉴욕은 런던 고·저 스윕 감시' : upB ? '아시아 고점 위로 → 뉴욕에서 런던 고점 스윕 반전 또는 눌림 후 지속' : dnB ? '아시아 저점 아래로 → 뉴욕에서 런던 저점 스윕 반전 또는 눌림 후 지속' : '아시아 박스 안 → 뉴욕 오픈 대기' }
+    panel.push(['런던', lTxt, fg]);
+    panel.push(['지금', inAsia ? '아시아: 레인지 축적, 고·저 기록' : inLonW ? '런던: 아시아 고·저 스윕 → CHoCH 감시' : inLunch ? '런던 런치: 되돌림 구간, 신규 진입 쉬기' : inSb ? '실버 불릿: 스윕 뒤 FVG 타점' : inNyW ? '뉴욕 AM: 런던 고·저, PDH/PDL 스윕 감시' : inNyPm ? '뉴욕 PM: 익절 구간, 다음 날 고·저 체크' : '킬존 밖: 대기', fg]);
+    const L = dir === 1 ? '롱' : '숏', sTxt = dayStop ? `연속 손절 ${maxLoss}회 → 오늘 매매 중단` : stt === 1 ? `${sName} 스윕 확인, CHoCH 대기` : stt === 2 ? 'CHoCH 확인, 진입 자리 계산 중' : stt === 3 ? `${L} 지정가 대기 ${px(ent, v)}` : stt === 4 ? `${L} 보유 중 · 손절 ${px(curSL, v)}` : '셋업 없음';
+    panel.push(['셋업', sTxt, dayStop ? 'd' : stt >= 3 ? (dir === 1 ? 'u' : 'd') : fg]);
+    panel.push(['손절 방식', minMult === 0 ? '구조 손절 (스윕 끝·OB 너머)' + (avgR5 == null ? '' : ' · 참고: 5분봉 평균 폭 ' + pc(avgR5)) : `최소 ${pc(minMult * nz(avgR5))} (5분봉 평균 폭의 ${nf(minMult, 2)}배)`, fg]);
+    panel.push(['급등 상태', pump ? `예 (24h ${pc(chg24)}, 거래량 ${nf(volX24, 1)}배) → 추격 롱 금지` : '아니오', pump ? 'd' : fg]);
+    panel.push(['지난 신호 성과', nT === 0 ? '신호 없음' : `${nT}건 · 승률 ${nf(nW * 100 / nT, 0)}% · 평균 ${nf(sumR / nT, 2)}R`, nT > 0 && sumR > 0 ? 'u' : nT > 0 ? 'd' : fg]);
+    let beTxt = '-'; if(nW > 0 && nT > nW){ const aW = sumWin / nW, aL = sumLoss / (nT - nW); beTxt = `${nf(aL / (aW + aL) * 100, 0)}% (평균 익절 ${nf(aW, 1)}R, 평균 손절 ${nf(aL, 1)}R)` }
+    panel.push(['본전 승률', beTxt, fg]);
+    panel.push(['신호 흐름', `스윕 ${nSw} → 셋업 ${nSet} → 진입 ${nFil} · 하루 평균 ${nf(nFil / Math.max(nDays, 1), 1)}회`, fg]);
+    const cc = rejC.slice(), cn = rejN.slice();
+    for(let k = 0; k < 3; k++){ let tx = '-'; if(cc.length){ const mx = Math.max(...cc), ix = cc.indexOf(mx); tx = `${cn[ix]} · ${mx}회`; cc.splice(ix, 1); cn.splice(ix, 1) } panel.push([k === 0 ? '걸러진 이유' : '', tx, GY]) }
+    if(full){ const cat = i => cN[i] === 0 ? '없음' : `${cN[i]}건 · 승률 ${nf(cW[i] * 100 / cN[i], 0)}% · 평균 ${nf(cR[i] / cN[i], 2)}R · 합계 ${nf(cR[i], 1)}R`, ccol = i => cN[i] === 0 ? fg : cR[i] > 0 ? 'u' : 'd', ex = i => eN[i] === 0 ? '없음' : `${eN[i]}건 · 합계 ${nf(eR[i], 1)}R`;
+      ['아시아 스윕', '런던 스윕', 'PDH/PDL 스윕', '추세선 스윕', '내부(IDM) 스윕', '롱', '숏', '지정가 (FVG/OB)', '역FVG 즉시 진입', '상위 POI 안', '상위 POI 밖', '킬존 안', '킬존 밖'].forEach((nm, i) => panel.push(['└ ' + nm, cat(i), ccol(i)]));
+      ['손절', '1차 후 본절', '목표 도달', '시간'].forEach((nm, i) => panel.push(['청산: ' + nm, ex(i), fg]));
+      panel.push(['모드', MODE + (slowBe ? ' · 느린 진행 본절 켬' : ''), fg]) }
+    panel.push(['주의', '수수료 반영, 차트에 불러온 기간만 집계. 검증 전 신호입니다', GY]);
+    if(+p.mini) panel.splice(1, 6), panel.splice(2);
+  }
+  const x = ev[n - 2];
+  return { x: [], _sh:{ boxes: outBoxes, lines: outLines, marks: marks.slice(-200), texts: texts.filter(keep).slice(-300).concat(dots.slice(-300)), panel }, _sig: sig,
+    _ev: x ? { t: c[n - 2].time, ...x } : null,
+    _st: { tfOk: true, wait, biasTf, chopTf, poiTf, h4Dir, h1Dir, biasDir, chop, h4Mid, pdh, pdl, poi: { bT: poiBT, bB: poiBB, sT: poiST, sB: poiSB }, asia: [asiaH, asiaL, asiaDone], lon: [lonH, lonL, lonDone],
+      stt, dir, ent, sl: curSL != null && stt === 4 ? curSL : sl, tp1, tp2, nSw, nSet, nFil, nT, nW, sumR, rej: rejN.map((k, i) => [k, rejC[i]]), cats: cN.slice(), plan: planTxt } };
+}
+
+const evAlert = r => r && r._ev ? { t: r._ev.t, up: r._ev.up, msg: r._ev.msg } : null;
+const chips = (ind, v) => { const s = v ? SEC[v.tf] : null; if(v && (!s || s > 900)) return [{ k:'tf:5m', label:'5분봉으로 바꾸기', tip:'이 지표는 1분~15분봉 전용이에요 (5분봉 권장)', hot: true }];
+  return [{ k:'more', label:'과거 더 보기', tip:'과거 봉을 더 불러와 지난 신호 성과를 더 길게 봐요' }, { k:'mini', label: +ind.params.mini ? '표 펴기' : '표 접기', tip:'방향성 표를 "종합 방향 · 셋업" 두 줄만 남기거나 다시 펴요' }] };
+const chip = async (k, ind, v) => { if(k.startsWith('tf:')){ v.setTf(k.slice(3)); v.app.syncHeader && v.app.syncHeader(); return }
+  if(k === 'mini'){ ind.params.mini = +ind.params.mini ? 0 : 1; v.computeInd(ind, true); v.renderLegendInds(); v.app.save(); return }
+  if(k === 'more'){ if(v._moreBusy) return; v._moreBusy = true; LC.toast && LC.toast('과거 봉을 더 불러오는 중이에요…', '', 2500); try{ for(let i = 0; i < 2 && !v.noMore; i++) await v.loadMore() }catch(e){} v._moreBusy = false; v.chart.timeScale().scrollToRealTime(); LC.toast && LC.toast(`지금 ${v.candles.length.toLocaleString('en-US')}봉으로 다시 계산했어요`, '', 3000) } };
+
+const P = { aS:10, aE:14, lwS:14, lwE:19, lrS:14, lrE:21, nwS:21, nwE:1, sbS:0, sbE:1, fS:6, fE:9, bg:1,
+  dirM:1, hSw:3, rngN:30, usePD:1, pdSel:0, chopN:3, useBtc:0,
+  recl:3, chM:0, waveN:3, swL:3, mssN:24, pdTol:50, fvgMin:0.1, entM:0, fillN:24, pdPool:1,
+  tfAuto:1, poiTf:60, biasTf:240, oppBlk:1, oppN:12, capTp:1, stackN:3, showPoi:1, modeSel:0, poiOne:1, maxRe:2, slowBe:0, slowN:6, slowR:0.5, useInv:1, useTl:1, useIdm:1, tgtN:48,
+  slBuf:0.1, minMult:0, minTp:0.5, minRR:1.5, tp1Pct:40, beMove:1, fee:0.10,
+  maxDay:2, timeEx:0, maxLoss:2, pumpBlk:1,
+  pools:1, tbl:1, skip:0, tblM:0, zn:1, str:0, swDot:1, mini:0 };
+const LB = { aS:'아시아 레인지 시작 (시)', aE:'아시아 레인지 끝 (시)', lwS:'런던 진입 구간 시작 (오픈 + 킬존)', lwE:'런던 진입 구간 끝', lrS:'런던 고·저 계산 시작', lrE:'런던 고·저 계산 끝', nwS:'뉴욕 진입 구간 시작 (AM 킬존 + 실버 불릿)', nwE:'뉴욕 진입 구간 끝', sbS:'실버 불릿 시작', sbE:'실버 불릿 끝', fS:'포지션 정리 구간 시작', fE:'포지션 정리 구간 끝', bg:'킬존 배경색 보기',
+  dirM:'신호 방향', hSw:'상위 스윙 기준 (좌우 봉 수)', rngN:'상위 레인지 (봉 수) · 프리미엄/디스카운트 기준', usePD:'롱은 디스카운트, 숏은 프리미엄에서만', pdSel:'프리미엄/디스카운트 기준', chopN:'중간 프레임 방향이 하루에 이만큼 뒤집히면 횡보로 보고 쉼', useBtc:'알트는 BTC 상위 방향도 같아야 함',
+  recl:'스윕 후 복귀(종가)를 기다리는 봉 수 (1 = 같은 봉 꼬리 마감만)', chM:'CHoCH 기준선', waveN:'한 파동 = 반대 색 캔들 몇 개', swL:'피벗 기준 (좌우 봉 수)', mssN:'스윕 후 CHoCH를 기다리는 봉 수', pdTol:'CHoCH 허용 위치 (스윕 끝에서 반대편까지의 %)', fvgMin:'최소 FVG 크기 (ATR 배수)', entM:'진입 가격', fillN:'리테스트를 기다리는 봉 수', pdPool:'뉴욕 구간에 PDH/PDL 스윕도 사용',
+  tfAuto:'방향·POI 타임프레임을 차트 봉에 맞춰 자동 선택', poiTf:'수동일 때 POI 타임프레임', biasTf:'수동일 때 방향 타임프레임', oppBlk:'상위 지지 구역에서 숏, 저항 구역에서 롱 금지', oppN:'구역을 최근 몇 봉 안에 건드렸으면 적용', capTp:'목표가 반대편 상위 구역을 넘으면 구역 앞까지로', stackN:'겹친 구역 규칙: 안 쓴 구역이 이 개수 이상이면 가장 깊은 것만', showPoi:'상위 POI 박스 보기',
+  modeSel:'매매 모드', poiOne:'OB는 1회성 (닿으면 OB 부분 제거, FVG는 계속 사용)', maxRe:'같은 POI에서 최대 진입 횟수', slowBe:'느리게 가면 본절 (변위 없이 작은 캔들로 진행 시)', slowN:'본절 판단: 진입 후 봉 수', slowR:'본절 판단: 그동안 최대 수익이 이 R 미만이면', useInv:'역FVG 몸통 관통 시 즉시(시장가) 진입', useTl:'추세선 유동성 스윕 사용', useIdm:'내부 고·저(IDM) 스윕 사용', tgtN:'추세선·내부 스윕의 목표: 최근 몇 봉의 고·저점',
+  slBuf:'손절 여유 (ATR 배수, 꼬리 끝 바깥)', minMult:'최소 손절 폭 (5분봉 평균 폭의 배수, 0 = 구조 손절 그대로)', minTp:'최소 익절 폭 (%) · 수수료의 5배', minRR:'최소 손익비 (2차 목표 기준)', tp1Pct:'1차 익절 때 정리 비율 (%)', beMove:'1차 익절 후 손절을 본절로', fee:'왕복 수수료 (%)',
+  maxDay:'하루 최대 진입 횟수', timeEx:'정리 구간(06~09시)에 남은 물량 청산', maxLoss:'하루 연속 손절 한도 (도달 시 그날 신호 중단)', pumpBlk:'급등 코인(24h +5%, 거래량 3배)은 롱 신호 끄기',
+  pools:'유동성 선 보기 (아시아·런던·PDH/PDL)', tbl:'왼쪽 위 방향성 표 보기', skip:'조건 미달로 버린 셋업도 표시', tblM:'표 크기', zn:'목표·손절 구역을 옅은 박스로 보기', str:'스윕·CHoCH 위치 표시', swDot:'감지된 스윕을 회색 점으로 보기 (신호가 왜 안 나오는지 확인용)' };
+DEFS.ICT3 = { label:'③ ICT 스윕·CHoCH 타점 v4.3', overlay:true, params: P, labels: LB, colors:['rgba(0,0,0,0)'], series:[{ key:'x', type:'line', name:'' }], fill: SH, title:() => 'ICT 타점', calc: ict, alert: evAlert, minAll: 0,
+  ui:{ bool:['bg', 'usePD', 'useBtc', 'pdPool', 'tfAuto', 'oppBlk', 'capTp', 'showPoi', 'poiOne', 'slowBe', 'useInv', 'useTl', 'useIdm', 'beMove', 'timeEx', 'pumpBlk', 'pools', 'tbl', 'skip', 'zn', 'str', 'swDot'],
+    sel:{ dirM:[[0, '상위 방향만'], [1, '양방향 (역추세는 50%까지만)']], pdSel:[[0, '중간 프레임 레인지 (5분봉이면 1H)'], [1, '방향 프레임 레인지 (5분봉이면 4H)']], chM:[[0, '아서식 (반대 캔들 3개 파동)'], [1, '피벗 (좌우 N봉)']], entM:[[0, 'FVG/OB 끝 (첫 터치)'], [1, 'FVG/OB 중간']],
+      poiTf:[[15, '15분'], [60, '1시간'], [240, '4시간']], biasTf:[[60, '1시간'], [240, '4시간']], modeSel:[[0, '둘 다 (킬존 스윕 + POI 안 스윕)'], [1, '아서 (POI 안 스윕만, 종일)'], [2, '세션 (킬존 스윕만)']], tblM:[[0, '요약'], [1, '상세 (분류별 성과)']] },
+    groups:[['① 세션 (한국 시간, 정시 단위)', ['aS', 'aE', 'lwS', 'lwE', 'lrS', 'lrE', 'nwS', 'nwE', 'sbS', 'sbE', 'fS', 'fE', 'bg'], '끝 시각이 시작보다 작으면 자정을 넘는 구간이에요 (뉴욕 21~1시). 하루 기준은 거래소 일봉(한국 오전 9시)이에요'],
+      ['② 방향성 (상위 프레임)', ['dirM', 'hSw', 'rngN', 'usePD', 'pdSel', 'chopN', 'useBtc'], '아서의 1H→30m→5m 조합은 1H 레인지, 4H→15m→1m 조합은 4H 레인지 기준이에요'],
+      ['③ 진입 (스윕 → CHoCH → FVG/OB)', ['recl', 'chM', 'waveN', 'swL', 'mssN', 'pdTol', 'fvgMin', 'entM', 'fillN', 'pdPool']],
+      ['③-2 추가 기능 (켜고 끄며 표에서 성과 비교)', ['tfAuto', 'poiTf', 'biasTf', 'oppBlk', 'oppN', 'capTp', 'stackN', 'showPoi', 'modeSel', 'poiOne', 'maxRe', 'slowBe', 'slowN', 'slowR', 'useInv', 'useTl', 'useIdm', 'tgtN'], '자동: 1분봉 → 방향 1H · POI 15분 / 3~5분봉 → 방향 4H · POI 1H / 15분봉 → 방향 4H · POI 4H'],
+      ['④ 손절 · 익절', ['slBuf', 'minMult', 'minTp', 'minRR', 'tp1Pct', 'beMove', 'fee']], ['⑤ 리스크 규칙', ['maxDay', 'timeEx', 'maxLoss', 'pumpBlk']],
+      ['⑥ 화면', ['pools', 'tbl', 'tblM', 'skip', 'zn', 'str', 'swDot'], 'ⓘ, 결과 R, × 표시에 마우스를 올리면 진입 계획과 결과가 보여요']], hide:['mini'] }, chips, chip };
+DEFS.ICT3.cat = '내 지표'; DEFS.ICT3.desc = '킬존에서 아시아·런던 고저, 전일 고저(PDH/PDL)를 꼬리로 스윕한 뒤 50% 안쪽 몸통 마감 CHoCH가 나오면 FVG(없으면 OB)에 지정가. 손절·익절 선과 지난 신호 성과 표까지 (1~15분봉)';
+LC.IND.META.ICT3 = [DEFS.ICT3.cat, DEFS.ICT3.desc];
+Object.assign(LC.IND.GUIDE, {
+  ICT3:{ tf:'5분봉 권장, 1분~15분봉에서만 동작해요. 방향(4H·1H)과 POI 프레임은 차트 봉에 맞춰 자동으로 골라요. 세션 시간은 한국 시간이에요.',
+    col:[['#089981', '초록 = 롱 진입·목표 구역, 숏의 손절선'], ['#f23645', '빨강 = 숏 진입·손절 구역, 롱의 손절선'], [OR, '주황 선 = 아시아 고·저 / 주황 배경 = 아시아 시간'], [BL, '파랑 선 = 런던 고·저 / 파랑 배경 = 런던 진입 구간'], [PU, '보라 배경 = 뉴욕 AM, 분홍 = 실버 불릿'], [GY, '회색 선 = 전일 고·저(PDH/PDL)와 50%, 회색 점 = 감지된 스윕']],
+    sig:'① 상위 방향 확인 → ② 킬존에서 유동성(아시아/런던 고·저, PDH/PDL)을 꼬리로 스윕 → ③ 50% 안쪽에서 몸통 마감 CHoCH → ④ CHoCH 다리의 FVG(없으면 OB)에 지정가. ◆ = 지정가 대기, ▲▼ = 체결, ⓘ에 마우스를 올리면 진입·손절·1차·2차 목표와 필요한 승률이 보여요. 1차 목표에서 40% 익절하고 손절을 본절로 옮겨요. 원본에도 "아직 검증 전 신호"라고 적혀 있어요. 왼쪽 위 표의 "지난 신호 성과"로 직접 확인하세요.',
+    by:'직접 만든 ③ ICT 스윕·CHoCH 타점 v4.3 (근거: 복기 노트, 아서라 채널 분석). 상위 프레임 봉은 거래소에서 따로 받아요. 세션 시간은 정시 단위로만 바꿀 수 있고, 피벗에서 같은 값이 나란히 있을 때의 처리는 원본과 다를 수 있어요' } });
+if(LC.indPick){ LC.indPick.PRESETS.push({ name:'내 지표 · ICT 스윕 타점', desc:'5분봉에서 켜세요. 킬존 스윕 → CHoCH → FVG 지정가.', builtin:true, inds:[{ key:'VOL' }, { key:'ICT3' }] });
+  const TG = LC.indPick.TAGS; TG['내 지표'] = [...(TG['내 지표'] || []), 'ICT3']; TG['ICT'] = [...(TG['ICT'] || []), 'ICT3']; TG['스윕'] = [...(TG['스윕'] || []), 'ICT3']; TG['타점'] = [...(TG['타점'] || []), 'ICT3']; TG['킬존'] = [...(TG['킬존'] || []), 'ICT3']; TG['CHoCH'] = [...(TG['CHoCH'] || []), 'ICT3'] }
+LC.IND.ict3 = { fStruct, fHtf, poiZ, htfBars, prevIdx, fTp1 };
+})();
+
+;
+/* js/ind6.js */
+/* 내 지표 4차: 백원좌 파동 후보 v2.4 (BWJ). 직접 만든 파인 스크립트를 규칙 그대로 옮긴 것.
+   봉마다 원본 순서대로: 피벗(하위·상위·세부 차수) → 보유 후보 관리 → 새 피벗에서 셋업 E·A·B·C·D 찾기 → 대기 신호(4파 끝 / D 지점 이탈) → 진입 → 0-2 추세선 · 4파 끝선.
+   원본에 적힌 대로 자동 매매 신호가 아니라 "후보 자리" 표시예요. 가상 성과 통계는 이 사이트에서 불러온 봉으로 계산한 값이고 수수료는 빼지 않았어요. */
+(() => {
+const { DEFS, ema, rsiCalc } = LC.IND;
+const X3 = LC.IND.ict3;
+const GY = '#787b86', HC = '#5c6bc0', OR = '#ff9800', YL = '#ffeb3b', AQ = '#00bcd4', FU = '#e040fb', RD = '#f23645', MA = '#880e4f', PU = '#9c27b0', SV = '#b2b5be', WH = '#e9ecf2';
+const SH = { kind:'shapes', key:'_sh', color:'#26a69a', color2:'#ef5350', name:'롱 색 / 숏 색' };
+const SEC = { '1m':60, '3m':180, '5m':300, '15m':900, '30m':1800, '1h':3600, '2h':7200, '4h':14400, '6h':21600, '8h':28800, '12h':43200, '1d':86400, '3d':259200, '1w':604800 };
+const fin = x => x != null && isFinite(x);
+const px = (x, v) => !fin(x) ? '-' : LC.fmtN ? LC.fmtN(x, v && v.prec != null ? v.prec : LC.autoPrec(x)) : String(x);
+const nf = (x, d) => { if(!fin(x)) return '-'; const s = String(+(+x).toFixed(d)); return s === '-0' ? '0' : s };
+const nz = x => x == null ? NaN : x;
+const atrOf = (B, p) => { const o = new Array(B.length).fill(null); let r = null, s = 0;
+  for(let i = 0; i < B.length; i++){ const b = B[i], tr = i === 0 ? b.high - b.low : Math.max(b.high - b.low, Math.abs(b.high - B[i - 1].close), Math.abs(b.low - B[i - 1].close));
+    if(r == null){ s += tr; if(i === p - 1){ r = s / p; o[i] = r } } else { r = (r * (p - 1) + tr) / p; o[i] = r } } return o };
+/* ta.pivothigh/low(L, L): 왼쪽은 같은 값까지 허용, 오른쪽은 더 낮아야(높아야) 해요 (사이트의 다른 지표와 같은 규칙) */
+const pivH = (B, i, L) => { const m = i - L; if(m - L < 0) return null; const x = B[m].high; for(let k = m - L; k <= i; k++){ if(k === m) continue; if(k < m ? B[k].high > x : B[k].high >= x) return null } return x };
+const pivL = (B, i, L) => { const m = i - L; if(m - L < 0) return null; const x = B[m].low; for(let k = m - L; k <= i; k++){ if(k === m) continue; if(k < m ? B[k].low < x : B[k].low <= x) return null } return x };
+const near = (x, a, b, c, d, tol) => fin(x) && (Math.abs(x - a) <= tol || Math.abs(x - b) <= tol || (c != null && Math.abs(x - c) <= tol) || (d != null && Math.abs(x - d) <= tol));
+const fImp = (q0, q1, q2, q3, q4, q5, d) => { const w1 = (q1 - q0) * d, w3 = (q3 - q2) * d, w5 = (q5 - q4) * d;
+  return w1 > 0 && w3 > 0 && w5 > 0 && (q2 - q0) * d > 0 && (q3 - q1) * d > 0 && (q5 - q3) * d > 0 && (q4 - q1) * d > 0 && !(w3 < w1 && w3 < w5) };
+const fWhy = (dv, rt, tm, fb) => (dv ? '다이버✓ ' : '다이버✗ ') + (rt ? '비율✓ ' : '비율✗ ') + (tm ? '시간✓ ' : '시간✗ ') + (fb ? '피보✓' : '피보✗');
+const fSc = (dv, rt, tm, fb) => (dv ? 1 : 0) + (rt ? 1 : 0) + (tm ? 1 : 0) + (fb ? 1 : 0);
+
+function bwj(c, p, st, v){
+  const n = c.length, R = Math.round, sig = new Array(n).fill(0);
+  if(n < 40) return { x: [], _sh:{ panel:[['상태', '봉이 모자라요', GY]] }, _sig: sig };
+  const pvLen = Math.max(2, R(+p.pvLen)), minDevAtr = +p.minDev, atrLen = Math.max(1, R(+p.atrLen)), showZZ = +p.showZZ !== 0, showHi = +p.showHi !== 0, hiLen = Math.max(5, R(+p.hiLen)), hiDevAtr = +p.hiDev;
+  const useE = +p.useE !== 0, eSLq0 = +p.eSLq0 !== 0, useABC = +p.useABC !== 0, abcSub = +p.abcSub !== 0, abcMin = +p.abcMin, abcMax = +p.abcMax, useImp = +p.useImp !== 0, useTri = +p.useTri !== 0, useED = +p.useED !== 0, useDiv = +p.useDiv !== 0, rsiLen = Math.max(2, R(+p.rsiLen)), pendExp = Math.max(1, R(+p.pendExp));
+  const abcT = [+p.abcT1, +p.abcT2, +p.abcT3], impT = [+p.impT1, +p.impT2, +p.impT3], triT = [+p.triT1, +p.triT2, +p.triT3], edT = [+p.edT1, +p.edT2, +p.edT3], tp1Pct = +p.tp1Pct, tp2Pct = +p.tp2Pct;
+  const slBuf = +p.slBuf, beOnTp1 = +p.beOnTp1 !== 0, trailTp2 = +p.trailTp2 !== 0, minRR = +p.minRR, useTime = +p.useTime !== 0, maxLoss = Math.max(1, R(+p.maxLoss)), blockSame = +p.blockSame !== 0, dayTgtR = +p.dayTgtR, riskPct = +p.riskPct, maxLev = +p.maxLev;
+  const htf = { 60:'1h', 240:'4h', 1440:'1d' }[R(+p.htfTf)] || '4h', htfLen = Math.max(2, R(+p.htfLen)), hideAgst = +p.hideAgst !== 0, minScore = R(+p.minScore), showStats = +p.showStats !== 0;
+  const show02 = +p.show02 !== 0, showW4 = +p.showW4 !== 0, showPOC = +p.showPOC !== 0, vpLen = Math.min(500, Math.max(30, R(+p.vpLen))), vpBins = Math.min(60, Math.max(10, R(+p.vpBins))), showTable = +p.showTable !== 0, tblFull = +p.tblFull !== 0, showWave = +p.showWave !== 0;
+  const tick = v && v.prec != null ? Math.pow(10, -v.prec) : 1e-8, DBG = Array.isArray(p._dbg) ? p._dbg : null;
+  const atr = atrOf(c, atrLen), rsi = rsiCalc(c.map(b => b.close), rsiLen);
+  /* 상위 봉 추세: 마감된 상위 봉의 종가가 EMA 위 + EMA 상승 = 1, 반대 = -1 */
+  const cSec = (v && SEC[v.tf]) || c[1].time - c[0].time, HT = X3 ? X3.htfBars(c, htf, cSec, v, 1000) : { bars: [], wait: false }, HB = HT.bars, hE = ema(HB.map(b => b.close), htfLen), hI = X3 ? X3.prevIdx(HB, SEC[htf], c) : new Int32Array(n).fill(-1);
+  const htfDirAt = i => { const j = hI[i]; if(j < 1) return 0; const hC = HB[j].close, e1 = hE[j], e2 = hE[j - 1]; if(e1 == null || e2 == null) return 0; return hC > e1 && e1 > e2 ? 1 : hC < e1 && e1 < e2 ? -1 : 0 };
+  /* 피벗 (고점/저점이 번갈아 나오는 지그재그) */
+  const pvP = [], pvB = [], pvT = [], pvR = [], zzL = [], hpP = [], hpB = [], hpT = [], hzL = [], spP = [], spB = [], spT = [];
+  let zzLast = null, hzLast = null, hiStruct = '형성 중', hLbls = [];
+  const fAdd = (t, pr, b, r, minDev) => { let res = 0; const m = pvP.length;
+    if(m === 0){ pvP.push(pr); pvB.push(b); pvT.push(t); pvR.push(r); res = 2 }
+    else { const lastT = pvT[m - 1], lastP = pvP[m - 1];
+      if(lastT === t){ if((t === 1 && pr > lastP) || (t === -1 && pr < lastP)){ pvP[m - 1] = pr; pvB[m - 1] = b; pvR[m - 1] = r; res = 1 } }
+      else if(Math.abs(pr - lastP) >= minDev){ pvP.push(pr); pvB.push(b); pvT.push(t); pvR.push(r); res = 2 } }
+    if(pvP.length > 60){ pvP.shift(); pvB.shift(); pvT.shift(); pvR.shift() } return res };
+  const fZz = (res, prev) => { let out = prev; const m = pvP.length;
+    if(showZZ && m >= 2){ if(res === 2){ out = { b1: pvB[m - 2], p1: pvP[m - 2], b2: pvB[m - 1], p2: pvP[m - 1] }; zzL.push(out) } else if(res === 1 && prev){ prev.b2 = pvB[m - 1]; prev.p2 = pvP[m - 1] } } return out };
+  const fp = k => pvP[pvP.length - 1 - k], ft = k => pvT[pvT.length - 1 - k], fr = k => pvR[pvR.length - 1 - k], fb = k => pvB[pvB.length - 1 - k];
+  const fHadd = (t, pr, b, minDev) => { let res = 0; const m = hpP.length;
+    if(m === 0){ hpP.push(pr); hpB.push(b); hpT.push(t); res = 2 }
+    else if(hpT[m - 1] === t){ if((t === 1 && pr > hpP[m - 1]) || (t === -1 && pr < hpP[m - 1])){ hpP[m - 1] = pr; hpB[m - 1] = b; res = 1 } }
+    else if(Math.abs(pr - hpP[m - 1]) >= minDev){ hpP.push(pr); hpB.push(b); hpT.push(t); res = 2 }
+    if(hpP.length > 40){ hpP.shift(); hpB.shift(); hpT.shift() } return res };
+  const fSadd = (t, pr, b) => { const m = spP.length;
+    if(m === 0 || spT[m - 1] !== t){ spP.push(pr); spB.push(b); spT.push(t) } else if((t === 1 && pr > spP[m - 1]) || (t === -1 && pr < spP[m - 1])){ spP[m - 1] = pr; spB[m - 1] = b }
+    if(spP.length > 200){ spP.shift(); spB.shift(); spT.shift() } };
+  /* B(bB, pB) → C(bC, pC) 구간이 세부 차수(좌우 2봉) 5파인지. d: C 진행 방향 */
+  const fSub5 = (bB, bC, pB, pC, d, a) => { const w = []; let bad = false, j = spP.length - 1;
+    while(j >= 0 && w.length < 5 && !bad){ const bj = spB[j]; if(bj <= bB) break; if(bj <= bC){ w.unshift(spP[j]); if(spT[j] !== (w.length % 2 === 1 ? d : -d)) bad = true } j-- }
+    if(w.length !== 5 || bad) return false; const [e1, e2, e3, e4, e5] = w, m1 = (e1 - pB) * d, m3 = (e3 - e2) * d, m5 = (e5 - e4) * d;
+    return Math.abs(e5 - pC) <= 0.25 * a && m1 > 0 && m3 > 0 && m5 > 0 && (e3 - e1) * d > 0 && (e5 - e3) * d > 0 && (e4 - e1) * d > 0 && !(m3 < m1 && m3 < m5) && (e2 - pB) * d > 0 };
+  const fStructTxt = () => { const m = pvP.length; if(m < 4) return '데이터 부족'; let hN = null, hP = null, lN = null, lP = null;
+    for(let k = 0; k <= 3; k++){ const idx = m - 1 - k, q = pvP[idx]; if(pvT[idx] === 1){ if(hN == null) hN = q; else if(hP == null) hP = q } else { if(lN == null) lN = q; else if(lP == null) lP = q } }
+    const up = hN > hP && lN > lP, dn = hN < hP && lN < lP; return up ? '상승 (고점↑ 저점↑)' : dn ? '하락 (고점↓ 저점↓)' : hN < hP && lN > lP ? '수렴 (삼각형 가능)' : '확산/혼조' };
+  const lines = [], segs = [], texts = [], marks = [], waveT = [], ev = {};
+  const waveLbl = (names, col) => { const nm = names.split(','), cnt = nm.length, m = pvP.length; if(!showWave || m < cnt) return;
+    for(let k = 0; k < cnt; k++){ const idx = m - cnt + k; waveT.push({ time: c[pvB[idx]].time, price: pvP[idx], up: pvT[idx] === 1, text: nm[k], col }) } };
+  /* 상태 */
+  let tDir = 0, tKind = '', tEntry = null, tSL = null, tSL0 = null, tTP1 = null, tTP2 = null, tTP3 = null, tHit1 = false, tHit2 = false, tRemain = 1, tRealR = 0, tBar = null, tDL = null, tDLFull = false, tLev = null, lE = null, lS = null, l1 = null, l2 = null, l3 = null;
+  let pDir = 0, pKind = '', pTrig = null, pSL = null, pT1 = null, pT2 = null, pT3 = null, pBar = null, pDLBars = null, pDLFull = false, lP = null, pScore = 0, pWhy = '';
+  let nTrades = 0, nWin = 0, nBE = 0, nLoss = 0, nTimeOut = 0, sumR = 0, lossToday = 0, dayR = 0, lossDir = 0, lossStrk = 0;
+  let tl02 = null, tlSlope = null, tlB0 = null, tlP0 = null, tlDir = 0, tlBroken = true, w4Line = null, w4Px = null, w4Dir = 0, w4Ovl = false, w4Lbl = null, htfDir = 0;
+  for(let i = 0; i < n; i++){ const b = c[i], t = b.time, a = atr[i];
+    htfDir = htfDirAt(i);
+    /* 피벗 갱신 */
+    const ph = pivH(c, i, pvLen), pl = pivL(c, i, pvLen); let evt = 0;
+    if(ph != null){ const r1 = fAdd(1, ph, i - pvLen, rsi[i - pvLen], minDevAtr * nz(a)); zzLast = fZz(r1, zzLast); evt = Math.max(evt, r1) }
+    if(pl != null){ const r2 = fAdd(-1, pl, i - pvLen, rsi[i - pvLen], minDevAtr * nz(a)); zzLast = fZz(r2, zzLast); evt = Math.max(evt, r2) }
+    const np = pvP.length;
+    /* 상위 차수 */
+    const hph = pivH(c, i, hiLen), hpl = pivL(c, i, hiLen); let hEvt = 0;
+    if(hph != null) hEvt = Math.max(hEvt, fHadd(1, hph, i - hiLen, hiDevAtr * nz(a)));
+    if(hpl != null) hEvt = Math.max(hEvt, fHadd(-1, hpl, i - hiLen, hiDevAtr * nz(a)));
+    const hn = hpP.length;
+    if(showHi && hEvt > 0 && hn >= 2){ if(hEvt === 2 || !hzLast){ hzLast = { b1: hpB[hn - 2], p1: hpP[hn - 2], b2: hpB[hn - 1], p2: hpP[hn - 1] }; hzL.push(hzLast) } else { hzLast.b2 = hpB[hn - 1]; hzLast.p2 = hpP[hn - 1] } }
+    /* 세부 차수 (C파 내부 5파 확인용) */
+    const psh = pivH(c, i, 2), psl = pivL(c, i, 2); if(psh != null) fSadd(1, psh, i - 2); if(psl != null) fSadd(-1, psl, i - 2);
+    if(showHi && hEvt > 0){ hLbls = []; hiStruct = '형성 중'; const hp = k => hpP[hn - 1 - k], lt = hpT[hn - 1], L = (k, tx) => { const idx = hn - 1 - k; hLbls.push({ time: c[hpB[idx]].time, price: hpP[idx], up: hpT[idx] === 1, text: tx, col: HC, big: true }) };
+      if(hn >= 6 && fImp(hp(5), hp(4), hp(3), hp(2), hp(1), hp(0), lt)){ hiStruct = (lt === 1 ? '상승' : '하락') + ' 5파 완성 → 조정 대기'; L(4, '①'); L(3, '②'); L(2, '③'); L(1, '④'); L(0, '⑤') }
+      else if(hn >= 4 && (hp(0) - hp(2)) * lt > 0 && (hp(1) - hp(3)) * lt > 0 && Math.abs(hp(0) - hp(1)) > Math.abs(hp(2) - hp(3))){ hiStruct = (lt === 1 ? '상승' : '하락') + ' ①②③ 진행 → ④⑤ 남음'; L(2, '①'); L(1, '②'); L(0, '③') }
+      else if(hn >= 4 && (hp(0) - hp(2)) * lt > 0 && (hp(1) - hp(3)) * lt > 0){ hiStruct = (lt === 1 ? '상승' : '하락') + ' Ⓐ Ⓑ Ⓒ 조정 가능'; L(2, 'Ⓐ'); L(1, 'Ⓑ'); L(0, 'Ⓒ') } }
+    if(i > 0 && Math.floor(t / 86400) !== Math.floor(c[i - 1].time / 86400)){ lossToday = 0; dayR = 0; lossStrk = 0 }
+    let opened = 0, tradeClosed = false, tlBreak = false, w4Break = false, closedR = null, closedKind = '';
+    /* 1) 보유 후보 관리 */
+    if(tDir !== 0 && i > tBar){ const risk = Math.abs(tEntry - tSL0), fav = tDir === 1 ? b.high : b.low, adv = tDir === 1 ? b.low : b.high, u = tDir === 1 ? 'u' : 'd'; let closed = false;
+      if((tSL - adv) * tDir >= 0){ tRealR += tRemain * (tSL - tEntry) * tDir / risk; tRemain = 0; closed = true; const why = tHit1 ? '잔량 청산' : Math.abs(tSL - tEntry) <= tick ? '본절' : '손절';
+        texts.push({ time: t, price: tSL, mid: true, text: why === '손절' ? '✕' : why === '본절' ? 'BE' : '■', col: GY, tip: why }) }
+      else { if(!tHit1 && (fav - tTP1) * tDir >= 0){ tHit1 = true; const q = Math.min(tp1Pct / 100, tRemain); tRealR += q * (tTP1 - tEntry) * tDir / risk; tRemain -= q; texts.push({ time: t, price: tTP1, mid: true, text: '½', col: u, tip: 'TP1 반익절, 손절 본절로' });
+          if(beOnTp1){ tSL = tEntry; lS.t2 = t; lS = { t1: t, t2: t, p: tSL, col: GY, a: 1, w: 1, dash: true }; lines.push(lS) } }
+        if(tHit1 && !tHit2 && (fav - tTP2) * tDir >= 0){ tHit2 = true; const q2 = Math.min(tp2Pct / 100, tRemain); tRealR += q2 * (tTP2 - tEntry) * tDir / risk; tRemain -= q2; texts.push({ time: t, price: tTP2, mid: true, text: '2', col: u, tip: 'TP2' });
+          if(trailTp2){ tSL = tTP1; lS.t2 = t; lS = { t1: t, t2: t, p: tSL, col: GY, a: 1, w: 1, dash: true }; lines.push(lS) } }
+        if(tHit2 && (fav - tTP3) * tDir >= 0){ tRealR += tRemain * (tTP3 - tEntry) * tDir / risk; tRemain = 0; closed = true; texts.push({ time: t, price: tTP3, mid: true, text: '3', col: u, tip: 'TP3 전량 청산' }) }
+        /* 시간 청산: 시나리오대로 안 움직이면 정리 */
+        if(!closed && useTime && tDL != null && i >= tDL && (!tHit1 || tDLFull)){ tRealR += tRemain * (b.close - tEntry) * tDir / risk; tRemain = 0; closed = true; nTimeOut++; texts.push({ time: t, price: b.close, mid: true, text: '⏱', col: OR, tip: '시간 청산: 기한 안에 TP1 미도달' }) } }
+      [lE, lS, l1, l2, l3].forEach(l => { l.t2 = t });
+      if(closed){ nTrades++; sumR += tRealR; dayR += tRealR;
+        if(tRealR > 0.05){ nWin++; lossStrk = 0 } else if(tRealR < -0.05){ nLoss++; lossToday++; lossStrk = lossDir === tDir ? lossStrk + 1 : 1; lossDir = tDir } else nBE++;
+        if(tDir !== lossDir) lossStrk = 0;
+        closedR = tRealR; closedKind = tKind; tDir = 0; tradeClosed = true } }
+    /* 2) 파동 패턴 (새 피벗이 확정된 봉에서만) */
+    let sigDir = 0, sigKind = '', sigEntry = null, sigSL = null, sigT1 = null, sigT2 = null, sigT3 = null, sigWave = '', sigDL = null, sigFull = false, sigScore = 0, sigWhy = '';
+    if(evt > 0 && tDir === 0){
+      /* 셋업 E: 새 추세 임펄스 → 첫 되돌림 (off = 되돌림 피벗 수: 1 단일, 3 ABC) */
+      if(useE) for(const off of [1, 3]){ if(sigDir === 0 && np >= 8 + off){ const d = ft(off), xP = fp(0), q0 = fp(off + 5), q5 = fp(off), imp = fImp(q0, fp(off + 4), fp(off + 3), fp(off + 2), fp(off + 1), q5, d);
+        const abcOk = off === 1 || ((fp(2) - q5) * d < 0 && (fp(1) - q5) * d < 0 && (xP - fp(2)) * d < 0), len = Math.abs(q5 - q0), ret = len > 0 ? (q5 - xP) * d / len : NaN;
+        const newT = (fp(off + 7) - q0) * d > 0 && len > Math.abs(fp(off + 6) - q0);
+        if(ft(0) === -d && imp && abcOk && ret >= 0.236 && ret <= 0.786 && (xP - q0) * d > 0 && newT && (b.close - xP) * d > 0){
+          sigDir = d; sigKind = off === 1 ? '임펄스 후 첫 되돌림' : '임펄스 후 ABC 되돌림'; sigEntry = b.close; sigSL = (eSLq0 ? q0 : xP) - d * slBuf * nz(a);
+          sigT1 = q5; sigT2 = xP + d * len; sigT3 = xP + d * 1.618 * len; sigWave = off === 1 ? '0,1,2,3,4,5,되돌림' : '0,1,2,3,4,5,a,b,c'; sigDL = Math.max(fb(off) - fb(off + 5), 3); sigFull = false;
+          const sR = near(ret, 0.382, 0.5, 0.618, null, 0.05), sT = fb(0) - fb(off) <= fb(off) - fb(off + 5), dv = d === 1 ? fr(0) > fr(2) : fr(0) < fr(2);
+          sigScore = fSc(dv, sR, sT, true); sigWhy = fWhy(dv, sR, sT, true) } } }
+      /* 셋업 A: ABC 조정 완료 */
+      if(useABC && np >= 4 && sigDir === 0){ const lt = ft(0), pC = fp(0), pB = fp(1), pA = fp(2), pS = fp(3), lenA = Math.abs(pS - pA), lenC = Math.abs(pB - pC), bRet = lenA > 0 ? Math.abs(pB - pA) / lenA : NaN, rat = lenA > 0 ? lenC / lenA : NaN;
+        const shape = lt === -1 ? (pB < pS && pC < pA) : (pB > pS && pC > pA), okR = rat >= abcMin && rat <= abcMax && bRet >= 0.236 && bRet <= 0.886, div = lt === -1 ? fr(0) > fr(2) : fr(0) < fr(2), sub5 = fSub5(fb(1), fb(0), pB, pC, lt, nz(a));
+        if(shape && okR && (!useDiv || div) && (!abcSub || sub5)){ const d = -lt, rng = Math.abs(pS - pC);
+          sigDir = d; sigKind = sub5 ? 'ABC 완료 · C내부 5파✓' : 'ABC 완료 · C내부 5파✗'; sigEntry = b.close; sigSL = pC - d * slBuf * nz(a);
+          sigT1 = pC + d * abcT[0] * rng; sigT2 = pC + d * abcT[1] * rng; sigT3 = pC + d * abcT[2] * rng; sigWave = '0,A,B,C'; sigDL = Math.max(fb(0) - fb(1), 3); sigFull = false;
+          const tA = fb(2) - fb(3), tC = fb(0) - fb(1), pri = np >= 5 ? Math.abs(pS - fp(4)) : NaN, sR = near(rat, 0.618, 1.0, 1.618, 2.618, 0.1), sT = tA > 0 && tC / tA >= 0.618 && tC / tA <= 1.618, sF = fin(pri) && pri > 0 && near(rng / pri, 0.382, 0.5, 0.618, 0.786, 0.05);
+          sigScore = fSc(div, sR, sT, sF); sigWhy = fWhy(div, sR, sT, sF) } }
+      /* 셋업 B: 5파 임펄스 완료 / 셋업 D: 엔딩 다이애고널 → 4파 끝 이탈 대기 */
+      if((useImp || useED) && np >= 6){ const d = ft(0), q0 = fp(5), q1 = fp(4), q2 = fp(3), q3 = fp(2), q4 = fp(1), q5 = fp(0), w1 = (q1 - q0) * d, w3 = (q3 - q2) * d, w5 = (q5 - q4) * d;
+        const base = w1 > 0 && w3 > 0 && w5 > 0 && (q2 - q0) * d > 0 && (q3 - q1) * d > 0 && (q5 - q3) * d > 0 && (q4 - q2) * d > 0, noOv = (q4 - q1) * d > 0, imp = base && noOv && !(w3 < w1 && w3 < w5);
+        const contr = w3 < w1 && w5 < w3, expd = w3 > w1 && w5 > w3, ed = base && !noOv && (contr || expd), div = d === 1 ? fr(0) < fr(2) : fr(0) > fr(2), rng = Math.abs(q5 - q0), T = fb(0) - fb(5), t1b = fb(4) - fb(5), t5b = fb(0) - fb(1);
+        const pri = np >= 7 ? Math.abs(q0 - fp(6)) : NaN, sR = near(w5 / w1, 0.618, 1.0, null, null, 0.12) || w3 / w1 >= 1.55, sT = t1b > 0 && t5b / t1b >= 0.5 && t5b / t1b <= 2, sF = fin(pri) && pri > 0 && near(rng / pri, 0.618, 1.0, 1.618, null, 0.08);
+        if(useImp && imp && (!useDiv || div)){ pDir = -d; pKind = '5파 완료'; pTrig = q4; pSL = q5 + d * slBuf * nz(a); pT1 = q5 - d * impT[0] * rng; pT2 = q5 - d * impT[1] * rng; pT3 = q5 - d * impT[2] * rng; pBar = i; pDLBars = Math.max(T, 3); pDLFull = false;
+          pScore = fSc(div, sR, sT, sF); pWhy = fWhy(div, sR, sT, sF); lP = { t1: c[i - pvLen].time, t2: t, p: pTrig, col: -d === 1 ? 'u' : 'd', a: 1, w: 1, dot: true }; waveLbl('0,1,2,3,4,5', d === 1 ? 'd' : 'u') }
+        else if(useED && ed && (!useDiv || div)){ pDir = -d; pKind = contr ? '엔딩 다이애고널(수렴)' : '엔딩 다이애고널(확산)'; pTrig = q4; pSL = q5 + d * slBuf * nz(a); pT1 = q5 - d * edT[0] * rng; pT2 = q5 - d * edT[1] * rng; pT3 = q5 - d * edT[2] * rng; pBar = i;
+          pDLBars = Math.max(R(T * 0.5) - (i - fb(0)), 2); pDLFull = true;   /* 형성 기간의 50% 안에 시작점까지 되돌려야 함 (기한은 5파 끝 기준) */
+          pScore = fSc(div, sR, sT, sF); pWhy = fWhy(div, sR, sT, sF); lP = { t1: c[i - pvLen].time, t2: t, p: pTrig, col: -d === 1 ? 'u' : 'd', a: 1, w: 1, dot: true }; waveLbl('0,1,2,3,4,5', PU) } }
+      /* 셋업 C: 삼각수렴 ABCDE → D 돌파 대기 */
+      if(useTri && np >= 7){ const m = ft(0), e = fp(0), dd = fp(1), cc = fp(2), bb = fp(3), aa = fp(4), s0 = fp(5), pre = fp(6);
+        const contr = (aa - cc) * m > 0 && (cc - e) * m > 0 && (bb - s0) * m > 0 && (dd - bb) * m > 0, trend = (pre - aa) * m > 0 && Math.abs(pre - s0) > Math.abs(aa - s0);
+        if(contr && trend){ const d = -m, wA = Math.abs(aa - s0), wB = Math.abs(bb - aa), wC = Math.abs(cc - bb), wD = Math.abs(dd - cc), wE = Math.abs(e - dd), longest = Math.max(wA, wB, wC, wD, wE), running = wB > wA;   /* 불규칙(러닝) 삼각형: B가 A보다 김 → 분출 1.618 */
+          const sR = near(wC / wA, 0.618, 0.786, null, null, 0.1) || near(wE / wC, 0.618, 0.786, null, null, 0.1), sF = wD / wC <= 0.886;
+          pDir = d; pKind = running ? '불규칙 삼각수렴 돌파' : '삼각수렴 돌파'; pTrig = dd; pSL = e - d * slBuf * nz(a); pT1 = dd + d * triT[0] * longest; pT2 = dd + d * triT[1] * longest; pT3 = dd + d * (running ? Math.max(triT[2], 1.618) : triT[2]) * longest; pBar = i;
+          pDLBars = Math.max(R((fb(0) - fb(5)) * 0.5), 3); pDLFull = false; pScore = fSc(false, sR, true, sF); pWhy = fWhy(false, sR, true, sF);
+          lP = { t1: c[i - pvLen].time, t2: t, p: pTrig, col: d === 1 ? 'u' : 'd', a: 1, w: 1, dot: true }; waveLbl('시작,a,b,c,d,e', OR) } } }
+    /* 3) 대기 신호 (4파 끝 / D 지점 이탈 확인) */
+    if(pDir !== 0){ const advP = pDir === 1 ? b.low : b.high;
+      if(tDir !== 0 || (pSL - advP) * pDir >= 0 || i - pBar > pendExp) pDir = 0;
+      else { if(lP) lP.t2 = t;
+        if(sigDir === 0 && (b.close - pTrig) * pDir > 0){ sigDir = pDir; sigKind = pKind; sigEntry = b.close; sigSL = pSL; sigT1 = pT1; sigT2 = pT2; sigT3 = pT3; sigDL = pDLFull ? Math.max(pDLBars - (i - pBar), 1) : pDLBars; sigFull = pDLFull; sigScore = pScore; sigWhy = pWhy; pDir = 0 } } }
+    /* 4) 진입 */
+    if(sigDir !== 0 && tDir === 0){ const risk = Math.abs(sigEntry - sigSL), slOk = (sigEntry - sigSL) * sigDir > 0, tpOk = (sigT1 - sigEntry) * sigDir > 0, rr = risk > 0 ? (sigT2 - sigEntry) * sigDir / risk : 0;
+      const dayOk = lossToday < maxLoss && (dayTgtR <= 0 || dayR < dayTgtR), sameOk = !blockSame || !(lossDir === sigDir && lossStrk >= 2), htfOk = !hideAgst || htfDir !== -sigDir;
+      if(slOk && tpOk && rr >= minRR && dayOk && sameOk && htfOk && sigScore >= minScore){ const u = sigDir === 1 ? 'u' : 'd', slPct = risk / sigEntry * 100;
+        tDir = sigDir; tKind = sigKind; tEntry = sigEntry; tSL = sigSL; tSL0 = sigSL; tTP1 = sigT1; tTP2 = sigT2; tTP3 = sigT3; tHit1 = false; tHit2 = false; tRemain = 1; tRealR = 0; tBar = i; tDL = i + sigDL; tDLFull = sigFull; tLev = slPct > 0 ? Math.min(riskPct / slPct, maxLev) : null;
+        lE = { t1: t, t2: t, p: tEntry, col: u, a: 1, w: 2 }; lS = { t1: t, t2: t, p: tSL, col: GY, a: 1, w: 2 }; l1 = { t1: t, t2: t, p: tTP1, col: u, a: .6, w: 1, dash: true }; l2 = { t1: t, t2: t, p: tTP2, col: u, a: .6, w: 1, dash: true }; l3 = { t1: t, t2: t, p: tTP3, col: u, a: .6, w: 1, dash: true }; lines.push(lE, lS, l1, l2, l3);
+        const htxt = htfDir === sigDir ? '상위추세 같은 방향 ✓' : htfDir === -sigDir ? '상위추세 반대 ✗' : '상위추세 중립 –';
+        const txt = `${sigDir === 1 ? '롱 후보 · ' : '숏 후보 · '}${sigKind}\n손익비 ${nf(rr, 2)} · 손절폭 ${nf(slPct, 2)}% · 권장 ${nf(tLev, 1)}배\n${htxt}\n근거 ${sigScore}/4 · ${sigWhy}\n확인: 내부 파동 · 시나리오 하나 · 상위 차수`;
+        const tag = sigKind.includes('임펄스') ? 'E' : sigKind.includes('ABC') ? 'A' : sigKind.includes('삼각') ? 'C' : sigKind.includes('다이애고널') ? 'D' : 'B';
+        marks.push({ time: t, price: sigDir === 1 ? b.low : b.high, d: sigDir, text: tag, tip: txt });
+        if(sigWave) waveLbl(sigWave, u);
+        opened = sigDir; sig[i] = sigDir;
+        ev[i] = { up: sigDir === 1, msg: `${sigDir === 1 ? '롱 후보 ' : '숏 후보 '}${v && v.sym ? v.sym : ''} [${sigKind}] 진입 ${px(tEntry, v)} / 손절 ${px(tSL, v)} / TP1 ${px(tTP1, v)} / TP2 ${px(tTP2, v)} / TP3 ${px(tTP3, v)} / 권장 ${nf(tLev, 1)}배 / 근거 ${sigScore}/4 / 상위추세 ${htfDir === sigDir ? '같음' : htfDir === 0 ? '중립' : '반대'}` } } }
+    if(tradeClosed && !ev[i]) ev[i] = { up: closedR > 0, msg: `백원좌 파동: 후보 시나리오 종료 (${closedKind}) ${closedR > 0 ? '+' : ''}${nf(closedR, 2)}R` };
+    /* 4-2) 0-2 추세선: 마지막 피벗과 같은 쪽 직전 피벗을 이어요 (저점이 높아지면 상승선, 고점이 낮아지면 하락선) */
+    if(show02 && evt > 0 && np >= 3){ const lt2 = ft(0), a0 = fp(2), a2 = fp(0), b0 = fb(2), b2 = fb(0), up2 = lt2 === -1 && a2 > a0, dn2 = lt2 === 1 && a2 < a0;
+      if((up2 || dn2) && b2 > b0){ tlSlope = (a2 - a0) / (b2 - b0); tlB0 = b0; tlP0 = a0; tlDir = up2 ? 1 : -1; tlBroken = false; tl02 = { b1: b0, p1: a0, b2, p2: a2, col: up2 ? AQ : FU, ext: true } } }
+    if(show02 && !tlBroken && tlDir !== 0){ const cur02 = tlP0 + tlSlope * (i - tlB0);
+      if((b.close - cur02) * tlDir < 0){ tlBroken = true; tlBreak = true; tl02.ext = false; tl02.b2 = i; tl02.p2 = cur02; texts.push({ time: t, price: tlDir === 1 ? b.low : b.high, up: tlDir !== 1, text: '⌁', col: OR, tip: '0-2 추세선 이탈: 본절·재분석' }) } }
+    /* 4파 끝선: 0-1-2-3-4 구조 (마지막 피벗이 4파 끝) */
+    if(showW4 && evt > 0 && np >= 5){ const d4 = -ft(0), z0 = fp(4), z1 = fp(3), z2 = fp(2), z3 = fp(1), z4 = fp(0), st4 = (z1 - z0) * d4 > 0 && (z2 - z0) * d4 > 0 && (z3 - z1) * d4 > 0 && (z4 - z2) * d4 > 0;
+      if(st4){ w4Px = z4; w4Dir = d4; w4Ovl = (z4 - z1) * d4 <= 0; w4Line = { t1: c[fb(0)].time, t2: t, p: z4, col: w4Ovl ? OR : RD, a: .7, w: 1, dot: true };
+        w4Lbl = { time: c[fb(0)].time, price: z4, up: d4 !== 1, text: w4Ovl ? '4!' : '4', col: w4Ovl ? OR : RD, tip: w4Ovl ? '4파가 1파 영역 침범: 임펄스 아님 (조정·다이애고널)' : '4파 끝선' } } }
+    if(showW4 && w4Dir !== 0){ w4Line.t2 = t;
+      if((b.close - w4Px) * w4Dir < 0){ w4Break = true; texts.push({ time: t, price: w4Dir === 1 ? b.low : b.high, up: w4Dir !== 1, text: '⇄', col: MA, tip: '4파 끝 이탈: 5파 종료·전환 신호' }); w4Dir = 0 } }
+    if(DBG) DBG.push([i, evt, tDir, opened, tradeClosed ? 1 : 0, closedR == null ? null : +closedR.toFixed(6), pDir, sigDir, tlBreak ? 1 : 0, w4Break ? 1 : 0, np ? +fp(0).toFixed(6) : null, hn, hiStruct]);
+  }
+  /* ── 화면 ── */
+  const last = c[n - 1], T0 = c[Math.max(0, n - 3000)].time, tOf = k => c[Math.max(0, Math.min(n - 1, k))].time;
+  const zzSeg = (L, col, a, w, dot) => L.filter(z => c[z.b2] && c[z.b2].time >= T0).slice(-400).map(z => ({ t1: tOf(z.b1), t2: tOf(z.b2), p1: z.p1, p2: z.p2, col, a, w, dot }));
+  if(showZZ) segs.push(...zzSeg(zzL, GY, .55, 1, true));
+  if(showHi) segs.push(...zzSeg(hzL, HC, .9, 3, false));
+  if(tl02) segs.push({ t1: tOf(tl02.b1), t2: tOf(tl02.b2), p1: tl02.p1, p2: tl02.p2, col: tl02.col, a: .7, w: 1, dash: true, ext: tl02.ext });
+  const outLines = lines.slice(-300); if(lP && pDir !== 0) outLines.push(lP); if(w4Line) outLines.push(w4Line);
+  /* 진행 중인 후보: 선에 가격 꼬리표 */
+  if(tDir !== 0){ [[lE, '진입 '], [lS, tHit1 ? '손절 (이동) ' : '손절 '], [l1, 'TP1 '], [l2, 'TP2 '], [l3, 'TP3 ']].forEach(([l, k]) => { l.t2 = null; l.label = k + px(l.p, v) }) }
+  const boxes = []; let pocTop = null, pocBot = null;
+  if(showPOC){ const vLen = Math.min(vpLen, n); let vHi = -Infinity, vLo = Infinity; for(let k = n - vLen; k < n; k++){ vHi = Math.max(vHi, c[k].high); vLo = Math.min(vLo, c[k].low) }
+    const vStep = (vHi - vLo) / vpBins; if(vStep > 0){ const vols = new Array(vpBins).fill(0); for(let k = n - vLen; k < n; k++){ const hl3 = (c[k].high + c[k].low + c[k].close) / 3; const bi = Math.min(vpBins - 1, Math.max(0, Math.floor((hl3 - vLo) / vStep))); vols[bi] += +c[k].volume || 0 }
+      const top = vols.indexOf(Math.max(...vols)); pocBot = vLo + top * vStep; pocTop = pocBot + vStep; boxes.push({ t1: c[n - vLen].time, t2: null, hi: pocTop, lo: pocBot, col: YL, a: .12, border: true, label: '매물대 (POC)' }) } }
+  const outTexts = texts.slice(-250).concat(waveT.slice(-160), hLbls); if(w4Lbl) outTexts.push(w4Lbl);
+  /* 상태표 */
+  const panel = [];
+  if(showTable){ const dayStop = lossToday >= maxLoss || (dayTgtR > 0 && dayR >= dayTgtR), HN = { '1h':'1H', '4h':'4H', '1d':'D' }[htf];
+    panel.push(['상태', tDir === 1 ? '롱 후보 진행' : tDir === -1 ? '숏 후보 진행' : pDir !== 0 ? (pDir === 1 ? '롱 후보 대기' : '숏 후보 대기') : '관망', tDir === 1 || pDir === 1 ? 'u' : tDir === -1 || pDir === -1 ? 'd' : WH]);
+    panel.push(['셋업', tDir !== 0 ? tKind : pDir !== 0 ? `${pKind} (트리거 ${px(pTrig, v)})` : '-', WH]);
+    panel.push(['진입 / 손절', tDir !== 0 ? `${px(tEntry, v)} / ${px(tSL, v)}${tHit1 ? ' (이동)' : ''}` : pDir !== 0 ? `- / ${px(pSL, v)}` : '-', WH]);
+    panel.push(['TP1 / 2 / 3', tDir !== 0 ? `${px(tTP1, v)} / ${px(tTP2, v)} / ${px(tTP3, v)}` : '-', WH]);
+    panel.push(['상위 차수 (굵은 선)', showHi ? hiStruct : '-', HC]);
+    panel.push(['하위 차수 (점선)', fStructTxt(), YL]);
+    panel.push([`상위 추세 (${HN})`, HT.wait ? '상위 봉을 받는 중…' : htfDir === 1 ? '상승' : htfDir === -1 ? '하락' : '중립', htfDir === 1 ? 'u' : htfDir === -1 ? 'd' : WH]);
+    if(tblFull){ panel.push(['남은 물량', tDir !== 0 ? nf(tRemain * 100, 0) + '%' : '-', WH], ['권장 배율', tDir !== 0 ? `${nf(tLev, 1)}배 (손절 시 -${nf(riskPct, 1)}%)` : '-', WH], ['시간 기한', tDir !== 0 && useTime && tDL != null ? `${Math.max(tDL - (n - 1), 0)}봉 남음` : '-', WH],
+      ['오늘', `손절 ${lossToday}/${maxLoss} · ${nf(dayR, 2)}R${dayStop ? ' · 매매 중단' : ''}`, dayStop ? 'd' : WH], ['확인할 것', '내부 파동 셀 수 있나 · 시나리오 하나인가 · 상위 차수 위치', YL],
+      ['0-2 추세선', !show02 ? '-' : tlDir === 0 ? '없음' : tlBroken ? '이탈 (본절·재분석)' : (tlDir === 1 ? '상승선 유효' : '하락선 유효'), tlBroken && tlDir !== 0 ? OR : WH],
+      ['4파 끝선', !showW4 ? '-' : w4Dir === 0 ? '없음 또는 이탈' : px(w4Px, v) + (w4Ovl ? ' (1·4파 겹침)' : ''), w4Ovl && w4Dir !== 0 ? OR : WH], ['매물대 (POC)', showPOC && pocTop != null ? `${px(pocBot, v)} ~ ${px(pocTop, v)}` : '-', YL]) }
+    if(showStats) panel.push(['가상 거래 (시간청산)', `${nTrades} (${nTimeOut})`, GY], ['수익 / 본절 / 손실', `${nWin} / ${nBE} / ${nLoss}`, GY], ['누적 R (수수료 전)', nf(sumR, 2) + 'R', sumR >= 0 ? 'u' : 'd'], ['평균 R', nTrades > 0 ? nf(sumR / nTrades, 2) + 'R' : '-', GY]);
+    if(+p.mini) panel.splice(2) }
+  const xe = ev[n - 2];
+  return { x: [], _sh:{ boxes, lines: outLines, segs, marks: marks.slice(-200), texts: outTexts, panel }, _sig: sig, _ev: xe ? { t: c[n - 2].time, ...xe } : null,
+    _st: { tDir, tKind, tEntry, tSL, tTP1, tTP2, tTP3, pDir, pKind, pTrig, hiStruct, low: fStructTxt(), htfDir, nTrades, nWin, nBE, nLoss, nTimeOut, sumR, nPiv: pvP.length, nHi: hpP.length, tlDir, tlBroken, w4Dir, poc: [pocBot, pocTop] } };
+}
+
+const evAlert = r => r && r._ev ? { t: r._ev.t, up: r._ev.up, msg: r._ev.msg } : null;
+const chips = (ind) => [{ k:'more', label:'과거 더 보기', tip:'과거 봉을 더 불러와 가상 성과를 더 길게 봐요' }, { k:'mini', label: +ind.params.mini ? '표 펴기' : '표 접기', tip:'상태표를 "상태 · 셋업" 두 줄만 남기거나 다시 펴요' }];
+const chip = async (k, ind, v) => { if(k === 'mini'){ ind.params.mini = +ind.params.mini ? 0 : 1; v.computeInd(ind, true); v.renderLegendInds(); v.app.save(); return }
+  if(k === 'more'){ if(v._moreBusy) return; v._moreBusy = true; LC.toast && LC.toast('과거 봉을 더 불러오는 중이에요…', '', 2500); try{ for(let i = 0; i < 2 && !v.noMore; i++) await v.loadMore() }catch(e){} v._moreBusy = false; v.chart.timeScale().scrollToRealTime(); LC.toast && LC.toast(`지금 ${v.candles.length.toLocaleString('en-US')}봉으로 다시 계산했어요`, '', 3000) } };
+const P = { pvLen:5, minDev:1.0, atrLen:14, showZZ:1, showHi:1, hiLen:15, hiDev:3.0,
+  useE:1, eSLq0:0, useABC:1, abcSub:0, abcMin:0.618, abcMax:2.618, useImp:1, useTri:1, useED:1, useDiv:0, rsiLen:14, pendExp:30,
+  abcT1:0.382, abcT2:0.5, abcT3:0.618, impT1:0.5, impT2:0.618, impT3:0.786, triT1:0.5, triT2:1.0, triT3:1.618, edT1:0.382, edT2:0.618, edT3:1.0, tp1Pct:50, tp2Pct:25,
+  slBuf:0.2, beOnTp1:1, trailTp2:1, minRR:1.0, useTime:1, maxLoss:3, blockSame:1, dayTgtR:0, riskPct:5, maxLev:10,
+  htfTf:240, htfLen:50, hideAgst:0, minScore:0, showStats:0, show02:1, showW4:1, showPOC:1, vpLen:200, vpBins:24, showTable:1, tblFull:0, showWave:1, mini:0 };
+const LB = { pvLen:'피벗 좌우 봉 수 (클수록 큰 파동, 그만큼 늦게 확정)', minDev:'최소 스윙 크기 (ATR 배수)', atrLen:'ATR 길이', showZZ:'하위 차수 지그재그 (얇은 점선)', showHi:'상위 차수 지그재그 (굵은 선)', hiLen:'상위 차수 피벗 좌우 봉 수', hiDev:'상위 차수 최소 스윙 (ATR 배수)',
+  useE:'E: 새 추세 임펄스 확인 → 첫 되돌림에서 추세 방향', eSLq0:'E 손절을 임펄스 시작점으로 (기본: 되돌림 끝)', useABC:'A: ABC 조정 완료 → 공통 구간 되돌림', abcSub:'A: C파 내부 5파 확인된 것만', abcMin:'C/A 길이 비율 최소', abcMax:'C/A 길이 비율 최대', useImp:'B: 5파 임펄스 완료 → 4파 끝 이탈 시 역방향', useTri:'C: 삼각수렴 ABCDE → D 돌파 시 추세 방향', useED:'D: 엔딩 다이애고널 → 4파 끝 이탈 시 역방향', useDiv:'A·B·D 셋업에 RSI 다이버전스 필수', rsiLen:'RSI 길이', pendExp:'B·C·D 대기 신호 유효 봉 수',
+  abcT1:'A: TP1 (ABC 전체 되돌림)', abcT2:'A: TP2', abcT3:'A: TP3', impT1:'B: TP1 (임펄스 0→5 되돌림)', impT2:'B: TP2', impT3:'B: TP3', triT1:'C: TP1 (가장 긴 파동 배수, D 기준)', triT2:'C: TP2', triT3:'C: TP3', edT1:'D: TP1 (다이애고널 0→5 되돌림, 1 = 시작점)', edT2:'D: TP2', edT3:'D: TP3', tp1Pct:'TP1 청산 비중 %', tp2Pct:'TP2 청산 비중 %',
+  slBuf:'손절 버퍼 (ATR 배수)', beOnTp1:'TP1 도달 시 손절가 → 진입가(본절)', trailTp2:'TP2 도달 시 손절가 → TP1', minRR:'최소 손익비 (TP2 기준)', useTime:'시간 청산 (기한 안에 TP1 미도달 시)', maxLoss:'하루 최대 손절 횟수', blockSame:'같은 방향 2연속 손절 시 그 방향 차단', dayTgtR:'하루 목표 R (0 = 끔)', riskPct:'포지션당 계좌 위험 %', maxLev:'권장 배율 상한',
+  htfTf:'상위 추세 봉', htfLen:'상위 추세 EMA 길이', hideAgst:'상위 추세 반대 방향 후보 숨김', minScore:'근거 점수 최소 (0~4, 미만 숨김)', showStats:'가상 성과 통계 표시 (참고용, 수수료 미포함)',
+  show02:'0-2 추세선과 이탈 경고', showW4:'4파 끝선과 이탈 경고', showPOC:'매물대(POC) 박스', vpLen:'매물대 계산 봉 수', vpBins:'가격 구간 수', showTable:'상태표 표시', tblFull:'상태표 전체 항목 (끄면 핵심만)', showWave:'신호 시 파동 번호 표시' };
+DEFS.BWJ = { label:'백원좌 파동 후보 v2.4', overlay:true, params: P, labels: LB, colors:['rgba(0,0,0,0)'], series:[{ key:'x', type:'line', name:'' }], fill: SH, title:() => '파동 후보', calc: bwj, alert: evAlert, minAll: 0,
+  ui:{ bool:['showZZ', 'showHi', 'useE', 'eSLq0', 'useABC', 'abcSub', 'useImp', 'useTri', 'useED', 'useDiv', 'beOnTp1', 'trailTp2', 'useTime', 'blockSame', 'hideAgst', 'showStats', 'show02', 'showW4', 'showPOC', 'showTable', 'tblFull', 'showWave'],
+    sel:{ htfTf:[[60, '1시간'], [240, '4시간'], [1440, '일봉']] },
+    groups:[['① 파동 추출 (지그재그)', ['pvLen', 'minDev', 'atrLen', 'showZZ', 'showHi', 'hiLen', 'hiDev'], '하위 차수 파동이 상위 파동 하나를 1-2-3-4-5 또는 a-b-c로 세분하는 구조로 보세요'],
+      ['② 셋업', ['useE', 'eSLq0', 'useABC', 'abcSub', 'abcMin', 'abcMax', 'useImp', 'useTri', 'useED', 'useDiv', 'rsiLen', 'pendExp'], 'E는 "한 파동 보내주고 파동 마감 확인 후 진입". A의 C파 내부 5파 확인은 원본 백테스트에서 거래 수가 크게 줄고 거래당 성적은 소폭 나아졌다고 적혀 있어요'],
+      ['③ 익절 (피보나치)', ['abcT1', 'abcT2', 'abcT3', 'impT1', 'impT2', 'impT3', 'triT1', 'triT2', 'triT3', 'edT1', 'edT2', 'edT3', 'tp1Pct', 'tp2Pct']],
+      ['④ 손절 · 리스크', ['slBuf', 'beOnTp1', 'trailTp2', 'minRR', 'useTime', 'maxLoss', 'blockSame', 'dayTgtR', 'riskPct', 'maxLev'], '권장 배율 = 계좌 위험% ÷ 손절폭%. 시간 청산 기한: A = C파 형성 봉 수, B = 임펄스 형성 봉 수, C = 삼각형 형성의 절반, D = 다이애고널 형성의 50% 안에 시작점까지'],
+      ['⑥ 확인 보조', ['htfTf', 'htfLen', 'hideAgst', 'minScore', 'showStats'], '15분·1시간 차트는 4시간, 4시간 차트는 일봉 권장. 근거 점수가 높다고 성적이 좋아지지는 않았다고 원본에 적혀 있어요'],
+      ['⑦ 추세선 · 매물대', ['show02', 'showW4', 'showPOC', 'vpLen', 'vpBins']], ['⑤ 표시', ['showTable', 'tblFull', 'showWave'], '진입 표시(▲▼ 안의 E·A·B·C·D)와 ½ · 2 · 3 · ✕ · ⏱ · ⌁ · ⇄ · 4에 마우스를 올리면 설명이 보여요']], hide:['mini'] }, chips, chip };
+DEFS.BWJ.cat = '내 지표'; DEFS.BWJ.desc = '지그재그로 파동을 세어 ABC 완료(A), 5파 완료(B), 삼각수렴(C), 엔딩 다이애고널(D), 새 추세 첫 되돌림(E) 후보 자리를 TP1·2·3, 손절, 근거 체크리스트와 함께 표시. 자동 매매 신호가 아니라 후보 알림용';
+LC.IND.META.BWJ = [DEFS.BWJ.cat, DEFS.BWJ.desc];
+Object.assign(LC.IND.GUIDE, {
+  BWJ:{ tf:'15분·1시간·4시간봉. 상위 추세 봉은 15분·1시간 차트면 4시간, 4시간 차트면 일봉으로 바꿔 쓰세요. 피벗이 확정되려면 좌우 5봉이 필요해서 신호는 그만큼 늦게 떠요.',
+    col:[['#26a69a', '초록 = 롱 후보와 목표선'], ['#ef5350', '빨강 = 숏 후보와 목표선'], [HC, '굵은 남색 선 = 상위 차수 지그재그와 ①~⑤ · Ⓐ~Ⓒ'], [GY, '얇은 회색 점선 = 하위 차수 지그재그, 회색 실선 = 손절선'], [AQ, '하늘색·분홍 점선 = 0-2 추세선 (이탈하면 ⌁)'], [RD, '빨간 점선 4 = 4파 끝선 (4! = 1파 영역 침범, 이탈하면 ⇄)'], [YL, '노란 상자 = 매물대(POC)']],
+    sig:'▲▼ 안의 글자가 셋업이에요. E = 새 추세 임펄스 뒤 첫 되돌림, A = ABC 조정 완료, B = 5파 완료 뒤 4파 끝 이탈, C = 삼각수렴 D 돌파, D = 엔딩 다이애고널 4파 끝 이탈. 마우스를 올리면 손익비, 손절폭, 권장 배율, 근거 체크리스트가 보여요. TP1에서 반익절(½)하고 손절을 본절로, TP2에서 손절을 TP1로 올려요. 원본에 "v2 신호를 그대로 따르면 2023-04~2026-12 BTCUSDT 백테스트에서 손실"이라고 적혀 있어서, 진입은 내부 파동을 직접 세어 정하라는 지표예요.',
+    by:'직접 만든 백원좌 파동 후보 v2.4 (채널 영상 복기를 규칙으로 옮긴 것). 진입 설명을 차트에 크게 쓰는 옵션은 빼고 마우스 오버 설명으로만 보여요. 피벗에서 같은 값이 나란히 있을 때의 처리는 원본과 다를 수 있어요' } });
+if(LC.indPick){ LC.indPick.PRESETS.push({ name:'내 지표 · 백원좌 파동 후보', desc:'1시간봉에서 켜세요. 파동 후보 자리와 근거 체크리스트.', builtin:true, inds:[{ key:'VOL' }, { key:'BWJ' }] });
+  const TG = LC.indPick.TAGS; TG['내 지표'] = [...(TG['내 지표'] || []), 'BWJ']; TG['엘리엇'] = [...(TG['엘리엇'] || []), 'BWJ']; TG['엘리어트'] = [...(TG['엘리어트'] || []), 'BWJ']; TG['파동'] = [...(TG['파동'] || []), 'BWJ']; TG['삼각수렴'] = ['BWJ']; TG['타점'] = [...(TG['타점'] || []), 'BWJ'] }
+})();
+
+;
+/* js/ind7.js */
+/* 내 지표 5차: 올인원 트레이딩 지표 v4 (근사판, AIO4). 올려 준 파인 스크립트를 규칙 그대로 옮긴 것.
+   원본에도 "계산식·임계값은 공개되지 않아 정한 근사값"이라고 적혀 있어요. 이 사이트에서 받을 수 없는 자료(CME 선물 갭, USDT 도미넌스, 알트 시총)는 빠졌고,
+   시장 국면은 BTC 일봉 추세만으로 판단해요 (원본은 세 가지 중 둘 이상이 같은 쪽일 때).
+   봉마다 원본 순서대로: 공용 값 → 리본·101 EMA → 상위 봉 필터 → 시장 구조 → 반전 신호 → 4시간봉 패턴 → 스윕 피벗·다이버전스·추세선·매물대
+   → 눌림 구간 → 돌파 점수 → 스윕·흡수 → 주요 가격 → 상위 이평선 → 10점 통합 진입. 상위 봉 값은 원본처럼 "직전에 마감된 상위 봉" 값만 써요. */
+(() => {
+const { DEFS, ema, rsiCalc } = LC.IND;
+const hist = (...a) => LC.IND.ewHist ? LC.IND.ewHist(...a) : null;
+const MI = '#00e5b0', PK = '#ff4d8d', YW = '#ffd166', SK = '#38bdf8', OG = '#fb923c', GT = '#8892a0', GY = '#787b86', SV = '#b2b5be', BK = '#000000';
+const SH = { kind:'shapes', key:'_sh', color: MI, color2: PK, name:'롱 색 / 숏 색' };
+const SEC = { '1m':60, '3m':180, '5m':300, '15m':900, '30m':1800, '1h':3600, '2h':7200, '4h':14400, '6h':21600, '8h':28800, '12h':43200, '1d':86400, '3d':259200, '1w':604800, '1M':2592000 };
+const TFK = { 60:'1h', 240:'4h', 1440:'1d', 10080:'1w' };
+const fin = x => x != null && isFinite(x);
+const N0 = x => x == null ? NaN : x;
+const px = (x, v) => !fin(x) ? '-' : LC.fmtN ? LC.fmtN(x, v && v.prec != null ? v.prec : LC.autoPrec(x)) : String(x);
+const nf = (x, d) => { if(!fin(x)) return '-'; const s = String(+(+x).toFixed(d)); return s === '-0' ? '0' : s };
+
+/* ta.atr(14): 첫 14봉 평균으로 시작하는 RMA */
+const atrOf = (B, p) => { const o = new Array(B.length).fill(NaN); let r = null, s = 0;
+  for(let i = 0; i < B.length; i++){ const b = B[i], tr = i === 0 ? b.high - b.low : Math.max(b.high - b.low, Math.abs(b.high - B[i - 1].close), Math.abs(b.low - B[i - 1].close));
+    if(r == null){ s += tr; if(i === p - 1){ r = s / p; o[i] = r } } else { r = (r * (p - 1) + tr) / p; o[i] = r } } return o };
+/* ta.pivothigh/low(L, L): 왼쪽은 같은 값까지 허용, 오른쪽은 더 낮아야(높아야) 해요 (사이트의 다른 지표와 같은 규칙) */
+const pivH = (B, i, L) => { const m = i - L; if(m - L < 0) return null; const x = B[m].high; for(let k = m - L; k <= i; k++){ if(k === m) continue; if(k < m ? B[k].high > x : B[k].high >= x) return null } return x };
+const pivL = (B, i, L) => { const m = i - L; if(m - L < 0) return null; const x = B[m].low; for(let k = m - L; k <= i; k++){ if(k === m) continue; if(k < m ? B[k].low < x : B[k].low <= x) return null } return x };
+/* ta.highest/lowest(n): 지금 봉 포함 n봉, 모자라면 NaN */
+const hiN = (B, i, n) => { if(i < n - 1) return NaN; let x = -Infinity; for(let k = i - n + 1; k <= i; k++) if(B[k].high > x) x = B[k].high; return x };
+const loN = (B, i, n) => { if(i < n - 1) return NaN; let x = Infinity; for(let k = i - n + 1; k <= i; k++) if(B[k].low < x) x = B[k].low; return x };
+/* ta.sma / ta.stdev (모집단): 창 안에 빈 값이 있으면 NaN */
+const smaW = (a, p) => a.map((_, i) => { if(i < p - 1) return NaN; let s = 0; for(let k = i - p + 1; k <= i; k++){ if(!fin(a[k])) return NaN; s += a[k] } return s / p });
+const stdW = (a, p, m) => a.map((_, i) => { if(!fin(m[i])) return NaN; let s = 0; for(let k = i - p + 1; k <= i; k++) s += (a[k] - m[i]) * (a[k] - m[i]); return Math.sqrt(s / p) });
+
+/* 상위 봉 묶음 기준: 주봉은 월요일 0시(UTC), 월봉은 매월 1일 */
+const WK0 = 345600;
+const bucket = (t, tf) => tf === '1w' ? Math.floor((t - WK0) / 604800) * 604800 + WK0 : tf === '1M' ? (d => Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / 1000)(new Date(t * 1000)) : Math.floor(t / SEC[tf]) * SEC[tf];
+const canAgg = (tf, cSec) => tf === '1w' || tf === '1M' ? cSec <= 86400 && 86400 % cSec === 0 : SEC[tf] >= cSec && SEC[tf] % cSec === 0;
+/* 상위 봉: 거래소에서 받은 봉 + 차트 봉을 묶은 최신 구간 (차트에 있는 구간은 늘 최신) */
+const htfB = (c, tf, cSec, v, lim) => { const can = canAgg(tf, cSec), net = !!(v && v.market && v.market !== 'hl' && v.sym && lim);
+  const rows = net ? hist(v.market, v.sym, tf, v, lim) : null, wait = net && rows == null, agg = [];
+  if(can){ let cur = null; for(const b of c){ const k = bucket(b.time, tf); if(!cur || cur.time !== k){ cur = { time:k, open:b.open, high:b.high, low:b.low, close:b.close, volume:+b.volume || 0 }; agg.push(cur) } else { if(b.high > cur.high) cur.high = b.high; if(b.low < cur.low) cur.low = b.low; cur.close = b.close; cur.volume += +b.volume || 0 } } }
+  if(!rows || !rows.length) return { B: agg, wait };
+  if(!agg.length) return { B: rows, wait };
+  const t0 = bucket(c[0].time, tf) === c[0].time ? agg[0].time : (agg[1] ? agg[1].time : Infinity);
+  return { B: rows.filter(r => r.time < t0).concat(agg.filter(a => a.time >= t0)), wait } };
+/* 차트 봉마다: cur = 그 봉이 속한 상위 봉, prv = 직전에 마감된 상위 봉 (원본의 lookahead + [1]) */
+const mapIdx = (B, c, tf) => { const n = c.length, cur = new Int32Array(n).fill(-1), prv = new Int32Array(n).fill(-1); let j = 0;
+  for(let i = 0; i < n; i++){ const t = c[i].time; while(j + 1 < B.length && B[j + 1].time <= t) j++;
+    if(!B.length || B[j].time > t) continue; if(B[j].time === bucket(t, tf)){ cur[i] = j; prv[i] = j - 1 } else prv[i] = j } return { cur, prv } };
+/* 여러 시간봉 추세 (원본 f_tr): 21·55 EMA로 ▲▲ ▲ – ▼ ▼▼ */
+const fTr = (B, j) => { if(j < 0 || !B.length) return 0; const cl = B.map(b => b.close), a = N0(ema(cl, 21)[j]), b2 = N0(ema(cl, 55)[j]), x = cl[j];
+  return x > a && a > b2 ? 2 : x > b2 ? 1 : x < a && a < b2 ? -2 : x < b2 ? -1 : 0 };
+const ARW = v => v === 2 ? '▲▲' : v === 1 ? '▲' : v === -1 ? '▼' : v === -2 ? '▼▼' : '–';
+
+function aio(c, p, st, v){
+  const n = c.length, R = Math.round, I = k => R(+p[k]), F = k => +p[k], B1 = k => +p[k] !== 0;
+  if(n < 30) return { x: [], e101: [], e200: [], _sh:{ panel:[['상태', '봉이 모자라요', GY]] } };
+  const conf1 = B1('confirm'), allowShort = I('dirM') === 1, useHtf = B1('useHtf'), htfTf = TFK[I('htfTf')] || '4h';
+  const showStruct = B1('showStruct'), showBos = B1('showBos'), structLen = Math.max(2, I('structLen'));
+  const showEntry = B1('showEntry'), entryMin = I('entryMin'), entryCool = Math.max(0, I('entryCool')), slBuf = Math.max(0, F('slBuf')), tp1R = F('tp1R'), rrT = F('rrT');
+  const showRib = B1('showRib'), showE101 = B1('showE101'), showE200 = B1('showE200'), showEBrk = B1('showEBrk'), flatLen = Math.max(1, I('flatLen')), flatThr = F('flatThr');
+  const showSig = B1('showSig'), sig1m = B1('sig1m'), showDip = B1('showDip'), show4h = B1('show4h'), showDiv = B1('showDiv'), showClimax = B1('showClimax'), rsiLen = Math.max(2, I('rsiLen')), sigVol = F('sigVol');
+  const showZone = B1('showZone'), showZHit = B1('showZHit'), bearOpt = I('bearOpt'), zPiv = Math.max(2, I('zPiv'));
+  const showHw = B1('showHw'), vpLen = Math.min(400, Math.max(10, I('vpLen'))), vpBins = Math.min(60, Math.max(2, I('vpBins'))), hwThr = F('hwThr'), hwMin = Math.max(1, I('hwMin'));
+  const showBrk = B1('showBrk'), showRt = B1('showRt'), showBrkLvl = B1('showBrkLvl'), brkLen = Math.max(2, I('brkLen')), brkMin = I('brkMin'), brkN = Math.max(1, I('brkN')), brkOk = F('brkOk');
+  const showSwp = B1('showSwp'), showLiq = B1('showLiq'), showTl = B1('showTl'), showAbs = B1('showAbs'), swpLen = Math.max(2, I('swpLen')), swpRe = Math.max(1, I('swpRe')), absVol = F('absVol'), absBody = F('absBody');
+  const showPd = B1('showPd'), showPw = B1('showPw'), showPm = B1('showPm'), showMon = B1('showMon'), showOpen = B1('showOpen');
+  const showGhost = B1('showGhost'), g1Tf = TFK[I('g1Tf')] || '4h', g2Tf = TFK[I('g2Tf')] || '1d';
+  const showDash = B1('showDash'), sprThr = I('sprThr'), showBurst = B1('showBurst'), alM = I('alM');
+  const tick = v && v.prec != null ? Math.pow(10, -v.prec) : 1e-8, DBG = Array.isArray(p._dbg) ? p._dbg : null;
+  const cSec = (v && SEC[v.tf]) || (c[1].time - c[0].time), is1m = cSec === 60, net = !!(v && v.market && v.sym), netK = net && v.market !== 'hl', waits = new Set();
+  const T = c.map(b => b.time), O = c.map(b => b.open), H = c.map(b => b.high), L = c.map(b => b.low), C = c.map(b => b.close), V = c.map(b => +b.volume || 0);
+
+  /* ── 2. 공용 계산 ── */
+  const ATR = atrOf(c, 14), RSI = rsiCalc(C, rsiLen).map(N0), VS = smaW(V, 20), VR = V.map((x, i) => VS[i] > 0 ? x / VS[i] : 1);
+  const BM = smaW(C, 20), SD = stdW(C, 20, BM), BU = BM.map((m, i) => m + 2 * SD[i]), BLo = BM.map((m, i) => m - 2 * SD[i]), BW = BM.map((m, i) => m > 0 ? (BU[i] - BLo[i]) / m * 100 : 0);
+  const RG = c.map(b => b.high - b.low), LWk = c.map(b => Math.min(b.open, b.close) - b.low), UWk = c.map(b => b.high - Math.max(b.open, b.close)), BD = c.map(b => Math.abs(b.close - b.open)), BR = RG.map((r, i) => r > 0 ? BD[i] / r : 1);
+  /* 힘 (Wave, 간이): MACD 폭 · 과열/침체 띠 · 띠 안에서 꺾임 */
+  const M12 = ema(C, 12), M26 = ema(C, 26), WV = C.map((x, i) => M12[i] != null && M26[i] != null ? (M12[i] - M26[i]) / x * 1000 : NaN), WSD = stdW(WV, 100, smaW(WV, 100));
+  const HOT = WV.map((w, i) => w > WSD[i] * 1.5), COLD = WV.map((w, i) => w < -WSD[i] * 1.5);
+  const TU = WV.map((w, i) => i >= 2 && COLD[i - 1] && w > WV[i - 1] && WV[i - 1] <= WV[i - 2]), TD = WV.map((w, i) => i >= 2 && HOT[i - 1] && w < WV[i - 1] && WV[i - 1] >= WV[i - 2]);
+  /* 압축 (Spring, 간이): 볼린저 폭이 최근 100봉 중 얼마나 좁은지 */
+  const SPR = BW.map((w, i) => { let mn = NaN, mx = NaN; if(i >= 99){ mn = Infinity; mx = -Infinity; for(let k = i - 99; k <= i; k++){ if(BW[k] < mn) mn = BW[k]; if(BW[k] > mx) mx = BW[k] } }
+    const raw = mx > mn ? (1 - (w - mn) / (mx - mn)) * 100 : 50; return R(Math.max(0, Math.min(100, raw))) });
+  const TIGHT = SPR.map((_, i) => { if(i < 5) return false; let m = -Infinity; for(let k = i - 5; k <= i - 1; k++) if(SPR[k] > m) m = SPR[k]; return m >= sprThr });
+  const BUP = C.map((x, i) => TIGHT[i] && RG[i] > ATR[i] * 1.5 && BR[i] >= .6 && x > O[i]), BDN = C.map((x, i) => TIGHT[i] && RG[i] > ATR[i] * 1.5 && BR[i] >= .6 && x < O[i]);
+  /* ── 3. 6층 리본 · 101/200 EMA ── */
+  const [E1, E2, E3, E4, E5, E6] = [8, 13, 21, 34, 55, 89].map(k => ema(C, k).map(N0)), E101 = ema(C, 101).map(N0), E200 = ema(C, 200).map(N0);
+  const BELOW = C.map((_, i) => { if(i < 9) return NaN; let s = 0; for(let k = i - 9; k <= i; k++) if(C[k] < E101[k]) s++; return s });
+  const CHI = c.map((_, i) => hiN(c, i, brkLen)), CLO = c.map((_, i) => loN(c, i, brkLen));
+  /* ── B. 상위 봉 필터 (원본: 상위 봉 종가와 50·200 EMA, 직전에 마감된 봉) ── */
+  const htfOk = SEC[htfTf] > cSec, HBIAS = new Int8Array(n), HACT = new Uint8Array(n);
+  if(useHtf && htfOk){ const r = htfB(c, htfTf, cSec, v, 1000); if(r.wait) waits.add(htfTf); const B = r.B, cl = B.map(b => b.close), e50 = ema(cl, 50), e200 = ema(cl, 200), prv = mapIdx(B, c, htfTf).prv;
+    for(let i = 0; i < n; i++){ const j = prv[i]; if(j < 0) continue; const hc = cl[j], a = N0(e50[j]), b2 = N0(e200[j]); if(!fin(b2)) continue; HACT[i] = 1; HBIAS[i] = hc > b2 && a > b2 ? 1 : hc < b2 && a < b2 ? -1 : 0 } }
+  /* 시장 국면 (간이): BTC 현물 일봉의 종가와 50·200 EMA (직전에 마감된 일봉) */
+  const RGM = new Int8Array(n); let rgB = null, rgWait = false;
+  if(v && v.market === 'spot' && v.sym === 'BTCUSDT'){ const r = htfB(c, '1d', cSec, v, 1000); rgB = r.B; rgWait = r.wait }
+  else if(net){ const rows = hist('spot', 'BTCUSDT', '1d', v, 1000); rgWait = rows == null; rgB = rows || [] }
+  else if(p._rgSelf && cSec <= 86400) rgB = htfB(c, '1d', cSec, null, 0).B;
+  if(rgB && rgB.length){ const cl = rgB.map(b => b.close), e50 = ema(cl, 50), e200 = ema(cl, 200), prv = mapIdx(rgB, c, '1d').prv;
+    for(let i = 0; i < n; i++){ const j = prv[i]; if(j < 0) continue; const x = cl[j], a = N0(e50[j]), b2 = N0(e200[j]); RGM[i] = x > b2 && a > b2 ? 1 : x < b2 && a < b2 ? -1 : 0 } }
+  if(rgWait) waits.add('BTC');
+  /* ── 5. 4시간봉 (직전에 마감된 4시간봉과 그 앞 봉) ── */
+  const tfOk4h = cSec <= 14400; let h4B = [], h4P = null, h4Cur = -1;
+  if(tfOk4h){ const r = htfB(c, '4h', cSec, v, 1000); if(r.wait) waits.add('4h'); h4B = r.B; const m = mapIdx(h4B, c, '4h'); h4P = m.prv; h4Cur = m.cur[n - 1] }
+  /* ── 10. 주요 가격: 전일·전주·전월 고저가와 시가 ── */
+  const lvB = (tf, ok) => { if(!ok) return null; const r = htfB(c, tf, cSec, v, 1000); if(r.wait) waits.add(tf); return r.B.length ? { B: r.B, ...mapIdx(r.B, c, tf) } : null };
+  const LD = lvB('1d', cSec <= 86400), LWb = lvB('1w', true), LMb = lvB('1M', true);
+  const lvArr = (X, k, cur) => c.map((_, i) => { if(!X) return NaN; const j = cur ? X.cur[i] : X.prv[i]; return j >= 0 ? X.B[j][k] : NaN });
+  const PDH = lvArr(LD, 'high'), PDL = lvArr(LD, 'low'), DOP = lvArr(LD, 'open', 1), PWH = lvArr(LWb, 'high'), PWL = lvArr(LWb, 'low'), WOP = lvArr(LWb, 'open', 1), PMH = lvArr(LMb, 'high'), PML = lvArr(LMb, 'low'), MOP = lvArr(LMb, 'open', 1);
+  const monOk = cSec < 604800, ISMON = T.map(t => monOk && (Math.floor(t / 86400) + 4) % 7 === 1), MONH = new Array(n).fill(NaN), MONL = new Array(n).fill(NaN);
+  /* ── 11. 상위 시간봉 101/200 EMA (직전에 마감된 봉) ── */
+  const ghost = tf => { if(!(SEC[tf] > cSec)) return null; const r = htfB(c, tf, cSec, v, 1000); if(r.wait) waits.add(tf); if(!r.B.length) return null; const cl = r.B.map(b => b.close), a = ema(cl, 101), b2 = ema(cl, 200), prv = mapIdx(r.B, c, tf).prv;
+    return { a: c.map((_, i) => prv[i] >= 0 ? N0(a[prv[i]]) : NaN), b: c.map((_, i) => prv[i] >= 0 ? N0(b2[prv[i]]) : NaN) } };
+  const G1 = ghost(g1Tf), G2 = ghost(g2Tf), gOk1 = !!G1, gOk2 = !!G2;
+
+  /* ── 봉마다 (원본 순서) ── */
+  const texts = [], lns = [], boxes = [];
+  const lbl = (i, price, text, o) => { if(!fin(price) || i < 0 || i >= n) return null; const t = { time: T[i], price, text, ...o }; texts.push(t); return t };
+  const tAt = k => k >= n ? null : T[Math.max(0, k)];
+  let stHi = null, stLo = null, stHiPrev = null, stLoPrev = null, stHiBar = null, stLoBar = null, stHiBroken = false, stLoBroken = false, stTrend = 0;
+  let recPh = NaN, recPl = NaN, recPhBar = null, recPlBar = null, lowSweepCnt = 0, plBreakBar = null, phBreakBar = null, phSwept = false, plSwept = false;
+  let prevPlPx = NaN, prevPlRsi = NaN, prevPhPx = NaN, prevPhRsi = NaN, lastBullDiv = null, lastBearDiv = null, lastTU = null, lastTD = null;
+  let tlL1 = NaN, tlL2 = NaN, tlL1Bar = null, tlL2Bar = null, tlH1 = NaN, tlH2 = NaN, tlH1Bar = null, tlH2Bar = null, tlSupBroken = false, tlResBroken = false;
+  let lsh = NaN, lsl = NaN, shBar = null, slBar = null, zDead = false, zTouched = false;
+  const bsN = [0, 0, 0], bsOk = [0, 0, 0], bsFail = [0, 0, 0], band = s => s >= 8 ? 2 : s >= 5 ? 1 : 0;
+  let bUpLvl = NaN, bUpTgt = NaN, bUpBar = null, bUpSc = 0, bUpRes = false, bUpLbl = null, bDnLvl = NaN, bDnTgt = NaN, bDnBar = null, bDnSc = 0, bDnRes = false, bDnLbl = null;
+  let abBullBox = null, abBullLo = NaN, abBearBox = null, abBearHi = NaN, monHi = NaN, monLo = NaN, lastLRaw = null, lastSRaw = null;
+  let vpArr = null, pocPx = NaN, hvnTop = NaN, hvnBot = NaN, vpReady = false, vpLo = NaN, vpStep = NaN;
+  const FK = new Int8Array(n), SKk = new Int8Array(n), ev = [];
+  let S = {};   /* 마지막 봉의 값 (대시보드용) */
+  for(let i = 0; i < n; i++){
+    const isConf = i < n - 1, confd = !conf1 || isConf, a = ATR[i], o = O[i], h = H[i], l = L[i], cl = C[i], vr = VR[i], lw = LWk[i], uw = UWk[i], body = BD[i], rng = RG[i];
+    const e101 = E101[i], e200 = E200[i], e4 = E4[i], e6 = E6[i];
+    /* 2. 압축 터짐 */
+    if(showBurst && isConf){ if(BUP[i] && !(i > 0 && BUP[i - 1])) lbl(i, l - a * .6, '△ 터짐', { mid: true, col: OG, sz: 12, tip: '압축 구간을 큰 양봉으로 벗어남 (방향은 이 표시로 확인)' });
+      if(BDN[i] && !(i > 0 && BDN[i - 1])) lbl(i, h + a * .6, '▽ 터짐', { mid: true, col: OG, sz: 12, tip: '압축 구간을 큰 음봉으로 벗어남 (방향은 이 표시로 확인)' }) }
+    /* 3. 리본 색: 0 오름(롱 색) · 1 내림(흰색) · 2 애매(회색) */
+    FK[i] = E1[i] > E2[i] && E2[i] > E3[i] ? 0 : E1[i] < E2[i] && E2[i] < E3[i] ? 1 : 2; SKk[i] = e4 > E5[i] && E5[i] > e6 ? 0 : e4 < E5[i] && E5[i] < e6 ? 1 : 2;
+    /* 101 EMA 타점: 기울기는 ATR로 나눠 봐요 */
+    const eOld = i >= flatLen ? E101[i - flatLen] : NaN, move = a > 0 ? Math.abs(e101 - eOld) / a : NaN, flat = move < flatThr, rNa = !(fin(e101) && fin(eOld)), rising = e101 > eOld, notRising = !rNa && !rising;
+    const brk101 = cl > e101 && C[i - 1] <= E101[i - 1] && BELOW[i - 1] >= 5 && flat && cl > o;
+    const sup101 = cl > e101 && C[i - 1] > E101[i - 1] && BELOW[i - 1] <= 2 && l <= e101 + a * .1 && (rising || flat) && (cl > o || lw > body);
+    const rej101 = cl < e101 && C[i - 1] < E101[i - 1] && BELOW[i - 1] >= 8 && h >= e101 - a * .1 && (notRising || flat) && (cl < o || uw > body);
+    if(showEBrk && confd){ if(brk101) lbl(i, l - a * .25, '▲ 101돌파', { col: BK, bgc: YW, tip: '101 EMA 기울기 완만화 후 상방 돌파' });
+      if(sup101) lbl(i, l - a * .25, '▲ 101지지', { col: BK, bgc: YW, bga: .7, tip: '101 EMA 위에서 꼬리 터치 후 지지' });
+      if(rej101 && allowShort) lbl(i, h + a * .25, '▼ 101저항', { up: true, col: BK, bgc: 'd', bga: .7, tip: '101 EMA 아래에서 꼬리 터치 후 저항' }) }
+    const climax = (cl - E3[i]) > a * 3 && vr >= 2 && RSI[i] > 75, climaxPrev = i > 0 && (C[i - 1] - E3[i - 1]) > ATR[i - 1] * 3 && VR[i - 1] >= 2 && RSI[i - 1] > 75;
+    if(showClimax && confd && climax && !climaxPrev) lbl(i, h + a, '🔥 클라이맥스', { mid: true, col: OG, sz: 12, tip: '포물선 움직임 + 거래량 폭발 = 클라이맥스 가능성. 보유 중이면 전량 익절 고려' });
+    /* B. 상위 봉 · 국면 */
+    const htfBias = HBIAS[i], htfActive = HACT[i] === 1, regime = RGM[i], bear = bearOpt === 1 || (bearOpt === 0 && regime === -1);
+    /* A. 시장 구조 */
+    const sph = pivH(c, i, structLen), spl = pivL(c, i, structLen);
+    if(sph != null){ stHiPrev = stHi; stHi = sph; stHiBar = i - structLen; stHiBroken = false; if(showStruct) lbl(stHiBar, sph, stHiPrev == null ? 'H' : sph > stHiPrev ? 'HH' : 'LH', { up: true, col: 'd', a: .75 }) }
+    if(spl != null){ stLoPrev = stLo; stLo = spl; stLoBar = i - structLen; stLoBroken = false; if(showStruct) lbl(stLoBar, spl, stLoPrev == null ? 'L' : spl > stLoPrev ? 'HL' : 'LL', { col: 'u', a: .75 }) }
+    let bosUp = false, bosDn = false, chUp = false, chDn = false;
+    if(isConf){
+      if(stHi != null && !stHiBroken && cl > stHi){ stHiBroken = true; if(stTrend === -1) chUp = true; else bosUp = true; stTrend = 1;
+        if(showBos){ lns.push({ k: 'l', t1: T[stHiBar], t2: T[i], p: stHi, col: 'u', a: .7, w: 1, dot: !chUp }); lbl(R((stHiBar + i) / 2), stHi, chUp ? 'CHoCH' : 'BOS', { up: true, col: 'u', tip: chUp ? '하락 구조에서 직전 고점 종가 돌파 = 상승 전환 첫 신호' : '상승 구조 지속 (직전 고점 종가 돌파)' }) } }
+      if(stLo != null && !stLoBroken && cl < stLo){ stLoBroken = true; if(stTrend === 1) chDn = true; else bosDn = true; stTrend = -1;
+        if(showBos){ lns.push({ k: 'l', t1: T[stLoBar], t2: T[i], p: stLo, col: 'd', a: .7, w: 1, dot: !chDn }); lbl(R((stLoBar + i) / 2), stLo, chDn ? 'CHoCH' : 'BOS', { col: 'd', tip: chDn ? '상승 구조에서 직전 저점 종가 이탈 = 하락 전환 첫 신호' : '하락 구조 지속 (직전 저점 종가 이탈)' }) } } }
+    /* 4. 반전 신호 */
+    const sigOk = !sig1m || is1m, rs = RSI[i];
+    const vBot = sigOk && (rs < 33 || l <= BLo[i]) && (cl > o || lw > body * 1.2) && cl > l + rng * .35, strongB = vBot && vr >= sigVol, normalB = vBot && !strongB && vr >= 1.2;
+    const topRev = sigOk && (rs > 68 || h >= BU[i]) && (cl < o || uw > body * 1.2) && cl < h - rng * .35, strongT = topRev && vr >= sigVol, normalT = topRev && !strongT && vr >= 1.2;
+    const whaleL = vr >= sigVol * 1.3 && cl >= o && lw >= uw, whaleS = vr >= sigVol * 1.3 && cl < o && uw >= lw;
+    const riskN = (stTrend === -1 ? 1 : 0) + (htfBias === -1 ? 1 : 0) + (cl < e200 ? 1 : 0), riskT = riskN >= 2 ? '높음' : riskN === 1 ? '보통' : '낮음';
+    if(showSig && confd){
+      if(strongB) lbl(i, l - a * .3, '⚡', { mid: true, col: SK, sz: 14, tip: `강한 바닥 반전 (거래량 동반)\n바닥 다시 깨질 위험: ${riskT}\n틀렸다고 볼 자리를 먼저 정하세요` });
+      else if(normalB) lbl(i, l - a * .3, '⚡', { mid: true, col: YW, sz: 12, tip: `바닥 반전 (크게 밀린 뒤 V자 반등 시작)\n바닥 다시 깨질 위험: ${riskT}\n틀렸다고 볼 자리를 먼저 정하세요` });
+      if(strongT || normalT) lbl(i, h + a * .3, '▼', { mid: true, col: 'd', sz: strongT ? 14 : 12, tip: strongT ? '강한 고점 반전 (거래량 동반)' : '고점 반전 (많이 오른 뒤 꺾이기 시작)' });
+      if(whaleL) lbl(i, l - a * .75, '★', { mid: true, col: OG, sz: 12, tip: '큰손 (롱 쪽): 거래량으로만 추정해요. 원본도 현물 큰 체결·선물 포지션 자료 대신 거래량을 써요' });
+      if(whaleS) lbl(i, h + a * .75, '★', { mid: true, col: 'd', sz: 12, tip: '큰손 (숏 쪽): 거래량으로만 추정해요' }) }
+    /* 5. 4시간봉 패턴 */
+    let h4o = NaN, h4h = NaN, h4l = NaN, h4c = NaN, h4o1 = NaN, h4c1 = NaN;
+    if(h4P && h4P[i] >= 0){ const j = h4P[i], q = h4B[j]; h4o = q.open; h4h = q.high; h4l = q.low; h4c = q.close; if(j >= 1){ h4o1 = h4B[j - 1].open; h4c1 = h4B[j - 1].close } }
+    const h4r = h4h - h4l, h4b = Math.abs(h4c - h4o), h4lw = Math.min(h4o, h4c) - h4l, h4tol = h4r * .05;
+    const h4Ham = tfOk4h && h4r > 0 && h4lw >= h4b * 2 && (h4c - h4l) / h4r >= .65;
+    const h4Bear = tfOk4h && h4c1 > h4o1 && h4c < h4o && h4o >= h4c1 - h4tol && h4c < h4o1, h4Bull = tfOk4h && h4c1 < h4o1 && h4c > h4o && h4o <= h4c1 + h4tol && h4c > h4o1;
+    const h4New = i > 0 && tfOk4h && bucket(T[i], '4h') !== bucket(T[i - 1], '4h');
+    if(show4h && tfOk4h && h4New){ if(h4Ham) lbl(i - 1, h4l - a * .5, '🔨 4H망치', { mid: true, col: 'u', tip: '직전 4시간봉 아래꼬리 망치형 마감' });
+      if(h4Bull) lbl(i - 1, h4l - a * .5, '🟢 4H장악', { mid: true, col: 'u', tip: '직전 4시간봉 상승 장악형 마감' });
+      if(h4Bear) lbl(i - 1, h4h + a * .5, '⚠️ 4H장악', { mid: true, col: 'd', tip: '직전 4시간봉 하락 장악형 마감 (조정/하락 주의)' }) }
+    /* 6. 스윕용 피벗 · RSI 다이버전스 · 추세선 */
+    const wph = pivH(c, i, swpLen), wpl = pivL(c, i, swpLen); let bullDiv = false, bearDiv = false;
+    if(wph != null){ recPh = wph; recPhBar = i - swpLen; phBreakBar = null; phSwept = false; const rHi = RSI[i - swpLen];
+      bearDiv = fin(prevPhPx) && wph > prevPhPx && rHi < prevPhRsi && rHi > 55; prevPhPx = wph; prevPhRsi = rHi; tlH2 = tlH1; tlH2Bar = tlH1Bar; tlH1 = wph; tlH1Bar = i - swpLen; tlResBroken = false }
+    if(wpl != null){ recPl = wpl; recPlBar = i - swpLen; lowSweepCnt = 0; plBreakBar = null; plSwept = false; const rLo = RSI[i - swpLen];
+      bullDiv = fin(prevPlPx) && wpl < prevPlPx && rLo > prevPlRsi && rLo < 45; prevPlPx = wpl; prevPlRsi = rLo; tlL2 = tlL1; tlL2Bar = tlL1Bar; tlL1 = wpl; tlL1Bar = i - swpLen; tlSupBroken = false }
+    if(showDiv){ if(bullDiv) lbl(i - swpLen, wpl, 'D+', { col: SK, tip: 'RSI 상승 다이버전스 (가격 저점↓ · RSI 저점↑)' }); if(bearDiv) lbl(i - swpLen, wph, 'D-', { up: true, col: OG, tip: 'RSI 하락 다이버전스 (가격 고점↑ · RSI 고점↓)' }) }
+    if(bullDiv) lastBullDiv = i; if(bearDiv) lastBearDiv = i; if(TU[i]) lastTU = i; if(TD[i]) lastTD = i;
+    const bullDivRecent = lastBullDiv != null && i - lastBullDiv <= swpLen * 2, bearDivRecent = lastBearDiv != null && i - lastBearDiv <= swpLen * 2;
+    const tuRecent = lastTU != null && i - lastTU <= 3, tdRecent = lastTD != null && i - lastTD <= 3;
+    const tlSup = fin(tlL2) ? tlL1 + (tlL1 - tlL2) / (tlL1Bar - tlL2Bar) * (i - tlL1Bar) : NaN, tlRes = fin(tlH2) ? tlH1 + (tlH1 - tlH2) / (tlH1Bar - tlH2Bar) * (i - tlH1Bar) : NaN;
+    let tlBrkUp = false, tlBrkDn = false;
+    if(isConf){ if(fin(tlSup) && !tlSupBroken && cl < tlSup){ tlSupBroken = true; tlBrkDn = true } if(fin(tlRes) && !tlResBroken && cl > tlRes){ tlResBroken = true; tlBrkUp = true } }
+    if(showTl){ if(tlBrkUp) lbl(i, h + a * .35, '▲ 추세선 돌파', { mid: true, col: 'u', tip: '저항선(고점끼리 이은 선) 위로 종가 마감' }); if(tlBrkDn) lbl(i, l - a * .35, '▼ 추세선 이탈', { mid: true, col: 'd', tip: '지지선(저점끼리 이은 선) 아래로 종가 마감' }) }
+    /* 매물대: 최근 vpLen봉의 거래량을 가격 칸에 쌓아요 (원본처럼 최근 1500봉만) */
+    pocPx = NaN; hvnTop = NaN; hvnBot = NaN; vpReady = false;
+    const vHi = hiN(c, i, vpLen), vLo = loN(c, i, vpLen), vStep = (vHi - vLo) / vpBins;
+    if(i >= vpLen && i >= n - 1 - 1500 && vStep > 0){ const vp = new Array(vpBins).fill(0);
+      for(let k = 0; k < vpLen; k++){ const q = c[i - k], idx = Math.min(vpBins - 1, Math.max(0, Math.floor(((q.high + q.low + q.close) / 3 - vLo) / vStep))); vp[idx] += V[i - k] }
+      let mx = -Infinity; for(const x of vp) if(x > mx) mx = x;
+      if(mx > 0){ vpReady = true; const pi = vp.indexOf(mx); pocPx = vLo + vStep * (pi + .5); let lo = pi, hi = pi;
+        while(lo > 0 && vp[lo - 1] >= mx * .6) lo--; while(hi < vpBins - 1 && vp[hi + 1] >= mx * .6) hi++;
+        hvnBot = vLo + vStep * lo; hvnTop = vLo + vStep * (hi + 1) }
+      if(i === n - 1){ vpArr = vp; vpLo = vLo; vpStep = vStep } }
+    /* 7. 눌림 구간 (피보나치) */
+    const lshPrev = lsh, lslPrev = lsl, zph = pivH(c, i, zPiv), zpl = pivL(c, i, zPiv);
+    if(zph != null){ lsh = zph; shBar = i - zPiv } if(zpl != null){ lsl = zpl; slBar = i - zPiv }
+    const ready = shBar != null && slBar != null, legUp = ready && shBar > slBar, legDn = ready && slBar > shBar;
+    if(legUp && h > lsh){ lsh = h; shBar = i } if(legDn && l < lsl){ lsl = l; slBar = i }
+    const zDir = legUp ? 1 : legDn ? -1 : 0, sRange = ready && lsh > lsl ? lsh - lsl : NaN, fib = f => zDir === 1 ? lsh - sRange * f : zDir === -1 ? lsl + sRange * f : NaN;
+    const fTop = bear ? .5 : .382, fMid = bear ? .618 : .5, fBot = bear ? .786 : .618, fSl = bear ? .886 : .707;
+    const zA = fib(fTop), zB = fib(fBot), zU = Math.max(zA, zB), zLo = Math.min(zA, zB), zT = fib(fMid), zSl = fib(fSl);
+    if((lsh - lshPrev) !== 0 && fin(lsh - lshPrev) || (lsl - lslPrev) !== 0 && fin(lsl - lslPrev)){ zDead = false; zTouched = false }
+    if(isConf && fin(zSl)){ if((zDir === 1 && cl < zSl) || (zDir === -1 && cl > zSl)) zDead = true }
+    const zValid = zDir !== 0 && fin(sRange) && !zDead && (zDir === 1 || allowShort);
+    const f382 = fib(.382), f500 = fib(.5), dip = zValid && zDir === 1 && e4 > e6 && l <= f500 && l > zSl && cl >= f382 && lw > body;
+    if(showDip && dip && confd) lbl(i, l - a * .4, '⚡ 0.5푹찍', { col: BK, bgc: SK, tip: '상승 파동 0.5 피보나치 아래꼬리 푹찍 매수 타점' });
+    const zHas = x => fin(x) && fin(zU) && fin(zLo) && x <= zU * 1.005 && x >= zLo * .995;
+    const inEma = zHas(e101) || zHas(e200), inVp = fin(hvnTop) && fin(zU) && hvnBot <= zU && hvnTop >= zLo, inTl = zDir === 1 ? (!tlSupBroken && zHas(tlSup)) : (!tlResBroken && zHas(tlRes)), inBb = zDir === 1 ? zHas(BLo[i]) : zHas(BU[i]);
+    const zScore = zValid ? (inEma ? 3 : 0) + (inVp ? 3 : 0) + (inTl ? 2 : 0) + (inBb ? 2 : 0) : 0;
+    const inLong = zValid && zDir === 1 && l <= zU && cl >= zLo, inShort = zValid && zDir === -1 && h >= zLo && cl <= zU;
+    const zEnter = isConf && !zTouched && (inLong || inShort);
+    if(zEnter){ zTouched = true; if(showZHit) lbl(i, zDir === 1 ? l - a * .9 : h + a * .9, 'Z' + zScore, { mid: true, col: YW, tip: `눌림 구간 상자에 처음 들어온 봉 · 점수 ${zScore}/10\n구간도 깨질 수 있어요. 손절 기준: ${px(zSl, v)}` }) }
+    /* 8. 돌파 점수 + ✓✕ 결과 + 성적표 + 리테스트 */
+    const prevHi = i >= 1 ? CHI[i - 1] : NaN, prevLo = i >= 1 ? CLO[i - 1] : NaN, prevHi1 = i >= 2 ? CHI[i - 2] : NaN, prevLo1 = i >= 2 ? CLO[i - 2] : NaN;
+    const brkUp = cl > prevHi && C[i - 1] <= prevHi1, brkDn = cl < prevLo && C[i - 1] >= prevLo1;
+    const sVol = vr >= 2 ? 3 : vr >= 1.3 ? 2 : vr >= 1 ? 1 : 0, sBody = rng > 0 ? (BR[i] >= .7 ? 3 : BR[i] >= .45 ? 2 : 1) : 0;
+    const sClose = brkUp ? ((cl - l) / Math.max(rng, tick) >= .75 ? 2 : 1) : ((h - cl) / Math.max(rng, tick) >= .75 ? 2 : 1), sMom = (brkUp && WV[i] > 0) || (brkDn && !(WV[i] > 0)) ? 2 : 0;
+    const brkScore = Math.min(10, sVol + sBody + sClose + sMom);
+    let retestL = false, retestS = false, fakeUp = false, fakeDn = false;
+    if(isConf){
+      if(fin(bUpLvl) && i > bUpBar){
+        if(cl < bUpLvl){ if(!bUpRes){ fakeUp = bUpSc >= brkMin; bsFail[band(bUpSc)]++; if(bUpLbl){ bUpLbl.text += ' ✕'; bUpLbl.bgc = GY; bUpLbl.bga = .6 } } bUpLvl = NaN }
+        else { if(!bUpRes && h >= bUpTgt){ bUpRes = true; bsOk[band(bUpSc)]++; if(bUpLbl) bUpLbl.text += ' ✓' }
+          if(i - bUpBar >= 2 && l <= bUpLvl + a * .15 && cl > o){ retestL = bUpSc >= brkMin; bUpLvl = NaN } else if(i - bUpBar > brkN) bUpLvl = NaN } }
+      if(fin(bDnLvl) && i > bDnBar){
+        if(cl > bDnLvl){ if(!bDnRes){ fakeDn = bDnSc >= brkMin; bsFail[band(bDnSc)]++; if(bDnLbl){ bDnLbl.text += ' ✕'; bDnLbl.bgc = GY; bDnLbl.bga = .6 } } bDnLvl = NaN }
+        else { if(!bDnRes && l <= bDnTgt){ bDnRes = true; bsOk[band(bDnSc)]++; if(bDnLbl) bDnLbl.text += ' ✓' }
+          if(i - bDnBar >= 2 && h >= bDnLvl - a * .15 && cl < o){ retestS = bDnSc >= brkMin; bDnLvl = NaN } else if(i - bDnBar > brkN) bDnLvl = NaN } }
+      const why = `거래량 ${sVol}/3 · 봉 크기 ${sBody}/3 · 마감 힘 ${sClose}/2 · 모멘텀 ${sMom}/2`;
+      if(brkUp){ bUpLvl = prevHi; bUpTgt = prevHi + a * brkOk; bUpBar = i; bUpSc = brkScore; bUpRes = false; bUpLbl = null; bsN[band(brkScore)]++;
+        if(showBrk && brkScore >= brkMin) bUpLbl = lbl(i, h + a * .2, `▲ 돌파 ${brkScore}/10`, { up: true, col: BK, bgc: brkScore >= 8 ? 'u' : YW, tip: why }) }
+      if(brkDn){ bDnLvl = prevLo; bDnTgt = prevLo - a * brkOk; bDnBar = i; bDnSc = brkScore; bDnRes = false; bDnLbl = null; bsN[band(brkScore)]++;
+        if(showBrk && brkScore >= brkMin) bDnLbl = lbl(i, l - a * .2, `▼ 이탈 ${brkScore}/10`, { col: BK, bgc: brkScore >= 8 ? 'd' : YW, tip: why }) } }
+    if(showRt){ if(retestL) lbl(i, l - a * .2, '↺ 리테스트', { col: BK, bgc: 'u', tip: '돌파 레벨 되돌림 지지 확인' }); if(retestS && allowShort) lbl(i, h + a * .2, '↺ 리테스트', { up: true, col: BK, bgc: 'd', tip: '이탈 레벨 되돌림 저항 확인' }) }
+    /* 9. 스윕 (손절 털고 되돌아온 봉) · 흡수 */
+    const cp = i >= 1 ? C[i - 1] : NaN;
+    const swLW = fin(recPl) && l < recPl && cl > recPl && cp >= recPl, swLR = fin(recPl) && plBreakBar != null && cl > recPl && i - plBreakBar <= swpRe;
+    const swHW = fin(recPh) && h > recPh && cl < recPh && cp <= recPh, swHR = fin(recPh) && phBreakBar != null && cl < recPh && i - phBreakBar <= swpRe;
+    const swLow = swLW || swLR, swHigh = swHW || swHR;
+    if(isConf){
+      if(swLR) plBreakBar = null; else if(plBreakBar == null && fin(recPl) && cl < recPl && cp >= recPl) plBreakBar = i; else if(plBreakBar != null && i - plBreakBar >= swpRe) plBreakBar = null;
+      if(swHR) phBreakBar = null; else if(phBreakBar == null && fin(recPh) && cl > recPh && cp <= recPh) phBreakBar = i; else if(phBreakBar != null && i - phBreakBar >= swpRe) phBreakBar = null;
+      if(swLow){ lowSweepCnt++; plSwept = true } if(swHigh) phSwept = true;
+      if(fin(recPl) && cl < recPl) plSwept = true; if(fin(recPh) && cl > recPh) phSwept = true }
+    const upSwL = swLow && e4 > e6, wSwL = swLow && lowSweepCnt >= 2, swLowZ = swLow && inLong, swHighZ = swHigh && inShort;
+    if(showSwp && confd){
+      if(swHigh) lbl(i, h + a * .15, swHighZ ? '● 스윕(구간)' : swHR ? '● 스윕(재이탈)' : '● 스윕', { mid: true, col: 'd', tip: '위쪽 스윕 · 고점 위 손절을 털고 내려옴' });
+      if(swLow) lbl(i, l - a * .15, swLowZ ? '● 스윕(구간)' : wSwL ? '● W스윕' : upSwL ? '● 스윕(추세롱)' : swLR ? '● 스윕(재탈환)' : '● 스윕', { mid: true, col: 'u', tip: '아래쪽 스윕 · 저점 아래 손절을 털고 올라옴' + (swLowZ ? '\n눌림 구간 상자 안의 스윕 = 가장 의미가 큼' : '') }) }
+    const isAbs = vr >= absVol && BR[i] <= absBody, absBull = isAbs && lw > uw, absBear = isAbs && uw > lw;
+    if(isConf){
+      if(fin(abBullLo)){ abBullBox.r = i + 1; if(cl < abBullLo){ abBullBox.col = GY; abBullBox.a = .07; abBullBox.ba = .3; abBullLo = NaN } }
+      if(fin(abBearHi)){ abBearBox.r = i + 1; if(cl > abBearHi){ abBearBox.col = GY; abBearBox.a = .07; abBearBox.ba = .3; abBearHi = NaN } }
+      if(showAbs && absBull){ lbl(i, l - a * .45, '◆', { mid: true, col: SK, tip: '매수 흡수: 거래량 폭발 + 작은 몸통 + 긴 아래꼬리. 저점 근처면 바닥을 받침' }); abBullBox = { t1: T[i], r: i + 1, hi: h, lo: l, col: SK, a: .1, border: true, ba: .4 }; boxes.push(abBullBox); abBullLo = l }
+      if(showAbs && absBear){ lbl(i, h + a * .45, '◆', { mid: true, col: OG, tip: '매도 흡수: 거래량 폭발 + 작은 몸통 + 긴 윗꼬리. 고점 근처면 천장을 누름' }); abBearBox = { t1: T[i], r: i + 1, hi: h, lo: l, col: OG, a: .1, border: true, ba: .4 }; boxes.push(abBearBox); abBearHi = h } }
+    /* 10. 주요 가격 · 월요일 범위 */
+    const isMon = ISMON[i]; if(isMon && !(i > 0 && ISMON[i - 1])){ monHi = h; monLo = l } else if(isMon){ monHi = Math.max(fin(monHi) ? monHi : h, h); monLo = Math.min(fin(monLo) ? monLo : l, l) }
+    MONH[i] = monHi; MONL[i] = monLo;
+    const swpL = lv => fin(lv) && l < lv && cl > lv, swpH = lv => fin(lv) && h > lv && cl < lv;
+    const lvlSwL = swpL(PDL[i]) || swpL(PWL[i]) || swpL(PML[i]) || (!isMon && swpL(monLo)), lvlSwH = swpH(PDH[i]) || swpH(PWH[i]) || swpH(PMH[i]) || (!isMon && swpH(monHi));
+    /* 11. 상위 이평선 근처 지지·저항 */
+    const gSup = (g, ok) => ok && fin(g) && l <= g + a * .2 && cl > g, gRes = (g, ok) => ok && fin(g) && h >= g - a * .2 && cl < g;
+    const nearGS = (G1 && (gSup(G1.a[i], gOk1) || gSup(G1.b[i], gOk1))) || (G2 && (gSup(G2.a[i], gOk2) || gSup(G2.b[i], gOk2))) || false;
+    const nearGR = (G1 && (gRes(G1.a[i], gOk1) || gRes(G1.b[i], gOk1))) || (G2 && (gRes(G2.a[i], gOk2) || gRes(G2.b[i], gOk2))) || false;
+    /* C. 통합 진입 엔진 (10점) = 추세 3 + 위치 3 + 트리거 3 + 확인 1 */
+    const nearES = (l <= e101 + a * .2 && cl > e101) || (l <= e200 + a * .2 && cl > e200), nearER = (h >= e101 - a * .2 && cl < e101) || (h >= e200 - a * .2 && cl < e200);
+    const lHtf = htfActive ? htfBias === 1 : cl > e101, sHtf = htfActive ? htfBias === -1 : cl < e101;
+    const lTrend = (stTrend === 1 ? 1 : 0) + (e4 > e6 && cl > e200 ? 1 : 0) + (lHtf ? 1 : 0);
+    const lLoc = (inLong ? 1 : 0) + (inLong && zScore >= 5 ? 1 : 0) + (lvlSwL || nearES || nearGS ? 1 : 0);
+    const lTrig = Math.min(3, (swLow ? 2 : 0) + (wSwL || swLowZ ? 1 : 0) + (strongB || normalB ? 1 : 0) + (dip ? 1 : 0) + (absBull ? 1 : 0) + (retestL || fakeDn ? 1 : 0) + (brk101 || sup101 ? 1 : 0) + (chUp || tlBrkUp ? 1 : 0));
+    const lConf = (vr >= 1.3 && cl > o) || bullDivRecent || tuRecent || h4Ham || h4Bull ? 1 : 0, lScore = lTrend + lLoc + lTrig + lConf;
+    const sTrend = (stTrend === -1 ? 1 : 0) + (e4 < e6 && cl < e200 ? 1 : 0) + (sHtf ? 1 : 0);
+    const sLoc = (inShort ? 1 : 0) + (inShort && zScore >= 5 ? 1 : 0) + (lvlSwH || nearER || nearGR ? 1 : 0);
+    const sTrig = Math.min(3, (swHigh ? 2 : 0) + (swHighZ ? 1 : 0) + (strongT || normalT ? 1 : 0) + (absBear ? 1 : 0) + (retestS || fakeUp ? 1 : 0) + (rej101 ? 1 : 0) + (chDn || tlBrkDn ? 1 : 0));
+    const sConf = (vr >= 1.3 && cl < o) || bearDivRecent || tdRecent || h4Bear ? 1 : 0, sScore = sTrend + sLoc + sTrig + sConf;
+    const longRaw = lTrig > 0 && lScore >= entryMin && htfBias !== -1 && isConf, shortRaw = allowShort && sTrig > 0 && sScore >= entryMin && htfBias !== 1 && isConf;
+    const longSig = longRaw && (lastLRaw == null ? 1e5 : i - 1 - lastLRaw) >= entryCool, shortSig = shortRaw && (lastSRaw == null ? 1e5 : i - 1 - lastSRaw) >= entryCool;
+    if(longRaw) lastLRaw = i; if(shortRaw) lastSRaw = i;
+    const slL = loN(c, i, swpRe + 1) - a * slBuf, slS = hiN(c, i, swpRe + 1) + a * slBuf;
+    const mgmt = '\n· 진입 뒤 바로 안 가면 손절선까지 기다리지 말고 정리\n· 1차 청산 뒤 손절을 본절로 올려 리스크 제거\n· 물타기·불타기 금지';
+    if(showEntry && longSig){ const risk = Math.max(cl - slL, tick), t1 = cl + risk * tp1R, t2 = cl + risk * rrT;
+      lbl(i, l - a * 1.3, `LONG ${lScore}/10`, { col: BK, bgc: 'u', sz: 12, tip: `추세 ${lTrend}/3 · 위치 ${lLoc}/3 · 트리거 ${lTrig}/3 · 확인 ${lConf}/1\n진입 ${px(cl, v)} / SL ${px(slL, v)}\n1차(${nf(tp1R, 2)}R) ${px(t1, v)} / 최종(${nf(rrT, 2)}R) ${px(t2, v)}${mgmt}` });
+      lns.push({ k: 'l', t1: T[i], t2: tAt(i + 15), p: slL, col: 'd', a: 1, w: 1, dash: true }, { k: 'l', t1: T[i], t2: tAt(i + 15), p: t1, col: 'u', a: .6, w: 1, dot: true }, { k: 'l', t1: T[i], t2: tAt(i + 15), p: t2, col: 'u', a: 1, w: 1 }) }
+    if(showEntry && shortSig){ const risk = Math.max(slS - cl, tick), t1 = cl - risk * tp1R, t2 = cl - risk * rrT;
+      lbl(i, h + a * 1.3, `SHORT ${sScore}/10`, { up: true, col: BK, bgc: 'd', sz: 12, tip: `추세 ${sTrend}/3 · 위치 ${sLoc}/3 · 트리거 ${sTrig}/3 · 확인 ${sConf}/1\n진입 ${px(cl, v)} / SL ${px(slS, v)}\n1차(${nf(tp1R, 2)}R) ${px(t1, v)} / 최종(${nf(rrT, 2)}R) ${px(t2, v)}${mgmt}` });
+      lns.push({ k: 'l', t1: T[i], t2: tAt(i + 15), p: slS, col: 'd', a: 1, w: 1, dash: true }, { k: 'l', t1: T[i], t2: tAt(i + 15), p: t1, col: 'u', a: .6, w: 1, dot: true }, { k: 'l', t1: T[i], t2: tAt(i + 15), p: t2, col: 'u', a: 1, w: 1 }) }
+    /* 알림 (마감된 마지막 봉): 원본 알림 조건 */
+    if(i === n - 2){ const E = (on, lvl, up, msg) => { if(on && alM >= lvl) ev.push({ up, msg }) };
+      E(longSig, 0, true, `★ 통합 롱 진입 ${lScore}/10 · SL ${px(slL, v)}`); E(shortSig, 0, false, `★ 통합 숏 진입 ${sScore}/10 · SL ${px(slS, v)}`);
+      E(zEnter, 1, zDir === 1, `눌림 구간 상자에 처음 들어왔어요 (${zScore}/10)`); E(swLowZ, 1, true, '눌림 구간 안에서 저점 손절을 털고 올라왔어요'); E(chUp, 1, true, 'CHoCH 상승 전환 (직전 스윙 고점 종가 돌파)'); E(chDn, 1, false, 'CHoCH 하락 전환 (직전 스윙 저점 종가 이탈)'); E(climax, 1, false, '클라이맥스 경고: 보유 중이면 익절을 고려하세요');
+      E(strongB, 2, true, '강한 바닥 반전 (하늘색 번개)'); E(normalB, 2, true, '바닥 반전 (노란 번개)'); E(strongT || normalT, 2, false, '고점 반전 (분홍 삼각형)'); E(brk101, 2, true, '101 EMA 완만화 돌파'); E(sup101, 2, true, '101 EMA 지지');
+      E(dip, 2, true, '상승장 0.5 피보나치 푹찍'); E(brkUp && brkScore >= 8, 2, true, `8점 이상 상방 돌파 (${brkScore}/10)`); E(fakeUp, 2, false, '가짜 돌파 (✕)'); E(retestL, 2, true, '돌파 레벨 리테스트 지지');
+      E(tlBrkUp, 2, true, '저항선 위로 종가 마감'); E(tlBrkDn, 2, false, '지지선 아래로 종가 마감'); E(swLow, 2, true, '아래쪽 스윕'); E(swHigh, 2, false, '위쪽 스윕'); E(absBull, 2, true, '매수 흡수'); E(BUP[i] || BDN[i], 2, BUP[i], '압축 터짐') }
+    if(i === n - 1) S = { zDir, zValid, zDead, zScore, inLong, inShort, inEma, inVp, inTl, inBb, zU, zLo, zT, zSl, bear, regime, htfBias, lScore, sScore, slL, slS, flat, h4Ham, h4Bull, h4Bear, tlSup, tlRes };
+    if(DBG){ const r6 = x => fin(x) ? +x.toPrecision(10) : null, b = x => x ? 1 : 0;
+      DBG.push([i, stTrend, b(bosUp) + 2 * b(bosDn) + 4 * b(chUp) + 8 * b(chDn), b(strongB) + 2 * b(normalB) + 4 * b(strongT) + 8 * b(normalT) + 16 * b(whaleL) + 32 * b(whaleS),
+        b(h4Ham) + 2 * b(h4Bull) + 4 * b(h4Bear) + 8 * b(h4New), b(bullDiv) + 2 * b(bearDiv) + 4 * b(bullDivRecent) + 8 * b(bearDivRecent), b(tlBrkUp) + 2 * b(tlBrkDn) + 4 * b(tlSupBroken) + 8 * b(tlResBroken),
+        zDir, b(zValid), zScore, b(inLong) + 2 * b(inShort) + 4 * b(zEnter) + 8 * b(dip) + 16 * b(zDead) + 32 * b(zTouched), b(brkUp) + 2 * b(brkDn) + 4 * b(fakeUp) + 8 * b(fakeDn) + 16 * b(retestL) + 32 * b(retestS), brkScore,
+        bsN.concat(bsOk, bsFail).join(','), b(swLW) + 2 * b(swLR) + 4 * b(swHW) + 8 * b(swHR) + 16 * b(wSwL) + 32 * b(upSwL) + 64 * b(swLowZ) + 128 * b(swHighZ), lowSweepCnt, b(absBull) + 2 * b(absBear),
+        b(lvlSwL) + 2 * b(lvlSwH) + 4 * b(isMon), lTrend * 1000 + lLoc * 100 + lTrig * 10 + lConf, sTrend * 1000 + sLoc * 100 + sTrig * 10 + sConf, b(longSig) + 2 * b(shortSig) + 4 * b(longRaw) + 8 * b(shortRaw),
+        htfBias, regime, b(bear), b(brk101) + 2 * b(sup101) + 4 * b(rej101) + 8 * b(flat) + 16 * b(rising), b(climax) + 2 * b(BUP[i]) + 4 * b(BDN[i]) + 8 * b(TU[i]) + 16 * b(TD[i]) + 32 * b(HOT[i]) + 64 * b(COLD[i]), SPR[i],
+        r6(pocPx), r6(hvnTop), r6(hvnBot), r6(zU), r6(zLo), r6(slL), r6(slS), r6(monHi), r6(monLo), r6(PDH[i]), r6(PDL[i]), r6(PWH[i]), r6(PML[i]), r6(tlSup), r6(tlRes),
+        b(nearES) + 2 * b(nearER) + 4 * b(nearGS) + 8 * b(nearGR), G1 ? r6(G1.a[i]) : null, G2 ? r6(G2.b[i]) : null]) }
+  }
+
+  /* ── 마지막 봉에 그리는 것 ── */
+  const li = n - 1, lc = C[li];
+  if(showTl && fin(S.tlSup)) lns.push({ k: 's', t1: T[tlL2Bar], p1: tlL2, t2: T[li], p2: S.tlSup, col: 'u', a: tlSupBroken ? .3 : .8, w: 1, dot: tlSupBroken, ext: !tlSupBroken });
+  if(showTl && fin(S.tlRes)) lns.push({ k: 's', t1: T[tlH2Bar], p1: tlH2, t2: T[li], p2: S.tlRes, col: 'd', a: tlResBroken ? .3 : .8, w: 1, dot: tlResBroken, ext: !tlResBroken });
+  let hwIn = null;
+  if(showHw && vpReady && vpArr){ const avg = vpArr.reduce((s, x) => s + x, 0) / vpBins; let run = null, nb = 0;
+    for(let b = 0; b <= vpBins; b++){ const empty = b < vpBins && vpArr[b] < avg * hwThr; if(empty && run == null) run = b;
+      if(!empty && run != null){ if(b - run >= hwMin && nb < 4){ const bb = vpLo + vpStep * run, bt = vpLo + vpStep * b, inside = lc <= bt && lc >= bb; if(inside) hwIn = [bt, bb];
+          boxes.push({ t1: T[Math.max(0, li - vpLen)], t2: null, hi: bt, lo: bb, col: SK, a: inside ? .22 : .1, border: true, ba: .25, label: inside ? `빈 가격대 ${px(bt, v)} ~ ${px(bb, v)}` : '' }); nb++ } run = null } }
+    lns.push({ k: 'l', t1: T[Math.max(0, li - vpLen)], t2: null, p: pocPx, col: YW, a: .7, w: 1, dot: true }) }
+  const zCol = S.zDir === 1 ? YW : OG, why = (S.inEma ? '이평선 ' : '') + (S.inVp ? '매물대 ' : '') + (S.inTl ? '추세선 ' : '') + (S.inBb ? '볼밴' : '');
+  if(showZone && S.zValid){ const zLeft = Math.max(S.zDir === 1 ? shBar : slBar, li - 300), za = S.zScore >= 8 ? .28 : S.zScore >= 5 ? .18 : .1;
+    lns.push({ k: 's', t1: T[Math.max(slBar, li - 4000)], p1: lsl, t2: T[Math.max(shBar, li - 4000)], p2: lsh, col: 'w', a: .6, w: 1 });
+    boxes.push({ t1: T[zLeft], t2: null, hi: S.zU, lo: S.zLo, col: zCol, a: za, border: true, ba: .9 });
+    lns.push({ k: 'l', t1: T[zLeft], t2: null, p: S.zT, col: zCol, a: 1, w: 2, label: `눌림 구간 ${S.zDir === 1 ? '(롱 눌림)' : '(숏 되돌림)'}${S.bear ? ' · BEAR' : ''}: ${S.zScore}/10점 [${why.trim() || '피보나치 단독'}]` },
+      { k: 'l', t1: T[zLeft], t2: null, p: S.zSl, col: 'd', a: 1, w: 1, dash: true, label: `SL ${px(S.zSl, v)}` }) }
+  if(showBrkLvl){ lns.push({ k: 'l', t1: T[Math.max(0, li - brkLen)], t2: null, p: CHI[li], col: 'u', a: .45, w: 1, dot: true }, { k: 'l', t1: T[Math.max(0, li - brkLen)], t2: null, p: CLO[li], col: 'd', a: .45, w: 1, dot: true }) }
+  if(showLiq && fin(recPh) && !phSwept) lns.push({ k: 'l', t1: T[recPhBar], t2: null, p: recPh, col: 'd', a: .35, w: 1, dash: true });
+  if(showLiq && fin(recPl) && !plSwept) lns.push({ k: 'l', t1: T[recPlBar], t2: null, p: recPl, col: 'u', a: .35, w: 1, dash: true });
+  /* 원본의 개수 한도 (라벨 500 · 선 200 · 상자 100): 오래된 것부터 지워져요 */
+  const LL = lns.slice(-200), outLines = LL.filter(q => q.k === 'l' && fin(q.p)), outSegs = LL.filter(q => q.k === 's');
+  const outBoxes = boxes.slice(-100).map(b => b.r != null ? { ...b, t2: tAt(b.r) } : b);
+  /* 봉마다 값이 있는 선: 리본 · 주요 가격 · 상위 이평선 */
+  const ribs = [], paths = [], RC1 = [['u', .18], ['w', .16], [GT, .15]], RC2 = [['u', .12], ['w', .1], [GT, .1]];
+  if(showRib){ ribs.push({ a: E1, b: E3, k: FK, cols: RC1 }); if(!is1m) ribs.push({ a: E4, b: E6, k: SKk, cols: RC2 }) }
+  if(showPd) paths.push({ v: PDH, col: 'd', a: .5, kind: 'dot' }, { v: PDL, col: 'u', a: .5, kind: 'dot' });
+  if(showPw) paths.push({ v: PWH, col: 'd', a: .75, w: 1 }, { v: PWL, col: 'u', a: .75, w: 1 });
+  if(showPm) paths.push({ v: PMH, col: 'd', a: .9, w: 2 }, { v: PML, col: 'u', a: .9, w: 2 });
+  if(showMon && monOk) paths.push({ v: MONH, col: YW, a: .45, kind: 'cross' }, { v: MONL, col: YW, a: .45, kind: 'cross' });
+  if(showOpen) paths.push({ v: DOP, col: GY, a: .6, kind: 'dot' }, { v: WOP, col: GY, a: .75, kind: 'dot' }, { v: MOP, col: GY, a: .9, kind: 'dot' });
+  if(showGhost && G1) paths.push({ v: G1.a, col: YW, a: .45, w: 1, kind: 'step' }, { v: G1.b, col: 'w', a: .35, w: 1, kind: 'step' });
+  if(showGhost && G2) paths.push({ v: G2.a, col: YW, a: .65, kind: 'dot' }, { v: G2.b, col: 'w', a: .55, kind: 'dot' });
+
+  /* ── 12. 종합 대시보드 (마지막 봉) ── */
+  const panel = []; let mtf = null, thesis = null;
+  if(showDash){
+    const wt = k => waits.has(k), mtfR = ['5m', '15m', '1h', '4h', '1d', '1w'].map(tf => { const s = SEC[tf];
+      if(s === cSec) return fTr(c, li);
+      if(s > cSec && canAgg(tf, cSec)){ const r = htfB(c, tf, cSec, v, tf === '5m' ? 300 : 1000); if(r.wait) waits.add('mtf'); const m = mapIdx(r.B, c, tf); return fTr(r.B, m.cur[li]) }
+      if(!netK) return 0; const rows = hist(v.market, v.sym, tf, v, tf === '5m' ? 300 : 1000); if(rows == null){ waits.add('mtf'); return 0 }
+      let j = rows.length - 1; while(j >= 0 && rows[j].time >= T[li] + cSec) j--; return fTr(rows, j) });
+    const mSum = mtfR.reduce((s, x) => s + x, 0), aligned = mtfR.every(x => x > 0) || mtfR.every(x => x < 0); mtf = { v: mtfR, sum: mSum, aligned };
+    const wUp = WV[li] > 0, wVol = VR[li] >= 1.1, rgS = RGM[li];
+    thesis = R(Math.max(0, Math.min(10, 5 + 2.5 * (mSum / 12) + 1.5 * (rgS / 3) + (wUp ? 1 : -1) * (wVol ? 1 : .5))) * 10) / 10;
+    const rgTxt = wt('BTC') ? 'BTC 일봉 받는 중…' : (S.regime === 1 ? '위험 선호' : S.regime === -1 ? '위험 회피' : '중립') + ' (BTC 일봉만)' + (S.bear ? ' · BEAR 켜짐' : '');
+    panel.push(['시장 국면 (간이)', rgTxt, S.regime === 1 ? 'u' : S.regime === -1 ? 'd' : SV]);
+    panel.push(['여러 시간봉 추세', waits.has('mtf') ? '시간봉 받는 중…' : `5m${ARW(mtfR[0])} 15m${ARW(mtfR[1])} 1h${ARW(mtfR[2])} 4h${ARW(mtfR[3])} D${ARW(mtfR[4])} W${ARW(mtfR[5])} = ${mSum}${aligned ? ' 정렬' : ''}`, mSum > 2 ? 'u' : mSum < -2 ? 'd' : SV]);
+    panel.push(['시장 구조', stTrend === 1 ? '상승 구조 (HH·HL)' : stTrend === -1 ? '하락 구조 (LH·LL)' : '미정', stTrend === 1 ? 'u' : stTrend === -1 ? 'd' : SV]);
+    panel.push(['101 EMA', (lc > E101[li] ? '위 (지지 기대)' : '아래 (저항 주의)') + (S.flat ? ' · 각도완만' : ''), lc > E101[li] ? 'u' : 'd']);
+    const h4c0 = h4Cur >= 0 ? h4B[h4Cur] : null, h4Up = h4c0 && h4c0.close > h4c0.open;
+    panel.push(['4시간봉 상태', !tfOk4h ? '해당 없음' : wt('4h') ? '4시간봉 받는 중…' : S.h4Ham ? '직전봉 망치형' : S.h4Bull ? '직전봉 상승장악' : S.h4Bear ? '직전봉 하락장악' : (h4Up ? '현재 4H 양봉 진행' : '현재 4H 음봉 진행'),
+      !tfOk4h ? SV : S.h4Bear ? 'd' : (S.h4Ham || S.h4Bull || h4Up) ? 'u' : 'd']);
+    panel.push(['힘 (파도, 간이)', (wUp ? '오르는 힘' : '내리는 힘') + (wVol ? ' · 돈도 같은 쪽' : ' · 돈 안 따라옴') + (HOT[li] ? ' · 과열' : COLD[li] ? ' · 침체' : '') + (lastTU != null && li - lastTU <= 3 ? ' · 꺾임↑' : lastTD != null && li - lastTD <= 3 ? ' · 꺾임↓' : ''), wUp ? 'u' : 'd']);
+    panel.push(['압축 (간이)', `${SPR[li]}/100 ` + (SPR[li] >= sprThr ? '[임박 · 방향은 터짐 표시로]' : '[보통]'), SPR[li] >= sprThr ? OG : SV]);
+    panel.push(['눌림 구간', S.zDir === 0 ? '파동 대기' : S.zDead ? '무효 (손절선 이탈)' : !S.zValid ? '숏 되돌림 (롱만 모드: 숨김)' : (S.zDir === 1 ? '롱 눌림 ' : '숏 되돌림 ') + S.zScore + '/10' + (S.inLong || S.inShort ? ' · 구간 진입' : ''), !S.zValid ? SV : zCol]);
+    const bs = k => bsN[k] > 0 ? `${bsOk[k]}✓ ${bsFail[k]}✕ /${bsN[k]}` : '–';
+    panel.push(['돌파 성적', `8+: ${bs(2)} | 5~7: ${bs(1)} | ~4: ${bs(0)}`, SV]);
+    panel.push(['방향 점수 (간이)', `${nf(thesis, 1)} / 10 ` + (thesis >= 6.5 ? '(상승 쪽)' : thesis <= 3.5 ? '(하락 쪽)' : '(중립 부근)'), thesis >= 6.5 ? 'u' : thesis <= 3.5 ? 'd' : SV]);
+    panel.push(['진입 점수', allowShort ? `롱 ${S.lScore} / 숏 ${S.sScore}  (기준 ${entryMin})` : `롱 ${S.lScore}  (기준 ${entryMin} · 롱만)`, S.lScore >= entryMin ? 'u' : allowShort && S.sScore >= entryMin ? 'd' : SV]);
+    const gLong = !allowShort || S.lScore >= S.sScore, gSl = gLong ? S.slL : S.slS, gRisk = Math.max(Math.abs(lc - gSl), tick), g1 = gLong ? lc + gRisk * tp1R : lc - gRisk * tp1R, g2 = gLong ? lc + gRisk * rrT : lc - gRisk * rrT;
+    panel.push(['손익비 가이드', `${gLong ? '롱' : '숏'} SL:${px(gSl, v)} | 1청:${px(g1, v)} | 최종:${px(g2, v)}`, SK]);
+    if(hwIn) panel.push(['빈 가격대 안', `${px(hwIn[0], v)} ~ ${px(hwIn[1], v)} (반대편 끝이 다음 목표가 되기 쉬움)`, SK]);
+    if(+p.mini) panel.splice(0, panel.length, panel[10], panel[11]) }
+  if(Array.isArray(p._dbgT)) texts.forEach(t => p._dbgT.push([t.time, t.text, +t.price.toPrecision(10)]));
+  const toS = A => { const o = []; for(let i = 0; i < n; i++) if(fin(A[i])) o.push({ time: T[i], value: A[i] }); return o };
+  const xe = ev.length ? { t: T[n - 2], up: ev[0].up, msg: ev.map(e => e.msg).join(' / ') } : null;
+  return { x: [], e101: showE101 ? toS(E101) : [], e200: showE200 ? toS(E200) : [],
+    _sh:{ boxes: outBoxes, lines: outLines, segs: outSegs, texts: texts.slice(-500), panel, pl: { t: T, ribs, paths } }, _ev: xe,
+    _st: { ...S, stTrend, mtf, thesis, spring: SPR[li], bs: [bsN, bsOk, bsFail], waits: [...waits], nTexts: texts.length, recPh, recPl, phSwept, plSwept } };
+}
+
+const evAlert = r => r && r._ev ? { t: r._ev.t, up: r._ev.up, msg: r._ev.msg } : null;
+const chips = ind => [{ k:'dir', label: +ind.params.dirM ? '롱만으로' : '양방향으로', tip:'통합 진입 방향을 바꿔요 (원본 기본값은 롱만)' }, { k:'mini', label: +ind.params.mini ? '표 펴기' : '표 접기', tip:'대시보드를 "진입 점수 · 손익비" 두 줄만 남기거나 다시 펴요' }];
+const chip = (k, ind, v) => { if(k === 'dir') ind.params.dirM = +ind.params.dirM ? 0 : 1; else if(k === 'mini') ind.params.mini = +ind.params.mini ? 0 : 1; else return;
+  v.computeInd(ind, true); v.renderLegendInds(); v.app.save() };
+const P = { confirm:1, dirM:0, useHtf:1, htfTf:240, alM:0,
+  showStruct:0, showBos:1, structLen:5,
+  showEntry:1, entryMin:6, entryCool:5, slBuf:0.2, tp1R:1.5, rrT:3.0,
+  showRib:1, showE101:1, showE200:1, showEBrk:1, flatLen:5, flatThr:0.35,
+  showSig:1, sig1m:1, showDip:1, show4h:1, showDiv:1, showClimax:1, rsiLen:14, sigVol:2.0,
+  showZone:1, showZHit:1, bearOpt:0, zPiv:20,
+  showHw:1, vpLen:150, vpBins:24, hwThr:0.25, hwMin:2,
+  showBrk:1, showRt:1, showBrkLvl:1, brkLen:20, brkMin:5, brkN:30, brkOk:1.0,
+  showSwp:1, showLiq:1, showTl:1, showAbs:1, swpLen:10, swpRe:3, absVol:2.2, absBody:0.35,
+  showPd:1, showPw:1, showPm:1, showMon:1, showOpen:0,
+  showGhost:1, g1Tf:240, g2Tf:1440,
+  showDash:1, sprThr:75, showBurst:1, mini:0 };
+const LB = { confirm:'봉 마감 확정 신호만 표시 (리페인팅 방지)', dirM:'통합 진입 방향', useHtf:'상위 타임프레임 추세 필터 사용', htfTf:'상위 타임프레임', alM:'알림 받을 신호 (🔔 켰을 때)',
+  showStruct:'스윙 라벨 (HH/HL/LH/LL) 표시', showBos:'BOS / CHoCH 선 표시', structLen:'구조 피벗 길이',
+  showEntry:'통합 진입 신호 + 손절/익절선 표시', entryMin:'진입 최소 점수 (0~10)', entryCool:'신호 재발생 대기 봉 수', slBuf:'손절 여유 (ATR 배수, 직전 저점보다 조금 더 아래)', tp1R:'1차 청산 위치 (R 배수)', rrT:'최종 목표 손익비 (R:R)',
+  showRib:'6층 추세 리본 표시', showE101:'101 EMA 표시 (핵심 이평선)', showE200:'200 EMA 표시', showEBrk:'101 EMA 돌파 / 지지 / 저항 타점 표시', flatLen:'101 EMA 기울기 측정 봉 수', flatThr:'완만 판정 기준 (ATR 배수)',
+  showSig:'반전 신호 (바닥⚡ / 고점▼ / 큰손★)', sig1m:'번개·삼각형은 1분봉에서만 (원본 기준)', showDip:"상승장 0.5 피보나치 '푹찍' 타점", show4h:'4시간봉 망치형 / 장악형 경고', showDiv:'RSI 다이버전스 표시', showClimax:'포물선·클라이맥스 경고 (전량 익절 고려)', rsiLen:'RSI 기간', sigVol:'강한 신호/큰손 거래량 배수',
+  showZone:'눌림 구간 상자·노란 선·손절선·흰 선 표시', showZHit:'상자에 처음 들어온 봉 표시 (지난 자리)', bearOpt:'BEAR MARKET 모드', zPiv:'파동 피벗 길이',
+  showHw:'빈 가격대 하늘색 띠 + 매물 최대 가격(노란 점선)', vpLen:'매물대 계산 기간 (봉)', vpBins:'매물대 칸 수', hwThr:'빈 칸 기준 (평균 매물 대비 비율)', hwMin:'빈 가격대 최소 두께 (칸)',
+  showBrk:'종가 돌파 점수 라벨 + ✓✕ 결과', showRt:'돌파 후 리테스트 표시', showBrkLvl:'아직 안 뚫린 가까운 고점·저점 점선', brkLen:'고점·저점 찾기 기간', brkMin:'표시 최소 점수 (0~10)', brkN:'레벨 유효 기간 (봉)', brkOk:'✓ 판정: 레벨에서 더 간 거리 (ATR 배수)',
+  showSwp:'스윕 (손절 털고 되돌아온 봉)', showLiq:'아직 안 털린 유동성 자리 점선', showTl:'추세선 (지지선·저항선 + 종가 돌파·이탈)', showAbs:'흡수 (거래량 큰 작은 몸통 봉)', swpLen:'스윕 고점·저점 찾기 (피벗 길이)', swpRe:'재탈환 인정 봉 수 (종가 이탈 후 복귀)', absVol:'흡수 거래량 기준 (배수)', absBody:'흡수 몸통 한도 (몸통/전체길이)',
+  showPd:'전일 고가/저가', showPw:'전주 고가/저가', showPm:'전월 고가/저가', showMon:'월요일 범위', showOpen:'오늘·이번 주·이번 달 시가 (회색 점)',
+  showGhost:'상위 시간봉 101/200 EMA 표시', g1Tf:'상위 시간봉 1 (계단선)', g2Tf:'상위 시간봉 2 (점)',
+  showDash:'왼쪽 위 종합 대시보드 표시', sprThr:'압축 임박 기준', showBurst:'압축 터짐 표시 (압축을 큰 봉으로 벗어난 순간)' };
+const GT4 = [[60, '1시간'], [240, '4시간'], [1440, '일봉'], [10080, '주봉']];
+DEFS.AIO4 = { label:'올인원 트레이딩 지표 v4 (근사판)', overlay:true, params: P, labels: LB, colors:['rgba(0,0,0,0)', YW, SV],
+  series:[{ key:'x', type:'line', name:'' }, { key:'e101', type:'line', name:'101 EMA', w:2 }, { key:'e200', type:'line', name:'200 EMA', w:2 }], fill: SH, title:() => '올인원 v4', calc: aio, alert: evAlert, minAll: 0,
+  ui:{ bool:['confirm', 'useHtf', 'showStruct', 'showBos', 'showEntry', 'showRib', 'showE101', 'showE200', 'showEBrk', 'showSig', 'sig1m', 'showDip', 'show4h', 'showDiv', 'showClimax', 'showZone', 'showZHit', 'showHw', 'showBrk', 'showRt', 'showBrkLvl', 'showSwp', 'showLiq', 'showTl', 'showAbs', 'showPd', 'showPw', 'showPm', 'showMon', 'showOpen', 'showGhost', 'showDash', 'showBurst'],
+    sel:{ dirM:[[0, '롱만 (원본 기본값)'], [1, '양방향']], htfTf:[[60, '1시간'], [240, '4시간'], [1440, '일봉']], bearOpt:[[0, '자동 (시장 국면 위험 회피 시)'], [1, '켜기'], [2, '끄기']], g1Tf: GT4, g2Tf: GT4,
+      alM:[[0, '통합 진입 신호만'], [1, '진입 + 구간 진입·구간 안 스윕·CHoCH·클라이맥스'], [2, '원본 알림 조건 전부 (CME 갭·시간봉 정렬 제외)']] },
+    groups:[['0. 공통 / 방향', ['confirm', 'dirM', 'useHtf', 'htfTf', 'alM'], '원본 기본값은 "롱만"이에요 (조정에 매수, 숏은 기본적으로 안 침)'],
+      ['A. 시장 구조 (HH/HL/LH/LL · BOS · CHoCH)', ['showStruct', 'showBos', 'structLen']],
+      ['C. 통합 진입 엔진 (10점 만점)', ['showEntry', 'entryMin', 'entryCool', 'slBuf', 'tp1R', 'rrT'], '추세 3 + 위치 3 + 트리거 3 + 확인 1. 상위 봉이 반대 방향이면 신호를 내지 않아요'],
+      ['1. 추세 리본 & 101 EMA', ['showRib', 'showE101', 'showE200', 'showEBrk', 'flatLen', 'flatThr'], '리본 색: 오름 = 롱 색, 내림 = 흰색, 애매 = 회색. 1분봉에서는 가장 느린 층을 숨겨요'],
+      ['2. 반전 신호 & 실전 패턴', ['showSig', 'sig1m', 'showDip', 'show4h', 'showDiv', 'showClimax', 'rsiLen', 'sigVol'], '번개가 꼭 오른다는 뜻은 아니에요. 큰손 별은 거래량으로만 추정해요'],
+      ['3. 눌림 구간 (피보나치 눌림, 10점 만점)', ['showZone', 'showZHit', 'bearOpt', 'zPiv'], '근거 4가지: 이평선 3점 · 매물대 3점 · 추세선 2점 · 볼린저 밴드 2점. BEAR 모드면 0.5~0.786 구간, 손절 0.886'],
+      ['3-2. 매물대 & 빈 가격대', ['showHw', 'vpLen', 'vpBins', 'hwThr', 'hwMin'], '빈 가격대 안에 둔 손절은 잘 안 지켜지고, 안에 들어오면 반대편 끝이 다음 목표가 되기 쉽다고 원본에 적혀 있어요'],
+      ['4. 돌파 점수 (10점 만점)', ['showBrk', 'showRt', 'showBrkLvl', 'brkLen', 'brkMin', 'brkN', 'brkOk'], '되돌아오기 전에 더 가면 ✓, 먼저 레벨 안쪽으로 돌아오면 ✕(회색)'],
+      ['5. 스윕 · 추세선 · 흡수', ['showSwp', 'showLiq', 'showTl', 'showAbs', 'swpLen', 'swpRe', 'absVol', 'absBody'], '흡수 상자는 종가로 깨지기 전까지 지지·저항, 깨지면 회색이 돼요'],
+      ['6. 주요 가격', ['showPd', 'showPw', 'showPm', 'showMon', 'showOpen'], '원본의 CME 갭은 CME 선물 가격을 받을 수 없어서 빠졌어요. 주봉은 월요일 0시(UTC), 하루는 한국 오전 9시 기준이에요'],
+      ['7. 상위 시간봉 이평선', ['showGhost', 'g1Tf', 'g2Tf'], '차트보다 큰 시간봉만 그려요 (직전에 마감된 봉 기준)'],
+      ['8. 대시보드 / 압축', ['showDash', 'sprThr', 'showBurst']]], hide:['mini'] }, chips, chip };
+DEFS.AIO4.cat = '내 지표'; DEFS.AIO4.desc = '6층 리본·101/200 EMA, 시장 구조(BOS·CHoCH), 피보나치 눌림 구간 점수, 돌파 점수와 ✓✕ 결과, 스윕·흡수·추세선, 전일·전주·전월 고저, 상위 시간봉 이평선, 10점 통합 진입 신호와 종합 대시보드를 한 번에. 원본에 적힌 대로 계산식은 근사값이에요';
+LC.IND.META.AIO4 = [DEFS.AIO4.cat, DEFS.AIO4.desc];
+Object.assign(LC.IND.GUIDE, {
+  AIO4:{ tf:'15분·1시간·4시간봉. 원본 기본값이면 번개·삼각형은 1분봉에서만 떠요. 눌림 구간은 15분~1시간 = 작은 파동, 4시간 = 중간 파동, 일봉 이상 = 큰 조정으로 보라고 원본에 적혀 있어요.',
+    col:[[MI, '민트 = 롱 쪽 (리본 오름, 지지, 아래쪽 스윕, LONG 신호)'], [PK, '분홍 = 숏 쪽 (손절선, 위쪽 스윕, 고점 반전)'], [YW, '노랑 = 101 EMA, 눌림 구간 상자와 목표선, Z 점수'], [SK, '하늘색 = 빈 가격대 띠, 강한 바닥 번개, 매수 흡수'], [OG, '주황 = 터짐, 클라이맥스, 큰손 별, 매도 흡수'], [GY, '회색 = 깨진 흡수 상자, 실패한 돌파(✕), 시가 점']],
+    sig:'LONG n/10 = 추세(구조·리본·상위 봉) 3 + 위치(눌림 구간·구간 점수·주요 가격 스윕이나 이평선 근처) 3 + 트리거(스윕·반전·흡수·리테스트·101 EMA·CHoCH 등) 3 + 확인(거래량·다이버전스·힘 꺾임·4시간봉 패턴) 1이 기준 점수(기본 6) 이상일 때 떠요. 마우스를 올리면 점수 내역, 진입·손절·1차·최종 목표가 보여요. 원본의 관리 원칙: 바로 안 가면 손절선까지 기다리지 말고 정리, 1차 청산 뒤 손절을 본절로, 물타기·불타기 금지.',
+    by:'올려 준 올인원 트레이딩 지표 v4 파인 스크립트를 옮긴 것. 원본에도 "계산식·임계값은 공개되지 않아 정한 근사값"이라고 적혀 있어요. 이 사이트에서 받을 수 없는 CME 선물 갭, USDT 도미넌스, 알트 시총(TOTAL3)은 빠졌고, 시장 국면은 BTC 일봉 추세만으로 판단해요(원본은 셋 중 둘 이상). 피벗에서 같은 값이 나란히 있을 때의 처리는 원본과 다를 수 있어요' } });
+if(LC.indPick){ LC.indPick.PRESETS.push({ name:'내 지표 · 올인원 v4', desc:'1시간봉에서 켜세요. 리본·눌림 구간·돌파 점수·10점 진입 신호.', builtin:true, inds:[{ key:'VOL' }, { key:'AIO4' }] });
+  const TG = LC.indPick.TAGS; ['내 지표', '올인원', '타점', '스윕', '피보나치', 'EMA', '매물대', '돌파', 'CHoCH'].forEach(k => { TG[k] = [...(TG[k] || []), 'AIO4'] }) }
+})();
+
+;
 /* js/tbscan.js */
 /* 오른쪽 창 "돌파": 추세 돌파 v5 규칙을 34개 코인에 한꺼번에 돌려 지금 신호·보유 상태를 보여요.
    원본의 "여러 코인 한눈에 보기" 표와 "동시에 보유할 최대 코인 수"를 옮긴 것. 창을 열었을 때만 봉을 받아요 (첫 화면 속도에 영향 없음). */
@@ -6602,6 +7759,11 @@ const Rd = LC.radar = {
 /* js/changelog.js */
 /* 업데이트 내역: 맨 위가 가장 최근. 종류는 '새 기능' / '바뀜' / '고침' */
 LC.CHANGELOG = [
+  { d:'2026-12-06', t:'내 지표 3개 추가: ICT 스윕 타점 · 백원좌 파동 후보 · 올인원 v4', items:[
+    ['새 기능', '"③ ICT 스윕·CHoCH 타점 v4.3"을 넣었어요 (1~15분봉, 5분봉 권장). 킬존에서 아시아·런던 고저나 전일 고저를 꼬리로 스윕한 뒤 50% 안쪽 몸통 마감 CHoCH가 나오면 FVG(없으면 OB)에 지정가를 걸어요. 방향·POI용 상위 봉은 거래소에서 따로 받고, 왼쪽 위 표에 지난 신호 성과와 걸러진 이유가 나와요.'],
+    ['새 기능', '"백원좌 파동 후보 v2.4"를 넣었어요 (15분·1시간·4시간봉). 지그재그로 파동을 세어 ABC 완료(A) · 5파 완료(B) · 삼각수렴(C) · 엔딩 다이애고널(D) · 새 추세 첫 되돌림(E) 후보 자리를 TP1·2·3, 손절, 근거 체크리스트와 함께 보여 줘요. 자동 매매 신호가 아니라 후보 알림용이에요.'],
+    ['새 기능', '"올인원 트레이딩 지표 v4 (근사판)"을 넣었어요. 6층 리본·101/200 EMA, 시장 구조(BOS·CHoCH), 피보나치 눌림 구간 점수, 돌파 점수와 ✓✕ 결과, 스윕·흡수·추세선, 전일·전주·전월 고저, 상위 시간봉 이평선, 10점 통합 진입 신호와 종합 대시보드가 한 번에 나와요. 원본에 적힌 대로 계산식은 근사값이고, CME 갭·USDT 도미넌스·알트 시총은 받을 수 없어 빠졌어요 (시장 국면은 BTC 일봉만으로 판단).'],
+    ['새 기능', '세 지표 모두 원본 파인 스크립트와 같은 규칙으로 옮긴 뒤, 따로 옮긴 검산용 코드와 봉마다 값을 맞춰 봤어요. 차트의 ⓘ · 결과 R · ▲▼ · ✕ 같은 표시에 마우스를 올리면 설명 풍선이 떠요. 지표 설정 창의 항목 이름도 원본 이름 그대로예요.'] ] },
   { d:'2026-12-06', t:'차트 설정 창을 새로 만들었어요', items:[
     ['새 기능', '차트 설정 창 위에 "설정 찾기"가 생겼어요. "격자", "소리", "여백"처럼 치면 맞는 항목만 남아요. 왼쪽 목차(테마 · 화면 · 봉 모양 · 상태줄 · 눈금과 선 · 캔버스 · 알림)를 누르면 그 자리로 가고, 내리면 목차가 따라와요.'],
     ['새 기능', '테마: 차트 바탕 4가지(어두움 · 회색 · 밝음 · 종이), 색 묶음 9가지(우호 기본 · 초록·빨강 · 한국식 · 형광 · 바다 · 노을 · 파스텔 · 흑백 · 숲), 상승·하락 색 서로 바꾸기, "무작위"를 넣었어요. 아래쪽 "템플릿"으로 지금 설정을 이름 붙여 저장·불러오기·지우기 하고, "초기화"로 처음 값으로 돌려요 (취소하면 창을 열기 전으로 돌아가요).'],
