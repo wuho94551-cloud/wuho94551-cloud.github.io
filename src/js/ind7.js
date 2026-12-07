@@ -166,7 +166,7 @@ function aio(c, p, st, v){
   const FK = new Int8Array(n), SKk = new Int8Array(n), ev = [];
   let S = {};   /* 마지막 봉의 값 (대시보드용) */
   for(let i = 0; i < n; i++){
-    const isConf = i < n - 1, confd = !conf1 || isConf, a = ATR[i], o = O[i], h = H[i], l = L[i], cl = C[i], vr = VR[i], lw = LWk[i], uw = UWk[i], body = BD[i], rng = RG[i];
+    const isConf = i < n - 1 || !!p._allClosed, confd = !conf1 || isConf, a = ATR[i], o = O[i], h = H[i], l = L[i], cl = C[i], vr = VR[i], lw = LWk[i], uw = UWk[i], body = BD[i], rng = RG[i];
     const e101 = E101[i], e200 = E200[i], e4 = E4[i], e6 = E6[i];
     /* 2. 압축 터짐 */
     if(showBurst && isConf){ if(BUP[i] && !(i > 0 && BUP[i - 1])) lbl(i, l - a * .6, '△ 터짐', { mid: true, col: OG, sz: 12, tip: '압축 구간을 큰 양봉으로 벗어남 (방향은 이 표시로 확인)' });
@@ -447,7 +447,7 @@ function aio(c, p, st, v){
   const xe = ev.length ? { t: T[n - 2], up: ev[0].up, msg: ev.map(e => e.msg).join(' / ') } : null;
   return { x: [], e101: showE101 ? toS(E101) : [], e200: showE200 ? toS(E200) : [],
     _sh:{ boxes: outBoxes, lines: outLines, segs: outSegs, texts: texts.slice(-500), panel, pl: { t: T, ribs, paths } }, _ev: xe,
-    _st: { ...S, stTrend, mtf, thesis, spring: SPR[li], oiF, regN: RGN[li], regS: RGS[li], cbp: cbpLast, fnd: fndLast, pmE, nBk: BK2.length, nAb: AB.length, bs: [bsN, bsOk, bsFail], waits: [...waits], nTexts: texts.length, recPh, recPl, phSwept, plSwept } };
+    _st: { ...S, stTrend, mtf, thesis, spring: SPR[li], oiF, lv: { '전일 고가': PDH[li], '전일 저가': PDL[li], '전주 고가': PWH[li], '전주 저가': PWL[li], '전월 고가': PMH[li], '전월 저가': PML[li], '월요일 고가': MONH[li], '월요일 저가': MONL[li], '오늘 시가': DOP[li], '이번 주 시가': WOP[li] }, poc: pocPx, hw: hwIn, regN: RGN[li], regS: RGS[li], cbp: cbpLast, fnd: fndLast, pmE, nBk: BK2.length, nAb: AB.length, bs: [bsN, bsOk, bsFail], waits: [...waits], nTexts: texts.length, recPh, recPl, phSwept, plSwept } };
 }
 
 const evAlert = r => r && r._ev ? { t: r._ev.t, up: r._ev.up, msg: r._ev.msg } : null;

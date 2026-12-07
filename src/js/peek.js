@@ -2,19 +2,46 @@
    ① 누른 가격에 점선을 긋고, 지금 가격까지 몇 %·ATR 몇 배인지 눈금 옆에 보여 주고
    ② 누른 자리 가까운 봉들의 사건(유동성 스윕 · 거래량 몇 배 · 고점 돌파/저점 이탈 · 장악형 · 망치형/유성형 · RSI 다이버전스)을 이름표로 펼쳐요.
    누른 채 움직이면 선과 이름표가 따라가고(그동안 차트는 끌리지 않아요), 손을 떼면 사라져요.
-   사건 찾기(events)는 오토 드로잉에서도 같이 써요. 모두 이미 끝난 봉만 보고 정해요 (확인이 늦는 고점·저점은 확인된 봉에서야 셉니다). */
+   스윕·돌파·눌림 구간·흡수·101 EMA·구조 전환은 올인원 v4.3 규칙(ind7.js)으로 찾아요. 봉 마감 기준이고 진행 중인 봉은 빼요.
+   사건 찾기(events)는 오토 드로잉·스카우트에서도 같이 써요. 모두 이미 끝난 봉만 보고 정해요 (확인이 늦는 고점·저점은 확인된 봉에서야 셉니다). */
 (() => {
 const HOLD = 350, SLOP = 5, MAXL = 10;
-const KIND = { sweep:'유동성 스윕', vol:'거래량', brk:'돌파·이탈', eng:'장악형', pin:'망치·유성', div:'다이버전스' };
+const KIND = { zone:'눌림 구간', sweep:'유동성 스윕', brk:'돌파·이탈', struct:'구조 전환', abs:'흡수', ema:'101 EMA', spr:'압축 터짐', vol:'거래량', eng:'장악형', pin:'망치·유성', div:'다이버전스' };
+/* ── 올인원 v4.3 규칙으로 찾는 사건 (지표를 켜지 않아도 같은 계산) ── */
+const AP = { showEntry:0, showSig:0, show4h:0, showDiv:0, showClimax:0, showStruct:0, showBos:1, showZone:1, showZHit:1, showBrk:1, showRt:1, showSwp:1, showAbs:1, showEBrk:1, showTl:1, showBurst:1, showDip:0, showHw:1, showDash:1, mini:0, dirM:1, alM:9 };
+const AMAP = [
+  [/^Z(\d+)$/, (m, t) => ['zone', 0, `눌림 구간 진입 ${m[1]}/10`, +m[1] >= 5 ? 3.2 : 2.6]],
+  [/^▲ 돌파 (\d+)\/10(.*)$/, m => ['brk', 1, `돌파 ${m[1]}/10${m[2]}`, +m[1] >= 8 ? 2.8 : 2]],
+  [/^▼ 이탈 (\d+)\/10(.*)$/, m => ['brk', -1, `이탈 ${m[1]}/10${m[2]}`, +m[1] >= 8 ? 2.8 : 2]],
+  [/^↺ 리테스트$/, (m, t) => ['brk', t.up ? -1 : 1, t.up ? '이탈 레벨 리테스트' : '돌파 레벨 리테스트', 2]],
+  [/^▲ 추세선 돌파$/, () => ['brk', 1, '추세선 돌파', 1.6]], [/^▼ 추세선 이탈$/, () => ['brk', -1, '추세선 이탈', 1.6]],
+  [/^● (W?스윕)(?:\((.+)\))?$/, (m, t) => { const lo = t.col === 'u', q = m[1] === 'W스윕' ? 'W자' : m[2] || ''; return ['sweep', lo ? 1 : -1, `${lo ? '저점' : '고점'} 스윕${q ? ' (' + (q === '구간' ? '눌림 구간 안' : q) + ')' : ''}`, q === '구간' ? 3.6 : 3] }],
+  [/^◆$/, (m, t) => /매수/.test(t.tip || '') ? ['abs', 1, '매수 흡수', 2] : ['abs', -1, '매도 흡수', 2]],
+  [/^▲ 101돌파$/, () => ['ema', 1, '101 EMA 돌파', 2.2]], [/^▲ 101지지$/, () => ['ema', 1, '101 EMA 지지', 2]], [/^▼ 101저항$/, () => ['ema', -1, '101 EMA 저항', 2]],
+  [/^CHoCH$/, (m, t) => t.col === 'u' ? ['struct', 1, 'CHoCH 상승 전환', 2.6] : ['struct', -1, 'CHoCH 하락 전환', 2.6]],
+  [/^BOS$/, (m, t) => t.col === 'u' ? ['struct', 1, 'BOS 상승 지속', 1.4] : ['struct', -1, 'BOS 하락 지속', 1.4]],
+  [/^△ 터짐$/, () => ['spr', 1, '압축 터짐 ↑', 1.8]], [/^▽ 터짐$/, () => ['spr', -1, '압축 터짐 ↓', 1.8]]];
+/* closed: 마지막 봉까지 모두 끝난 봉이면 true (스카우트), 아니면 마지막 봉은 진행 중으로 보고 빼요 */
+function aioRead(c, v, closed){
+  const D = LC.IND && LC.IND.DEFS && LC.IND.DEFS.AIO4; if(!D || c.length < 60) return null;
+  let r; try{ r = D.calc(c, { ...D.params, ...AP, _allClosed: closed ? 1 : 0 }, {}, v || null) }catch(e){ console.error(e); return null }
+  const at = {}; c.forEach((b, i) => { at[b.time] = i }); const ev = [];
+  (r._sh.texts || []).forEach(t => { const i = at[t.time]; if(i == null) return;
+    for(const [re, f] of AMAP){ const m = re.exec(t.text); if(!m) continue; const [kind, d0, text, w] = f(m, t), side = t.up ? 'top' : 'bottom';
+      ev.push({ i, time: c[i].time, kind, d: d0 || (t.up ? -1 : 1), side, text, w, price: side === 'top' ? c[i].high : c[i].low }); break } });
+  return { ev, st: r._st, zone: r._st && r._st.zValid ? { u: r._st.zU, lo: r._st.zLo, t: r._st.zT, sl: r._st.zSl, dir: r._st.zDir, sc: r._st.zScore } : null };
+}
 /* ── 사건 찾기 ── */
-function events(c){
+function events(c, v, closed){
   const n = c.length, out = []; if(n < 30) return out;
+  const AR = aioRead(c, v, closed !== false && !v);   /* 지표 규칙이 있으면 스윕·돌파는 그쪽 것을 써요 */
+  if(AR) out.push(...AR.ev);
   const atr = new Array(n), rsi = new Array(n).fill(null);
   let a = 0; for(let i = 0; i < n; i++){ const b = c[i], p = c[i - 1], tr = p ? Math.max(b.high - b.low, Math.abs(b.high - p.close), Math.abs(b.low - p.close)) : b.high - b.low; a = i < 14 ? (a * i + tr) / (i + 1) : (a * 13 + tr) / 14; atr[i] = a }
   { let g = 0, l = 0; for(let i = 1; i < n; i++){ const d = c[i].close - c[i - 1].close, up = Math.max(d, 0), dn = Math.max(-d, 0);
       if(i <= 14){ g += up / 14; l += dn / 14; if(i === 14) rsi[i] = l ? 100 - 100 / (1 + g / l) : 100 }
       else { g = (g * 13 + up) / 14; l = (l * 13 + dn) / 14; rsi[i] = l ? 100 - 100 / (1 + g / l) : 100 } } }
-  const push = (i, kind, d, side, text, w) => out.push({ i, time: c[i].time, kind, d, side, text, w, price: side === 'top' ? c[i].high : c[i].low });
+  const push = (i, kind, d, side, text, w) => (AR && (kind === 'sweep' || kind === 'brk')) ? 0 : out.push({ i, time: c[i].time, kind, d, side, text, w, price: side === 'top' ? c[i].high : c[i].low });
   /* 거래량: 앞 20봉 평균의 2.5배 이상 */
   let vs = 0; for(let i = 0; i < n; i++){ if(i >= 20){ const avg = vs / 20, m = avg > 0 ? c[i].volume / avg : 0; if(m >= 2.5){ const up = c[i].close >= c[i].open; push(i, 'vol', 0, up ? 'top' : 'bottom', `거래량 ${m >= 10 ? Math.round(m) : m.toFixed(1)}배`, m >= 4 ? 2.6 : 1.6) } }
     vs += c[i].volume || 0; if(i >= 20) vs -= c[i - 20].volume || 0 }
@@ -50,7 +77,7 @@ function events(c){
   for(let j = 5; j < n - 5; j++){ let ph = true, pl = true; for(let k = j - 5; k <= j + 5; k++){ if(k === j) continue; if(k < j ? c[k].high >= c[j].high : c[k].high > c[j].high) ph = false; if(k < j ? c[k].low <= c[j].low : c[k].low < c[j].low) pl = false }
     if(ph && rsi[j] != null){ const q = PH.filter(x => j - x > 5 && j - x <= 60).pop(); if(q != null && c[j].high > c[q].high && rsi[j] < rsi[q] - 1 && rsi[q] > 55) push(j, 'div', -1, 'top', 'RSI 하락 다이버전스', 3); PH.push(j) }
     if(pl && rsi[j] != null){ const q = PL.filter(x => j - x > 5 && j - x <= 60).pop(); if(q != null && c[j].low < c[q].low && rsi[j] > rsi[q] + 1 && rsi[q] < 45) push(j, 'div', 1, 'bottom', 'RSI 상승 다이버전스', 3); PL.push(j) } }
-  return out.sort((x, y) => x.i - y.i);
+  out.sort((x, y) => x.i - y.i); out.aio = AR; return out;
 }
 const css = k => (getComputedStyle(document.documentElement).getPropertyValue(k) || '').trim();
 const colOf = (d, alpha = 1) => { const c = d > 0 ? css('--up') || '#26a69a' : d < 0 ? css('--down') || '#ef5350' : '#f2b54a'; if(alpha >= 1 || !LC.color) return c; try{ return LC.color.mkColor(LC.color.parseColor(c).hex, alpha) }catch(e){ return c } };
@@ -80,8 +107,8 @@ class Peek {
   move(e){ if(this.t && this.p0 && Math.hypot(e.clientX - this.p0.cx, e.clientY - this.p0.cy) > SLOP){ clearTimeout(this.t); this.t = 0; this.p0 = null; return }
     if(!this.on) return; const r = this.v.box.getBoundingClientRect(), A = this.pane(); if(!A) return; this.x = Math.max(0, Math.min(A.w, e.clientX - r.left)); this.y = Math.max(0, Math.min(A.h, e.clientY - r.top)) }
   up(){ clearTimeout(this.t); this.t = 0; this.p0 = null; if(this.on) this.stop() }
-  evs(){ const c = this.v.shown || []; if(!c.length) return []; const k = c.length + ':' + c[0].time + ':' + c[c.length - 1].time + ':' + c[c.length - 1].close;
-    if(!this.cache || this.cache.k !== k){ let E = []; try{ E = events(c) }catch(err){ console.error(err) } this.cache = { k, E } } return this.cache.E }
+  evs(){ const c = this.v.shown || []; if(!c.length) return []; const k = c.length + ':' + c[0].time + ':' + c[c.length - 1].time + ':' + Math.floor(Date.now() / 15e3);
+    if(!this.cache || this.cache.k !== k){ let E = []; try{ E = events(c, this.v) }catch(err){ console.error(err) } this.cache = { k, E } } return this.cache.E }
   /* 그리기: 그리기 층이 매 프레임 불러요 */
   draw(ctx, d){
     if(!this.on) return; const v = this.v, A = this.pane(), c = v.shown || []; if(!A || !c.length) return;
@@ -109,6 +136,16 @@ class Peek {
     const here = E.filter(ev => ev.i === ip).map(ev => ev.text), cnt = {}; vis.forEach(ev => { cnt[ev.kind] = (cnt[ev.kind] || 0) + 1 });
     const lines = [`지금 가격까지 ${txt} (${pct >= 0 ? '+' : '−'}${fmtP(Math.abs(price - last), prec)})${at ? ` · ATR ${(Math.abs(price - last) / at).toFixed(1)}배` : ''}`];
     if(here.length) lines.push('이 봉: ' + here.join(' · '));
+    const AR = E.aio, st = AR && AR.st; if(st){ const fp = x => fmtP(x, prec), Z = AR.zone, near = [], tol = Math.max(at * .35, Math.abs(price) * .0008);
+      if(Z) lines.push(`눌림 구간 (${Z.dir === 1 ? '롱 눌림' : '숏 되돌림'} ${Z.sc}/10): ${fp(Math.min(Z.lo, Z.u))} ~ ${fp(Math.max(Z.lo, Z.u))} · 손절선 ${fp(Z.sl)}` + (price <= Math.max(Z.lo, Z.u) && price >= Math.min(Z.lo, Z.u) ? ' · 누른 가격이 구간 안' : ''));
+      const L = { ...(st.lv || {}) }; if(isFinite(st.poc)) L['매물 최대 가격'] = st.poc; if(!st.phSwept && isFinite(st.recPh)) L['안 털린 고점'] = st.recPh; if(!st.plSwept && isFinite(st.recPl)) L['안 털린 저점'] = st.recPl;
+      if(Z){ L['구간 손절선'] = Z.sl; L['구간 목표선'] = Z.t }
+      Object.keys(L).forEach(k => { const x = L[k]; if(isFinite(x) && Math.abs(x - price) <= tol) near.push([Math.abs(x - price), `${k} ${fp(x)}`]) });
+      if(near.length) lines.push('누른 가격 근처: ' + near.sort((a, b) => a[0] - b[0]).slice(0, 3).map(q => q[1]).join(' · '));
+      if(st.hw && price <= st.hw[0] && price >= st.hw[1]) lines.push(`빈 가격대 안 (${fp(st.hw[1])} ~ ${fp(st.hw[0])}): 손절이 잘 안 지켜지는 자리`);
+      const rg = st.regN ? (st.regime === 1 ? '위험 선호' : st.regime === -1 ? '위험 회피' : '중립') : null, o = st.oiF;
+      const flow = o ? (Math.abs(o.oi) < .5 ? '포지션 변화 작음' : o.pr > 0 && o.oi > 0 ? '새 롱 유입' : o.pr > 0 ? '숏 청산으로 오름' : o.oi > 0 ? '새 숏 유입' : '롱 청산으로 내림') : null;
+      if(rg || flow) lines.push([rg && `시장 국면 ${rg}`, flow && `미결제약정 ${flow} (${o.oi >= 0 ? '+' : ''}${o.oi.toFixed(1)}%)`].filter(Boolean).join(' · ')) }
     const sum = Object.keys(KIND).filter(k => cnt[k]).map(k => `${KIND[k]} ${cnt[k]}`).join(' · '); lines.push(sum ? '보이는 구간: ' + sum : '보이는 구간에 표시할 사건이 없어요');
     ctx.font = `500 11px ${LC.FONT}`; const cw = Math.max(...lines.map(s => ctx.measureText(s).width)) + 16, chh = lines.length * 16 + 10;
     let cx = this.x + 16, cy = this.y + 16; if(cx + cw > A.w - 70) cx = this.x - cw - 16; if(cy + chh > A.h) cy = this.y - chh - 16; cx = Math.max(2, cx); cy = Math.max(2, cy);

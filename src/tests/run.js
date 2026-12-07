@@ -521,6 +521,22 @@ test('차트 설정 창: 찾기 · 색 묶음 · 상승/하락 바꾸기 · 눈�
   ok(await p.evaluate(() => LC.app.v.drawings.items.some(i => i.type === 'alert')), '+ 단추로 알림 선이 생겨요');
 });
 
+test('꾹 눌러 보기 v4.3 규칙: 돌파 점수·스윕·눌림 구간 사건, 진행 중인 봉 제외, 카드에 구간·근처 레벨', async p => {
+  const r = await p.evaluate(() => { let sd = 99, rr = () => (sd = (sd * 16807) % 2147483647) / 2147483647, q = 100, tr = 0; const c = [];
+    for(let i = 0; i < 900; i++){ if(i % 50 === 0) tr = (rr() - .5) * .006; const o = q, cl = o * (1 + tr + (rr() - .5) * .014); c.push({ time: 1764547200 + i * 3600, open: o, high: Math.max(o, cl) * (1 + rr() * .007), low: Math.min(o, cl) * (1 - rr() * .007), close: cl, volume: 100 + rr() * 500 * (1 + 40 * Math.abs(cl / o - 1)) }); q = cl }
+    const E = LC.peek.events(c), live = LC.peek.events(c, { tf:'1h', prec:4 }), last = c.length - 1;
+    return { kinds: [...new Set(E.map(e => e.kind))], brk: E.filter(e => e.kind === 'brk').map(e => e.text).slice(0, 5), lastClosed: E.some(e => e.i === last && e.kind !== 'vol' && e.kind !== 'eng' && e.kind !== 'pin'),
+      lastLive: live.some(e => e.i === last && ['zone', 'brk', 'sweep', 'abs', 'ema', 'struct', 'spr'].includes(e.kind)), aio: !!E.aio, zone: E.aio && E.aio.zone, old: E.some(e => e.text === '고점 돌파' || e.text === '고점 유동성 스윕') } });
+  ok(r.aio && ['brk', 'sweep', 'struct'].every(k => r.kinds.includes(k)), '사건 종류 ' + JSON.stringify(r.kinds));
+  ok(r.brk.length && r.brk.every(t => /^(돌파|이탈) \d+\/10|리테스트|추세선/.test(t)) && !r.old, '돌파는 점수로 ' + JSON.stringify(r.brk));
+  ok(!r.lastLive, '진행 중인 봉에는 지표 사건이 없어요');
+  /* 화면에서 꾹 누르면 카드에 눌림 구간 줄이 보여요 */
+  const card = await p.evaluate(() => { const v = LC.app.v, pk = v.peek; pk.cache = null; const E = pk.evs(); pk.on = true; const A = pk.pane(); pk.x = A.w * .6; pk.y = A.h * .5;
+    const lines = []; const ctx = { save(){}, restore(){}, setLineDash(){}, beginPath(){}, moveTo(){}, lineTo(){}, stroke(){}, fill(){}, arc(){}, arcTo(){}, closePath(){}, measureText: s => ({ width: s.length * 6 }), fillText: s => lines.push(s) };
+    pk.draw(ctx, v.drawings); pk.on = false; return { lines, aio: !!E.aio, zone: !!(E.aio && E.aio.zone) } });
+  ok(card.aio && card.lines.some(s => s.startsWith('지금 가격까지')) && (!card.zone || card.lines.some(s => s.startsWith('눌림 구간'))), '카드 ' + JSON.stringify(card.lines.slice(-5)));
+});
+
 test('올인원 v4.3: 파라미터 모드 · 돌파 여러 개 추적 · 흡수 상자 한도 · 손절 기준 · 실험 중 표기', async p => {
   const r = await p.evaluate(() => { const D = LC.IND.DEFS.AIO4, mk = (step, n) => { let sd = 4242, rr = () => (sd = (sd * 16807) % 2147483647) / 2147483647, q = 100, tr = 0; const c = [];
       for(let i = 0; i < n; i++){ if(i % 50 === 0) tr = (rr() - .5) * .006; const o = q, cl = o * (1 + tr + (rr() - .5) * .014), h = Math.max(o, cl) * (1 + rr() * .007), l = Math.min(o, cl) * (1 - rr() * .007);
@@ -603,7 +619,7 @@ test('마감 시계: 봉·펀딩·미국장·옵션 만기 시각이 맞고, 종
 test('스카우트 · 미니맵 · 구석 단추 · 수급 계산: 켜면 자막이 생기고, 미니맵으로 옮기고, 옵션 감마를 계산한다', async p => {
   await p.waitForTimeout(1200);
   const sc = await p.evaluate(() => { const v = LC.app.v; const e = LC.scout.events(v); LC.scout.open(); return { n: e.length, kinds: [...new Set(e.map(x => x.kind))], rows: document.querySelectorAll('.sc-r').length } });
-  ok(sc.n > 0, '사건이 하나 이상'); eq(sc.rows, 6, '스카우트 창 묶음 6개');
+  ok(sc.n > 0, '사건이 하나 이상'); eq(sc.rows, 7, '스카우트 창 묶음 7개'); ok(['zone', 'struct', 'brk', 'sweep'].filter(k => sc.kinds.includes(k)).length >= 2, '차트 읽기 사건 ' + JSON.stringify(sc.kinds));
   await p.click('#scOn'); eq(await p.evaluate(() => LC.scout.cfg().on), true, '켜기 저장');
   await p.click('.sc-r input[data-k="vol"]'); eq(await p.evaluate(() => LC.scout.cfg().cats.vol), false, '거래량 끄기 저장');
   await p.evaluate(() => { LC.scout.save({ on:false, cats:{}, n:150 }); document.querySelector('.modal .x').click() });

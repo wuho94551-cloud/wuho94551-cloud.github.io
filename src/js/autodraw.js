@@ -70,7 +70,7 @@ function compute(v, walls){
     for(let a = L.length - 1; a >= 0; a--){ const { j, p } = L[a]; let broke = false; for(let q = j + 1; q < n; q++) if(h ? c[q].high > p : c[q].low < p){ broke = true; break }
       if(!broke){ if(!near(p)) add('hl', nm, fmt(p), { type:'hray', pts:[{ t:c[j].time, p }], color:C.gray, width:1, dash:1, note:nm }); break } } });
   /* 유동성 스윕: 보이는 구간의 마지막 두 개 (꾹 눌러 보기와 같은 규칙) */
-  const E = LC.peek ? LC.peek.events(c) : [];
+  const E = LC.peek ? LC.peek.events(c, v) : [];
   E.filter(e => e.kind === 'sweep' && e.i >= i0 && e.i <= i1).slice(-2).forEach(e => { const b = c[e.i], lowSw = e.d > 0, top = lowSw ? Math.min(b.open, b.close) : b.high, bot = lowSw ? b.low : Math.max(b.open, b.close);
     const h = Math.max(top - bot, atr * .15), t1 = c[Math.max(0, e.i - 3)].time, t2 = e.i + 3 < n ? c[e.i + 3].time : c[n - 1].time + sec * 3;
     add('sweep', `${lowSw ? '저점' : '고점'} 스윕`, fmt(e.price), { type:'rect', pts:[{ t:t1, p: lowSw ? bot + h : top }, { t:t2, p: lowSw ? bot : top - h }], color:C.sweep, width:1, fill:.18, note:`${lowSw ? '저점' : '고점'} 스윕` }) });

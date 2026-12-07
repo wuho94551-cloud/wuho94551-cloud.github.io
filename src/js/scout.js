@@ -6,16 +6,17 @@ const { esc, store } = LC;
 const CATS = [
   ['candle', '캔들 모양', '바닥·천장 근처 장악형, 망치형·유성형'],
   ['pattern', '차트 패턴', '쌍바닥·쌍봉, 고점은 낮아지고 저점은 높아지는 삼각 수렴'],
-  ['brk', '돌파 · 스윕', '20봉 고점 돌파·저점 이탈, 확인된 고점·저점을 꼬리로 넘었다 돌아온 유동성 스윕'],
+  ['brk', '돌파 · 스윕', '돌파 점수(10점)와 ✓✕ 결과, 리테스트, 추세선 돌파, 손절을 털고 되돌아온 스윕'],
+  ['read', '차트 읽기', '눌림 구간 상자에 처음 들어온 봉(점수), 흡수 봉, 101 EMA 돌파·지지·저항, CHoCH·BOS, 압축 터짐'],
   ['vol', '거래량 급증', '앞 20봉 평균의 2.5배 넘는 봉'],
   ['rsi', 'RSI 다이버전스 · 스퀴즈', '가격과 RSI가 엇갈린 고점·저점, 볼린저 밴드 폭이 최근 120봉 중 가장 좁을 때'],
   ['book', '호가 벽 · 청산 지도', '두꺼운 호가 벽 띠(거래소 3곳 합산)와 하이퍼리퀴드 고래 청산가 막대']];
-const KIND2CAT = { eng:'candle', pin:'candle', dbl:'pattern', tri:'pattern', brk:'brk', sweep:'brk', vol:'vol', div:'rsi', sqz:'rsi' };
+const KIND2CAT = { zone:'read', abs:'read', ema:'read', struct:'read', spr:'read', eng:'candle', pin:'candle', dbl:'pattern', tri:'pattern', brk:'brk', sweep:'brk', vol:'vol', div:'rsi', sqz:'rsi' };
 /* 차트 위에서는 짧게 */
-const SHORT = [[/^고점 유동성 스윕$/, '스윕 ↓'], [/^저점 유동성 스윕$/, '스윕 ↑'], [/^고점 돌파$/, '돌파'], [/^저점 이탈$/, '이탈'], [/^상승 장악형$/, '장악 ↑'], [/^하락 장악형$/, '장악 ↓'],
+const SHORT = [[/^눌림 구간 진입 (\d+)\/10$/, 'Z$1'], [/^저점 스윕(.*)$/, '스윕 ↑$1'], [/^고점 스윕(.*)$/, '스윕 ↓$1'], [/^(돌파|이탈) (\d+)\/10(.*)$/, '$1 $2$3'], [/^(돌파|이탈) 레벨 리테스트$/, '리테스트'], [/^CHoCH (상승|하락) 전환$/, 'CHoCH'], [/^BOS .*$/, 'BOS'], [/^101 EMA (.+)$/, '101 $1'],[/^고점 유동성 스윕$/, '스윕 ↓'], [/^저점 유동성 스윕$/, '스윕 ↑'], [/^고점 돌파$/, '돌파'], [/^저점 이탈$/, '이탈'], [/^상승 장악형$/, '장악 ↑'], [/^하락 장악형$/, '장악 ↓'],
   [/^RSI 하락 다이버전스$/, 'RSI 다이버 ↓'], [/^RSI 상승 다이버전스$/, 'RSI 다이버 ↑'], [/^스퀴즈.*/, '스퀴즈'], [/^거래량 (.+)배$/, '거래량 $1×']];
 const short = t => { for(const [re, k] of SHORT) if(re.test(t)) return t.replace(re, k); return t };
-const DEF = { on:false, cats:{ candle:true, pattern:true, brk:true, vol:true, rsi:true }, n:150 };
+const DEF = { on:false, cats:{ candle:true, pattern:true, brk:true, read:true, vol:true, rsi:true }, n:150 };
 
 /* 볼린저 스퀴즈: 20봉 밴드 폭(표준편차 2배 ÷ 평균)이 최근 120봉 중 가장 좁아진 첫 봉. 이어지는 봉은 10봉 지나서 다시 셉니다 */
 function squeeze(c, push){
