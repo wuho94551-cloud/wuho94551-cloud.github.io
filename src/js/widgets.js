@@ -7,11 +7,18 @@ const ITEMS = [
   ['brief', '아침 브리핑', '밤사이 움직임·급등락·펀딩 쏠림·호가 벽·오늘 경제 일정', I('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4 12H2M22 12h-2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/>')],
   ['norm', '평소와 다른 점', '거래량·펀딩·미결제약정·롱숏을 최근 30일과 견줘요', I('<path d="M3 12h18"/><path d="M6 8v8M18 8v8"/><circle cx="14" cy="12" r="2.2"/>')],
   ['sim', '비슷한 상황 찾기', '지금 48시간과 닮은 과거, 그 뒤 1일·3일', I('<path d="M3 15l4-5 3 3 4-6"/><path d="M14 7l3 4 4-3" stroke-dasharray="2 2"/>')],
+  ['scout', '스카우트 (차트 자막)', '캔들 모양·패턴·돌파·스윕·거래량·다이버전스·호가 벽 이름표를 한 곳에서 켜고 끄기', I('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5M8 11h6M11 8v6"/>')],
+  ['clock', '마감 시계', '봉 마감·펀딩·미국장·옵션 만기·경제 발표까지 남은 시간, 미리 알림', I('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2.5h6"/>')],
   ['radar', '레이더', '거래대금 큰 선물 40개 비교 · 이상 징후 · 방향 점수', I('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/><path d="M12 12l6-6"/>')],
   '-',
   ['liq', '청산 차트', '하이퍼리퀴드 고래들의 청산 가격이 어디에 몰려 있는지', I('<path d="M4 20V10M9 20V4M14 20v-8M19 20v-5"/>')],
   ['pos', '포지션 맵', '하이퍼리퀴드 고래들이 어디서 얼마나 크게 들어갔는지', I('<circle cx="7" cy="14" r="3"/><circle cx="15" cy="8" r="4"/><circle cx="17" cy="17" r="2"/>')],
   ['coins', '고래 쏠림', '코인별 고래 롱·숏 금액과 쏠림', I('<path d="M4 7h10M4 12h16M4 17h7"/>')],
+  '-',
+  ['of:prem', '코인베이스 프리미엄', '미국 거래소 현물이 바이낸스보다 얼마나 비싼지 (BTC·ETH·SOL)', I('<path d="M4 16l5-5 4 3 7-8"/><path d="M4 20h16" stroke-dasharray="2 2"/>')],
+  ['of:basis', '현물 대 선물', '베이시스 · 거래대금 비율 · 시장가 매수 비중 · 누적 매수−매도', I('<path d="M4 18V9M9 18V5M15 18v-6M20 18v-9"/>')],
+  ['of:gex', '옵션 감마', '행사가별 감마 노출 · 감마 0 · 콜/풋 벽 · 맥스 페인', I('<path d="M3 12h18"/><path d="M6 12V7M9 12V4M12 12V8M15 12v5M18 12v7"/>')],
+  ['of:info', '코인 정보', '설명 · 시가총액 · FDV · 유통량 · 링크', I('<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.1"/>')],
   '-',
   ['m:heat', '히트맵', '거래대금 크기로 본 코인별 등락·펀딩', I('<rect x="3" y="3" width="10" height="10"/><rect x="15" y="3" width="6" height="6"/><rect x="15" y="11" width="6" height="10"/><rect x="3" y="15" width="10" height="6"/>')],
   ['m:flow', '펀딩·OI 흐름', '미결제약정 변화와 롱/숏 비율', I('<path d="M3 17l5-5 4 3 8-8"/>')],
@@ -33,7 +40,7 @@ const W = LC.widgets = {
   },
   open(w){
     if(w === 'brief') return LC.brief.open();
-    if(w === 'norm') return LC.norm.open(); if(w === 'sim') return LC.similar.open(); if(w === 'radar') return LC.radar.open();
+    if(w === 'norm') return LC.norm.open(); if(w === 'sim') return LC.similar.open(); if(w === 'radar') return LC.radar.open(); if(w === 'clock') return LC.clock.open(); if(w === 'scout') return LC.scout.open(); if(w.startsWith('of:')) return LC.oflow.open(w.slice(3));
     if(w.startsWith('m:')) return LC.market.open(w.slice(2));
     if(w === 'scalp') return location.href = 'scalp.html';
     LC.hl.start();

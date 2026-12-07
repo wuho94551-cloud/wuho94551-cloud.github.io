@@ -548,6 +548,40 @@ test('내 지표 3종: ICT 타점 · 파동 후보 · 올인원 v4가 계산되�
   ok(await p.evaluate(() => { const el = document.querySelector('.cv-stip'); return !el || el.hidden }), '벗어나면 풍선이 사라져요');
   await p.evaluate(() => { const v = LC.app.v; [...v.inds].forEach(i => { if(i.key !== 'VOL') v.removeInd(i) }) }) });
 
+test('마감 시계: 봉·펀딩·미국장·옵션 만기 시각이 맞고, 종을 켜면 그 전에 알린다', async p => {
+  const r = await p.evaluate(() => { const now = Date.UTC(2026, 11, 7, 4, 7, 30), R = LC.clock.rows(now), g = k => { const x = R.find(r => r[0] === k); return x ? new Date(x[3]).toISOString() : null };
+    return { m1: g('bar:1m'), h4: g('bar:4h'), d1: g('bar:1d'), w: g('bar:1w'), M: g('bar:1M'), pre: g('us:pre'), open: g('us:open'), w2: new Date(LC.clock.rows(Date.UTC(2026, 6, 7, 4)).find(r => r[0] === 'us:open')[3]).toISOString(),
+      od: g('opt:d'), ow: g('opt:w'), om: g('opt:m'), oq: g('opt:q'), oq2: new Date(LC.clock.rows(Date.UTC(2027, 0, 5)).find(r => r[0] === 'opt:q')[3]).toISOString() } });
+  eq(r.m1, '2026-12-07T04:08:00.000Z', '1분봉'); eq(r.h4, '2026-12-07T08:00:00.000Z', '4시간봉'); eq(r.d1, '2026-12-08T00:00:00.000Z', '일봉'); eq(r.w, '2026-12-14T00:00:00.000Z', '주봉 (월요일)'); eq(r.M, '2027-01-01T00:00:00.000Z', '월봉');
+  eq(r.pre, '2026-12-07T09:00:00.000Z', '장전 (겨울)'); eq(r.open, '2026-12-07T14:30:00.000Z', '개장 (겨울)'); eq(r.w2, '2026-07-07T13:30:00.000Z', '개장 (서머타임)');
+  eq(r.od, '2026-12-07T08:00:00.000Z', '일간 만기'); eq(r.ow, '2026-12-11T08:00:00.000Z', '주간 만기 (금)'); eq(r.om, '2026-12-25T08:00:00.000Z', '월간 만기 (마지막 금)'); eq(r.oq2, '2027-03-26T08:00:00.000Z', '분기 만기');
+  await p.evaluate(() => LC.widgets.open('clock')); await p.waitForTimeout(300);
+  ok(await p.evaluate(() => document.querySelectorAll('.mc-r').length >= 20), '시계 창 줄');
+  await p.click('.mc-b[data-k="bar:1m"]'); await p.click('.mc-b[data-k="bar:1m"]');
+  eq(await p.evaluate(() => LC.store.get('ckAl', {})['bar:1m']), 30, '종 두 번 = 30초 전');
+  const fired = await p.evaluate(async () => { LC.clock.al = { 'bar:1m': 300 }; LC.clock.fired = {}; LC.clock.tick(); await new Promise(r => setTimeout(r, 100)); return [...document.querySelectorAll('.toast')].some(t => /1분 봉/.test(t.textContent)) });
+  ok(fired, '1분봉 마감 5분 전 알림 토스트');
+  await p.evaluate(() => { LC.clock.al = {}; LC.store.set('ckAl', {}) }) });
+
+test('스카우트 · 미니맵 · 구석 단추 · 수급 계산: 켜면 자막이 생기고, 미니맵으로 옮기고, 옵션 감마를 계산한다', async p => {
+  await p.waitForTimeout(1200);
+  const sc = await p.evaluate(() => { const v = LC.app.v; const e = LC.scout.events(v); LC.scout.open(); return { n: e.length, kinds: [...new Set(e.map(x => x.kind))], rows: document.querySelectorAll('.sc-r').length } });
+  ok(sc.n > 0, '사건이 하나 이상'); eq(sc.rows, 6, '스카우트 창 묶음 6개');
+  await p.click('#scOn'); eq(await p.evaluate(() => LC.scout.cfg().on), true, '켜기 저장');
+  await p.click('.sc-r input[data-k="vol"]'); eq(await p.evaluate(() => LC.scout.cfg().cats.vol), false, '거래량 끄기 저장');
+  await p.evaluate(() => { LC.scout.save({ on:false, cats:{}, n:150 }); document.querySelector('.modal .x').click() });
+  const cx = await p.evaluate(async () => { const v = LC.app.v; await new Promise(r => setTimeout(r, 1300)); const mm = v.box.querySelector('.cv-mm'), cn = v.box.querySelector('.cv-corner');
+    const r0 = v.chart.timeScale().getVisibleLogicalRange(); const R = mm.getBoundingClientRect(); return { mm: !!mm && !mm.hidden && R.width > 200, cn: !!cn && cn.querySelectorAll('button').length, box: [R.left, R.top, R.width, R.height], r0: r0.to - r0.from, log0: v.log, t0: v.shown[0].time, t1: v.shown[v.shown.length - 1].time } });
+  ok(cx.mm, '미니맵이 보여요'); eq(cx.cn, 4, '구석 단추 4개');
+  await p.mouse.click(cx.box[0] + 20, cx.box[1] + cx.box[3] / 2); await p.waitForTimeout(200);
+  const moved = await p.evaluate(() => { const v = LC.app.v, r = v.chart.timeScale().getVisibleLogicalRange(), c = v.shown; return { tt: c[Math.max(0, Math.min(c.length - 1, Math.floor(r.to)))].time, w: r.to - r.from } });
+  ok(moved.tt < cx.t0 + (cx.t1 - cx.t0) * .5, '미니맵 왼쪽을 누르면 앞쪽 봉으로 가요'); ok(Math.abs(moved.w - cx.r0) < 2, '보는 폭은 그대로');
+  await p.evaluate(() => LC.app.v.box.querySelector('.cv-corner [data-c="log"]').click()); eq(await p.evaluate(() => LC.app.v.log), !cx.log0, 'L 단추로 로그 눈금');
+  await p.evaluate(() => LC.app.v.box.querySelector('.cv-corner [data-c="log"]').click());
+  const g = await p.evaluate(() => { const now = Date.UTC(2026, 11, 7, 4), R = []; [90000, 95000, 100000, 105000, 110000].forEach(k => { R.push({ instrument_name: `BTC-25DEC26-${k}-C`, open_interest: k >= 100000 ? 500 : 100, mark_iv: 50, underlying_price: 100000 }); R.push({ instrument_name: `BTC-25DEC26-${k}-P`, open_interest: k <= 100000 ? 400 : 50, mark_iv: 55, underlying_price: 100000 }) });
+    const G = LC.oflow.gexCalc(R, 'all', now); return { S: G.S, cw: G.cw && G.cw.k, pw: G.pw && G.pw.k, mp: G.mp, pcr: +G.pcr.toFixed(3), n: G.strikes.length } });
+  eq(g.S, 100000, '지금 가격'); eq(g.n, 5, '행사가 5개'); ok(g.cw >= 100000, '콜 벽은 위쪽'); ok(g.pw <= 100000, '풋 벽은 아래쪽'); eq(g.pcr, +(1300 / 1700).toFixed(3), '풋÷콜'); ok(g.mp >= 95000 && g.mp <= 105000, '맥스 페인 ' + g.mp) });
+
 (async () => {
   const b = await pw.chromium.launch({ args:['--no-sandbox'] }); let fail = 0; const t0 = Date.now();
   for(const t of T){ if(only && !t.name.includes(only)) continue;
