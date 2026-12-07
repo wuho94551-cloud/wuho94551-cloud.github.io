@@ -577,6 +577,22 @@ test('올인원 v4.3: 파라미터 모드 · 돌파 여러 개 추적 · 흡수 
   ok(fx.e === 0 && fx.a === 1, '옛 설정 옮기기 ' + JSON.stringify(fx));
 });
 
+test('폴더 지표 최신화: 와이코프 v5 · 파동 스윙 v3.3 · 과매도 반등 v2가 계산되고 이름에 사람 이름이 없다', async p => {
+  const r = await p.evaluate(() => { const D = LC.IND.DEFS, mk = (step, n, seed) => { let sd = seed, rr = () => (sd = (sd * 16807) % 2147483647) / 2147483647, q = 100, tr = 0; const c = [];
+      for(let i = 0; i < n; i++){ if(i % 80 === 0) tr = (rr() - .5) * .003; const o = q, cl = o * (1 + tr + (rr() - .5) * .012), h = Math.max(o, cl) * (1 + rr() * .006), l = Math.min(o, cl) * (1 - rr() * .006);
+        c.push({ time: 1764547200 + i * step, open: o, high: h, low: l, close: cl, volume: 100 + rr() * 400 * (1 + 40 * Math.abs(cl / o - 1)) }); q = cl } return c };
+    const keys = ['WYK5', 'BWS', 'OSB2'].filter(k => D[k]), out = {};
+    for(const k of keys){ const tf = k === 'WYK5' ? ['15m', 900] : k === 'BWS' ? ['4h', 14400] : ['15m', 900]; let tot = 0, bad = 0, panel = 0, st = null;
+      for(const seed of [777, 4242, 99]){ const R = D[k].calc(mk(tf[1], 3000, seed), D[k].params, {}, { tf: tf[0], prec: 4 }), S = R._sh;
+        panel = Math.max(panel, S.panel.length); tot += (S.marks || []).length + (S.texts || []).length;
+        bad += [...(S.lines || []).map(l => l.p), ...(S.marks || []).map(m => m.price), ...(S.texts || []).map(m => m.price)].filter(x => x == null || !isFinite(x)).length; st = R._st }
+      out[k] = { tot, bad, panel, g: !!(LC.IND.GUIDE[k] && LC.IND.META[k]), name: D[k].label + ' ' + D[k].desc + ' ' + JSON.stringify(D[k].labels) + JSON.stringify(LC.IND.GUIDE[k]) } }
+    return { keys, out } });
+  ok(r.keys.length === 3, '새 지표 3개 ' + r.keys.join(','));
+  for(const k of r.keys){ const o = r.out[k]; ok(o.tot > 5 && o.bad === 0 && o.panel >= 2 && o.g, k + ' ' + JSON.stringify({ ...o, name: undefined }));
+    ok(!/김봉찬|Bong|kintaro|백원좌|100WON|아서|Arthur|몽타|mongta|와이코프스케/i.test(o.name), k + ' 이름·설명에 사람·채널 이름이 없어야 해요') }
+});
+
 test('내 지표 3종: ICT 타점 · 파동 후보 · 올인원 v4가 계산되고, 설정 창 이름과 마우스 설명 풍선이 뜬다', async p => {
   const r = await p.evaluate(() => { const D = LC.IND.DEFS, mk = (step, n) => { let sd = 777, rr = () => (sd = (sd * 16807) % 2147483647) / 2147483647, q = 100, tr = 0; const c = [];
       for(let i = 0; i < n; i++){ if(i % 60 === 0) tr = (rr() - .5) * .004; const o = q, cl = o * (1 + tr + (rr() - .5) * .012), h = Math.max(o, cl) * (1 + rr() * .006), l = Math.min(o, cl) * (1 - rr() * .006);
