@@ -1074,6 +1074,21 @@ button.hchip{background:none;font-family:inherit}#hNorm[hidden]{display:none}#hN
 .wsec-m{margin-left:auto;width:26px;height:24px;border:0;border-radius:6px;background:none;color:var(--dim);font-size:14px;cursor:pointer;flex:none}.wsec-m:hover{background:var(--hover);color:var(--ink)}
 .wrow.wcol{display:none}
 .list.dragging .wsec{background:rgba(var(--acc-rgb,91,156,246),.08)}
+/* 진입 계획 카드 */
+.pl-card{position:absolute;right:76px;top:40px;z-index:30;width:330px;max-height:calc(100% - 70px);overflow:auto;padding:10px 12px 12px;background:var(--panel);border:1px solid var(--line2);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.4);font-size:12.5px}
+.pl-h{display:flex;align-items:center;gap:8px;margin-bottom:8px;cursor:move;user-select:none}.pl-h b{font-size:14px;font-weight:600}.pl-x{margin-left:auto;background:none;border:0;color:var(--dim);font-size:15px;cursor:pointer;width:26px;height:26px;border-radius:6px}.pl-x:hover{background:var(--hover);color:var(--ink)}
+.pl-f{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding-bottom:8px;border-bottom:1px solid var(--line);margin-bottom:8px}
+.pl-f label{display:flex;align-items:center;gap:4px;color:var(--dim)}.pl-f .inp{height:26px;padding:0 6px}
+.pl-seg{display:flex;align-items:center;gap:2px}.pl-seg span{color:var(--dim);margin-right:3px}
+.pl-seg button{height:24px;padding:0 8px;border:1px solid var(--line);background:none;color:var(--dim);font-size:11.5px;font-family:inherit;cursor:pointer}
+.pl-seg button:nth-of-type(1){border-radius:6px 0 0 6px}.pl-seg button:nth-of-type(2){border-radius:0 6px 6px 0;border-left:0}.pl-seg button.on{color:var(--accent);border-color:rgba(var(--acc-rgb,91,156,246),.55);background:rgba(var(--acc-rgb,91,156,246),.08)}
+.pl-more{width:100%}.pl-more summary{cursor:pointer;color:var(--faint);font-size:11.5px}.pl-more[open]{display:flex;flex-wrap:wrap;gap:6px 10px}.pl-more[open] summary{width:100%}.pl-more small{width:100%;font-size:11px}
+.pl-g{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 10px}
+.pl-k{display:flex;flex-direction:column;gap:1px;min-width:0}.pl-k span{color:var(--dim);font-size:11px}.pl-k b{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pl-k small{font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-w{margin-top:8px;padding:6px 8px;border-radius:7px;font-size:12px;line-height:1.45}.pl-w.bad{background:rgba(240,97,109,.12);color:var(--down)}.pl-w.warn{background:rgba(242,181,74,.12);color:#f2b54a}
+.pl-b{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.pl-b .btn{height:30px;font-size:12.5px}
+.sb-plan{color:var(--accent)!important}.sb-jr .sb-px{white-space:nowrap}
+@media(max-width:760px),(max-height:500px) and (pointer:coarse){.pl-card{left:6px;right:6px;top:auto;bottom:34px;width:auto;max-height:70%}}
 </style>
 </head>
 <body>
@@ -1174,6 +1189,7 @@ window.addEventListener("unhandledrejection",function(e){var r=e.reason;show(Str
 <script src="js/scout.js"></script>
 <script src="js/chartx.js"></script>
 <script src="js/oflow.js"></script>
+<script src="js/plan.js"></script>
 <script src="js/newscore.js"></script>
 <script src="js/feeds.js"></script>
 <script src="js/widgets.js"></script>

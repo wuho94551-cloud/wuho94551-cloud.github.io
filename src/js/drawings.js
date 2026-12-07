@@ -246,6 +246,7 @@ class Drawings {
         : `<button data-a="width" class="sb-w" title="선 굵기"><i class="sb-ln" style="border-top-width:${Math.max(1, Math.round(W))}px"></i><span class="sb-px num">${W}px</span></button>
       <button data-a="dash" class="sb-w" title="선 모양: ${DASH_N[Dd]}"><i class="sb-ln wide" style="border-top-style:${bs}"></i></button>`}
       ${!many && it.type === 'pos' && LC.journal ? `<span class="sb-sep"></span><button data-a="jr" class="sb-jr ${it.jid ? 'on' : ''}" title="매매 일지에 기록 (진입·손절·목표가 채워져요)">${BI.book}<span class="sb-px">${it.jid ? '일지 ✓' : '일지'}</span></button>` : ''}
+      ${!many && it.type === 'pos' && LC.plan ? `<button data-a="plan" class="sb-jr sb-plan" title="진입 계획: 수량·증거금·수수료 뺀 손익비·청산가, 알림 3개 걸기"><span class="sb-px">계획</span></button>` : ''}
       <span class="sb-sep"></span>
       <button data-a="set" title="${many ? '설정 (고른 것 모두에 적용)' : '설정'}">${BI.gear}</button>
       <button data-a="lock" class="${allLock ? 'on' : ''}" title="${allLock ? '잠금 풀기' : '잠그기 (움직이지 않게)'}">${allLock ? BI.lock : BI.unlock}</button>
@@ -267,6 +268,7 @@ class Drawings {
       else if(a === 'size') LC.ctxMenu(r.left, r.bottom + 4, SIZES.map(z => [`${z === (it.size || 13) ? '✓ ' : '　'}${z}px`, () => { this.change(it, x => x.size = z, x => x.type === 'text'); this.updateBar() }]));
       else if(a === 'set') this.settings(it);
       else if(a === 'jr') LC.journal.fromPos(it, this.v);
+      else if(a === 'plan') LC.plan.open(it, this);
       else if(a === 'lock'){ const S = this.sels(), on = !S.every(x => x.locked); S.forEach(x => x.locked = on); this.save(); this.updateBar() }
       else if(a === 'del') this.removeMany(this.sels());
       else if(a === 'more' && many){ const S = this.sels(); LC.ctxMenu(r.right - 190, r.bottom + 4, [['복사 (Ctrl+C)', () => this.copy()], ['복제', () => this.insert(this.copies(S, 5 * this.tfSec(), 1))], ['맨 앞으로', () => this.order(S, 1)], ['맨 뒤로', () => this.order(S, -1)],

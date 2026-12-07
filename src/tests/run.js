@@ -606,6 +606,32 @@ test('내 목록 구역: 만들고, 오른쪽 클릭으로 옮기고, 끌어서 
   eq(await p.evaluate(() => { const v = LC.app.v; LC.app.openSymbol('BNBUSDT', 'futures'); LC.app.mSymStep(1); return LC.app.v.sym }), 'DOGEUSDT', '종목 넘기기도 구역 순서를 따라요');
   await p.evaluate(() => { Object.keys(LC.listP.secs()).forEach(id => LC.listP.secDel(id)); localStorage.removeItem('lc_lsFavOrd_futures'); localStorage.removeItem('lc_lsSecCol') }) });
 
+test('진입 계획 카드: 포지션 도구에서 열고, 수량·청산가를 계산하고, 경고를 띄우고, 알림 3개를 건다', async p => {
+  await p.waitForTimeout(1200);
+  const c = await p.evaluate(() => { const R = LC.plan.calc(100, 99, 102.5, { acct:5000, pct:1, lev:20, inOrd:'limit', tpOrd:'limit', fM:0.02, fT:0.05, mmr:0.5 });
+    const S = LC.plan.calc(100, 102, 95, { acct:1000, pct:2, lev:50, inOrd:'market', tpOrd:'market', fM:0.02, fT:0.05, mmr:0.5 });
+    return { q: +R.qty.toFixed(4), liq: +R.liq.toFixed(2), lm: R.levMax, net: +R.rrNet.toFixed(3), lf: R.liqFirst, sl: S.long, sliq: +S.liq.toFixed(2), slf: S.liqFirst } });
+  eq(c.q, +(50 / (1 + 100 * .0002 + 99 * .0005)).toFixed(4), '롱 수량 = 위험 ÷ (손절 폭 + 수수료)'); eq(c.liq, 95.5, '20배 격리 청산가'); eq(c.lm, 66.6, '손절 전 청산되지 않는 최대 레버리지'); eq(c.lf, false, '20배면 손절이 먼저');
+  ok(c.net > 2.2 && c.net < 2.5, '수수료 뺀 손익비 ' + c.net); eq(c.sl, false, '숏'); eq(c.sliq, 101.5, '숏 50배 청산가'); eq(c.slf, true, '숏 50배면 청산이 먼저');
+  await p.evaluate(() => { const v = LC.app.v, D = v.drawings, cs = v.shown, L = cs[cs.length - 1], e = L.close; LC.store.set('riskCfg', { acct:5000, pct:1, lev:20 });
+    D.add({ type:'pos', pts:[{ t: cs[cs.length - 30].time, p: e }, { t: L.time, p: e * .99 }, { t: L.time, p: e * 1.025 }] }); D.updateBar() });
+  await p.click('.sel-bar [data-a="plan"], [data-a="plan"]'); await p.waitForTimeout(400);
+  const t1 = await p.evaluate(() => document.querySelector('.pl-card').innerText);
+  ok(/롱 진입 계획/.test(t1) && /BTC/.test(t1) && /청산가/.test(t1), '카드 내용'); ok(!/청산이 먼저|먼저예요/.test(t1), '경고 없음');
+  await p.fill('.pl-card [data-k="lev"]', '120'); await p.waitForTimeout(400);
+  ok(/먼저예요/.test(await p.evaluate(() => document.querySelector('.pl-card').innerText)), '레버리지를 높이면 청산 경고');
+  await p.fill('.pl-card [data-k="lev"]', '20'); await p.waitForTimeout(300);
+  const n0 = await p.evaluate(() => LC.app.v.drawings.items.filter(x => x.type === 'alert').length);
+  await p.click('.pl-card [data-a="al"]'); await p.waitForTimeout(200);
+  eq(await p.evaluate(() => LC.app.v.drawings.items.filter(x => x.type === 'alert').length) - n0, 3, '알림 3개');
+  await p.click('.pl-card [data-a="al"]'); await p.waitForTimeout(200);
+  eq(await p.evaluate(() => LC.app.v.drawings.items.filter(x => x.type === 'alert').length) - n0, 3, '두 번 눌러도 3개');
+  await p.evaluate(() => { const D = LC.app.v.drawings, it = D.items.find(x => x.type === 'pos'); it.pts[1].p = it.pts[0].p * .98 }); await p.waitForTimeout(500);
+  ok(/-2\.00%/.test(await p.evaluate(() => document.querySelector('.pl-card').innerText)), '손절을 옮기면 카드도 바뀌어요');
+  await p.evaluate(() => { const D = LC.app.v.drawings; D.removeMany(D.items.filter(x => x.type === 'pos' || x.type === 'alert')) }); await p.waitForTimeout(500);
+  ok(await p.evaluate(() => !document.querySelector('.pl-card')), '포지션을 지우면 카드도 닫혀요');
+  await p.evaluate(() => LC.store.set('riskCfg', {})) });
+
 (async () => {
   const b = await pw.chromium.launch({ args:['--no-sandbox'] }); let fail = 0; const t0 = Date.now();
   for(const t of T){ if(only && !t.name.includes(only)) continue;
