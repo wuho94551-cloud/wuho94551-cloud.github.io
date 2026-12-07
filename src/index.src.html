@@ -978,6 +978,11 @@ button.hchip{background:none;font-family:inherit}#hNorm[hidden]{display:none}#hN
 }
 /* 가로로 눕힌 휴대폰: 위아래 줄을 얇게 해서 차트 높이를 더 줘요 */
 @media(max-height:500px) and (pointer:coarse){header{min-height:38px;padding:3px 10px}#mbar{min-height:40px}#mbar #tfs button,#mbar .mb-b,#mbar #mDraw{height:32px}#mnav button{min-height:40px;flex-direction:row;gap:6px;font-size:12px}#mnav svg{width:20px;height:20px}#mnav .al-dot{top:9px;left:calc(50% + 2px)}}
+/* 내 목록: 꾹 눌러 순서 바꾸기 (들린 줄) */
+.wrow{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.list.dragging{cursor:grabbing}.list.dragging .wrow:hover{background:none}
+.wrow.lift{z-index:3;background:var(--hover)!important;box-shadow:0 8px 22px rgba(0,0,0,.45),inset 2px 0 0 var(--accent);transform:scale(1.02);cursor:grabbing;content-visibility:visible}
+:root[data-theme=light] .wrow.lift{box-shadow:0 8px 22px rgba(0,0,0,.16),inset 2px 0 0 var(--accent)}
 @media(max-width:340px){header .brand{display:none}header .symbtn{padding:5px 8px}header #hLast{font-size:16px}}
 </style>
 </head>

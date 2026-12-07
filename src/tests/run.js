@@ -377,6 +377,39 @@ test('휴대폰 구조: 차트가 화면 대부분을 쓰고, 아래에 시간 �
     const l = await q.evaluate(() => ({ sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight, iw: innerWidth, ih: innerHeight, main: Math.round(document.querySelector('.main').getBoundingClientRect().height), nav: getComputedStyle(document.querySelector('#mnav')).display, phone: LC.app.isPhone }));
     ok(l.phone && l.nav !== 'none' && l.main >= 240 && l.sw <= l.iw && l.sh <= l.ih, '가로 휴대폰 ' + JSON.stringify(l)) } finally { await ctx.close() }
 }, { viewport:{ width:393, height:662 } });
+test('내 목록 순서: 꾹 눌러 끌면 옮겨지고 저장되며, 짧게 누르면 예전처럼 차트가 열린다', async p => {
+  const order = () => p.evaluate(() => [...document.querySelectorAll('.pn[data-p=list] .list .wrow')].map(r => r.dataset.s.replace('USDT', '')).join(','));
+  const box = i => p.evaluate(k => { const b = document.querySelectorAll('.pn[data-p=list] .list .wrow')[k].getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, h: b.height } }, i);
+  await p.evaluate(() => { const L = LC.panels.find(x => x.id === 'list'); LC.app.showPanel('list'); L.top = 'fav'; L.favKey = ''; L.render() }); await p.waitForTimeout(300);
+  const o0 = await order(); ok(o0.startsWith('BTC,ETH,SOL,XRP'), '처음 순서 ' + o0);
+  /* 마우스: ETH를 꾹 눌렀다가 XRP 아래로 */
+  let a = await box(1), b = await box(3);
+  await p.mouse.move(a.x, a.y); await p.mouse.down(); await p.waitForTimeout(500);
+  ok(await p.evaluate(() => !!document.querySelector('.wrow.lift')), '꾹 누르면 줄이 들려요');
+  await p.mouse.move(b.x, b.y + b.h * .3, { steps: 8 }); await p.mouse.up(); await p.waitForTimeout(300);
+  const o1 = await order(); ok(o1.startsWith('BTC,SOL,XRP,ETH'), '옮긴 순서 ' + o1);
+  eq(await p.evaluate(() => LC.app.v.sym), 'BTCUSDT', '놓았을 때 차트가 바뀌면 안 돼요');
+  ok(await p.evaluate(() => JSON.parse(localStorage.getItem('lc_favs_futures') || '[]').join(',').replace(/USDT/g, '').startsWith('BTC,SOL,XRP,ETH')), '저장');
+  /* 누르자마자 끌면 순서는 그대로 (목록 넘기기) */
+  a = await box(0); await p.mouse.move(a.x, a.y); await p.mouse.down(); await p.mouse.move(a.x, a.y + 120, { steps: 4 }); await p.waitForTimeout(450); await p.mouse.up(); await p.waitForTimeout(200);
+  eq(await order(), o1, '바로 끌면 안 옮겨져요');
+  /* 손가락: SOL을 꾹 눌렀다가 맨 위로 */
+  const tr = await p.evaluate(async () => { const L = document.querySelector('.pn[data-p=list] .list'), rows = [...L.querySelectorAll('.wrow')], r = rows[1].getBoundingClientRect(), top = rows[0].getBoundingClientRect();
+    const ev = (t, y, el) => (el || L).dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0, clientX: r.left + 40, clientY: y }));
+    ev('pointerdown', r.top + r.height / 2, rows[1].querySelector('.nm')); await new Promise(f => setTimeout(f, 300)); const early = !!document.querySelector('.wrow.lift');
+    await new Promise(f => setTimeout(f, 300)); const lifted = !!document.querySelector('.wrow.lift');
+    for(let y = r.top + r.height / 2; y > top.top + 5; y -= 8) ev('pointermove', y); ev('pointerup', top.top + 5); return { early, lifted } });
+  ok(!tr.early && tr.lifted, '손가락은 0.45초 뒤에 들려요 ' + JSON.stringify(tr));
+  await p.waitForTimeout(300); const o2 = await order(); ok(o2.startsWith('SOL,BTC,XRP,ETH'), '손가락으로 옮긴 순서 ' + o2);
+  /* 머리줄로 정렬해 둔 상태에서 옮기면 보이는 순서가 내 순서가 돼요 */
+  await p.click('.pn[data-p=list] .lhead [data-s=s]'); await p.waitForTimeout(300); const os = await order();
+  a = await box(0); b = await box(1); await p.mouse.move(a.x, a.y); await p.mouse.down(); await p.waitForTimeout(500); await p.mouse.move(b.x, b.y + b.h * .3, { steps: 6 }); await p.mouse.up(); await p.waitForTimeout(300);
+  const o3 = await order(), sv = os.split(','); ok(o3.startsWith(sv[1] + ',' + sv[0]) && (await p.evaluate(() => LC.panels.find(x => x.id === 'list').favKey)) === '', '정렬 중 옮기기 ' + os + ' → ' + o3);
+  /* 새로 고침해도 그대로, 짧게 누르면 차트가 열려요 */
+  await p.reload(); await p.waitForTimeout(3500); eq(await order(), o3, '새로 고침 뒤에도 그대로');
+  a = await box(2); await p.mouse.click(a.x, a.y); await p.waitForTimeout(600);
+  eq(await p.evaluate(() => LC.app.v.sym.replace('USDT', '')), o3.split(',')[2], '짧게 누르면 그 종목 차트');
+});
 test('스캘핑 페이지: 오류 없이 열린다', async p => { ok((await p.evaluate(() => document.body.innerText.length)) > 50) }, { page:'scalp.html' });
 test('뉴스 페이지: 오류 없이 열린다', async p => { ok((await p.evaluate(() => document.body.innerText.length)) > 50) }, { page:'news.html' });
 

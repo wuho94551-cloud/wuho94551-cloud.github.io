@@ -35,9 +35,11 @@ const P = {
     this.list.onclick = e => {
       if(e.target.closest('.ls-more')){ this.showThin = !this.showThin; this.render(); return }
       const st = e.target.closest('[data-star]');
-      if(st){ const r = st.closest('.wrow'), m = r.dataset.m, sy = r.dataset.s, f = this.favs(m); store.set('favs_'+m, f.includes(sy) ? f.filter(x => x !== sy) : [...f, sy]); this.render(); return }
+      if(st){ const r = st.closest('.wrow'), m = r.dataset.m, sy = r.dataset.s, f = this.favs(m); store.set('favs_'+m, f.includes(sy) ? f.filter(x => x !== sy) : [...f, sy]);
+        if(f.includes(sy)) ['futures','spot'].forEach(k => { const o = store.get('lsFavOrd_' + k, null); if(o && o.includes(m + '|' + sy)) store.set('lsFavOrd_' + k, o.filter(x => x !== m + '|' + sy)) }); this.render(); return }
       const r = e.target.closest('.wrow'); if(r) app.openSymbol(r.dataset.s, r.dataset.m);
     };
+    this.dragInit();
     this.list.onscroll = () => { this.scrolled = Date.now(); const L = this.list, all = this.rowsAll || [];
       if(this.nShow < all.length && L.scrollTop + L.clientHeight > L.scrollHeight - 400){ const from = this.nShow; this.nShow = Math.min(all.length, from + this.CH);
         const html = all.slice(from, this.nShow).map(([x, m]) => this.row(x, m)).join(''), mb = L.querySelector('.ls-more');
@@ -96,7 +98,10 @@ const P = {
     const T = TK[mk] || {}, H = TK.hl || {};
     let L; this.thinN = 0;
     /* 내 목록: 기본은 담은 순서. 머리줄을 누르면 그 기준으로 정렬하고, 같은 칸을 세 번째 누르면 다시 내 순서로 */
-    if(this.top === 'fav' && !q){ L = this.favs().map(s => [s, mk]).concat(mk === 'futures' ? this.favs('hl').map(s => [s, 'hl']) : []); return this.favKey ? this.sortL(L, this.favKey, this.favDir) : L }
+    if(this.top === 'fav' && !q){ L = this.favs().map(s => [s, mk]).concat(mk === 'futures' ? this.favs('hl').map(s => [s, 'hl']) : []); if(this.favKey) return this.sortL(L, this.favKey, this.favDir);
+      /* 꾹 눌러 옮긴 순서 (하이퍼리퀴드 종목과 섞인 순서까지). 새로 담은 종목은 맨 뒤에 붙어요 */
+      const ord = store.get('lsFavOrd_' + mk, null); if(!ord || !ord.length) return L; const ix = new Map(ord.map((k, i) => [k, i]));
+      return L.map((x, i) => [x, ix.has(x[1] + '|' + x[0]) ? ix.get(x[1] + '|' + x[0]) : 1e6 + i]).sort((a, b) => a[1] - b[1]).map(a => a[0]) }
     if(this.cat === 'coin' && !q) L = Object.keys(T).filter(k => A.group(k, mk) === 'coin').map(k => [k, mk]);
     else {
       /* 주식·원자재: 바이낸스 선물과 하이퍼리퀴드를 합치고, 같은 종목은 거래가 더 많은 곳 하나만 */
@@ -146,7 +151,7 @@ const P = {
     }catch(e){ this.spc[k] = { t:Date.now() - 5e5, p:[] } }
     this.spn--; this.sparkRun();
   },
-  render(){ if(!this.market) return;
+  render(){ if(!this.market) return; if(this.dragging){ this._rLater = true; return }
     const el = this.el, all = this.top === 'all';
     el.querySelectorAll('.ls-tabs [data-top]').forEach(b => b.classList.toggle('on', b.dataset.top === this.top));
     el.querySelector('.ls-cats').hidden = el.querySelector('.ls-subs').hidden = !all;
@@ -155,7 +160,7 @@ const P = {
       el.querySelector('.ls-subs').innerHTML = C[2].map(([k, n]) => `<button data-sub="${k}" class="${cur === k ? 'on' : ''}">${n}</button>`).join('') }
     const s = this.syms(), favMode = this.top === 'fav' && !(el.querySelector('#q').value || '').trim(), sk = favMode ? this.favKey : this.sortKey, sd = favMode ? this.favDir : this.sortDir, ar = k => sk === k ? (sd > 0 ? ' ▲' : ' ▼') : '';
     const isCap = !all || this.cat === 'coin', mk = isCap && this.sortKey !== 'q' ? 'm' : 'q';
-    el.querySelector('.lhead').innerHTML = `<div data-s="s" style="grid-column:1/3" title="${favMode ? '머리줄을 눌러 정렬 · 같은 칸을 세 번 누르면 담은 순서로' : '이름순'}">종목${ar('s')}${favMode && !sk ? '<small class="dim"> · 담은 순서</small>' : ''}</div><div data-s="c">현재가${ar('c')}</div><div data-s="P">일봉${ar('P')}</div>${this.col4 === 'spark' ? `<div class="col4" data-col4="1" title="눌러서 ${isCap ? '시총' : '거래대금'} 보기로 바꾸기">24시간 ▾</div>` : `<div class="col4"><span data-s="${isCap ? 'm' : 'q'}" title="${isCap ? '시가총액 (없으면 하루 거래대금)' : '하루 거래대금'}">${isCap ? '시총' : '거래대금'}${ar(isCap ? 'm' : 'q')}</span><span class="c4b" data-col4="1" title="24시간 흐름 보기로 바꾸기">▾</span></div>`}`;
+    el.querySelector('.lhead').innerHTML = `<div data-s="s" style="grid-column:1/3" title="${favMode ? '머리줄을 눌러 정렬 · 같은 칸을 세 번 누르면 내 순서로 · 종목을 꾹 눌러 끌면 순서를 바꿔요' : '이름순'}">종목${ar('s')}${favMode && !sk ? `<small class="dim"> · ${(store.get('lsFavOrd_' + this.market, null) || []).length ? '내 순서' : '담은 순서'}</small>` : ''}</div><div data-s="c">현재가${ar('c')}</div><div data-s="P">일봉${ar('P')}</div>${this.col4 === 'spark' ? `<div class="col4" data-col4="1" title="눌러서 ${isCap ? '시총' : '거래대금'} 보기로 바꾸기">24시간 ▾</div>` : `<div class="col4"><span data-s="${isCap ? 'm' : 'q'}" title="${isCap ? '시가총액 (없으면 하루 거래대금)' : '하루 거래대금'}">${isCap ? '시총' : '거래대금'}${ar(isCap ? 'm' : 'q')}</span><span class="c4b" data-col4="1" title="24시간 흐름 보기로 바꾸기">▾</span></div>`}`;
     el.querySelector('.ls-n').textContent = s.length + '개';
     /* 주식·원자재 칸이 저장돼 있어 바로 열려도 하이퍼리퀴드 시세를 받기 시작해요 (안 하면 '불러오는 중'에서 멈춰요) */
     if(all && this.cat !== 'coin') LC.hlm.start();
@@ -167,6 +172,46 @@ const P = {
     this.rowsAll = s;
     this.list.innerHTML = cool + loading + (s.length ? s.slice(0, this.nShow).map(([x, m]) => this.row(x, m)).join('') : `<div class="empty">${this.top === 'fav' ? '전체 종목에서 ☆을 눌러 내 목록에 담아 보세요' : '종목이 없어요'}</div>`) + more;
     if(this.col4 === 'spark') this.sparkWatch() },
+  /* 내 목록 순서 바꾸기: 종목 줄을 꾹 누르면(마우스 0.35초, 손가락 0.45초) 줄이 들려요. 그대로 끌어서 놓으면 그 자리로 옮기고 저장해요.
+     누르자마자 움직이면 예전처럼 목록이 밀리고, 짧게 누르면 예전처럼 그 종목 차트가 열려요 */
+  dragInit(){
+    const L = this.list; let st = null;
+    const can = () => this.top === 'fav' && !(this.el.querySelector('#q').value || '').trim();
+    const stop = () => { if(!st) return; clearTimeout(st.t); clearInterval(st.auto); if(st.on){ st.row.classList.remove('lift'); L.classList.remove('dragging'); try{ L.releasePointerCapture(st.id) }catch(_){} } st = null; this.dragging = false };
+    L.addEventListener('pointerdown', e => {
+      if(st || e.button > 0 || !can() || e.target.closest('[data-star]')) return; const row = e.target.closest('.wrow'); if(!row) return;
+      st = { row, id: e.pointerId, x: e.clientX, y: e.clientY, lastY: e.clientY, touch: e.pointerType !== 'mouse', on: false, from: [...L.querySelectorAll('.wrow')].indexOf(row) };
+      st.t = setTimeout(() => { if(!st) return; st.on = true; this.dragging = true; row.classList.add('lift'); L.classList.add('dragging'); try{ L.setPointerCapture(st.id) }catch(_){}
+        if(st.touch && navigator.vibrate) try{ navigator.vibrate(12) }catch(_){} }, st.touch ? 450 : 350) });
+    L.addEventListener('pointermove', e => { if(!st || e.pointerId !== st.id) return;
+      if(!st.on){ if(Math.abs(e.clientX - st.x) > 8 || Math.abs(e.clientY - st.y) > 8) stop(); return }
+      e.preventDefault(); st.lastY = e.clientY;
+      /* 목록 위·아래 끝에 가까이 가면 저절로 넘겨요 */
+      const R = L.getBoundingClientRect(), E = 40; st.vel = e.clientY < R.top + E ? -Math.ceil((R.top + E - e.clientY) / 3) : e.clientY > R.bottom - E ? Math.ceil((e.clientY - R.bottom + E) / 3) : 0;
+      if(st.vel && !st.auto){ const s0 = st; st.auto = setInterval(() => { if(st !== s0 || !st.vel){ clearInterval(s0.auto); s0.auto = 0; return } L.scrollTop += st.vel; this.dragPlace(st) }, 16) }
+      this.dragPlace(st) });
+    const end = (e, cancel) => { if(!st || (e && e.pointerId !== st.id)) return; const s0 = st, was = st.on; stop();
+      if(!was) return; this._noClick = Date.now();
+      const moved = [...L.querySelectorAll('.wrow')].indexOf(s0.row) !== s0.from;
+      if(!cancel && moved) this.dragSave(); this._rLater = false; this.render() };
+    L.addEventListener('pointerup', e => end(e, false)); L.addEventListener('pointercancel', e => end(e, true));
+    L.addEventListener('lostpointercapture', e => { if(st && st.on && e.pointerId === st.id) end(e, false) });
+    /* 손가락으로 끄는 동안에는 목록이 같이 밀리지 않게, 꾹 누를 때 뜨는 메뉴도 막아요 */
+    L.addEventListener('touchmove', e => { if(st && st.on && e.cancelable) e.preventDefault() }, { passive: false });
+    L.addEventListener('contextmenu', e => { if(st || (this._noClick && Date.now() - this._noClick < 600)) e.preventDefault() });
+    /* 놓은 직후의 클릭은 차트를 열지 않아요 */
+    L.addEventListener('click', e => { if(this._noClick && Date.now() - this._noClick < 350){ e.stopPropagation(); e.preventDefault(); this._noClick = 0 } }, true);
+  },
+  dragPlace(st){ const row = st.row, others = [...this.list.querySelectorAll('.wrow')].filter(r => r !== row); let k = 0;
+    for(const r of others){ const b = r.getBoundingClientRect(); if(st.lastY > b.top + b.height / 2) k++; else break }
+    const ref = others[k];
+    if(ref){ if(row.nextElementSibling !== ref) ref.before(row) } else { const last = others[others.length - 1]; if(last && last.nextElementSibling !== row) last.after(row) } },
+  /* 보이는 순서 그대로 저장해요. 머리줄로 정렬해 둔 상태였다면 그 정렬을 풀고 지금 순서가 내 순서가 돼요 */
+  dragSave(){ const mk = this.market, shown = [...this.list.querySelectorAll('.wrow')].map(r => [r.dataset.s, r.dataset.m]), seen = new Set(shown.map(([s, m]) => m + '|' + s));
+    const order = shown.concat((this.rowsAll || []).filter(([s, m]) => !seen.has(m + '|' + s)));
+    [mk].concat(mk === 'futures' ? ['hl'] : []).forEach(m => { const cur = this.favs(m), mine = order.filter(x => x[1] === m).map(x => x[0]); store.set('favs_' + m, mine.concat(cur.filter(x => !mine.includes(x)))) });
+    store.set('lsFavOrd_' + mk, order.map(([s, m]) => m + '|' + s));
+    if(this.favKey){ this.favKey = ''; store.set('lsFavSort', { favKey:'', favDir:this.favDir }); LC.toast('옮긴 순서로 저장했어요. 머리줄 정렬은 풀었어요', 'ok') } },
   markSel(){ this.list.querySelectorAll('.wrow').forEach(r => r.classList.toggle('sel', !!this.app.v && r.dataset.s === this.app.v.sym)) },
   patch(ch){
     if(this.el.hidden) return;

@@ -130,6 +130,8 @@ const app = LC.app = {
     if(market && market !== v.market) v.market = market;
     if(this.symLink && this.views.length > 1) this.views.forEach(o => { if(o === v) return; if(market) o.market = market; if(o.sym !== sym) o.set(sym) });
     v.set(sym); this.syncHeader(); this.panels.forEach(p => p.onSymbol && p.onSymbol(v));
+    /* 휴대폰: 목록·스캐너 같은 창에서 종목을 고르면 바로 차트 화면으로 돌아가요 */
+    if(this.isPhone && this.mPn) this.mPanel(false);
   },
   setConn(v, ok, via){ v._conn = { ok, via: ok ? via || '' : '' }; if(v === this.active){ const bk = ok && via === 'bybit'; $('dot').classList.toggle('ok', ok && !bk); $('dot').classList.toggle('bk', bk); $('connTxt').textContent = bk ? '예비' : ok ? '' : '재연결'; $('connTxt').parentNode.title = bk ? '바이낸스 연결이 끊겨 바이비트 시세로 잠시 이어 그리는 중이에요 (값이 조금 다를 수 있어요)' : ok ? '실시간 연결됨' : '연결이 끊겨 다시 잇는 중이에요' } },
   hint(t){ const h = $('hint'); h.textContent = t; h.classList.toggle('show', !!t) },
