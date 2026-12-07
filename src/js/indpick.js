@@ -134,7 +134,7 @@ function open(app){
       const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean); rows = []; let h = '';
       const sec = (title, right) => `<div class="ixn-sec"><span>${title}</span>${right ? `<span>${right}</span>` : ''}</div>`;
       if(words.length){
-        const ks = Object.keys(D).filter(k => match(k, words)), ss = S.filter(s => words.every(w => (s.name + ' ' + (s.desc || '')).toLowerCase().includes(w)));
+        const ks = Object.keys(D).filter(k => !D[k].noPick && match(k, words)), ss = S.filter(s => words.every(w => (s.name + ' ' + (s.desc || '')).toLowerCase().includes(w)));
         if(ss.length){ h += sec('묶음'); ss.forEach(s => { h += setRow(s, rows.length); rows.push({ set:s }) }) }
         if(ks.length){ h += sec('지표', ks.length + '개'); ks.forEach(k => { h += row(k, rows.length); rows.push({ k }) }) }
         if(!rows.length) h = `<div class="empty">"${esc(q.value)}"에 맞는 지표가 없어요</div>`;
@@ -144,7 +144,7 @@ function open(app){
             <span class="ix-act"><button data-a="eye" title="보이기/숨기기">${ind.hidden ? '◌' : '◉'}</button><button data-a="set" title="설정">⚙</button><button data-a="del" title="지우기">✕</button></span></div>` }).join('')
           + `<button class="ixn-more" data-x="clear">지표 모두 끄기</button>` : '<div class="empty">아직 켠 지표가 없어요. 전체나 묶음에서 골라 보세요</div>';
       } else if(tab === '★'){
-        h = favs.length ? sec('즐겨찾기', `${favs.length}개`) + favs.filter(k => D[k]).map(k => { const s = row(k, rows.length); rows.push({ k }); return s }).join('') : '<div class="empty">지표 옆 ★를 누르면 여기 모여요</div>';
+        h = favs.length ? sec('즐겨찾기', `${favs.length}개`) + favs.filter(k => D[k] && !D[k].noPick).map(k => { const s = row(k, rows.length); rows.push({ k }); return s }).join('') : '<div class="empty">지표 옆 ★를 누르면 여기 모여요</div>';
       } else if(tab === '묶음'){
         h = `<div class="ixs-new"><input class="inp" id="ixsName" placeholder="지금 지표를 묶음으로 저장 · 이름" maxlength="30"><button class="btn pri sm" id="ixsSave" ${v.inds.length ? '' : 'disabled'}>저장</button></div>`;
         h += sec('기본 묶음', '한 번에 켜기'); S.filter(s => s.builtin).forEach(s => { h += setRow(s, rows.length); rows.push({ set:s }) });
@@ -154,7 +154,7 @@ function open(app){
         const show = showAllSets ? S : S.slice(0, 4);
         h += sec('묶음', '한 번에 켜기'); show.forEach(s => { h += setRow(s, rows.length); rows.push({ set:s }) });
         if(S.length > 4 && !showAllSets) h += `<button class="ixn-more" data-x="sets">묶음 ${S.length}개 모두 보기 ›</button>`;
-        ORDER.forEach(cat => { const ks = Object.keys(D).filter(k => D[k].cat === cat); if(!ks.length) return; h += sec(cat, ks.length);
+        ORDER.forEach(cat => { const ks = Object.keys(D).filter(k => D[k].cat === cat && !D[k].noPick); if(!ks.length) return; h += sec(cat, ks.length);
           ks.forEach(k => { h += row(k, rows.length); rows.push({ k }) }) });
       }
       /* 오른쪽에 보이는 지표·묶음과 왼쪽 강조 줄을 맞춰요 */

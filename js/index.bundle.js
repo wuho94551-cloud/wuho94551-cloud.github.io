@@ -2231,7 +2231,7 @@ class ChartView {
       fill: def.fill ? { show:true, color:def.fill.color, color2:def.fill.color2 } : null };
   }
   addInd(key, params, color, hidden, silent, style){
-    const def = LC.IND.DEFS[key]; if(!def) return;
+    const def = LC.IND.DEFS[key]; if(!def || (def.noPick && silent)) return;   /* 목록에서 뺀 지표는 저장된 차트에서도 빼요 */
     const ds = this.defStyle(def, color);
     if(style){ ds.plots.forEach((p, i) => style.plots && style.plots[i] && Object.assign(p, style.plots[i]));
       if(style.levels && style.levels.length === ds.levels.length) ds.levels = style.levels; if(style.fill && ds.fill) Object.assign(ds.fill, style.fill)
@@ -5804,7 +5804,7 @@ function open(app){
       const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean); rows = []; let h = '';
       const sec = (title, right) => `<div class="ixn-sec"><span>${title}</span>${right ? `<span>${right}</span>` : ''}</div>`;
       if(words.length){
-        const ks = Object.keys(D).filter(k => match(k, words)), ss = S.filter(s => words.every(w => (s.name + ' ' + (s.desc || '')).toLowerCase().includes(w)));
+        const ks = Object.keys(D).filter(k => !D[k].noPick && match(k, words)), ss = S.filter(s => words.every(w => (s.name + ' ' + (s.desc || '')).toLowerCase().includes(w)));
         if(ss.length){ h += sec('묶음'); ss.forEach(s => { h += setRow(s, rows.length); rows.push({ set:s }) }) }
         if(ks.length){ h += sec('지표', ks.length + '개'); ks.forEach(k => { h += row(k, rows.length); rows.push({ k }) }) }
         if(!rows.length) h = `<div class="empty">"${esc(q.value)}"에 맞는 지표가 없어요</div>`;
@@ -5814,7 +5814,7 @@ function open(app){
             <span class="ix-act"><button data-a="eye" title="보이기/숨기기">${ind.hidden ? '◌' : '◉'}</button><button data-a="set" title="설정">⚙</button><button data-a="del" title="지우기">✕</button></span></div>` }).join('')
           + `<button class="ixn-more" data-x="clear">지표 모두 끄기</button>` : '<div class="empty">아직 켠 지표가 없어요. 전체나 묶음에서 골라 보세요</div>';
       } else if(tab === '★'){
-        h = favs.length ? sec('즐겨찾기', `${favs.length}개`) + favs.filter(k => D[k]).map(k => { const s = row(k, rows.length); rows.push({ k }); return s }).join('') : '<div class="empty">지표 옆 ★를 누르면 여기 모여요</div>';
+        h = favs.length ? sec('즐겨찾기', `${favs.length}개`) + favs.filter(k => D[k] && !D[k].noPick).map(k => { const s = row(k, rows.length); rows.push({ k }); return s }).join('') : '<div class="empty">지표 옆 ★를 누르면 여기 모여요</div>';
       } else if(tab === '묶음'){
         h = `<div class="ixs-new"><input class="inp" id="ixsName" placeholder="지금 지표를 묶음으로 저장 · 이름" maxlength="30"><button class="btn pri sm" id="ixsSave" ${v.inds.length ? '' : 'disabled'}>저장</button></div>`;
         h += sec('기본 묶음', '한 번에 켜기'); S.filter(s => s.builtin).forEach(s => { h += setRow(s, rows.length); rows.push({ set:s }) });
@@ -5824,7 +5824,7 @@ function open(app){
         const show = showAllSets ? S : S.slice(0, 4);
         h += sec('묶음', '한 번에 켜기'); show.forEach(s => { h += setRow(s, rows.length); rows.push({ set:s }) });
         if(S.length > 4 && !showAllSets) h += `<button class="ixn-more" data-x="sets">묶음 ${S.length}개 모두 보기 ›</button>`;
-        ORDER.forEach(cat => { const ks = Object.keys(D).filter(k => D[k].cat === cat); if(!ks.length) return; h += sec(cat, ks.length);
+        ORDER.forEach(cat => { const ks = Object.keys(D).filter(k => D[k].cat === cat && !D[k].noPick); if(!ks.length) return; h += sec(cat, ks.length);
           ks.forEach(k => { h += row(k, rows.length); rows.push({ k }) }) });
       }
       /* 오른쪽에 보이는 지표·묶음과 왼쪽 강조 줄을 맞춰요 */
@@ -7863,8 +7863,8 @@ Object.assign(LC.IND.GUIDE, {
     col:[[MI, '민트 = 롱 쪽 (리본 오름, 지지, 아래쪽 스윕, 실험 롱 점수)'], [PK, '분홍 = 숏 쪽 (손절선, 위쪽 스윕, 고점 반전)'], [YW, '노랑 = 101 EMA, 눌림 구간 상자와 목표선, Z 점수'], [SK, '하늘색 = 빈 가격대 띠, 강한 바닥 번개, 매수 흡수'], [OG, '주황 = 터짐, 클라이맥스, 큰손 별, 매도 흡수'], [GY, '회색 = 깨진 흡수 상자, 실패한 돌파(✕), 시가 점']],
     sig:'매수·매도 신호가 아니라 차트를 읽는 참고 표시예요. 눌림 구간 상자(Z 점수), 돌파 점수와 ✓✕, 스윕, 101 EMA 타점, 주요 가격이 중심이에요. 통합 진입 점수(실험 롱·숏 n/10)는 백테스트에서 수익 근거가 확인되지 않아 기본으로 꺼 뒀고, 켜면 추세 3 + 위치 3 + 트리거 3 + 확인 1이 기준 점수(기본 6) 이상일 때 떠요. 원본의 관리 원칙: 바로 안 가면 손절선까지 기다리지 말고 정리, 1차 청산 뒤 손절을 본절로, 물타기·불타기 금지.',
     by:'올려 준 파인 스크립트 v4.3을 옮긴 것. 신호는 봉 마감 기준, 상위 시간봉은 직전에 마감된 값만 써요. 원본이 대체 심볼로 근사한 시장 국면·수급은 바이낸스 펀딩비·미결제약정과 코인베이스 일봉을 직접 받아 계산해요. CME 선물 갭, USDT 도미넌스, 알트 시총(TOTAL3)은 받을 수 없어 빠졌어요. 피벗에서 같은 값이 나란히 있을 때의 처리는 원본과 다를 수 있어요' } });
-if(LC.indPick){ LC.indPick.PRESETS.push({ name:'내 지표 · 올인원 v4.3', desc:'1시간봉에서 켜세요. 리본·눌림 구간·돌파 점수·스윕·시장 국면과 미결제약정 흐름.', builtin:true, inds:[{ key:'VOL' }, { key:'AIO4' }] });
-  const TG = LC.indPick.TAGS; ['내 지표', '올인원', '타점', '스윕', '피보나치', 'EMA', '매물대', '돌파', 'CHoCH'].forEach(k => { TG[k] = [...(TG[k] || []), 'AIO4'] }) }
+/* 지표 목록에서는 뺐어요: 같은 계산을 꾹 눌러 보기·스카우트·오토 드로잉이 써요 */
+DEFS.AIO4.noPick = true;
 })();
 
 ;
@@ -8464,7 +8464,8 @@ LC.CHANGELOG = [
   { d:'2026-12-07', t:'꾹 눌러 보기에 올인원 v4.3 규칙을 넣었어요', items:[
     ['바뀜', '차트를 꾹 누르면 뜨는 이름표가 지표를 켜지 않아도 v4.3 규칙으로 찾아요. 돌파·이탈은 10점 점수와 ✓✕ 결과로, 스윕은 눌림 구간 안·재탈환·W자 구분으로 보여 주고, 눌림 구간 진입·흡수·101 EMA 돌파·지지·저항·CHoCH·압축 터짐이 새로 떠요. 아직 안 끝난 봉은 빼고 봐요.'],
     ['새 기능', '누른 자리 카드에 지금 눌림 구간(범위·점수·손절선), 누른 가격 근처의 주요 가격(전일·전주·전월 고저, 안 털린 고점·저점, 매물 최대 가격), 빈 가격대 안인지, 시장 국면과 미결제약정 흐름이 같이 나와요.'],
-    ['바뀜', '스카우트 자막에 "차트 읽기" 묶음이 생겼고, 오토 드로잉의 스윕 상자도 같은 규칙을 써요.'] ] },
+    ['바뀜', '스카우트 자막에 "차트 읽기" 묶음이 생겼고, 오토 드로잉의 스윕 상자도 같은 규칙을 써요.'],
+    ['바뀜', '올인원 지표는 지표 목록에서 뺐어요. 같은 계산이 꾹 눌러 보기 안에서 돌아가요.'] ] },
   { d:'2026-12-07', t:'올인원 지표 v4.3: 차트 읽기 참고 도구로 정리', items:[
     ['바뀜', '올인원 지표를 v4.3 규칙으로 올렸어요. 차트 시간봉에 맞춰 피벗·돌파 기간이 자동으로 바뀌고(단타·스윙·장기), 돌파 여러 개의 ✓✕를 동시에 따라가며, 흡수 상자도 여러 개 남아요.'],
     ['새 기능', '대시보드의 시장 국면은 BTC 일봉 추세, 코인베이스 프리미엄, 바이낸스 펀딩비를 직접 받아 판단해요. 미결제약정이 가격과 같이 느는지 줄어드는지(새 롱·숏 유입, 청산)와 압축 중 레버리지가 쌓이는지도 보여 줘요.'],

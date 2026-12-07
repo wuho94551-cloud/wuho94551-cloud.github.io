@@ -289,7 +289,7 @@ class ChartView {
       fill: def.fill ? { show:true, color:def.fill.color, color2:def.fill.color2 } : null };
   }
   addInd(key, params, color, hidden, silent, style){
-    const def = LC.IND.DEFS[key]; if(!def) return;
+    const def = LC.IND.DEFS[key]; if(!def || (def.noPick && silent)) return;   /* 목록에서 뺀 지표는 저장된 차트에서도 빼요 */
     const ds = this.defStyle(def, color);
     if(style){ ds.plots.forEach((p, i) => style.plots && style.plots[i] && Object.assign(p, style.plots[i]));
       if(style.levels && style.levels.length === ds.levels.length) ds.levels = style.levels; if(style.fill && ds.fill) Object.assign(ds.fill, style.fill)

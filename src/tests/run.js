@@ -556,6 +556,9 @@ test('올인원 v4.3: 파라미터 모드 · 돌파 여러 개 추적 · 흡수 
   ok(r.rowsOn.includes('진입 점수 (실험 중)') && !r.rowsOff.some(x => x.startsWith('진입 점수')) && r.rowsOn.includes('수급') && r.rowsOn.includes('시장 국면'), '대시보드 줄 ' + JSON.stringify(r.rowsOff));
   ok(r.slL <= r.lowLast, '롱 손절은 신호 봉 저가 바깥 ' + JSON.stringify([r.slL, r.lowLast]));
   ok(!/Bong|김봉찬/i.test(r.label) && r.label.includes('참고 도구'), '이름 ' + r.label);
+  const pick = await p.evaluate(() => { const v = LC.app.v; v.addInd('AIO4', {}, null, false, true); const restored = v.inds.some(i => i.key === 'AIO4'); LC.indPick.open(LC.app); const inp = document.querySelector('.modal input'); if(inp){ inp.value = '올인원'; inp.dispatchEvent(new Event('input', { bubbles: true })) }
+    const t = document.querySelector('.modal').innerText; document.querySelector('.modal .x, .modal [data-close]')?.click(); return { restored, listed: t.includes('올인원 차트 읽기') } });
+  ok(!pick.restored && !pick.listed, '지표 목록과 저장된 차트에서 빠짐 ' + JSON.stringify(pick));
   /* 시장 국면 · 수급 · 미결제약정: 직접 받은 자료로 계산 (진행 중인 날·봉 값은 안 씀) */
   const g = await p.evaluate(async () => { const D = LC.IND.DEFS.AIO4, G0 = LC.getJSON, day = 86400, now = Math.floor(Date.now() / 1000), d0 = Math.floor(now / day) * day;
     LC.getJSON = (u, ...a) => { if(u.includes('coinbase.com/products/BTC-USD')) return Promise.resolve(Array.from({ length: 300 }, (_, k) => { const t = d0 - k * day; return [t, 58020, 58120, 58050, 58070, 10] }));
@@ -650,8 +653,8 @@ test('내 목록 구역: 만들고, 오른쪽 클릭으로 옮기고, 끌어서 
   const a = await bx('.wrow[data-s="BTCUSDT"]'), t = await bx('.wsec');
   await p.mouse.move(a.x, a.y); await p.mouse.down(); await p.waitForTimeout(500); await p.mouse.move(t.x, t.y - t.h * .45, { steps: 10 }); await p.mouse.up(); await p.waitForTimeout(300);
   eq(await view(), 'SOL,XRP,BNB,[메이저],ETH,BTC,[밈],DOGE', '끌어서 다른 구역으로');
-  await p.click('.wsec[data-sec] b >> text=메이저'); await p.waitForTimeout(150);
-  eq(await view(), 'SOL,XRP,BNB,[메이저],ETH*,BTC*,[밈],DOGE', '접으면 숨어요');
+  await p.waitForTimeout(400); await p.click('.wsec[data-sec] b >> text=메이저');
+  { let w = ''; for(let k = 0; k < 10; k++){ await p.waitForTimeout(100); w = await view(); if(w.includes('ETH*')) break } eq(w, 'SOL,XRP,BNB,[메이저],ETH*,BTC*,[밈],DOGE', '접으면 숨어요') }
   await p.evaluate(() => { const id = Object.keys(LC.listP.secs()).pop(); LC.listP.secMove(id, -1) }); await p.waitForTimeout(150);
   eq(await view(), 'SOL,XRP,BNB,[밈],DOGE,[메이저],ETH*,BTC*', '구역째 위로');
   await p.reload(); await p.waitForTimeout(3000); await p.evaluate(() => { LC.app.showPanel('list'); LC.listP.top = 'fav'; LC.listP.render() }); await p.waitForTimeout(300);
