@@ -296,6 +296,7 @@ class ChartView {
       if(style.opts && ds.opts) Object.keys(ds.opts).forEach(k => { if(k in style.opts) ds.opts[k] = style.opts[k] }); if(Array.isArray(style.tfs)) ds.tfs = style.tfs.slice()
       if(def.ver && (style.ver || 1) < def.ver && def.migrate) def.migrate(ds); ds.ver = def.ver || 1 }
     const ind = { id:Math.random().toString(36).slice(2,8), key, def, params:{...def.params, ...(params||{})}, hidden:!!hidden, series:[], data:{}, style:ds, lines:[] };
+    if(def.fixParams && params) def.fixParams(ind.params, params);
     ind.color = ds.plots[0].color;
     const pane = def.overlay ? 0 : this.chart.panes().length;
     def.series.forEach((s, i) => {

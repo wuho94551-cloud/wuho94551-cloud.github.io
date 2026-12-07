@@ -521,6 +521,43 @@ test('차트 설정 창: 찾기 · 색 묶음 · 상승/하락 바꾸기 · 눈�
   ok(await p.evaluate(() => LC.app.v.drawings.items.some(i => i.type === 'alert')), '+ 단추로 알림 선이 생겨요');
 });
 
+test('올인원 v4.3: 파라미터 모드 · 돌파 여러 개 추적 · 흡수 상자 한도 · 손절 기준 · 실험 중 표기', async p => {
+  const r = await p.evaluate(() => { const D = LC.IND.DEFS.AIO4, mk = (step, n) => { let sd = 4242, rr = () => (sd = (sd * 16807) % 2147483647) / 2147483647, q = 100, tr = 0; const c = [];
+      for(let i = 0; i < n; i++){ if(i % 50 === 0) tr = (rr() - .5) * .006; const o = q, cl = o * (1 + tr + (rr() - .5) * .014), h = Math.max(o, cl) * (1 + rr() * .007), l = Math.min(o, cl) * (1 - rr() * .007);
+        c.push({ time: 1764547200 + i * step, open: o, high: h, low: l, close: cl, volume: 100 + rr() * 500 * (1 + 40 * Math.abs(cl / o - 1)) }); q = cl } return c };
+    const c = mk(3600, 2000), on = D.calc(c, { ...D.params, dirM:1, showEntry:1, absVol:1.2, absBody:.5 }, {}, { tf:'1h', prec:4 }), off = D.calc(c, { ...D.params, dirM:1 }, {}, { tf:'1h', prec:4 });
+    const T = x => x._sh.texts.map(t => t.text), absBoxes = on._sh.boxes.filter(b => b.col === '#38bdf8' || (b.r != null && b.hi - b.lo > 0 && !b.label)).length;
+    const pmOf = tf => D.calc(mk(SEC(tf), 400), { ...D.params }, {}, { tf, prec:4 })._st.pmE; function SEC(tf){ return { '5m':300, '1h':3600, '1d':86400 }[tf] }
+    const bs = on._st.bs, okSum = bs[1].reduce((s, x) => s + x, 0) + bs[2].reduce((s, x) => s + x, 0), nSum = bs[0].reduce((s, x) => s + x, 0);
+    return { def: { showEntry: D.params.showEntry, alM: D.params.alM, pm: D.params.pm }, onExp: T(on).filter(x => /^실험 (롱|숏)/.test(x)).length, onLong: T(on).filter(x => /^(LONG|SHORT)/.test(x)).length, offExp: T(off).filter(x => /^실험/.test(x)).length,
+      tip: (on._sh.texts.find(t => /^실험/.test(t.text)) || {}).tip || '', nAb: on._st.nAb, nBk: on._st.nBk, absBoxes, okSum, nSum, pm: [pmOf('5m'), pmOf('1h'), pmOf('1d')],
+      rowsOn: on._sh.panel.map(r => r[0]), rowsOff: off._sh.panel.map(r => r[0]), slL: on._st.slL, lc: c[c.length - 1].close, lowLast: c[c.length - 1].low, label: D.label } });
+  ok(r.def.showEntry === 0 && r.def.alM === 1 && r.def.pm === 0, '기본값: 실험 점수 꺼짐 · 자동 모드 ' + JSON.stringify(r.def));
+  ok(r.onExp > 0 && r.onLong === 0 && r.offExp === 0, '실험 표기 ' + JSON.stringify([r.onExp, r.onLong, r.offExp]));
+  ok(r.tip.includes('실험 중') && r.tip.includes('매수·매도 신호가 아니에요') && /SL .+\(/.test(r.tip), '설명 풍선에 실험 중과 손절 기준 ' + r.tip.slice(0, 120));
+  ok(r.nAb <= 5 && r.nBk <= 30 && r.okSum <= r.nSum, '흡수 상자 한도 · 돌파 추적 ' + JSON.stringify([r.nAb, r.nBk, r.okSum, r.nSum]));
+  ok(JSON.stringify(r.pm) === '[1,2,3]', '파라미터 모드 자동: 5분 단타 · 1시간 스윙 · 일봉 장기 ' + JSON.stringify(r.pm));
+  ok(r.rowsOn.includes('진입 점수 (실험 중)') && !r.rowsOff.some(x => x.startsWith('진입 점수')) && r.rowsOn.includes('수급') && r.rowsOn.includes('시장 국면'), '대시보드 줄 ' + JSON.stringify(r.rowsOff));
+  ok(r.slL <= r.lowLast, '롱 손절은 신호 봉 저가 바깥 ' + JSON.stringify([r.slL, r.lowLast]));
+  ok(!/Bong|김봉찬/i.test(r.label) && r.label.includes('참고 도구'), '이름 ' + r.label);
+  /* 시장 국면 · 수급 · 미결제약정: 직접 받은 자료로 계산 (진행 중인 날·봉 값은 안 씀) */
+  const g = await p.evaluate(async () => { const D = LC.IND.DEFS.AIO4, G0 = LC.getJSON, day = 86400, now = Math.floor(Date.now() / 1000), d0 = Math.floor(now / day) * day;
+    LC.getJSON = (u, ...a) => { if(u.includes('coinbase.com/products/BTC-USD')) return Promise.resolve(Array.from({ length: 300 }, (_, k) => { const t = d0 - k * day; return [t, 58020, 58120, 58050, 58070, 10] }));
+      if(u.includes('coinbase.com/products/USDT-USD')) return Promise.resolve(Array.from({ length: 300 }, (_, k) => [d0 - k * day, 1, 1, 1, 1, 1]));
+      if(u.includes('fundingRate?symbol=BTCUSDT')) return Promise.resolve(Array.from({ length: 90 }, (_, k) => ({ fundingTime: (d0 - k * 8 * 3600) * 1000, fundingRate: '0.0002' })));
+      if(u.includes('openInterestHist')) return Promise.resolve(Array.from({ length: 40 }, (_, k) => { const t = now - (39 - k) * 3600, q = 1000 + k * 5; return { timestamp: t * 1000, sumOpenInterest: String(q), sumOpenInterestValue: String(q * (58000 + k * 10)) } }));
+      return G0(u, ...a) };
+    const c = Array.from({ length: 600 }, (_, i) => { const t = Math.floor(now / 3600) * 3600 - (599 - i) * 3600, o = 58000 + Math.sin(i / 9) * 300; return { time: t, open: o, high: o + 80, low: o - 80, close: o + 20, volume: 12 } });
+    const v = { market: 'futures', sym: 'BTCUSDT', tf: '1h', prec: 2, updateInds(){} };
+    D.calc(c, { ...D.params }, {}, v); await new Promise(r => setTimeout(r, 1500)); const r = D.calc(c, { ...D.params }, {}, v); LC.getJSON = G0;
+    return { st: { regN: r._st.regN, cbp: r._st.cbp, fnd: r._st.fnd, oi: r._st.oiF }, rows: r._sh.panel.filter(x => /^(시장 국면|수급|압축|미결제약정)/.test(x[0])).map(x => x[0] + ': ' + x[1]) } });
+  ok(g.st.regN >= 2 && Math.abs(g.st.fnd - .02) < 1e-9 && g.st.cbp > 0 && g.st.oi && g.st.oi.oi > 0 && g.st.oi.pr > 0, '국면 재료 ' + JSON.stringify(g));
+  ok(g.rows.some(x => x.includes('새 롱 유입')) && g.rows.some(x => x.includes('미국 수요↑') && x.includes('롱 우위')), '대시보드 수급·흐름 ' + JSON.stringify(g.rows));
+  /* v4.3 이전에 저장된 설정은 실험 점수를 한 번 꺼요 */
+  const fx = await p.evaluate(() => { const v = LC.app.v; v.addInd('AIO4', { showEntry:1, alM:0 }); const ind = v.inds.find(i => i.key === 'AIO4'); const o = { e: ind.params.showEntry, a: ind.params.alM }; v.removeInd ? v.removeInd(ind) : 0; return o });
+  ok(fx.e === 0 && fx.a === 1, '옛 설정 옮기기 ' + JSON.stringify(fx));
+});
+
 test('내 지표 3종: ICT 타점 · 파동 후보 · 올인원 v4가 계산되고, 설정 창 이름과 마우스 설명 풍선이 뜬다', async p => {
   const r = await p.evaluate(() => { const D = LC.IND.DEFS, mk = (step, n) => { let sd = 777, rr = () => (sd = (sd * 16807) % 2147483647) / 2147483647, q = 100, tr = 0; const c = [];
       for(let i = 0; i < n; i++){ if(i % 60 === 0) tr = (rr() - .5) * .004; const o = q, cl = o * (1 + tr + (rr() - .5) * .012), h = Math.max(o, cl) * (1 + rr() * .006), l = Math.min(o, cl) * (1 - rr() * .006);
@@ -533,7 +570,7 @@ test('내 지표 3종: ICT 타점 · 파동 후보 · 올인원 v4가 계산되�
   await p.evaluate(() => { LC.app.v.setTf('1h'); LC.app.syncHeader() }); await p.waitForTimeout(1200);
   await p.evaluate(() => LC.app.v.addInd('AIO4')); await p.waitForTimeout(1500);
   const s = await p.evaluate(() => { const ind = LC.app.v.inds.find(i => i.key === 'AIO4'), S = ind.data._sh; return { panel: S.panel.length, rib: S.pl.ribs.length, e: (ind.data.e101 || []).length, chips: ind.def.chips(ind).length } });
-  ok(s.panel >= 12 && s.rib === 2 && s.e > 100 && s.chips === 2, '차트 위 올인원 ' + JSON.stringify(s));
+  ok(s.panel >= 12 && s.rib === 2 && s.e > 100 && s.chips === 3, '차트 위 올인원 ' + JSON.stringify(s));
   /* 설정 창: 지표마다 붙인 원본 이름표 */
   await p.evaluate(() => { const v = LC.app.v; v.editInd(v.inds.find(i => i.key === 'AIO4')) }); await p.waitForTimeout(400);
   ok(await p.evaluate(() => { const t = document.querySelector('.modal').innerText; return t.includes('진입 최소 점수 (0~10)') && t.includes('통합 진입 방향') && t.includes('3. 눌림 구간') }), '설정 창 이름표');
