@@ -71,7 +71,7 @@ test('무엇이든 찾기: Ctrl+K로 열고 일지·지표·종목을 찾아 실
 test('설명 풍선과 업데이트 내역, 차트 탭 줄', async p => {
   await p.hover('#btnInd'); await p.waitForTimeout(100); await p.hover('#btnSet'); await p.waitForTimeout(600);
   ok(await p.$eval('#tip', e => e.classList.contains('on') && /차트 설정/.test(e.textContent)), '풍선이 안 떠요');
-  await p.mouse.move(600, 400); await p.click('#btnLog2'); await p.waitForTimeout(200); ok((await p.$$('.cl section')).length >= 3, '업데이트 내역'); await p.click('.modal .x');
+  await p.mouse.move(600, 400); await p.evaluate(() => document.getElementById('btnLog2').click()); await p.waitForTimeout(200); ok((await p.$$('.cl section')).length >= 3, '업데이트 내역'); await p.click('.modal .x');
   ok(!(await p.evaluate(() => document.querySelector('.app').classList.contains('tabs-on'))), '탭 하나일 땐 탭 줄이 숨어야 해요');
   await p.click('#tabAdd2'); await p.waitForTimeout(200); ok(await p.evaluate(() => document.querySelector('.app').classList.contains('tabs-on') && document.querySelector('.topbar').offsetHeight > 10), '탭 줄');
   const r = await p.evaluate(() => { const g = id => document.querySelector(id).getBoundingClientRect(); const h = g('header'), m = g('.main'), b = g('#bbar'), a = g('aside'), rl = g('#rail'), t = g('#tools'); return { hm: m.top - h.bottom, mb: b.top - m.bottom, order: t.right <= m.left && m.right <= a.left && a.right <= rl.left, fit: b.bottom <= innerHeight && rl.right <= innerWidth } });

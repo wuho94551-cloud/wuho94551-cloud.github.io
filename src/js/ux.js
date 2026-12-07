@@ -280,12 +280,16 @@ window.addEventListener('DOMContentLoaded', () => { const b = $('btnFind'); if(b
    숨긴 기능은 Ctrl+K "무엇이든 찾기"에서 그대로 쓸 수 있어요. 창 너비나 오른쪽 창 너비가 바뀔 때마다 다시 맞춰요. */
 const FIT = [
   ['header', [['#btnFind', 'c'], '#tabAdd2', '#btnFull', '#btnShot', '#hMk', '#btnTheme', 'header > .sep', '#typeSel', '#laySel,#btnSync,#btnSymLink', ['#tfs button:not(.on):not(.tf-more)', 'x', 1], '#btnSet', '#mkt', ['#btnInd,#btnAl', 'i'], '#hChg', 'header .brand']],
-  ['#bbar', ['#bbar .stat:not(#fundBox)', '#tz', '#btnPct,#btnLog', '#fundBox', '#connTxt', '#calChip', '#hNorm', '#hTemp', '#btnBt2', '#btnReplay2', '#btnLog2', '#bbar > .sep', '#clock', ['#ranges button:not(.on)', 'x', 1]]] ];
+  /* 아래 줄: 위 메뉴에도 있는 단추(리플레이·백테스트·업데이트)부터 숨기고, 가격 정보와 %·log 눈금 단추는 끝까지 남겨요 */
+  ['#bbar', ['#btnLog2', '#btnReplay2', '#btnBt2', '#tz', '#hNorm', '#bbar > .sep', '#connTxt', '#calChip', '#hTemp', ['#ranges button:not(.on)', 'x', 1], '#clock', '#bbar .stat:not(#fundBox)', '#fundBox', '#btnPct,#btnLog']] ];
 /* 표시는 data-fit 속성으로 해요 (class는 가격 색처럼 다른 코드가 통째로 바꾸는 곳이 있어서). 세 번째 값이 1이면 뒤에서부터 하나씩 숨겨요 */
 const fitRow = (sel, order) => { const el = document.querySelector(sel); if(!el || el.offsetParent === null) return; const all = el.querySelectorAll('[data-fit]'); const over = () => el.scrollWidth > el.clientWidth + 1;
   if(!all.length && !over()) return; all.forEach(x => x.removeAttribute('data-fit'));
   for(const o of order){ if(!over()) break; const [q, cls, each] = Array.isArray(o) ? o : [o, 'x']; const list = [...document.querySelectorAll(q)];
-    if(each){ for(let i = list.length - 1; i >= 0 && over(); i--) list[i].dataset.fit = cls } else list.forEach(x => { x.dataset.fit = cls }) } };
+    if(each){ for(let i = list.length - 1; i >= 0 && over(); i--) list[i].dataset.fit = cls } else list.forEach(x => { x.dataset.fit = cls }) }
+  /* 뒤에 숨긴 것 때문에 자리가 남았으면, 앞에서 숨긴 것 중 다시 들어가는 건 되살려요 (나중 것부터) */
+  for(const o of [...order].reverse()){ if(Array.isArray(o) && o[2]) continue; const [q] = Array.isArray(o) ? o : [o]; const list = [...el.querySelectorAll(q)].filter(x => x.dataset.fit); if(!list.length) continue;
+    list.forEach(x => x.removeAttribute('data-fit')); if(over()) list.forEach(x => { x.dataset.fit = Array.isArray(o) ? o[1] : 'x' }) } };
 /* 휴대폰에서는 Ctrl+K가 없으니 숨기지 않고 예전처럼 옆으로 밀어서 봐요 */
 /* 숨긴 버튼은 위 메뉴 끝의 ⋯ 하나에 모아요 (Ctrl+K를 몰라도 찾을 수 있게) */
 const hiddenCtl = () => [...document.querySelectorAll('header [data-fit="x"], #bbar [data-fit="x"]')].filter(e => (e.tagName === 'BUTTON' || e.tagName === 'SELECT') && !e.hidden && !e.closest('#tfs') && !e.closest('#ranges'));

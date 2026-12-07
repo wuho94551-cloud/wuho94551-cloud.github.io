@@ -272,6 +272,7 @@ const app = LC.app = {
     if(t && v.market === 'hl' && v.loadedSym === v.sym && last){ const d = v.candles.filter(b => b.time >= Date.now()/1000 - 86400); if(d.length){ t.h = Math.max(...d.map(b => b.high)); t.l = Math.min(...d.map(b => b.low)) } }
     if(t){ const cls = t.P >= 0 ? 'up' : 'down'; $('hLast').classList.remove('up','down'); $('hLast').classList.add('last','num',cls); $('hChg').textContent = LC.fmtChg(t.P); $('hChg').className = 'chg num ' + cls;
       $('sHigh').textContent = LC.fmtN(t.h, pr); $('sLow').textContent = LC.fmtN(t.l, pr); $('sVol').textContent = LC.fmtBig(t.q) + ' USDT' }
+    this.mSymSync && this.mSymSync();
   },
   async loadFunding(){
     const v = this.v; if(!v || v.market !== 'futures') return;
@@ -400,7 +401,7 @@ const app = LC.app = {
   /* 처음 온 사람에게 3단계로 화면을 짚어 줘요 */
   tour(force){
     if(!force && store.get('tourDone', false)) return;
-    const S = [['#tfs', '시간 단위', '자주 쓰는 시간 단위가 여기 있어요. ▾를 누르면 다른 단위를 고르고 즐겨찾기를 바꿀 수 있어요. 지표는 옆의 지표 버튼에서 넣어요.'],
+    const S = [['#tfs', '시간 단위', this.isPhone ? '자주 쓰는 시간 단위가 차트 바로 아래 줄에 있어요. 옆으로 밀면 더 있고, ▾를 누르면 즐겨찾기를 바꿔요. 지표는 맨 아래 지표 탭에서 넣어요.' : '자주 쓰는 시간 단위가 여기 있어요. ▾를 누르면 다른 단위를 고르고 즐겨찾기를 바꿀 수 있어요. 지표는 옆의 지표 버튼에서 넣어요.'],
       this.isPhone ? ['#mnav [data-n=list]', '종목 목록', '아래 목록 탭에서 종목을 눌러 차트를 바꿔요. ☆을 누르면 내 목록에 담겨요. 차트 탭을 누르면 다시 차트로 와요.'] : ['aside', '종목 목록', '오른쪽 목록에서 종목을 눌러 차트를 바꿔요. ☆을 누르면 내 목록에 담겨요. 키보드 / 를 눌러도 찾을 수 있어요.'],
       [this.isPhone ? '#mnav [data-n=al]' : '#btnAl', '알림', '가격선, 급등락, 펀딩비, 거래대금 알림을 한곳에서 관리해요. 텔레그램을 이어 두면 창을 닫아도 휴대폰으로 받아요.']];
     let i = 0; const ov = document.createElement('div'); ov.className = 'tour'; document.body.appendChild(ov);
@@ -473,8 +474,16 @@ const app = LC.app = {
     if(!bar || !nav || !tfs) return;
     const svg = p => `<svg viewBox="0 0 24 24">${p}</svg>`, home = document.createComment('tfs');
     tfs.parentNode.insertBefore(home, tfs);
-    bar.innerHTML = '<span class="mb-sep"></span><button class="mb-b" data-m="undo" title="작도 되돌리기" aria-label="작도 되돌리기">' + svg('<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/>') + '</button>';
+    bar.innerHTML = '<button class="mb-sym" id="mSym" title="눌러서 종목 찾기 · 위아래로 밀면 내 목록의 다음/앞 종목"><b>-</b><span class="num"></span></button><span class="mb-sep"></span><button class="mb-b" data-m="undo" title="작도 되돌리기" aria-label="작도 되돌리기">' + svg('<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/>') + '</button>';
     bar.onclick = e => { const b = e.target.closest('[data-m]'); if(!b || !this.v) return; if(b.dataset.m === 'undo') this.v.drawings.undo() };
+    /* 아래 줄 왼쪽 종목: 누르면 종목 찾기, 위로 밀면 내 목록의 다음 종목, 아래로 밀면 앞 종목 */
+    const ms = $('mSym'); let sy = null, sx = 0, moved = false;
+    ms.addEventListener('pointerdown', e => { sy = e.clientY; sx = e.clientX; moved = false; try{ ms.setPointerCapture(e.pointerId) }catch(_){} });
+    ms.addEventListener('pointermove', e => { if(sy != null && Math.abs(e.clientY - sy) > 10) moved = true });
+    ms.addEventListener('pointerup', e => { if(sy == null) return; const dy = e.clientY - sy, dx = e.clientX - sx; sy = null;
+      if(Math.abs(dy) > 24 && Math.abs(dy) > Math.abs(dx)) return this.mSymStep(dy < 0 ? 1 : -1);
+      if(!moved) this.symSearch() });
+    ms.addEventListener('pointercancel', () => { sy = null });
     const NAV = [['list', '목록', '<path d="M4 6h16M4 12h16M4 18h16"/>'],
       ['chart', '차트', '<path d="M8 3.5v3.5M8 17v3.5M16 3.5v2.5M16 16v4.5"/><rect x="5.5" y="7" width="5" height="10" rx="1"/><rect x="13.5" y="6" width="5" height="10" rx="1"/>'],
       ['ind', '지표', '<path d="M3 17l5-6 4 4 9-10"/><path d="M15 5h6v6"/>'],
@@ -491,12 +500,37 @@ const app = LC.app = {
     const dot = () => { const b = nav.querySelector('[data-n=al]'), d = b && b.querySelector('.al-dot'), on = store.get('alertUnseen', false); if(!b) return; if(on && !d) b.insertAdjacentHTML('beforeend', '<i class="al-dot"></i>'); else if(!on && d) d.remove() };
     window.addEventListener('lc-alert', dot); dot();
     const place = () => { const on = this.isPhone = mq.matches;
-      if(on){ if(tfs.parentNode !== bar) bar.insertBefore(tfs, bar.firstChild); if(md && md.parentNode !== bar) bar.insertBefore(md, bar.querySelector('[data-m=undo]')) }
+      if(on){ if(tfs.parentNode !== bar) bar.insertBefore(tfs, $('mSym').nextSibling); if(md && md.parentNode !== bar) bar.insertBefore(md, bar.querySelector('[data-m=undo]')) }
       else { if(tfs.parentNode === bar) home.parentNode.insertBefore(tfs, home.nextSibling); if(md && md.parentNode === bar) document.querySelector('.main').appendChild(md); if(this.mPn) this.mPanel(false) }
-      this.mNavSync(); this.mTfMarks() };
+      this.mNavSync(); this.mTfMarks(); this.mSymSync() };
     mq.addEventListener ? mq.addEventListener('change', place) : mq.addListener(place);
     place();
+    addEventListener('beforeinstallprompt', e => { e.preventDefault(); this._bip = e });
+    store.set('visits', store.get('visits', 0) + 1); setTimeout(() => this.installHint(), 25000);
   },
+  /* 휴대폰 아래 줄 종목 칸: 이름 · 지금 가격 · 오늘 등락 */
+  mSymSync(){ const el = this.isPhone && $('mSym'), v = this.v; if(!el || !v) return;
+    const nm = v.market === 'hl' ? (v.sym.split(':')[1] || v.sym) : LC.assets.base(v.sym), t = (this.tickers[v.market] || {})[v.sym], px = v.last && v.loadedSym === v.sym ? v.last.close : t && t.c;
+    const b = el.firstChild, sp = el.lastChild, h = `${px ? LC.fmtN(px, v.prec) : '-'}${t && t.P != null ? `<i class="${t.P >= 0 ? 'up' : 'down'}">${LC.fmtChg(t.P)}</i>` : ''}`;
+    if(b.textContent !== nm) b.textContent = nm; if(sp.innerHTML !== h) sp.innerHTML = h },
+  /* 내 목록 순서대로 다음(1)·앞(-1) 종목 */
+  mSymStep(d){ const P = this.panels.find(p => p.id === 'list'), v = this.v; if(!P || !P.favRows || !v) return;
+    const R = P.favRows(v.market === 'hl' ? 'futures' : v.market); if(!R.length) return LC.toast('내 목록이 비어 있어요. 목록에서 ☆을 눌러 담아요');
+    const i = R.findIndex(r => r[0] === v.sym && r[1] === v.market), n = R[((i < 0 ? (d > 0 ? -1 : 0) : i) + d + R.length) % R.length];
+    const el = $('mSym'); if(el){ el.classList.remove('sw-up', 'sw-dn'); void el.offsetWidth; el.classList.add(d > 0 ? 'sw-up' : 'sw-dn') }
+    this.openSymbol(n[0], n[1]); this.mSymSync() },
+  /* 휴대폰 브라우저로 두 번째 이상 들어왔을 때 한 번만: 홈 화면에 추가하면 주소창 없이 전체 화면으로 써요 */
+  installHint(force){
+    const solo = matchMedia('(display-mode: standalone)').matches || navigator.standalone; if(solo){ if(force) LC.toast('이미 앱으로 열려 있어요'); return }
+    if(!force && (!this.isPhone || store.get('instHint', 0) || (store.get('visits', 0) < 2) || document.querySelector('.tour,.modal-bg'))) return;
+    document.querySelectorAll('.inst-h').forEach(x => x.remove()); store.set('instHint', Date.now());
+    const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), bip = this._bip;
+    const d = document.createElement('div'); d.className = 'inst-h';
+    d.innerHTML = `<div><b>앱처럼 쓰기</b><p>${bip ? '홈 화면에 추가하면 주소창 없이 차트를 화면 가득 볼 수 있어요.' : ios ? 'Safari 아래 공유 단추(네모에 화살표)를 누르고 "홈 화면에 추가"를 고르면 주소창 없이 화면 가득 써요.' : '브라우저 메뉴(⋮)에서 "홈 화면에 추가" 또는 "앱 설치"를 고르면 주소창 없이 화면 가득 써요.'}</p>${bip ? '<button class="inst-go">홈 화면에 추가</button>' : ''}</div><button class="inst-x" aria-label="닫기">✕</button>`;
+    document.body.appendChild(d);
+    d.querySelector('.inst-x').onclick = () => d.remove();
+    const go = d.querySelector('.inst-go'); if(go) go.onclick = async () => { d.remove(); try{ bip.prompt(); await bip.userChoice }catch(e){} this._bip = null };
+    if(!force) setTimeout(() => d.remove(), 20000) },
   /* 휴대폰: 차트 위 '여러 분봉 요약' 띠 대신, 아래 시간 단위 칸 밑에 그 분봉 추세를 초록(위)·빨강(아래) 짧은 줄로 보여 줘요 */
   mTfMarks(){ const D = this.isPhone && LC.mtf && LC.mtf.on ? LC.mtf.data || {} : {};
     document.querySelectorAll('#tfs [data-tf]').forEach(b => { const d = D[b.dataset.tf], up = !!d && d.tr > 0, dn = !!d && d.tr < 0; b.classList.toggle('mt-up', up); b.classList.toggle('mt-dn', dn);
@@ -523,6 +557,7 @@ const app = LC.app = {
       ['log', '업데이트', '<path d="M12 3l2.2 5.5L20 9.3l-4.4 3.8L17 19l-5-3.2L7 19l1.4-5.9L4 9.3l5.8-.8z"/>'],
       ['scalp', '스캘핑 화면', '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>'],
       ['news', '뉴스판', '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h10M7 16h6"/>'],
+      ['inst', '앱으로 설치', '<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M12 8v7M9 12l3 3 3-3"/>'],
       ['tour', '처음 안내', '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 114 2c-.9.6-1.5 1.1-1.5 2.2M12 17.2v.1"/>']];
     const pct = $('btnPct').classList.contains('on');
     const sh = document.createElement('div'); sh.className = 'msheet';
@@ -550,7 +585,7 @@ const app = LC.app = {
       const sym = this.v ? '?s=' + encodeURIComponent(this.v.sym) : '';
       const A = { replay:() => $('btnReplay').click(), bt:() => LC.bt && LC.bt.open(), find:() => $('btnFind').click(), set:() => $('btnSet').click(), shot:() => $('btnShot').click(),
         theme:() => $('btnTheme').click(), cal:() => $('calChip').click(), srv:() => LC.srv && LC.srv.open(), stat:() => $('hStat').click(), log:() => $('btnLog2').click(),
-        scalp:() => { location.href = 'scalp.html' + sym }, news:() => { location.href = 'news.html' + sym }, tour:() => this.tour(true) };
+        scalp:() => { location.href = 'scalp.html' + sym }, news:() => { location.href = 'news.html' + sym }, tour:() => this.tour(true), inst:() => this.installHint(true) };
       if(A[d.t]) go(A[d.t]) };
   },
   toggleAside(hide){ if(this.isPhone) return this.mPanel(hide ? false : (this.panelId || 'list')); this.asideHidden = hide; store.set('asideHidden', hide); document.querySelector('aside').style.display = hide ? 'none' : ''; document.querySelector('.app').classList.toggle('aside-off', hide);
@@ -581,7 +616,7 @@ const app = LC.app = {
     draw(); setInterval(draw, 4000); window.addEventListener('online', draw); window.addEventListener('offline', draw) },
   showPanel(id){
     if(!this.panels.find(p => p.id === id)) id = this.panels[0].id;
-    this.panelId = id; const P = this.panels.find(p => p.id === id);
+    this.panelId = id; const P = this.panels.find(p => p.id === id); document.querySelector('.app').dataset.pn = id;
     $('asideHead').innerHTML = `<span>${esc(P.label)}</span><button class="hb" title="창 접기" id="asideClose">›</button>`;
     $('asideClose').onclick = () => this.toggleAside(true);
     this.drawRail && this.drawRail();

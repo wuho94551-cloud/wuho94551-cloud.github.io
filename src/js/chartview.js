@@ -45,7 +45,8 @@ class ChartView {
     box.addEventListener('click', e => { if(e.target.closest('.lg-tg')){ this.lgCol = !this.lgCol; LC.store.set('lgCol', this.lgCol); this.renderLegendInds(); return }
       if(e.target.closest('.lgr')) this.onLegendClick(e) });
     box.addEventListener('dblclick', e => { const row = e.target.closest('.lgr'); if(!row || e.target.closest('button')) return; const ind = this.inds.find(i => i.id === row.dataset.id); if(ind) this.editInd(ind) });
-    this.lgCol = LC.store.get('lgCol', false);
+    /* 휴대폰은 처음에 지표 이름을 접어 둬요 (차트를 덜 가리게). 한 번 펼치거나 접으면 그대로 기억해요 */
+    this.lgCol = LC.store.get('lgCol', matchMedia('(max-width:760px), (max-height:500px) and (pointer:coarse)').matches);
     /* 아래 칸 지표 이름은 각 칸 왼쪽 위에 붙여요. 칸 높이가 바뀌면 다시 맞춰요 */
     this.lgTimer = setInterval(() => this.placePaneLegends(), 700);
     box.addEventListener('dblclick', e => { if(e.target.closest('.lg,.cv-replay,.sel-bar,button') || (this.app.tool && this.app.tool !== 'cross')) return; this.resetView(true) });

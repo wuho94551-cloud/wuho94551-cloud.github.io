@@ -1948,7 +1948,8 @@ class ChartView {
     box.addEventListener('click', e => { if(e.target.closest('.lg-tg')){ this.lgCol = !this.lgCol; LC.store.set('lgCol', this.lgCol); this.renderLegendInds(); return }
       if(e.target.closest('.lgr')) this.onLegendClick(e) });
     box.addEventListener('dblclick', e => { const row = e.target.closest('.lgr'); if(!row || e.target.closest('button')) return; const ind = this.inds.find(i => i.id === row.dataset.id); if(ind) this.editInd(ind) });
-    this.lgCol = LC.store.get('lgCol', false);
+    /* 휴대폰은 처음에 지표 이름을 접어 둬요 (차트를 덜 가리게). 한 번 펼치거나 접으면 그대로 기억해요 */
+    this.lgCol = LC.store.get('lgCol', matchMedia('(max-width:760px), (max-height:500px) and (pointer:coarse)').matches);
     /* 아래 칸 지표 이름은 각 칸 왼쪽 위에 붙여요. 칸 높이가 바뀌면 다시 맞춰요 */
     this.lgTimer = setInterval(() => this.placePaneLegends(), 700);
     box.addEventListener('dblclick', e => { if(e.target.closest('.lg,.cv-replay,.sel-bar,button') || (this.app.tool && this.app.tool !== 'cross')) return; this.resetView(true) });
@@ -2717,16 +2718,19 @@ const P = {
       const inf = this.app.info.futures; if(inf) Object.keys(T).forEach(k => { if(!inf[k]) delete T[k] }) };
     await fut(); this.render(); this.app.updateHeader();
   },
+  /* 내 목록 줄: 기본은 담은 순서. 머리줄을 누르면 그 기준으로 정렬하고, 같은 칸을 세 번째 누르면 다시 내 순서로 (휴대폰 아래 줄 종목 넘기기도 이 순서를 써요) */
+  favRows(mk){ mk = mk || this.market || 'futures';
+    const L = this.favs(mk).map(s => [s, mk]).concat(mk === 'futures' ? this.favs('hl').map(s => [s, 'hl']) : []); if(this.favKey) return this.sortL(L, this.favKey, this.favDir);
+    /* 꾹 눌러 옮긴 순서 (하이퍼리퀴드 종목과 섞인 순서까지). 새로 담은 종목은 맨 뒤에 붙어요 */
+    const ord = store.get('lsFavOrd_' + mk, null); if(!ord || !ord.length) return L; const ix = new Map(ord.map((k, i) => [k, i]));
+    return L.map((x, i) => [x, ix.has(x[1] + '|' + x[0]) ? ix.get(x[1] + '|' + x[0]) : 1e6 + i]).sort((a, b) => a[1] - b[1]).map(a => a[0]) },
   /* 보여 줄 줄: [종목, 시장] */
   syms(){
     const A = LC.assets, TK = this.app.tickers, q = (this.el.querySelector('#q').value || '').trim().toUpperCase(), mk = this.market;
     const T = TK[mk] || {}, H = TK.hl || {};
     let L; this.thinN = 0;
     /* 내 목록: 기본은 담은 순서. 머리줄을 누르면 그 기준으로 정렬하고, 같은 칸을 세 번째 누르면 다시 내 순서로 */
-    if(this.top === 'fav' && !q){ L = this.favs().map(s => [s, mk]).concat(mk === 'futures' ? this.favs('hl').map(s => [s, 'hl']) : []); if(this.favKey) return this.sortL(L, this.favKey, this.favDir);
-      /* 꾹 눌러 옮긴 순서 (하이퍼리퀴드 종목과 섞인 순서까지). 새로 담은 종목은 맨 뒤에 붙어요 */
-      const ord = store.get('lsFavOrd_' + mk, null); if(!ord || !ord.length) return L; const ix = new Map(ord.map((k, i) => [k, i]));
-      return L.map((x, i) => [x, ix.has(x[1] + '|' + x[0]) ? ix.get(x[1] + '|' + x[0]) : 1e6 + i]).sort((a, b) => a[1] - b[1]).map(a => a[0]) }
+    if(this.top === 'fav' && !q) return this.favRows(mk);
     if(this.cat === 'coin' && !q) L = Object.keys(T).filter(k => A.group(k, mk) === 'coin').map(k => [k, mk]);
     else {
       /* 주식·원자재: 바이낸스 선물과 하이퍼리퀴드를 합치고, 같은 종목은 거래가 더 많은 곳 하나만 */
@@ -4219,8 +4223,10 @@ const HL = LC.hl = {
   async poll(){
     if(this.polling) return; this.polling = true;
     const list = [...this.whales]; let i = 0;
-    const worker = async () => { while(i < list.length){ const w = list[i++]; try{ await this.check(w) }catch(e){} await sleep(120) } };
-    await Promise.all([worker(), worker(), worker(), worker()]);
+    /* 고래 창을 보고 있으면 4줄로 빨리, 아니면 2줄로 천천히 (뒤에서 도는 조회가 시세 연결을 방해하지 않게) */
+    const P = LC.panels && LC.panels.find(p => p.id === 'whale'), open = P && P.el && !P.el.hidden, gap = open ? 120 : 400;
+    const worker = async () => { while(i < list.length){ const w = list[i++]; try{ await this.check(w) }catch(e){} await sleep(gap) } };
+    await Promise.all(open ? [worker(), worker(), worker(), worker()] : [worker(), worker()]);
     this.polling = false; this.ready = true; this.lastPoll = Date.now(); LC.bus.emit('hl', 'poll');
   },
   async check(w){
@@ -4301,14 +4307,16 @@ const W = {
       <div class="wh-sum"></div><div class="feed wh-feed"></div>`;
     el.querySelector('.sub-tabs').onclick = e => { const b = e.target.closest('button'); if(!b) return; this.tab = b.dataset.t;
       el.querySelectorAll('.sub-tabs button').forEach(x => x.classList.toggle('on', x === b)); this.render() };
-    el.querySelector('.flow-ctl').onchange = e => { const k = e.target.dataset.c; if(k){ this.cfg[k] = e.target.checked; store.set('whaleCfg', this.cfg) } };
+    el.querySelector('.flow-ctl').onchange = e => { const k = e.target.dataset.c; if(k){ this.cfg[k] = e.target.checked; store.set('whaleCfg', this.cfg); if(e.target.checked) HL.start() } };
     el.querySelector('.wh-feed').onclick = e => { const r = e.target.closest('[data-s]'); if(r && !e.target.closest('a')) app.openSymbol(r.dataset.s, 'futures') };
     LC.bus.on('hl', () => { if(!this.el.hidden) this.render() });
-    HL.start();
+    /* 고래 조회(계정 120개)는 처음 열 때 바로 하지 않아요. 고래 창이나 위젯을 열면 그때 시작하고,
+       차트 청산 지도가 켜져 있으면 차트가 다 뜬 뒤 40초쯤 지나서 천천히 시작해요 */
+    setTimeout(() => { if(this.cfg.map || !this.el.hidden) HL.start() }, 40000);
     setInterval(() => { if(!this.el.hidden) this.status() }, 1000);
   },
   onSymbol(){ if(!this.el.hidden) this.render() },
-  onShow(on){ if(on) this.render() },
+  onShow(on){ if(on){ HL.start(); this.render() } },
   status(){ const s = this.el.querySelector('.wh-st');
     s.textContent = HL.err ? HL.err : !HL.ready ? `고래 ${HL.whales.length}명 불러오는 중…` : `고래 ${HL.whales.length}명 · ${Math.round((Date.now() - HL.lastPoll)/1000)}초 전` },
   row(p){ const long = p.szi > 0, mark = HL.marks[p.coin], dist = p.liq && mark ? (p.liq/mark - 1)*100 : null;
@@ -7806,6 +7814,14 @@ const Rd = LC.radar = {
 /* js/changelog.js */
 /* 업데이트 내역: 맨 위가 가장 최근. 종류는 '새 기능' / '바뀜' / '고침' */
 LC.CHANGELOG = [
+  { d:'2026-12-07', t:'휴대폰 화면 다듬기: 위 메뉴 줄 없애고 차트를 더 크게', items:[
+    ['바뀜', '휴대폰에서 맨 위 메뉴 줄을 없앴어요. 종목 이름과 가격은 차트 아래 줄 왼쪽에 있어요. 누르면 종목 찾기, 위로 밀면 내 목록의 다음 종목, 아래로 밀면 앞 종목으로 바뀌어요.'],
+    ['바뀜', '휴대폰 범례는 종가와 등락만 보이고, 지표 이름은 처음에 접혀 있어요 (펼치면 이름만 짧게).'],
+    ['고침', '휴대폰에서 알림 띠가 차트 한가운데 떠 있던 것을 아래쪽으로 내렸어요. 목록 화면의 "목록 ✕" 줄도 뺐어요.'],
+    ['바뀜', '레이더 표를 옆으로 밀어도 종목 칸은 왼쪽에 붙어 있어요. 지표 찾기 창은 목록이 더 길게 보이고 ☆을 누르기 쉬워졌어요.'],
+    ['새 기능', '휴대폰 브라우저로 두 번째 들어오면 "홈 화면에 추가" 안내가 한 번 떠요 (메뉴의 "앱으로 설치"에서 다시 볼 수 있어요). 노치가 있는 화면에서도 가장자리가 잘리지 않게 맞췄어요.'],
+    ['바뀜', '컴퓨터 화면이 좁을 때 아래 줄에서 위 메뉴에도 있는 단추부터 숨기고, 고가·저가·대금·펀딩과 % · log 눈금 단추는 끝까지 남겨요.'],
+    ['바뀜', '하이퍼리퀴드 고래 조회(계정 120개)를 사이트를 열자마자 하지 않고, 고래 창을 열 때나 40초 뒤에 천천히 해요. 처음 뜨는 속도가 빨라져요.'] ] },
   { d:'2026-12-07', t:'내 목록 순서를 꾹 눌러서 바꿔요', items:[
     ['새 기능', '내 목록에서 종목 줄을 꾹 누르면(마우스는 0.35초, 휴대폰은 0.45초) 줄이 들려요. 그대로 위아래로 끌어서 놓으면 그 자리로 옮겨지고 순서가 저장돼요. 목록 끝 가까이 끌면 저절로 넘어가요.'],
     ['바뀜', '머리줄로 정렬해 둔 상태에서 옮기면 지금 보이는 순서가 내 순서가 되고 정렬은 풀려요. 짧게 누르면 예전처럼 그 종목 차트가 열려요.'],
@@ -8348,6 +8364,7 @@ const app = LC.app = {
     if(t && v.market === 'hl' && v.loadedSym === v.sym && last){ const d = v.candles.filter(b => b.time >= Date.now()/1000 - 86400); if(d.length){ t.h = Math.max(...d.map(b => b.high)); t.l = Math.min(...d.map(b => b.low)) } }
     if(t){ const cls = t.P >= 0 ? 'up' : 'down'; $('hLast').classList.remove('up','down'); $('hLast').classList.add('last','num',cls); $('hChg').textContent = LC.fmtChg(t.P); $('hChg').className = 'chg num ' + cls;
       $('sHigh').textContent = LC.fmtN(t.h, pr); $('sLow').textContent = LC.fmtN(t.l, pr); $('sVol').textContent = LC.fmtBig(t.q) + ' USDT' }
+    this.mSymSync && this.mSymSync();
   },
   async loadFunding(){
     const v = this.v; if(!v || v.market !== 'futures') return;
@@ -8476,7 +8493,7 @@ const app = LC.app = {
   /* 처음 온 사람에게 3단계로 화면을 짚어 줘요 */
   tour(force){
     if(!force && store.get('tourDone', false)) return;
-    const S = [['#tfs', '시간 단위', '자주 쓰는 시간 단위가 여기 있어요. ▾를 누르면 다른 단위를 고르고 즐겨찾기를 바꿀 수 있어요. 지표는 옆의 지표 버튼에서 넣어요.'],
+    const S = [['#tfs', '시간 단위', this.isPhone ? '자주 쓰는 시간 단위가 차트 바로 아래 줄에 있어요. 옆으로 밀면 더 있고, ▾를 누르면 즐겨찾기를 바꿔요. 지표는 맨 아래 지표 탭에서 넣어요.' : '자주 쓰는 시간 단위가 여기 있어요. ▾를 누르면 다른 단위를 고르고 즐겨찾기를 바꿀 수 있어요. 지표는 옆의 지표 버튼에서 넣어요.'],
       this.isPhone ? ['#mnav [data-n=list]', '종목 목록', '아래 목록 탭에서 종목을 눌러 차트를 바꿔요. ☆을 누르면 내 목록에 담겨요. 차트 탭을 누르면 다시 차트로 와요.'] : ['aside', '종목 목록', '오른쪽 목록에서 종목을 눌러 차트를 바꿔요. ☆을 누르면 내 목록에 담겨요. 키보드 / 를 눌러도 찾을 수 있어요.'],
       [this.isPhone ? '#mnav [data-n=al]' : '#btnAl', '알림', '가격선, 급등락, 펀딩비, 거래대금 알림을 한곳에서 관리해요. 텔레그램을 이어 두면 창을 닫아도 휴대폰으로 받아요.']];
     let i = 0; const ov = document.createElement('div'); ov.className = 'tour'; document.body.appendChild(ov);
@@ -8549,8 +8566,16 @@ const app = LC.app = {
     if(!bar || !nav || !tfs) return;
     const svg = p => `<svg viewBox="0 0 24 24">${p}</svg>`, home = document.createComment('tfs');
     tfs.parentNode.insertBefore(home, tfs);
-    bar.innerHTML = '<span class="mb-sep"></span><button class="mb-b" data-m="undo" title="작도 되돌리기" aria-label="작도 되돌리기">' + svg('<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/>') + '</button>';
+    bar.innerHTML = '<button class="mb-sym" id="mSym" title="눌러서 종목 찾기 · 위아래로 밀면 내 목록의 다음/앞 종목"><b>-</b><span class="num"></span></button><span class="mb-sep"></span><button class="mb-b" data-m="undo" title="작도 되돌리기" aria-label="작도 되돌리기">' + svg('<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/>') + '</button>';
     bar.onclick = e => { const b = e.target.closest('[data-m]'); if(!b || !this.v) return; if(b.dataset.m === 'undo') this.v.drawings.undo() };
+    /* 아래 줄 왼쪽 종목: 누르면 종목 찾기, 위로 밀면 내 목록의 다음 종목, 아래로 밀면 앞 종목 */
+    const ms = $('mSym'); let sy = null, sx = 0, moved = false;
+    ms.addEventListener('pointerdown', e => { sy = e.clientY; sx = e.clientX; moved = false; try{ ms.setPointerCapture(e.pointerId) }catch(_){} });
+    ms.addEventListener('pointermove', e => { if(sy != null && Math.abs(e.clientY - sy) > 10) moved = true });
+    ms.addEventListener('pointerup', e => { if(sy == null) return; const dy = e.clientY - sy, dx = e.clientX - sx; sy = null;
+      if(Math.abs(dy) > 24 && Math.abs(dy) > Math.abs(dx)) return this.mSymStep(dy < 0 ? 1 : -1);
+      if(!moved) this.symSearch() });
+    ms.addEventListener('pointercancel', () => { sy = null });
     const NAV = [['list', '목록', '<path d="M4 6h16M4 12h16M4 18h16"/>'],
       ['chart', '차트', '<path d="M8 3.5v3.5M8 17v3.5M16 3.5v2.5M16 16v4.5"/><rect x="5.5" y="7" width="5" height="10" rx="1"/><rect x="13.5" y="6" width="5" height="10" rx="1"/>'],
       ['ind', '지표', '<path d="M3 17l5-6 4 4 9-10"/><path d="M15 5h6v6"/>'],
@@ -8567,12 +8592,37 @@ const app = LC.app = {
     const dot = () => { const b = nav.querySelector('[data-n=al]'), d = b && b.querySelector('.al-dot'), on = store.get('alertUnseen', false); if(!b) return; if(on && !d) b.insertAdjacentHTML('beforeend', '<i class="al-dot"></i>'); else if(!on && d) d.remove() };
     window.addEventListener('lc-alert', dot); dot();
     const place = () => { const on = this.isPhone = mq.matches;
-      if(on){ if(tfs.parentNode !== bar) bar.insertBefore(tfs, bar.firstChild); if(md && md.parentNode !== bar) bar.insertBefore(md, bar.querySelector('[data-m=undo]')) }
+      if(on){ if(tfs.parentNode !== bar) bar.insertBefore(tfs, $('mSym').nextSibling); if(md && md.parentNode !== bar) bar.insertBefore(md, bar.querySelector('[data-m=undo]')) }
       else { if(tfs.parentNode === bar) home.parentNode.insertBefore(tfs, home.nextSibling); if(md && md.parentNode === bar) document.querySelector('.main').appendChild(md); if(this.mPn) this.mPanel(false) }
-      this.mNavSync(); this.mTfMarks() };
+      this.mNavSync(); this.mTfMarks(); this.mSymSync() };
     mq.addEventListener ? mq.addEventListener('change', place) : mq.addListener(place);
     place();
+    addEventListener('beforeinstallprompt', e => { e.preventDefault(); this._bip = e });
+    store.set('visits', store.get('visits', 0) + 1); setTimeout(() => this.installHint(), 25000);
   },
+  /* 휴대폰 아래 줄 종목 칸: 이름 · 지금 가격 · 오늘 등락 */
+  mSymSync(){ const el = this.isPhone && $('mSym'), v = this.v; if(!el || !v) return;
+    const nm = v.market === 'hl' ? (v.sym.split(':')[1] || v.sym) : LC.assets.base(v.sym), t = (this.tickers[v.market] || {})[v.sym], px = v.last && v.loadedSym === v.sym ? v.last.close : t && t.c;
+    const b = el.firstChild, sp = el.lastChild, h = `${px ? LC.fmtN(px, v.prec) : '-'}${t && t.P != null ? `<i class="${t.P >= 0 ? 'up' : 'down'}">${LC.fmtChg(t.P)}</i>` : ''}`;
+    if(b.textContent !== nm) b.textContent = nm; if(sp.innerHTML !== h) sp.innerHTML = h },
+  /* 내 목록 순서대로 다음(1)·앞(-1) 종목 */
+  mSymStep(d){ const P = this.panels.find(p => p.id === 'list'), v = this.v; if(!P || !P.favRows || !v) return;
+    const R = P.favRows(v.market === 'hl' ? 'futures' : v.market); if(!R.length) return LC.toast('내 목록이 비어 있어요. 목록에서 ☆을 눌러 담아요');
+    const i = R.findIndex(r => r[0] === v.sym && r[1] === v.market), n = R[((i < 0 ? (d > 0 ? -1 : 0) : i) + d + R.length) % R.length];
+    const el = $('mSym'); if(el){ el.classList.remove('sw-up', 'sw-dn'); void el.offsetWidth; el.classList.add(d > 0 ? 'sw-up' : 'sw-dn') }
+    this.openSymbol(n[0], n[1]); this.mSymSync() },
+  /* 휴대폰 브라우저로 두 번째 이상 들어왔을 때 한 번만: 홈 화면에 추가하면 주소창 없이 전체 화면으로 써요 */
+  installHint(force){
+    const solo = matchMedia('(display-mode: standalone)').matches || navigator.standalone; if(solo){ if(force) LC.toast('이미 앱으로 열려 있어요'); return }
+    if(!force && (!this.isPhone || store.get('instHint', 0) || (store.get('visits', 0) < 2) || document.querySelector('.tour,.modal-bg'))) return;
+    document.querySelectorAll('.inst-h').forEach(x => x.remove()); store.set('instHint', Date.now());
+    const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), bip = this._bip;
+    const d = document.createElement('div'); d.className = 'inst-h';
+    d.innerHTML = `<div><b>앱처럼 쓰기</b><p>${bip ? '홈 화면에 추가하면 주소창 없이 차트를 화면 가득 볼 수 있어요.' : ios ? 'Safari 아래 공유 단추(네모에 화살표)를 누르고 "홈 화면에 추가"를 고르면 주소창 없이 화면 가득 써요.' : '브라우저 메뉴(⋮)에서 "홈 화면에 추가" 또는 "앱 설치"를 고르면 주소창 없이 화면 가득 써요.'}</p>${bip ? '<button class="inst-go">홈 화면에 추가</button>' : ''}</div><button class="inst-x" aria-label="닫기">✕</button>`;
+    document.body.appendChild(d);
+    d.querySelector('.inst-x').onclick = () => d.remove();
+    const go = d.querySelector('.inst-go'); if(go) go.onclick = async () => { d.remove(); try{ bip.prompt(); await bip.userChoice }catch(e){} this._bip = null };
+    if(!force) setTimeout(() => d.remove(), 20000) },
   /* 휴대폰: 차트 위 '여러 분봉 요약' 띠 대신, 아래 시간 단위 칸 밑에 그 분봉 추세를 초록(위)·빨강(아래) 짧은 줄로 보여 줘요 */
   mTfMarks(){ const D = this.isPhone && LC.mtf && LC.mtf.on ? LC.mtf.data || {} : {};
     document.querySelectorAll('#tfs [data-tf]').forEach(b => { const d = D[b.dataset.tf], up = !!d && d.tr > 0, dn = !!d && d.tr < 0; b.classList.toggle('mt-up', up); b.classList.toggle('mt-dn', dn);
@@ -8599,6 +8649,7 @@ const app = LC.app = {
       ['log', '업데이트', '<path d="M12 3l2.2 5.5L20 9.3l-4.4 3.8L17 19l-5-3.2L7 19l1.4-5.9L4 9.3l5.8-.8z"/>'],
       ['scalp', '스캘핑 화면', '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>'],
       ['news', '뉴스판', '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h10M7 16h6"/>'],
+      ['inst', '앱으로 설치', '<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M12 8v7M9 12l3 3 3-3"/>'],
       ['tour', '처음 안내', '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 114 2c-.9.6-1.5 1.1-1.5 2.2M12 17.2v.1"/>']];
     const pct = $('btnPct').classList.contains('on');
     const sh = document.createElement('div'); sh.className = 'msheet';
@@ -8626,7 +8677,7 @@ const app = LC.app = {
       const sym = this.v ? '?s=' + encodeURIComponent(this.v.sym) : '';
       const A = { replay:() => $('btnReplay').click(), bt:() => LC.bt && LC.bt.open(), find:() => $('btnFind').click(), set:() => $('btnSet').click(), shot:() => $('btnShot').click(),
         theme:() => $('btnTheme').click(), cal:() => $('calChip').click(), srv:() => LC.srv && LC.srv.open(), stat:() => $('hStat').click(), log:() => $('btnLog2').click(),
-        scalp:() => { location.href = 'scalp.html' + sym }, news:() => { location.href = 'news.html' + sym }, tour:() => this.tour(true) };
+        scalp:() => { location.href = 'scalp.html' + sym }, news:() => { location.href = 'news.html' + sym }, tour:() => this.tour(true), inst:() => this.installHint(true) };
       if(A[d.t]) go(A[d.t]) };
   },
   toggleAside(hide){ if(this.isPhone) return this.mPanel(hide ? false : (this.panelId || 'list')); this.asideHidden = hide; store.set('asideHidden', hide); document.querySelector('aside').style.display = hide ? 'none' : ''; document.querySelector('.app').classList.toggle('aside-off', hide);
@@ -8657,7 +8708,7 @@ const app = LC.app = {
     draw(); setInterval(draw, 4000); window.addEventListener('online', draw); window.addEventListener('offline', draw) },
   showPanel(id){
     if(!this.panels.find(p => p.id === id)) id = this.panels[0].id;
-    this.panelId = id; const P = this.panels.find(p => p.id === id);
+    this.panelId = id; const P = this.panels.find(p => p.id === id); document.querySelector('.app').dataset.pn = id;
     $('asideHead').innerHTML = `<span>${esc(P.label)}</span><button class="hb" title="창 접기" id="asideClose">›</button>`;
     $('asideClose').onclick = () => this.toggleAside(true);
     this.drawRail && this.drawRail();
@@ -8952,12 +9003,16 @@ window.addEventListener('DOMContentLoaded', () => { const b = $('btnFind'); if(b
    숨긴 기능은 Ctrl+K "무엇이든 찾기"에서 그대로 쓸 수 있어요. 창 너비나 오른쪽 창 너비가 바뀔 때마다 다시 맞춰요. */
 const FIT = [
   ['header', [['#btnFind', 'c'], '#tabAdd2', '#btnFull', '#btnShot', '#hMk', '#btnTheme', 'header > .sep', '#typeSel', '#laySel,#btnSync,#btnSymLink', ['#tfs button:not(.on):not(.tf-more)', 'x', 1], '#btnSet', '#mkt', ['#btnInd,#btnAl', 'i'], '#hChg', 'header .brand']],
-  ['#bbar', ['#bbar .stat:not(#fundBox)', '#tz', '#btnPct,#btnLog', '#fundBox', '#connTxt', '#calChip', '#hNorm', '#hTemp', '#btnBt2', '#btnReplay2', '#btnLog2', '#bbar > .sep', '#clock', ['#ranges button:not(.on)', 'x', 1]]] ];
+  /* 아래 줄: 위 메뉴에도 있는 단추(리플레이·백테스트·업데이트)부터 숨기고, 가격 정보와 %·log 눈금 단추는 끝까지 남겨요 */
+  ['#bbar', ['#btnLog2', '#btnReplay2', '#btnBt2', '#tz', '#hNorm', '#bbar > .sep', '#connTxt', '#calChip', '#hTemp', ['#ranges button:not(.on)', 'x', 1], '#clock', '#bbar .stat:not(#fundBox)', '#fundBox', '#btnPct,#btnLog']] ];
 /* 표시는 data-fit 속성으로 해요 (class는 가격 색처럼 다른 코드가 통째로 바꾸는 곳이 있어서). 세 번째 값이 1이면 뒤에서부터 하나씩 숨겨요 */
 const fitRow = (sel, order) => { const el = document.querySelector(sel); if(!el || el.offsetParent === null) return; const all = el.querySelectorAll('[data-fit]'); const over = () => el.scrollWidth > el.clientWidth + 1;
   if(!all.length && !over()) return; all.forEach(x => x.removeAttribute('data-fit'));
   for(const o of order){ if(!over()) break; const [q, cls, each] = Array.isArray(o) ? o : [o, 'x']; const list = [...document.querySelectorAll(q)];
-    if(each){ for(let i = list.length - 1; i >= 0 && over(); i--) list[i].dataset.fit = cls } else list.forEach(x => { x.dataset.fit = cls }) } };
+    if(each){ for(let i = list.length - 1; i >= 0 && over(); i--) list[i].dataset.fit = cls } else list.forEach(x => { x.dataset.fit = cls }) }
+  /* 뒤에 숨긴 것 때문에 자리가 남았으면, 앞에서 숨긴 것 중 다시 들어가는 건 되살려요 (나중 것부터) */
+  for(const o of [...order].reverse()){ if(Array.isArray(o) && o[2]) continue; const [q] = Array.isArray(o) ? o : [o]; const list = [...el.querySelectorAll(q)].filter(x => x.dataset.fit); if(!list.length) continue;
+    list.forEach(x => x.removeAttribute('data-fit')); if(over()) list.forEach(x => { x.dataset.fit = Array.isArray(o) ? o[1] : 'x' }) } };
 /* 휴대폰에서는 Ctrl+K가 없으니 숨기지 않고 예전처럼 옆으로 밀어서 봐요 */
 /* 숨긴 버튼은 위 메뉴 끝의 ⋯ 하나에 모아요 (Ctrl+K를 몰라도 찾을 수 있게) */
 const hiddenCtl = () => [...document.querySelectorAll('header [data-fit="x"], #bbar [data-fit="x"]')].filter(e => (e.tagName === 'BUTTON' || e.tagName === 'SELECT') && !e.hidden && !e.closest('#tfs') && !e.closest('#ranges'));

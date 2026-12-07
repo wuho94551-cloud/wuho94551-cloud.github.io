@@ -38,8 +38,10 @@ const HL = LC.hl = {
   async poll(){
     if(this.polling) return; this.polling = true;
     const list = [...this.whales]; let i = 0;
-    const worker = async () => { while(i < list.length){ const w = list[i++]; try{ await this.check(w) }catch(e){} await sleep(120) } };
-    await Promise.all([worker(), worker(), worker(), worker()]);
+    /* 고래 창을 보고 있으면 4줄로 빨리, 아니면 2줄로 천천히 (뒤에서 도는 조회가 시세 연결을 방해하지 않게) */
+    const P = LC.panels && LC.panels.find(p => p.id === 'whale'), open = P && P.el && !P.el.hidden, gap = open ? 120 : 400;
+    const worker = async () => { while(i < list.length){ const w = list[i++]; try{ await this.check(w) }catch(e){} await sleep(gap) } };
+    await Promise.all(open ? [worker(), worker(), worker(), worker()] : [worker(), worker()]);
     this.polling = false; this.ready = true; this.lastPoll = Date.now(); LC.bus.emit('hl', 'poll');
   },
   async check(w){
@@ -120,14 +122,16 @@ const W = {
       <div class="wh-sum"></div><div class="feed wh-feed"></div>`;
     el.querySelector('.sub-tabs').onclick = e => { const b = e.target.closest('button'); if(!b) return; this.tab = b.dataset.t;
       el.querySelectorAll('.sub-tabs button').forEach(x => x.classList.toggle('on', x === b)); this.render() };
-    el.querySelector('.flow-ctl').onchange = e => { const k = e.target.dataset.c; if(k){ this.cfg[k] = e.target.checked; store.set('whaleCfg', this.cfg) } };
+    el.querySelector('.flow-ctl').onchange = e => { const k = e.target.dataset.c; if(k){ this.cfg[k] = e.target.checked; store.set('whaleCfg', this.cfg); if(e.target.checked) HL.start() } };
     el.querySelector('.wh-feed').onclick = e => { const r = e.target.closest('[data-s]'); if(r && !e.target.closest('a')) app.openSymbol(r.dataset.s, 'futures') };
     LC.bus.on('hl', () => { if(!this.el.hidden) this.render() });
-    HL.start();
+    /* 고래 조회(계정 120개)는 처음 열 때 바로 하지 않아요. 고래 창이나 위젯을 열면 그때 시작하고,
+       차트 청산 지도가 켜져 있으면 차트가 다 뜬 뒤 40초쯤 지나서 천천히 시작해요 */
+    setTimeout(() => { if(this.cfg.map || !this.el.hidden) HL.start() }, 40000);
     setInterval(() => { if(!this.el.hidden) this.status() }, 1000);
   },
   onSymbol(){ if(!this.el.hidden) this.render() },
-  onShow(on){ if(on) this.render() },
+  onShow(on){ if(on){ HL.start(); this.render() } },
   status(){ const s = this.el.querySelector('.wh-st');
     s.textContent = HL.err ? HL.err : !HL.ready ? `고래 ${HL.whales.length}명 불러오는 중…` : `고래 ${HL.whales.length}명 · ${Math.round((Date.now() - HL.lastPoll)/1000)}초 전` },
   row(p){ const long = p.szi > 0, mark = HL.marks[p.coin], dist = p.liq && mark ? (p.liq/mark - 1)*100 : null;

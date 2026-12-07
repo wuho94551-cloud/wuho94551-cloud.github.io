@@ -919,8 +919,9 @@ button.hchip{background:none;font-family:inherit}#hNorm[hidden]{display:none}#hN
 /* ===== 휴대폰 구조 (760px 이하, 또는 가로로 눕힌 휴대폰): 차트가 화면 대부분을 쓰고, 시간 단위·그리기 줄과 아래 탭은 엄지가 닿는 아래쪽에 둬요 ===== */
 #mbar,#mnav{display:none}
 @media(max-width:760px),(max-height:500px) and (pointer:coarse){
-  .app,.app.aside-off{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto;height:100vh;height:100dvh;padding:0;gap:0}
-  header{grid-row:1;grid-column:1;height:auto;min-height:44px;padding:5px 10px;gap:8px;overflow:hidden}
+  .app,.app.aside-off{grid-template-columns:minmax(0,1fr);grid-template-rows:0 minmax(0,1fr) auto auto;height:100vh;height:100dvh;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);gap:0}
+  /* 위 메뉴 줄은 없애고 (종목은 아래 줄 왼쪽에), 차트를 화면 맨 위부터 그려요 */
+  header{display:none!important}
   header > .sep,header #mkt,header #typeSel,header #btnInd,header #btnAl,header .right{display:none!important}
   header .symbtn{flex:none;max-width:56%;overflow:hidden;text-overflow:ellipsis}
   header #hLast{font-size:17px}header #hChg{min-width:0;overflow:hidden;text-overflow:ellipsis}
@@ -939,6 +940,17 @@ button.hchip{background:none;font-family:inherit}#hNorm[hidden]{display:none}#hN
   #mbar #tfs button.mt-dn::after{background:var(--down)}
   #mbar #tfs button.on{color:var(--ink);background:var(--hover);font-weight:600}
   #mbar #tfs .tf-more{min-width:28px;padding:0 5px;color:var(--faint)}
+  #mbar .mb-sym{flex:none;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;max-width:108px;height:40px;padding:0 8px 0 4px;border:0;border-radius:8px;background:none;color:var(--ink);text-align:left;touch-action:none;position:relative}
+  #mbar .mb-sym b{font-size:13.5px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.15}
+  #mbar .mb-sym span{font-size:11px;line-height:1.15;white-space:nowrap;color:var(--dim);max-width:100%;overflow:hidden;text-overflow:ellipsis}
+  #mbar .mb-sym span i{font-style:normal;margin-left:4px}
+  #mbar .mb-sym::after{content:'';position:absolute;right:1px;top:50%;width:5px;height:12px;margin-top:-6px;border-left:1px solid var(--line2);opacity:.9}
+  #mbar .mb-sym.sw-up{animation:mbSwU .22s ease-out}#mbar .mb-sym.sw-dn{animation:mbSwD .22s ease-out}
+  @keyframes mbSwU{from{transform:translateY(10px);opacity:.3}to{transform:none;opacity:1}}@keyframes mbSwD{from{transform:translateY(-10px);opacity:.3}to{transform:none;opacity:1}}
+  .inst-h{position:fixed;left:10px;right:10px;bottom:calc(112px + env(safe-area-inset-bottom));z-index:60;display:flex;gap:10px;align-items:flex-start;padding:12px 12px 12px 14px;border-radius:12px;background:var(--panel);border:1px solid var(--line2);box-shadow:0 10px 28px rgba(0,0,0,.4);font-size:13px;line-height:1.5}
+  .inst-h b{display:block;font-weight:600;margin-bottom:2px}.inst-h p{margin:0;color:var(--dim)}.inst-h > div{flex:1;min-width:0}
+  .inst-h .inst-go{margin-top:8px;height:32px;padding:0 14px;border:0;border-radius:8px;background:var(--accent);color:#fff;font-family:inherit;font-size:13px}
+  .inst-h .inst-x{background:none;border:0;color:var(--dim);font-size:16px;width:30px;height:30px;flex:none}
   #mbar .mb-sep{flex:none;width:1px;height:22px;background:var(--line2);margin:0 3px}
   #mbar .mb-b,#mbar #mDraw{flex:none;position:static;display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:42px;height:36px;padding:0 8px;border:0;border-radius:8px;background:none;box-shadow:none;color:var(--ink);font-size:13px}
   #mbar svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
@@ -949,7 +961,22 @@ button.hchip{background:none;font-family:inherit}#hNorm[hidden]{display:none}#hN
   #mnav svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
   #mnav .al-dot{position:absolute;top:8px;left:calc(50% + 7px);width:7px;height:7px;border-radius:50%;background:var(--down)}
   #toasts{left:10px;right:10px;bottom:calc(112px + env(safe-area-inset-bottom));max-width:none}
-  #alStrip{bottom:calc(112px + env(safe-area-inset-bottom))}
+  html #alStrip{bottom:58px;max-width:calc(100% - 24px)}
+  /* 범례: 휴대폰에선 종가·등락만, 지표는 이름만 짧게 */
+  html .lg{max-width:calc(100% - 70px);font-size:11px;line-height:1.4}
+  html .lg-o > :nth-child(-n+6){display:none}
+  html .lgr{height:18px;gap:5px}html .lgr .vals,html .lgr .act{display:none!important}
+  html .lg-tg{height:22px;min-width:30px}
+  html .app.m-pn[data-pn=list] #asideHead{display:none!important}
+  /* 레이더 표: 옆으로 밀어도 종목 칸은 왼쪽에 붙어 있어요 */
+  html .rd-tb th:first-child,html .rd-tb td:first-child{position:sticky;left:0;z-index:1;background:var(--panel);box-shadow:1px 0 0 var(--line)}
+  html .rd-tb th:first-child{z-index:2}
+  /* 지표 찾기 창: 목록을 더 길게, ☆은 손가락으로 누르기 쉽게 */
+  html .ixn{height:82dvh}
+  html .ixn-r{max-height:26dvh}
+  html .ixp-cv{height:64px}
+  html .ixn-row{min-height:40px}
+  html .ixn-fav{width:34px;height:34px;margin:-7px 0 -7px -6px;display:inline-flex;align-items:center;justify-content:center;font-size:16px;flex:none}
   .mtf{display:none!important}
   .cv-lat{bottom:34px;left:50px}
   .more-b,.cmp-lg{bottom:34px}
