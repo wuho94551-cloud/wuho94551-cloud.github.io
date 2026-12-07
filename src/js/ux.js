@@ -266,7 +266,7 @@ LC.flags = { COLS: [['#f0616d', '빨강'], ['#f0a33b', '주황'], ['#3ddc97', '�
     st.textContent = Object.entries(F).filter(([k, c]) => /^[A-Za-z0-9:]+\|[a-z]+$/.test(k) && /^#[0-9a-f]{6}$/i.test(c)).map(([k, c]) => { const [s, m] = k.split('|'); return `.wrow[data-s="${s}"][data-m="${m}"]{box-shadow:inset 4px 0 0 ${c}}` }).join('') },
   set(s, m, c){ const F = store.get('lsFlag', {}); if(c) F[s + '|' + m] = c; else delete F[s + '|' + m]; store.set('lsFlag', F); this.paint() } };
 document.addEventListener('contextmenu', e => { const r = e.target.closest && e.target.closest('.wrow[data-s]'); if(!r) return; e.preventDefault(); const s = r.dataset.s, m = r.dataset.m, cur = store.get('lsFlag', {})[s + '|' + m];
-  LC.ctxMenu(e.clientX, e.clientY, [...LC.flags.COLS.map(([c, n]) => [(cur === c ? '✓ ' : '') + n + ' 표시', () => LC.flags.set(s, m, c)]), ...(cur ? [['표시 지우기', () => LC.flags.set(s, m, null)]] : []), '-', ['이 종목 겹쳐 비교', () => LC.compare.add(s)], ['새 탭으로 담기', () => { LC.app.openSymbol(s, m); setTimeout(() => $('ctabAdd').click(), 600) }]]) });
+  LC.ctxMenu(e.clientX, e.clientY, [...LC.flags.COLS.map(([c, n]) => [(cur === c ? '✓ ' : '') + n + ' 표시', () => LC.flags.set(s, m, c)]), ...(cur ? [['표시 지우기', () => LC.flags.set(s, m, null)]] : []), '-', ['이 종목 겹쳐 비교', () => LC.compare.add(s)], ['새 탭으로 담기', () => { LC.app.openSymbol(s, m); setTimeout(() => $('ctabAdd').click(), 600) }], ...(LC.listP && LC.listP.secCtx ? LC.listP.secCtx(s, m) : [])]) });
 window.addEventListener('DOMContentLoaded', () => LC.flags.paint());
 LC.palette = palette; LC.changelog = changelog;
 document.addEventListener('keydown', e => {

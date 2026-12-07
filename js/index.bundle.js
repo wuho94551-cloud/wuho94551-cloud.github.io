@@ -2629,13 +2629,13 @@ LC.session = {
 (() => {
 const { esc, store } = LC;
 const cap = v => { const f = (x, u) => (x >= 100 ? Math.round(x) : x >= 10 ? x.toFixed(1) : x.toFixed(2)) + u; return v >= 1e12 ? f(v/1e12, 'T') : v >= 1e9 ? f(v/1e9, 'B') : v >= 1e6 ? f(v/1e6, 'M') : v >= 1e3 ? f(v/1e3, 'K') : String(Math.round(v)) };
-const P = {
+const P = LC.listP = {
   id:'list', label:'목록', tab:'fav', market:null, ws:null, sortKey:'q', sortDir:-1, col4:store.get('lsCol4', 'cap'), lastFl:{}, CH:60, nShow:60,
   mount(el, app){
     this.el = el; this.app = app; this.top = store.get('lsTop', 'fav'); this.cat = store.get('lsCat', 'coin'); this.sub = store.get('lsSub', {});
     Object.assign(this, { favKey:'', favDir:-1 }, store.get('lsFavSort', {}));
     if(store.get('lsSort2', null) == null){ this.sortKey = 'q'; this.sortDir = -1 } else Object.assign(this, store.get('lsSort2'));
-    el.innerHTML = `<div class="ls-top"><div class="ls-tabs"><button data-top="fav">내 목록</button><button data-top="all">전체 종목</button></div><span class="ls-n num"></span></div>
+    el.innerHTML = `<div class="ls-top"><div class="ls-tabs"><button data-top="fav">내 목록</button><button data-top="all">전체 종목</button></div><span class="ls-n num"></span><button class="ls-addsec" title="내 목록에 구역(그룹)을 만들어요. 종목을 꾹 눌러 끌어서 구역 사이로 옮기거나, 오른쪽 클릭으로 옮겨요">+ 구역</button></div>
       <div class="ls-cats"></div><div class="ls-subs"></div>
       <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><input id="q" placeholder="종목 찾기" autocomplete="off" aria-label="종목 찾기"></div>
       <div class="lhead"></div>
@@ -2652,6 +2652,7 @@ const P = {
     el.querySelector('.ls-cats').onclick = e => { const b = e.target.closest('[data-cat]'); if(!b) return; this.cat = b.dataset.cat; store.set('lsCat', this.cat); this.fixMarket(); this.render() };
     el.querySelector('.ls-subs').onclick = e => { const b = e.target.closest('[data-sub]'); if(!b) return; this.sub[this.cat] = b.dataset.sub; store.set('lsSub', this.sub); this.fixMarket(); this.render() };
     el.querySelector('#q').oninput = () => this.render();
+    el.querySelector('.ls-addsec').onclick = () => this.secName('', nm => this.secAdd(nm));
     el.querySelector('.lhead').onclick = e => { if(e.target.closest('[data-col4]')){ this.col4 = this.col4 === 'spark' ? 'cap' : 'spark'; store.set('lsCol4', this.col4); this.render(); return }
       const d = e.target.closest('[data-s]'); if(!d) return;
       const k = d.dataset.s, d0 = k === 's' ? 1 : -1;
@@ -2661,6 +2662,9 @@ const P = {
       if(this.sortKey === k) this.sortDir *= -1; else { this.sortKey = k; this.sortDir = d0 } store.set('lsSort2', { sortKey:this.sortKey, sortDir:this.sortDir }); this.render() };
     this.list.onclick = e => {
       if(e.target.closest('.ls-more')){ this.showThin = !this.showThin; this.render(); return }
+      const sh = e.target.closest('.wsec'); if(sh){ const id = sh.dataset.sec;
+        if(e.target.closest('.wsec-m')){ const r = e.target.closest('.wsec-m').getBoundingClientRect(); return LC.ctxMenu(Math.max(8, r.right - 200), r.bottom + 4, this.secMenu(id)) }
+        const C = store.get('lsSecCol', {}); if(C[id]) delete C[id]; else C[id] = 1; store.set('lsSecCol', C); this.render(); return }
       const st = e.target.closest('[data-star]');
       if(st){ const r = st.closest('.wrow'), m = r.dataset.m, sy = r.dataset.s, f = this.favs(m); store.set('favs_'+m, f.includes(sy) ? f.filter(x => x !== sy) : [...f, sy]);
         if(f.includes(sy)) ['futures','spot'].forEach(k => { const o = store.get('lsFavOrd_' + k, null); if(o && o.includes(m + '|' + sy)) store.set('lsFavOrd_' + k, o.filter(x => x !== m + '|' + sy)) }); this.render(); return }
@@ -2725,6 +2729,39 @@ const P = {
     /* 꾹 눌러 옮긴 순서 (하이퍼리퀴드 종목과 섞인 순서까지). 새로 담은 종목은 맨 뒤에 붙어요 */
     const ord = store.get('lsFavOrd_' + mk, null); if(!ord || !ord.length) return L; const ix = new Map(ord.map((k, i) => [k, i]));
     return L.map((x, i) => [x, ix.has(x[1] + '|' + x[0]) ? ix.get(x[1] + '|' + x[0]) : 1e6 + i]).sort((a, b) => a[1] - b[1]).map(a => a[0]) },
+  /* ── 내 목록 구역(그룹): 순서 목록(lsFavOrd_시장) 안에 '#|구역id' 표시를 끼워 넣어요. 표시 아래 종목은 다음 표시까지 그 구역이에요 ── */
+  secs(){ return store.get('lsSecs', {}) },
+  hasSecs(mk){ const S = this.secs(); return (store.get('lsFavOrd_' + (mk || this.market), null) || []).some(k => k.startsWith('#|') && S[k.slice(2)] != null) },
+  /* [{sec:id} | [종목, 시장]] 차례. 머리줄 정렬 중이면 구역 안에서만 정렬해요 */
+  favItems(mk){ mk = mk || this.market || 'futures'; const S = this.secs(), ord = store.get('lsFavOrd_' + mk, null) || [];
+    const L = this.favs(mk).map(s => [s, mk]).concat(mk === 'futures' ? this.favs('hl').map(s => [s, 'hl']) : []), byK = new Map(L.map(x => [x[1] + '|' + x[0], x])), used = new Set(), G = [{ sec:'', rows:[] }];
+    ord.forEach(k => { if(k.startsWith('#|')){ const id = k.slice(2); if(S[id] != null && !G.some(g => g.sec === id)) G.push({ sec:id, rows:[] }); return } const x = byK.get(k); if(x && !used.has(k)){ used.add(k); G[G.length - 1].rows.push(x) } });
+    L.forEach(x => { const k = x[1] + '|' + x[0]; if(!used.has(k)) G[G.length - 1].rows.push(x) });
+    if(this.favKey) G.forEach(g => { g.rows = this.sortL(g.rows, this.favKey, this.favDir) });
+    const out = []; G.forEach(g => { if(g.sec) out.push({ sec:g.sec }); g.rows.forEach(r => out.push(r)) }); return out },
+  keysOf(items){ return items.map(it => it.sec != null ? '#|' + it.sec : it[1] + '|' + it[0]) },
+  secName(cur, done){ LC.modal(cur ? '구역 이름 바꾸기' : '새 구역', `<input class="inp" id="secNm" maxlength="24" value="${esc(cur)}" placeholder="예: 메이저 · 밈 코인 · 보유 중" style="width:100%"><div class="row-end" style="margin-top:12px"><button class="btn pri" id="secOk">${cur ? '바꾸기' : '만들기'}</button></div>`, (mb, close) => {
+      const q = mb.querySelector('#secNm'), ok = () => { const v = q.value.trim().slice(0, 24); if(!v) return q.focus(); close(); done(v) };
+      mb.querySelector('#secOk').onclick = ok; q.onkeydown = e => { if(e.key === 'Enter') ok() }; setTimeout(() => q.focus(), 30) }) },
+  secAdd(name){ const mk = this.market, S = this.secs(), id = 's' + Date.now().toString(36); S[id] = name; store.set('lsSecs', S);
+    if(this.favKey){ this.favKey = ''; store.set('lsFavSort', { favKey:'', favDir:this.favDir }) }
+    store.set('lsFavOrd_' + mk, this.keysOf(this.favItems(mk)).concat('#|' + id)); this.top = 'fav'; store.set('lsTop', 'fav'); this.render();
+    LC.toast(`"${name}" 구역을 만들었어요. 종목을 꾹 눌러 끌어 넣거나, 오른쪽 클릭으로 옮겨요`, 'ok', 4000) },
+  /* 구역을 통째로 위·아래로: [구역 머리 + 그 종목들] 덩어리를 옆 덩어리와 바꿔요. 맨 위 구역 없는 종목들은 그대로 */
+  secMove(id, d){ const mk = this.market, K = this.keysOf(this.favItems(mk)), B = []; K.forEach(k => { if(k.startsWith('#|') || !B.length) B.push([]); B[B.length - 1].push(k) });
+    const i = B.findIndex(b => b[0] === '#|' + id), j = i + d; if(i < 0 || j < 0 || j >= B.length || !B[j][0].startsWith('#|')) return;
+    [B[i], B[j]] = [B[j], B[i]]; store.set('lsFavOrd_' + mk, B.flat()); this.render() },
+  secDel(id){ const S = this.secs(), nm = S[id]; delete S[id]; store.set('lsSecs', S); ['futures', 'spot'].forEach(m => { const o = store.get('lsFavOrd_' + m, null); if(o) store.set('lsFavOrd_' + m, o.filter(k => k !== '#|' + id)) }); this.render(); LC.toast(`"${nm}" 구역을 없앴어요. 종목은 내 목록에 그대로 있어요`) },
+  secMenu(id){ const S = this.secs(); return [['이름 바꾸기…', () => this.secName(S[id] || '', v => { const T = this.secs(); T[id] = v; store.set('lsSecs', T); this.render() })], ['구역째 위로', () => this.secMove(id, -1)], ['구역째 아래로', () => this.secMove(id, 1)], '-', ['구역 없애기 (종목은 남겨요)', () => this.secDel(id)], '-', ['+ 새 구역…', () => this.secName('', nm => this.secAdd(nm))]] },
+  /* 한 종목을 어느 구역 끝으로 옮겨요 ('' = 맨 위 구역 없는 자리) */
+  moveTo(s, m, id){ const mk = this.market, key = m + '|' + s, K = this.keysOf(this.favItems(mk)).filter(k => k !== key);
+    let at = id ? K.indexOf('#|' + id) : -1; if(id && at < 0) return; at++; while(at < K.length && !K[at].startsWith('#|')) at++;
+    if(!id){ at = K.findIndex(k => k.startsWith('#|')); if(at < 0) at = K.length }
+    K.splice(at, 0, key); store.set('lsFavOrd_' + mk, K); if(this.favKey){ this.favKey = ''; store.set('lsFavSort', { favKey:'', favDir:this.favDir }) } this.render() },
+  /* 오른쪽 클릭 메뉴에 붙일 줄 */
+  secCtx(s, m){ if(!this.favs(m).includes(s) || (m === 'hl' ? false : m !== this.market)) return []; const S = this.secs(), mk = this.market, ids = (store.get('lsFavOrd_' + mk, null) || []).filter(k => k.startsWith('#|') && S[k.slice(2)] != null).map(k => k.slice(2));
+    const cur = (() => { let c = ''; for(const it of this.favItems(mk)){ if(it.sec != null) c = it.sec; else if(it[0] === s && it[1] === m) return c } return null })();
+    return ['-', ...ids.filter(id => id !== cur).map(id => ['구역으로 옮기기: ' + S[id], () => this.moveTo(s, m, id)]), ...(cur ? [['구역에서 빼기 (맨 위로)', () => this.moveTo(s, m, '')]] : []), ['+ 새 구역 만들어 넣기…', () => this.secName('', nm => { this.secAdd(nm); const id = Object.keys(this.secs()).pop(); this.moveTo(s, m, id) })]] },
   /* 보여 줄 줄: [종목, 시장] */
   syms(){
     const A = LC.assets, TK = this.app.tickers, q = (this.el.querySelector('#q').value || '').trim().toUpperCase(), mk = this.market;
@@ -2800,6 +2837,12 @@ const P = {
     const key = [this.top, this.cat, this.subOf ? this.subOf(this.cat) : '', this.market, (el.querySelector('#q') || {}).value, this.showThin].join('|');
     if(key !== this.lkey){ this.lkey = key; this.nShow = this.CH; this.list.scrollTop = 0 }
     this.rowsAll = s;
+    el.querySelector('.ls-addsec').hidden = !(this.top === 'fav' && !(el.querySelector('#q').value || '').trim());
+    if(favMode && this.hasSecs()){ const S = this.secs(), C = store.get('lsSecCol', {}), items = this.favItems(); let col = false, h = '';
+      items.forEach((it, i) => { if(it.sec != null){ col = !!C[it.sec]; let n = 0; for(let j = i + 1; j < items.length && items[j].sec == null; j++) n++;
+          h += `<div class="wsec ${col ? 'col' : ''}" data-sec="${esc(it.sec)}" title="눌러서 접기/펴기"><span class="wsec-a">${col ? '▸' : '▾'}</span><b>${esc(S[it.sec])}</b><small class="num">${n}</small><button class="wsec-m" title="구역 메뉴: 이름 바꾸기 · 위아래로 · 없애기" aria-label="구역 메뉴">⋯</button></div>`; return }
+        h += col ? this.row(it[0], it[1]).replace('class="wrow ', 'class="wrow wcol ') : this.row(it[0], it[1]) });
+      this.list.innerHTML = cool + loading + h; if(this.col4 === 'spark') this.sparkWatch(); return }
     this.list.innerHTML = cool + loading + (s.length ? s.slice(0, this.nShow).map(([x, m]) => this.row(x, m)).join('') : `<div class="empty">${this.top === 'fav' ? '전체 종목에서 ☆을 눌러 내 목록에 담아 보세요' : '종목이 없어요'}</div>`) + more;
     if(this.col4 === 'spark') this.sparkWatch() },
   /* 내 목록 순서 바꾸기: 종목 줄을 꾹 누르면(마우스 0.35초, 손가락 0.45초) 줄이 들려요. 그대로 끌어서 놓으면 그 자리로 옮기고 저장해요.
@@ -2810,7 +2853,7 @@ const P = {
     const stop = () => { if(!st) return; clearTimeout(st.t); clearInterval(st.auto); if(st.on){ st.row.classList.remove('lift'); L.classList.remove('dragging'); try{ L.releasePointerCapture(st.id) }catch(_){} } st = null; this.dragging = false };
     L.addEventListener('pointerdown', e => {
       if(st || e.button > 0 || !can() || e.target.closest('[data-star]')) return; const row = e.target.closest('.wrow'); if(!row) return;
-      st = { row, id: e.pointerId, x: e.clientX, y: e.clientY, lastY: e.clientY, touch: e.pointerType !== 'mouse', on: false, from: [...L.querySelectorAll('.wrow')].indexOf(row) };
+      st = { row, id: e.pointerId, x: e.clientX, y: e.clientY, lastY: e.clientY, touch: e.pointerType !== 'mouse', on: false, sig: this.domKeys().join(',') };
       st.t = setTimeout(() => { if(!st) return; st.on = true; this.dragging = true; row.classList.add('lift'); L.classList.add('dragging'); try{ L.setPointerCapture(st.id) }catch(_){}
         if(st.touch && navigator.vibrate) try{ navigator.vibrate(12) }catch(_){} }, st.touch ? 450 : 350) });
     L.addEventListener('pointermove', e => { if(!st || e.pointerId !== st.id) return;
@@ -2822,7 +2865,7 @@ const P = {
       this.dragPlace(st) });
     const end = (e, cancel) => { if(!st || (e && e.pointerId !== st.id)) return; const s0 = st, was = st.on; stop();
       if(!was) return; this._noClick = Date.now();
-      const moved = [...L.querySelectorAll('.wrow')].indexOf(s0.row) !== s0.from;
+      const moved = this.domKeys().join(',') !== s0.sig;
       if(!cancel && moved) this.dragSave(); this._rLater = false; this.render() };
     L.addEventListener('pointerup', e => end(e, false)); L.addEventListener('pointercancel', e => end(e, true));
     L.addEventListener('lostpointercapture', e => { if(st && st.on && e.pointerId === st.id) end(e, false) });
@@ -2832,15 +2875,17 @@ const P = {
     /* 놓은 직후의 클릭은 차트를 열지 않아요 */
     L.addEventListener('click', e => { if(this._noClick && Date.now() - this._noClick < 350){ e.stopPropagation(); e.preventDefault(); this._noClick = 0 } }, true);
   },
-  dragPlace(st){ const row = st.row, others = [...this.list.querySelectorAll('.wrow')].filter(r => r !== row); let k = 0;
+  /* 목록에 보이는 차례 (구역 머리 포함, 접힌 줄도 포함) */
+  domKeys(){ return [...this.list.querySelectorAll('.wrow,.wsec')].map(r => r.dataset.sec != null ? '#|' + r.dataset.sec : r.dataset.m + '|' + r.dataset.s) },
+  dragPlace(st){ const row = st.row, others = [...this.list.querySelectorAll('.wrow,.wsec')].filter(r => r !== row && r.offsetParent !== null); let k = 0;
     for(const r of others){ const b = r.getBoundingClientRect(); if(st.lastY > b.top + b.height / 2) k++; else break }
     const ref = others[k];
     if(ref){ if(row.nextElementSibling !== ref) ref.before(row) } else { const last = others[others.length - 1]; if(last && last.nextElementSibling !== row) last.after(row) } },
   /* 보이는 순서 그대로 저장해요. 머리줄로 정렬해 둔 상태였다면 그 정렬을 풀고 지금 순서가 내 순서가 돼요 */
-  dragSave(){ const mk = this.market, shown = [...this.list.querySelectorAll('.wrow')].map(r => [r.dataset.s, r.dataset.m]), seen = new Set(shown.map(([s, m]) => m + '|' + s));
-    const order = shown.concat((this.rowsAll || []).filter(([s, m]) => !seen.has(m + '|' + s)));
+  dragSave(){ const mk = this.market, D = this.domKeys(), shown = [...this.list.querySelectorAll('.wrow')].map(r => [r.dataset.s, r.dataset.m]), seen = new Set(shown.map(([s, m]) => m + '|' + s));
+    const order = shown.concat((this.rowsAll || []).filter(([s, m]) => !seen.has(m + '|' + s))), rest = order.filter(([s, m]) => !seen.has(m + '|' + s)).map(([s, m]) => m + '|' + s);
     [mk].concat(mk === 'futures' ? ['hl'] : []).forEach(m => { const cur = this.favs(m), mine = order.filter(x => x[1] === m).map(x => x[0]); store.set('favs_' + m, mine.concat(cur.filter(x => !mine.includes(x)))) });
-    store.set('lsFavOrd_' + mk, order.map(([s, m]) => m + '|' + s));
+    store.set('lsFavOrd_' + mk, D.concat(rest));
     if(this.favKey){ this.favKey = ''; store.set('lsFavSort', { favKey:'', favDir:this.favDir }); LC.toast('옮긴 순서로 저장했어요. 머리줄 정렬은 풀었어요', 'ok') } },
   markSel(){ this.list.querySelectorAll('.wrow').forEach(r => r.classList.toggle('sel', !!this.app.v && r.dataset.s === this.app.v.sym)) },
   patch(ch){
@@ -8223,6 +8268,9 @@ const Rd = LC.radar = {
 /* js/changelog.js */
 /* 업데이트 내역: 맨 위가 가장 최근. 종류는 '새 기능' / '바뀜' / '고침' */
 LC.CHANGELOG = [
+  { d:'2026-12-07', t:'내 목록을 구역(그룹)으로 나눠요', items:[
+    ['새 기능', '내 목록 위의 "+ 구역"으로 메이저·밈 코인·보유 중처럼 구역을 만들어요. 종목을 꾹 눌러 끌어서 구역 사이로 옮기거나, 종목을 오른쪽 클릭해서 "구역으로 옮기기"를 골라요.'],
+    ['새 기능', '구역 이름 줄을 누르면 접고 펴요. 오른쪽 ⋯에서 이름 바꾸기, 구역째 위·아래로 옮기기, 구역 없애기(종목은 남아요)를 해요. 머리줄로 정렬하면 구역 안에서만 정렬돼요.'] ] },
   { d:'2026-12-07', t:'마감 시계 · 스카우트 자막 · 미니맵 · 수급 자료', items:[
     ['새 기능', '마감 시계: 1분~월봉 마감, 펀딩 정산, 미국장 장전·개장·마감, 옵션 일간·주간·월간·분기 만기, 큰 경제 발표까지 남은 시간을 한 창에 보여 줘요. 줄마다 종을 누르면 10초·30초·1분·5분 전에 소리와 알림으로 알려 줘요. 위젯 메뉴나 차트의 봉 남은 시간을 눌러 열어요.'],
     ['새 기능', '스카우트: 캔들 모양, 쌍바닥·쌍봉·삼각 수렴, 돌파·스윕, 거래량 급증, RSI 다이버전스·스퀴즈 이름표를 차트 위에 붙여요. 호가 벽·청산 지도도 같은 창에서 켜고 꺼요. 멀리 본 화면에선 굵직한 것만 보여요.'],
@@ -9403,7 +9451,7 @@ LC.flags = { COLS: [['#f0616d', '빨강'], ['#f0a33b', '주황'], ['#3ddc97', '�
     st.textContent = Object.entries(F).filter(([k, c]) => /^[A-Za-z0-9:]+\|[a-z]+$/.test(k) && /^#[0-9a-f]{6}$/i.test(c)).map(([k, c]) => { const [s, m] = k.split('|'); return `.wrow[data-s="${s}"][data-m="${m}"]{box-shadow:inset 4px 0 0 ${c}}` }).join('') },
   set(s, m, c){ const F = store.get('lsFlag', {}); if(c) F[s + '|' + m] = c; else delete F[s + '|' + m]; store.set('lsFlag', F); this.paint() } };
 document.addEventListener('contextmenu', e => { const r = e.target.closest && e.target.closest('.wrow[data-s]'); if(!r) return; e.preventDefault(); const s = r.dataset.s, m = r.dataset.m, cur = store.get('lsFlag', {})[s + '|' + m];
-  LC.ctxMenu(e.clientX, e.clientY, [...LC.flags.COLS.map(([c, n]) => [(cur === c ? '✓ ' : '') + n + ' 표시', () => LC.flags.set(s, m, c)]), ...(cur ? [['표시 지우기', () => LC.flags.set(s, m, null)]] : []), '-', ['이 종목 겹쳐 비교', () => LC.compare.add(s)], ['새 탭으로 담기', () => { LC.app.openSymbol(s, m); setTimeout(() => $('ctabAdd').click(), 600) }]]) });
+  LC.ctxMenu(e.clientX, e.clientY, [...LC.flags.COLS.map(([c, n]) => [(cur === c ? '✓ ' : '') + n + ' 표시', () => LC.flags.set(s, m, c)]), ...(cur ? [['표시 지우기', () => LC.flags.set(s, m, null)]] : []), '-', ['이 종목 겹쳐 비교', () => LC.compare.add(s)], ['새 탭으로 담기', () => { LC.app.openSymbol(s, m); setTimeout(() => $('ctabAdd').click(), 600) }], ...(LC.listP && LC.listP.secCtx ? LC.listP.secCtx(s, m) : [])]) });
 window.addEventListener('DOMContentLoaded', () => LC.flags.paint());
 LC.palette = palette; LC.changelog = changelog;
 document.addEventListener('keydown', e => {

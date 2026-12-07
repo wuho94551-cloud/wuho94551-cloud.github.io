@@ -582,6 +582,30 @@ test('스카우트 · 미니맵 · 구석 단추 · 수급 계산: 켜면 자막
     const G = LC.oflow.gexCalc(R, 'all', now); return { S: G.S, cw: G.cw && G.cw.k, pw: G.pw && G.pw.k, mp: G.mp, pcr: +G.pcr.toFixed(3), n: G.strikes.length } });
   eq(g.S, 100000, '지금 가격'); eq(g.n, 5, '행사가 5개'); ok(g.cw >= 100000, '콜 벽은 위쪽'); ok(g.pw <= 100000, '풋 벽은 아래쪽'); eq(g.pcr, +(1300 / 1700).toFixed(3), '풋÷콜'); ok(g.mp >= 95000 && g.mp <= 105000, '맥스 페인 ' + g.mp) });
 
+test('내 목록 구역: 만들고, 오른쪽 클릭으로 옮기고, 끌어서 구역을 넘기고, 접고, 새로 고침 뒤에도 그대로', async p => {
+  const view = () => p.evaluate(() => [...document.querySelectorAll('.pn[data-p=list] .list .wsec, .pn[data-p=list] .list .wrow')].map(r => r.dataset.sec != null ? '[' + r.querySelector('b').textContent + ']' : r.dataset.s.replace('USDT', '') + (r.classList.contains('wcol') ? '*' : '')).join(','));
+  await p.evaluate(() => { const L = LC.listP; LC.app.showPanel('list'); L.top = 'fav'; L.favKey = ''; L.render() }); await p.waitForTimeout(300);
+  await p.click('.ls-addsec'); await p.fill('#secNm', '메이저'); await p.click('#secOk'); await p.waitForTimeout(200);
+  eq(await view(), 'BTC,ETH,SOL,XRP,DOGE,BNB,[메이저]', '빈 구역이 끝에 생겨요');
+  await p.click('.wrow[data-s="ETHUSDT"]', { button: 'right' }); await p.waitForTimeout(150);
+  await p.evaluate(() => [...document.querySelectorAll('.ctxm button, .ctxm div')].find(b => /구역으로 옮기기: 메이저/.test(b.textContent)).click()); await p.waitForTimeout(200);
+  eq(await view(), 'BTC,SOL,XRP,DOGE,BNB,[메이저],ETH', '오른쪽 클릭으로 구역에 넣기');
+  await p.evaluate(() => { LC.listP.secAdd('밈'); LC.listP.moveTo('DOGEUSDT', 'futures', Object.keys(LC.listP.secs()).pop()) }); await p.waitForTimeout(200);
+  eq(await view(), 'BTC,SOL,XRP,BNB,[메이저],ETH,[밈],DOGE', '두 번째 구역');
+  /* BTC를 꾹 눌러 [밈] 머리 바로 위(메이저 끝)로 끌기 */
+  const bx = s => p.evaluate(q => { const L = document.querySelectorAll(q), b = L[L.length - 1].getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, h: b.height } }, s);
+  const a = await bx('.wrow[data-s="BTCUSDT"]'), t = await bx('.wsec');
+  await p.mouse.move(a.x, a.y); await p.mouse.down(); await p.waitForTimeout(500); await p.mouse.move(t.x, t.y - t.h * .45, { steps: 10 }); await p.mouse.up(); await p.waitForTimeout(300);
+  eq(await view(), 'SOL,XRP,BNB,[메이저],ETH,BTC,[밈],DOGE', '끌어서 다른 구역으로');
+  await p.click('.wsec[data-sec] b >> text=메이저'); await p.waitForTimeout(150);
+  eq(await view(), 'SOL,XRP,BNB,[메이저],ETH*,BTC*,[밈],DOGE', '접으면 숨어요');
+  await p.evaluate(() => { const id = Object.keys(LC.listP.secs()).pop(); LC.listP.secMove(id, -1) }); await p.waitForTimeout(150);
+  eq(await view(), 'SOL,XRP,BNB,[밈],DOGE,[메이저],ETH*,BTC*', '구역째 위로');
+  await p.reload(); await p.waitForTimeout(3000); await p.evaluate(() => { LC.app.showPanel('list'); LC.listP.top = 'fav'; LC.listP.render() }); await p.waitForTimeout(300);
+  eq(await view(), 'SOL,XRP,BNB,[밈],DOGE,[메이저],ETH*,BTC*', '새로 고침 뒤에도 그대로');
+  eq(await p.evaluate(() => { const v = LC.app.v; LC.app.openSymbol('BNBUSDT', 'futures'); LC.app.mSymStep(1); return LC.app.v.sym }), 'DOGEUSDT', '종목 넘기기도 구역 순서를 따라요');
+  await p.evaluate(() => { Object.keys(LC.listP.secs()).forEach(id => LC.listP.secDel(id)); localStorage.removeItem('lc_lsFavOrd_futures'); localStorage.removeItem('lc_lsSecCol') }) });
+
 (async () => {
   const b = await pw.chromium.launch({ args:['--no-sandbox'] }); let fail = 0; const t0 = Date.now();
   for(const t of T){ if(only && !t.name.includes(only)) continue;

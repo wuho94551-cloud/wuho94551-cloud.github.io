@@ -1050,3 +1050,14 @@ button.hchip{background:none;font-family:inherit}#hNorm[hidden]{display:none}#hN
 .of-bar{height:7px;border-radius:4px;background:var(--panel2);overflow:hidden;margin-bottom:4px}.of-bar i{display:block;height:100%;background:var(--accent)}
 .of-desc{font-size:12.5px;line-height:1.65;color:var(--ink);margin:0 0 4px;white-space:pre-line}
 .of-links{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.of-links a{font-size:12.5px;padding:4px 10px;border:1px solid var(--line);border-radius:14px;color:var(--ink);text-decoration:none}.of-links a:hover{border-color:var(--accent)}
+/* 내 목록 구역(그룹) */
+.ls-addsec{height:24px;padding:0 9px;border-radius:12px;border:1px solid var(--line);background:none;color:var(--dim);font-size:11.5px;font-family:inherit;cursor:pointer;flex:none}
+.ls-addsec:hover{color:var(--accent);border-color:var(--accent)}
+.wsec{display:flex;align-items:center;gap:6px;height:30px;padding:0 6px 0 8px;font-size:12px;color:var(--dim);border-bottom:1px solid var(--line);background:rgba(255,255,255,.025);cursor:pointer;-webkit-user-select:none;user-select:none}
+:root[data-theme=light] .wsec{background:rgba(0,0,0,.03)}
+.wsec:hover{color:var(--ink)}.wsec-a{width:12px;font-size:10px;text-align:center}
+.wsec b{font-weight:600;color:var(--ink);font-size:12px;letter-spacing:.2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.wsec small{color:var(--faint);font-size:11px}
+.wsec-m{margin-left:auto;width:26px;height:24px;border:0;border-radius:6px;background:none;color:var(--dim);font-size:14px;cursor:pointer;flex:none}.wsec-m:hover{background:var(--hover);color:var(--ink)}
+.wrow.wcol{display:none}
+.list.dragging .wsec{background:rgba(var(--acc-rgb,91,156,246),.08)}
