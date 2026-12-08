@@ -577,13 +577,17 @@ test('올인원 v4.3: 파라미터 모드 · 돌파 여러 개 추적 · 흡수 
   ok(fx.e === 0 && fx.a === 1, '옛 설정 옮기기 ' + JSON.stringify(fx));
 });
 
-test('타점 알림 창: 켜 둔 지표를 여러 코인에 돌려 방금 마감된 봉의 신호를 한 번씩 알린다', async p => {
-  const r = await p.evaluate(async () => { const P = LC.sigAl, D = LC.IND.DEFS, keep = D.BWJ.alert, calls = [], ba = LC.bigAlert;
-    P.cfg.on = { BWJ: true }; P.cfg.src = 'base'; P.cfg.alert = true; P.seen = {}; P.log = []; P.at = {};
-    D.BWJ.alert = (R, prm, c) => ({ t: c[c.length - 2].time, up: true, msg: '시험 신호' }); LC.bigAlert = o => calls.push(o);
-    try{ await P.run(true); const n1 = P.log.length, c1 = calls.length; await P.run(true); return { n1, c1, n2: P.log.length, c2: calls.length, rail: !!document.querySelector('#rail [data-p=sigal]'), tag: calls[0] && calls[0].tag } }
-    finally{ D.BWJ.alert = keep; LC.bigAlert = ba; P.cfg.alert = false } });
-  ok(r.n1 >= 10 && r.c1 === r.n1 && r.n2 === r.n1 && r.c2 === r.c1 && r.rail && /파동 후보/.test(r.tag), '타점 알림 ' + JSON.stringify(r));
+test('지표별 칸: 새 지표마다 오른쪽 칸이 있고, 방금 마감된 봉의 타점을 한 번씩 알린다', async p => {
+  const r = await p.evaluate(async () => { const S = LC.sigScan, P = S.bwj, D = LC.IND.DEFS, keep = D.BWJ.calc, calls = [], ba = LC.bigAlert;
+    const rails = ['sc_ict', 'sc_wyk', 'sc_osb', 'sc_bwj', 'sc_bws'].filter(id => document.querySelector(`#rail [data-p=${id}]`)).length;
+    P.cfg.src = 'base'; P.cfg.alert = true; P.seen = {}; P.rows = null;
+    D.BWJ.calc = (c, prm, st, v) => { const R = keep(c, prm, st, v), sg = new Array(c.length).fill(0); sg[c.length - 2] = 1; R._sig = sg; return R };
+    LC.bigAlert = o => calls.push(o);
+    try{ await P.load(true); const n = P.rows.filter(x => x.sig && x.sig.age === 1).length, c1 = calls.length; P.at = 0; await P.load(true);
+      return { rails, n, c1, c2: calls.length, tag: calls[0] && calls[0].tag, lbl: P.label, ok: Object.values(S).every(x => x.def()) } }
+    finally{ D.BWJ.calc = keep; LC.bigAlert = ba; P.cfg.alert = false; P.save() } });
+  ok(r.rails === 5 && r.ok, '칸 5개 ' + JSON.stringify(r));
+  ok(r.n >= 10 && r.c1 === r.n && r.c2 === r.c1 && /파동/.test(r.tag) && /스캐너/.test(r.lbl), '타점 알림 ' + JSON.stringify(r));
 });
 
 test('폴더 지표 최신화: 와이코프 v5 · 파동 스윙 v3.3 · 과매도 반등 v2가 계산되고 이름에 사람 이름이 없다', async p => {

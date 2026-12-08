@@ -689,6 +689,7 @@ header #btnWg,header #btnReplay,header #btnBt{display:none}
   #rail.tight4 button{height:25px!important}
   #rail.tight4 svg{width:16px;height:16px}
   #rail.tight4 .tsep{margin:1px 0}
+  #rail.tight5 button{height:22px!important} #rail.tight5 svg{width:15px;height:15px} #rail.tight5 .tsep{margin:0}
   #btnMore[hidden]{display:none}
   #toasts{right:calc(var(--asideW,340px) + 76px)}
 }
