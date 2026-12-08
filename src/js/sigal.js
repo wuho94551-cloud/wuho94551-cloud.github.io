@@ -105,6 +105,7 @@ LC.sigScan = {
   wyk: make({ id:'sc_wyk', key:'WYK5', rail:'와이코프', tf:'15m', recent:24, icon: I('M3 7h18M3 17h18M7 17l3-12 3 8 2-4'), note:'타점 = Spring·UTAD 뒤 되돌림 지정가 체결. 기본으로 한국 20~02시에만 체결돼요.' }),
   osb: make({ id:'sc_osb', key:'OSB2', rail:'과매도', tf:'15m', recent:12, icon: I('M4 4v16h16M7 9l4 6 3-3 5 6'), note:'타점 = 이중 과매도 반등 · BB 회귀 · 스토퍼 · 다이버전스 중 하나. 원본 검증에서 효과가 보인 건 이중 과매도 반등뿐이에요.' }),
   bwj: make({ id:'sc_bwj', key:'BWJ', rail:'파동', tf:'1h', recent:12, icon: I('M3 16l4-8 4 5 4-9 6 10'), note:'타점 = 파동 후보 진입(E·A·B·C·D 셋업). 자동 매매 신호가 아니라 후보 자리예요.' }),
+  bss: make({ id:'sc_bss', key:'BSFS', rail:'스윕숏', tf:'15m', recent:12, icon: I('M3 6h18M3 14h18M6 14l3 5 3-9 3 8 3-4'), note:'타점 = 박스 하단 스윕 뒤 복귀 실패 숏(봉 마감 진입). 하락장 데이터 위주로 검증된 설정이라 상승장에선 조심하세요.' }),
   bws: make({ id:'sc_bws', key:'BWS', rail:'스윙', tf:'4h', recent:6, icon: I('M3 18c4-10 8-10 12 0s5-8 6-8'), note:'타점 = 파동 스윙 진입. 넓은 손절과 추적 손절을 쓰는 4시간봉 스윙이에요.' })
 };
 })();

@@ -52,12 +52,12 @@ const RAIL = {
   tb:['돌파', null],
   fs:['페이드', null],
   ews:['타점', null],
-  sc_ict:['ICT', null], sc_wyk:['와이코프', null], sc_osb:['과매도', null], sc_bwj:['파동', null], sc_bws:['스윙', null],
+  sc_ict:['ICT', null], sc_wyk:['와이코프', null], sc_osb:['과매도', null], sc_bwj:['파동', null], sc_bws:['스윙', null], sc_bss:['스윕숏', null],
   arb:['차익','<path d="M7 7h11l-3-3M17 17H6l3 3"/>'],
   news:['뉴스','<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/>'],
   x:['X','<path d="M5 4l14 16M19 4L5 20"/>']
 };
-const ORDER = ['list','ind','tb','fs','ews','sc_ict','sc_wyk','sc_osb','sc_bwj','sc_bws','flow','book','move','journal','arb','news','x','whale','paper','pf'];
+const ORDER = ['list','ind','tb','fs','ews','sc_ict','sc_wyk','sc_osb','sc_bwj','sc_bws','sc_bss','flow','book','move','journal','arb','news','x','whale','paper','pf'];
 
 const app = LC.app = {
   views: [], active: null, tool: 'cross',
@@ -426,7 +426,7 @@ const app = LC.app = {
     this.panels.sort((a, b) => { const i = ORDER.indexOf(a.id), j = ORDER.indexOf(b.id); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j) });
     const body = $('asideBody'), rail = $('rail'), svg = p => `<svg viewBox="0 0 24 24">${p}</svg>`;
     this.railHide = store.get('railHide', ['paper','pf']);
-    const GRP = { list:0, ind:0, tb:0, fs:0, ews:0, sc_ict:0, sc_wyk:0, sc_osb:0, sc_bwj:0, sc_bws:0, flow:1, book:1, move:1, journal:1, arb:2, news:2, x:2, whale:3, paper:3, pf:3 };
+    const GRP = { list:0, ind:0, tb:0, fs:0, ews:0, sc_ict:0, sc_wyk:0, sc_osb:0, sc_bwj:0, sc_bws:0, sc_bss:0, flow:1, book:1, move:1, journal:1, arb:2, news:2, x:2, whale:3, paper:3, pf:3 };
     const btn = p => { const r = RAIL[p.id] || [p.label, null]; return `<button data-p="${p.id}" title="${esc(p.label)}">${svg(p.icon || r[1] || '<circle cx="12" cy="12" r="6"/>')}<span>${esc(r[0])}</span></button>` };
     this.drawRail = () => { let g = -1, h = '';
       this.panels.filter(p => !this.railHide.includes(p.id)).forEach(p => { const k = GRP[p.id] ?? 4; if(g >= 0 && k !== g) h += '<span class="tsep"></span>'; g = k; h += btn(p) });

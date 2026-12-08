@@ -579,7 +579,7 @@ test('올인원 v4.3: 파라미터 모드 · 돌파 여러 개 추적 · 흡수 
 
 test('지표별 칸: 새 지표마다 오른쪽 칸이 있고, 방금 마감된 봉의 타점을 한 번씩 알린다', async p => {
   const r = await p.evaluate(async () => { const S = LC.sigScan, P = S.bwj, D = LC.IND.DEFS, keep = D.BWJ.calc, calls = [], ba = LC.bigAlert;
-    const rails = ['sc_ict', 'sc_wyk', 'sc_osb', 'sc_bwj', 'sc_bws'].filter(id => document.querySelector(`#rail [data-p=${id}]`)).length;
+    const rails = ['sc_ict', 'sc_wyk', 'sc_osb', 'sc_bwj', 'sc_bws', 'sc_bss'].filter(id => document.querySelector(`#rail [data-p=${id}]`)).length;
     P.cfg.src = 'base'; P.cfg.alert = true; P.seen = {}; P.rows = null;
     D.BWJ.calc = (c, prm, st, v) => { const R = keep(c, prm, st, v), sg = new Array(c.length).fill(0); sg[c.length - 2] = 1; R._sig = sg; return R };
     LC.bigAlert = o => calls.push(o);
@@ -587,7 +587,7 @@ test('지표별 칸: 새 지표마다 오른쪽 칸이 있고, 방금 마감된 
       const c2 = calls.length; P.cfg.alert = false; P.cfg.src = 'top'; const tl = await P.coins(); await P.load(true); const nt = P.rows.length; P.cfg.src = 'base';
       return { rails, n, c1, c2, tag: calls[0] && calls[0].tag, lbl: P.label, ok: Object.values(S).every(x => x.def()), tl: tl.length, nt } }
     finally{ D.BWJ.calc = keep; LC.bigAlert = ba; P.cfg.alert = false; P.save() } });
-  ok(r.rails === 5 && r.ok, '칸 5개 ' + JSON.stringify(r));
+  ok(r.rails === 6 && r.ok, '칸 6개 ' + JSON.stringify(r));
   ok(r.n >= 10 && r.c1 === r.n && r.c2 === r.c1 && /파동/.test(r.tag) && /스캐너/.test(r.lbl), '타점 알림 ' + JSON.stringify(r));
   ok(r.tl >= 1 && r.tl <= 100 && r.nt === r.tl, '거래량 상위 ' + JSON.stringify(r));
 });
@@ -596,14 +596,14 @@ test('폴더 지표 최신화: 와이코프 v5 · 파동 스윙 v3.3 · 과매�
   const r = await p.evaluate(() => { const D = LC.IND.DEFS, mk = (step, n, seed) => { let sd = seed, rr = () => (sd = (sd * 16807) % 2147483647) / 2147483647, q = 100, tr = 0; const c = [];
       for(let i = 0; i < n; i++){ if(i % 80 === 0) tr = (rr() - .5) * .003; const o = q, cl = o * (1 + tr + (rr() - .5) * .012), h = Math.max(o, cl) * (1 + rr() * .006), l = Math.min(o, cl) * (1 - rr() * .006);
         c.push({ time: 1764547200 + i * step, open: o, high: h, low: l, close: cl, volume: 100 + rr() * 400 * (1 + 40 * Math.abs(cl / o - 1)) }); q = cl } return c };
-    const keys = ['WYK5', 'BWS', 'OSB2'].filter(k => D[k]), out = {};
+    const keys = ['WYK5', 'BWS', 'OSB2', 'BSFS'].filter(k => D[k]), out = {};
     for(const k of keys){ const tf = k === 'WYK5' ? ['15m', 900] : k === 'BWS' ? ['4h', 14400] : ['15m', 900]; let tot = 0, bad = 0, panel = 0, st = null;
       for(const seed of [777, 4242, 99]){ const R = D[k].calc(mk(tf[1], 3000, seed), D[k].params, {}, { tf: tf[0], prec: 4 }), S = R._sh;
         panel = Math.max(panel, S.panel.length); tot += (S.marks || []).length + (S.texts || []).length;
         bad += [...(S.lines || []).map(l => l.p), ...(S.marks || []).map(m => m.price), ...(S.texts || []).map(m => m.price)].filter(x => x == null || !isFinite(x)).length; st = R._st }
       out[k] = { tot, bad, panel, g: !!(LC.IND.GUIDE[k] && LC.IND.META[k]), name: D[k].label + ' ' + D[k].desc + ' ' + JSON.stringify(D[k].labels) + JSON.stringify(LC.IND.GUIDE[k]) } }
     return { keys, out } });
-  ok(r.keys.length === 3, '새 지표 3개 ' + r.keys.join(','));
+  ok(r.keys.length === 4, '새 지표 4개 ' + r.keys.join(','));
   for(const k of r.keys){ const o = r.out[k]; ok(o.tot > 5 && o.bad === 0 && o.panel >= 2 && o.g, k + ' ' + JSON.stringify({ ...o, name: undefined }));
     ok(!/김봉찬|Bong|kintaro|백원좌|100WON|아서|Arthur|몽타|mongta|와이코프스케/i.test(o.name), k + ' 이름·설명에 사람·채널 이름이 없어야 해요') }
 });
