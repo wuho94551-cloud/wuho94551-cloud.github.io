@@ -577,18 +577,22 @@ test('올인원 v4.3: 파라미터 모드 · 돌파 여러 개 추적 · 흡수 
   ok(fx.e === 0 && fx.a === 1, '옛 설정 옮기기 ' + JSON.stringify(fx));
 });
 
-test('지표별 칸: 새 지표마다 오른쪽 칸이 있고, 방금 마감된 봉의 타점을 한 번씩 알린다', async p => {
-  const r = await p.evaluate(async () => { const S = LC.sigScan, P = S.bwj, D = LC.IND.DEFS, keep = D.BWJ.calc, calls = [], ba = LC.bigAlert;
-    const rails = ['sc_ict', 'sc_wyk', 'sc_osb', 'sc_bwj', 'sc_bws', 'sc_bss'].filter(id => document.querySelector(`#rail [data-p=${id}]`)).length;
+test('내 지표 스캐너: 탭 6개 한 칸에 묶이고, 타점마다 진입·손절·목표와 합산 성적이 나오며, 새 타점을 한 번씩 알린다', async p => {
+  const r = await p.evaluate(async () => { const S = LC.sigScan, P = S.bwj, D = LC.IND.DEFS, keep = D.BWJ.calc, calls = [], ba = LC.bigAlert, pushed = [], ps = LC.srv.pushSig;
+    const rail = !!document.querySelector('#rail [data-p=mysc]'), old = ['sc_ict', 'sc_bss'].filter(id => document.querySelector(`#rail [data-p=${id}]`)).length;
+    const W = LC.panels.find(x => x.id === 'mysc'); W.open('sc_bwj'); const tabs = W.el.querySelectorAll('[data-t]').length, shown = !P.el.hidden && S.ict.el.hidden;
+    const idle = async () => { while(P.busy) await new Promise(r => setTimeout(r, 100)) }; await idle();
     P.cfg.src = 'base'; P.cfg.alert = true; P.seen = {}; P.rows = null;
-    D.BWJ.calc = (c, prm, st, v) => { const R = keep(c, prm, st, v), sg = new Array(c.length).fill(0); sg[c.length - 2] = 1; R._sig = sg; return R };
-    LC.bigAlert = o => calls.push(o);
+    D.BWJ.calc = (c, prm, st, v) => { const R = keep(c, prm, st, v), sg = new Array(c.length).fill(0); sg[c.length - 2] = 1; R._sig = sg; R._st = { ...R._st, tDir: 1, tEntry: 100, tSL: 95, tTP1: 110, nTrades: 4, nWin: 3, sumR: 2.5 }; return R };
+    LC.bigAlert = o => calls.push(o); LC.srv.pushSig = it => pushed.push(...it);
     try{ await P.load(true); const n = P.rows.filter(x => x.sig && x.sig.age === 1).length, c1 = calls.length; P.at = 0; await P.load(true);
-      const c2 = calls.length; P.cfg.alert = false; P.cfg.src = 'top'; const tl = await P.coins(); await P.load(true); const nt = P.rows.length; P.cfg.src = 'base';
-      return { rails, n, c1, c2, tag: calls[0] && calls[0].tag, lbl: P.label, ok: Object.values(S).every(x => x.def()), tl: tl.length, nt } }
-    finally{ D.BWJ.calc = keep; LC.bigAlert = ba; P.cfg.alert = false; P.save() } });
-  ok(r.rails === 6 && r.ok, '칸 6개 ' + JSON.stringify(r));
-  ok(r.n >= 10 && r.c1 === r.n && r.c2 === r.c1 && /파동/.test(r.tag) && /스캐너/.test(r.lbl), '타점 알림 ' + JSON.stringify(r));
+      const c2 = calls.length; P.cfg.alert = false; P.cfg.src = 'top'; const tl = await P.coins(); await P.load(true); const nt = P.rows.length; P.cfg.src = 'base'; await P.load(true);
+      const txt = P.el.innerText;
+      return { rail, old, tabs, shown, n, c1, c2, tag: calls[0] && calls[0].tag, sub: calls[0] && calls[0].sub, lbl: P.label, ok: Object.values(S).every(x => x.def()), tl: tl.length, nt, pushed: pushed.length, lvRow: /손절 95/.test(txt) && /목표 110/.test(txt), sum: /합산 \d+회/.test(txt) } }
+    finally{ D.BWJ.calc = keep; LC.bigAlert = ba; LC.srv.pushSig = ps; P.cfg.alert = false; P.save() } });
+  ok(r.rail && r.old === 0 && r.tabs === 6 && r.shown && r.ok, '묶음 칸 ' + JSON.stringify(r));
+  ok(r.n >= 10 && r.c1 === r.n && r.c2 === r.c1 && r.pushed === r.n && /파동/.test(r.tag) && /손절 95/.test(r.sub) && /스캐너/.test(r.lbl), '타점 알림 ' + JSON.stringify(r));
+  ok(r.lvRow && r.sum, '진입·손절·목표 · 합산 ' + JSON.stringify(r));
   ok(r.tl >= 1 && r.tl <= 100 && r.nt === r.tl, '거래량 상위 ' + JSON.stringify(r));
 });
 

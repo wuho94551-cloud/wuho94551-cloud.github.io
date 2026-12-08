@@ -122,11 +122,11 @@ function osb(c, p, st, v){
   }
   /* 손절 박스: 가장 최근 신호 하나 */
   const tAt = k => k <= last ? T[k] : T[last] + (k - last) * cSec;
-  let riskTxt = '';
+  let riskTxt = '', riskLv = null;
   if(showRisk && riskSig){ const i = riskSig.i, ent = C[i], a = atr[i] || 0, isL = riskSig.isL, nb = riskSig.onlyDiv ? dR + 1 : structN;
     let lo = Infinity, hi = -Infinity; for(let k = Math.max(0, i - nb + 1); k <= i; k++){ lo = Math.min(lo, L[k]); hi = Math.max(hi, H[k]) }
     const stop = stopStruct ? (isL ? lo - a * 0.1 : hi + a * 0.1) : (isL ? ent - a * atrMult : ent + a * atrMult), rk = Math.abs(ent - stop);
-    if(rk > 0){ const t1 = isL ? ent + rk : ent - rk, t2 = isL ? ent + 2 * rk : ent - 2 * rk, sp = rk / ent * 100, need = (sp + feePct) / (2 * sp) * 100;
+    if(rk > 0){ const t1 = isL ? ent + rk : ent - rk, t2 = isL ? ent + 2 * rk : ent - 2 * rk, sp = rk / ent * 100, need = (sp + feePct) / (2 * sp) * 100; riskLv = { ent, stp: stop, tgt: t1 };
       riskTxt = `${riskSig.dual ? '이중 과매도 반등 · ' : ''}${isL ? '롱' : '숏'} 기준 · 손절 ${px(stop, v)} (-${nf(sp, 2)}%)\n1R ${px(t1, v)} · 2R ${px(t2, v)}\n1R 익절 기준 필요 승률 ${nf(need, 1)}% (수수료 포함)\n제한 시간 ${riskBars}봉 (박스 오른쪽 끝)` +
         (riskAmt > 0 ? `\n물량 약 ${nf(riskAmt / ((sp + feePct) / 100), 0)} USDT (손실 한도 ${nf(riskAmt, 2)})` : '') + (sp < feePct * 3 ? '\n주의: 손절 폭이 수수료의 3배 미만' : '');
       boxes.push({ t1: T[i], t2: tAt(i + riskBars), hi: Math.max(ent, stop), lo: Math.min(ent, stop), col: RD, a: .15, border: true, label: '손절' });
@@ -177,7 +177,7 @@ function osb(c, p, st, v){
   if(showBB){ paths.push({ v: bbM, col: OR, a: .6, kind: 'dot', r: 1 }, { v: bbU, col: CY, a: .55, w: 1 }, { v: bbD, col: CY, a: .55, w: 1 }); ribs.push({ a: bbU, b: bbD, k: bbU.map(x => x == null ? -1 : 0), cols: [[CY, .06]] }) }
   const xe = ev[last - 1];
   return { x: [], _sh:{ boxes: bgs.slice(-150).concat(boxes), lines, segs: segs.slice(-150), marks: marks.slice(-300), texts: texts.slice(-300), panel, pl: { t: T, ribs, paths } }, _sig: sig, _ev: xe ? { t: T[last - 1], ...xe } : null,
-    _st: { osRsi: osR[last], ctx: !useChart && osR[last] != null && osR[last] <= rsiWarn, cluster: clu[last], bearCnt, bullCnt, stN, stSum, baseN, risk: riskSig ? { i: riskSig.i, isL: riskSig.isL } : null } };
+    _st: { osRsi: osR[last], ctx: !useChart && osR[last] != null && osR[last] <= rsiWarn, cluster: clu[last], bearCnt, bullCnt, stN, stSum, stWin, baseN, risk: riskSig ? { i: riskSig.i, isL: riskSig.isL, lv: riskLv } : null } };
 }
 
 const evAlert = r => r && r._ev ? { t: r._ev.t, up: r._ev.up, msg: r._ev.msg } : null;

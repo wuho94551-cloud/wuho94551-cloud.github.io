@@ -34,7 +34,7 @@ function tombTrack(k, v){ if(!Array.isArray(v)) return; const old = store.get(k,
   now.forEach(id => { if(T[id]){ delete T[id]; ch = true } });
   if(ch) try{ localStorage.setItem('lc_tomb', JSON.stringify(tombPrune(T))) }catch(e){} }
 /* 사이트가 기대하는 서버 버전. 이보다 낮으면 새 서버 코드를 붙여넣으라고 알려요 */
-const NEED_V = '1.5', oldV = i => !!(i && i.ok !== false && (parseFloat(i.v) || 0) < parseFloat(NEED_V));
+const NEED_V = '1.6', oldV = i => !!(i && i.ok !== false && (parseFloat(i.v) || 0) < parseFloat(NEED_V));
 const S = LC.srv = {
   need: NEED_V,
   get url(){ return (store.get('srvUrl', '') || '').replace(/\/+$/, '') },
@@ -46,6 +46,8 @@ const S = LC.srv = {
     const r = await LC.fetchT(this.url + path, { ...opt, headers: { 'content-type': 'application/json', ...(opt.headers || {}) }, body: opt.body && typeof opt.body !== 'string' ? JSON.stringify(opt.body) : opt.body }, opt.ms || 20000);
     const d = await r.json().catch(() => ({})); if(!r.ok) throw new Error(d.error || ('서버 응답 ' + r.status)); return d;
   },
+  /* 내 지표 스캐너 알림을 텔레그램으로 (사이트가 열려 있을 때) */
+  pushSig(items){ if(!this.on || !this.code || !store.get('srvPush', false) || !items.length) return; this.api('/push/' + this.code, { method: 'POST', body: { items: items.slice(0, 10) } }).catch(() => {}) },
   async check(){ const d = await this.api('/health'); this.info = d; store.set('srvInfo', d); return d },
 
   /* 번역: 브라우저에 600개까지 기억해 두고, 새 제목만 서버에 물어봐요 */
@@ -190,8 +192,8 @@ const S = LC.srv = {
         <div class="row"><button class="btn" id="bk-out">파일로 내보내기</button><label><input type="checkbox" id="bk-img" checked> 일지 차트 그림도 넣기</label></div>
         <div class="row"><button class="btn" id="bk-in">파일에서 불러오기…</button><input type="file" id="bk-file" accept=".json,application/json" hidden><span id="bk-st" class="st"></span></div></section>
       <section><h4>텔레그램 가격 알림</h4><p class="dim">차트에 그은 가격 알림선(Alt+A)이 서버로 올라가서, 사이트를 꺼 둬도 1분마다 확인하고 텔레그램으로 알려 줘요.</p>
-        <div class="row"><label><input type="checkbox" id="sv-tg" ${store.get('srvTg', false) ? 'checked' : ''}> 알림선을 서버로 보내기</label></div>
-        <div class="row"><label><input type="checkbox" id="sv-up1"> 업비트 상장·유의 공지</label><label><input type="checkbox" id="sv-nw"> ★★★ 중요 뉴스</label><label title="매주 월요일 오전 9시, 지난 7일 매매 일지 요약"><input type="checkbox" id="sv-wk"> 주간 복기</label><label title="FOMC·CPI 같은 큰 발표 30분 전"><input type="checkbox" id="sv-cal"> 경제 발표 30분 전</label><label title="사이트를 닫아도 와요. 일봉 34코인에 추세 돌파 v4 규칙(기본값)을 돌려 매수 확정·1차 익절·손절·청산을 알려요. 서버 v1.4부터"><input type="checkbox" id="sv-tb"> 추세 돌파 신호 (일봉 34코인)</label><button class="btn" id="sv-al">알림 목록 열기</button></div>
+        <div class="row"><label><input type="checkbox" id="sv-tg" ${store.get('srvTg', false) ? 'checked' : ''}> 알림선을 서버로 보내기</label><label title="내 지표 스캐너에서 '새 타점 알림'을 켠 탭의 알림을 텔레그램으로도 보내요. 스캐너 계산은 사이트에서 하니까 사이트가 열려 있어야 해요. 서버 v1.6부터"><input type="checkbox" id="sv-push" ${store.get('srvPush', false) ? 'checked' : ''}> 내 지표 스캐너 알림도 텔레그램으로</label></div>
+        <div class="row"><label><input type="checkbox" id="sv-up1"> 업비트 상장·유의 공지</label><label><input type="checkbox" id="sv-nw"> ★★★ 중요 뉴스</label><label title="매주 월요일 오전 9시, 지난 7일 매매 일지 요약"><input type="checkbox" id="sv-wk"> 주간 복기</label><label title="FOMC·CPI 같은 큰 발표 30분 전"><input type="checkbox" id="sv-cal"> 경제 발표 30분 전</label><label title="사이트를 닫아도 와요. 일봉 34코인에 추세 돌파 v4 규칙(기본값)을 돌려 매수 확정·1차 익절·손절·청산을 알려요. 서버 v1.4부터"><input type="checkbox" id="sv-tb"> 추세 돌파 신호 (일봉 34코인)</label><label title="사이트를 닫아도 와요. 15분봉 주요 20코인에 박스 스윕 실패 숏 기본값을 돌려, 봉이 마감될 때마다 새 숏 신호(진입·손절·목표)를 알려요. 서버 v1.6부터"><input type="checkbox" id="sv-bs"> 박스 스윕 실패 숏 (15분봉 20코인)</label><button class="btn" id="sv-al">알림 목록 열기</button></div>
         <div class="row"><a class="btn" id="sv-link" target="_blank" rel="noopener">텔레그램 연결하기 ↗</a><button class="btn" id="sv-test">시험 알림</button><span id="sv-tgst" class="st"></span></div></section>
       <section><h4>뉴스 번역</h4><div class="row"><label><input type="checkbox" id="sv-tr" ${store.get('srvTr', true) ? 'checked' : ''}> 영어 뉴스 제목을 한국어로 보기</label><span id="sv-trst" class="st"></span></div></section>
     </div>`, (mb) => {
@@ -228,9 +230,10 @@ const S = LC.srv = {
       $('#sv-link').onclick = e => { if(!$('#sv-link').href){ e.preventDefault(); say('#sv-tgst', !this.code ? '먼저 “이 기기 설정 올리기”로 코드를 만들어 주세요' : '먼저 연결 확인을 눌러 주세요', true) } else { store.set('srvTg', true); $('#sv-tg').checked = true; this.pushAlerts(); let n = 0; const t = setInterval(async () => { if(!document.body.contains(mb) || ++n > 20) return clearInterval(t); await tgStatus(); if(/^연결됨/.test($('#sv-tgst').textContent)) clearInterval(t) }, 4000) } };
       $('#sv-auto').onchange = e => store.set('srvAuto', e.target.checked);
       $('#sv-al').onclick = () => { this.alerts() };
-      const opt = () => this.code && this.api('/opt/' + this.code, { method: 'PUT', body: { upbit: $('#sv-up1').checked, news: $('#sv-nw').checked, weekly: $('#sv-wk').checked, cal: $('#sv-cal').checked, tb: $('#sv-tb').checked } }).catch(e => say('#sv-tgst', e.message, true));
-      $('#sv-up1').onchange = $('#sv-nw').onchange = $('#sv-wk').onchange = $('#sv-cal').onchange = $('#sv-tb').onchange = opt;
-      if(this.on && this.code) this.pull().then(d => { const o = (d && d.opt) || {}; $('#sv-up1').checked = o.upbit !== false; $('#sv-nw').checked = o.news !== false; $('#sv-wk').checked = o.weekly !== false; $('#sv-cal').checked = o.cal !== false; $('#sv-tb').checked = o.tb === true });
+      const opt = () => this.code && this.api('/opt/' + this.code, { method: 'PUT', body: { upbit: $('#sv-up1').checked, news: $('#sv-nw').checked, weekly: $('#sv-wk').checked, cal: $('#sv-cal').checked, tb: $('#sv-tb').checked, bs: $('#sv-bs').checked } }).catch(e => say('#sv-tgst', e.message, true));
+      $('#sv-up1').onchange = $('#sv-nw').onchange = $('#sv-wk').onchange = $('#sv-cal').onchange = $('#sv-tb').onchange = opt; $('#sv-bs').onchange = () => { store.set('srvBs', $('#sv-bs').checked); opt() };
+      $('#sv-push').onchange = e => store.set('srvPush', e.target.checked);
+      if(this.on && this.code) this.pull().then(d => { const o = (d && d.opt) || {}; $('#sv-up1').checked = o.upbit !== false; $('#sv-nw').checked = o.news !== false; $('#sv-wk').checked = o.weekly !== false; $('#sv-cal').checked = o.cal !== false; $('#sv-tb').checked = o.tb === true; $('#sv-bs').checked = o.bs === true; store.set('srvBs', o.bs === true) });
       else { $('#sv-up1').checked = $('#sv-nw').checked = $('#sv-wk').checked = $('#sv-cal').checked = true }
       $('#sv-test').onclick = run('#sv-tgst', async () => { await this.api('/tg/test', { method: 'POST', body: { code: this.code } }); return '보냈어요. 텔레그램을 확인해 보세요' });
       $('#sv-tr').onchange = e => { store.set('srvTr', e.target.checked); LC.news && LC.news.items.length && (e.target.checked ? this.translate(LC.news.items, () => LC.bus && LC.bus.emit && LC.bus.emit('newsTr')) : (LC.news.items.forEach(x => delete x.ko), LC.bus && LC.bus.emit && LC.bus.emit('newsTr'))) };
@@ -242,5 +245,5 @@ if(LC.Drawings){ const o = LC.Drawings.prototype.save; LC.Drawings.prototype.sav
 { const set0 = store.set.bind(store); store.set = (k, v) => { if(k === 'journal' || k.startsWith('dr_')) tombTrack(k, v); const ok = set0(k, v); if(!/^(srv|newsSeen|cgMeta|trCache)/.test(k)) S.autoQueue(k); return ok } }
 S._merge = { mergeArr, applyRemote, tombTrack };
 if(S.on){ S.check().then(i => { if(oldV(i) && Date.now() - store.get('srvOldWarn', 0) > 864e5){ store.set('srvOldWarn', Date.now());
-    setTimeout(() => LC.toast(`내 서버가 옛 버전(v${i.v || '?'})이에요. 새 서버 코드(v${NEED_V})를 Cloudflare에 붙여넣으면 경제 일정, 주간 복기, 추세 돌파 텔레그램 알림이 켜져요.`, 'alert', 12000), 3000) } }).catch(() => {}); S.autoPull(); if(LC.Drawings){ setTimeout(() => S.pull(), 4000); setInterval(() => S.pull(), 60000) } } else S.ready = true;
+    setTimeout(() => LC.toast(`내 서버가 옛 버전(v${i.v || '?'})이에요. 새 서버 코드(v${NEED_V})를 Cloudflare에 붙여넣으면 박스 스윕 실패 숏 서버 알림과 내 지표 스캐너 텔레그램 알림이 켜져요.`, 'alert', 12000), 3000) } }).catch(() => {}); S.autoPull(); if(LC.Drawings){ setTimeout(() => S.pull(), 4000); setInterval(() => S.pull(), 60000) } } else S.ready = true;
 })();

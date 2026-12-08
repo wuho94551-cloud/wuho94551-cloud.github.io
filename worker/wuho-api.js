@@ -9,6 +9,8 @@
  *  6) 경제 일정                       GET /calendar (이번 주·다음 주 미국 지표, 1시간 보관) · 영향 큰 발표 30분 전 텔레그램
  *  5) 주간 복기                       매주 월요일 오전 9시(한국)에 지난 7일 매매 일지 요약을 텔레그램으로 · /week 로 바로 받기
  *  7) 추세 돌파 v5 신호            일봉 34코인의 매수 확정·1차 익절·손절·청산을 텔레그램으로 (기본 꺼짐, 사이트 서버 설정이나 /tb on 으로 켜요)
+ *  8) 박스 스윕 실패 숏                15분봉 주요 20코인, 봉이 마감될 때마다 확인해서 새 숏 신호를 텔레그램으로 (기본 꺼짐, /opt 의 bs)
+ *  9) 사이트 스캐너 알림 전달          POST /push/:code (사이트가 열려 있을 때 지표 칸에서 난 타점 알림을 텔레그램으로)
  *     업비트 상장 공지와 ★★★ 뉴스도 텔레그램으로 보내고, 봇 명령어(/btc, /list, /help)에 답해요
  *
  * 필요한 설정 (대시보드 > Settings)
@@ -19,7 +21,7 @@
  *  - Cron 트리거: * * * * *  (1분마다)
  */
 
-const VERSION = '1.5';
+const VERSION = '1.6';
 const DEFAULT_ORIGIN = 'https://wuho94551-cloud.github.io';
 const UA = { 'user-agent': 'Mozilla/5.0 (wuho-api)', accept: 'application/json,text/html' };
 
@@ -386,6 +388,42 @@ async function tbAlerts(env, recs){
   for(const x of fresh) await Promise.all(want.map(([, r]) => say(env, r.chat, x.text, chartBtn(env, { sym: x.sym, m: 'futures' }))));
 }
 
+/* ---------- 8) 박스 스윕 실패 숏 (15분봉) ----------
+   사이트의 "박스 스윕 실패 숏" 지표 기본값과 같은 규칙: 48봉 박스 하단 스윕(깊이 박스 높이 0.5배 안) → 3봉 안 종가 복귀 →
+   12봉 안 종가가 스윕 저점 아래 마감 = 숏. 손절 = 스윕 이후 최고가 + ATR(14)×0.25, 목표 3R, 144봉 시간 청산.
+   15분봉이 마감된 직후 1분에 주요 20코인을 한 번에 확인해요. 같은 신호는 한 번만 알려요. */
+const BS_COINS = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'ADA', 'AVAX', 'LINK', 'BNB', 'LTC', 'SUI', 'NEAR', 'AAVE', 'UNI', 'TRX', 'BCH', 'ZEC', 'ENA', 'HYPE', 'INJ'];
+const BSP = { bl: 48, minH: 1, maxH: 8, dev: 0.5, recl: 3, fail: 12, stopAtr: 0.25, rr: 3, hold: 3 };
+function bsCalc(c){
+  const n = c.length, P = BSP, end = n - 2, atr = new Array(n).fill(null); let r = null, s0 = 0;
+  for(let i = 0; i < n; i++){ const b = c[i], tr = i === 0 ? b.h - b.l : Math.max(b.h - b.l, Math.abs(b.h - c[i - 1].c), Math.abs(b.l - c[i - 1].c)); if(r == null){ s0 += tr; if(i === 13){ r = s0 / 14; atr[i] = r } } else { r = (r * 13 + tr) / 14; atr[i] = r } }
+  let ph = 0, aTop = 0, aBot = 0, ext = 0, hi = 0, aBar = 0, rBar = 0, pos = null, last = null;
+  for(let i = P.bl; i <= end; i++){ const b = c[i];
+    if(pos){ let x = null; if(i > pos.i){ if(b.h >= pos.stp) x = pos.stp; else if(b.l <= pos.tgt) x = pos.tgt } if(x == null && i - pos.i >= P.bl * P.hold) x = b.c; if(x != null) pos = null }
+    let sig = false;
+    if(ph === 1){ ext = Math.min(ext, b.l); hi = Math.max(hi, b.h); if(ext < aBot - P.dev * (aTop - aBot) || i - aBar >= P.recl) ph = 0; else if(b.c > aBot){ ph = 2; rBar = i } }
+    else if(ph === 2){ hi = Math.max(hi, b.h); if(b.c < ext){ sig = true; ph = 0 } else if(i - rBar > P.fail || b.c > aTop) ph = 0 }
+    if(ph === 0 && !sig && !pos){ let t = -Infinity, d = Infinity; for(let k = i - P.bl; k < i; k++){ t = Math.max(t, c[k].h); d = Math.min(d, c[k].l) } const bh = t - d, hp = bh / d * 100;
+      if(hp >= P.minH && hp <= P.maxH && b.l < d && b.l >= d - P.dev * bh){ ph = 1; aTop = t; aBot = d; ext = b.l; hi = b.h; aBar = i; if(b.c > d){ ph = 2; rBar = i } } }
+    if(sig && !pos && atr[i] != null){ const st = hi + P.stopAtr * atr[i], rk = st - b.c; if(rk > 0){ pos = { i, e: b.c, stp: st, tgt: b.c - P.rr * rk }; last = pos } } }
+  return last && last.i === end ? last : null;
+}
+const k15 = async sym => { let d = null;
+  if(Date.now() - BN_BLOCK.at > 6e5){ try{ d = await getJ(`https://fapi.binance.com/fapi/v1/klines?symbol=${sym}&interval=15m&limit=400`) }catch(e){ BN_BLOCK.at = Date.now() } }
+  if(!d) d = await getJ(`https://data-api.binance.vision/api/v3/klines?symbol=${sym}&interval=15m&limit=400`);
+  return d.map(k => ({ t: Math.floor(k[0] / 1000), o: +k[1], h: +k[2], l: +k[3], c: +k[4] })) };
+async function bsAlerts(env, recs){
+  const want = recs.filter(([, r]) => (r.opt || {}).bs === true); if(!want.length) return;
+  if(new Date().getUTCMinutes() % 15 !== 1) return;
+  const found = [];
+  await Promise.all(BS_COINS.map(async b => { try{ const sym = b + 'USDT', c = await k15(sym); if(c.length < 120) return; const x = bsCalc(c); if(!x) return;
+    found.push({ key: `bs:${sym}:${c[x.i].t}`, sym, text: `🔻 ${b} 박스 스윕 실패 숏 (15분봉)\n진입 ${fmt(x.e)} · 손절 ${fmt(x.stp)} · 목표 ${fmt(x.tgt)} (3R)` }) }catch(e){} }));
+  if(!found.length) return;
+  const seen = JSON.parse(await env.WUHO.get('bs:seen') || '[]'), fresh = found.filter(x => !seen.includes(x.key)); if(!fresh.length) return;
+  await env.WUHO.put('bs:seen', JSON.stringify([...fresh.map(x => x.key), ...seen].slice(0, 400)));
+  for(const x of fresh) await Promise.all(want.map(([, r]) => say(env, r.chat, x.text, chartBtn(env, { sym: x.sym, m: 'futures' }))));
+}
+
 async function cron(env){
   if(!env.TG_TOKEN || !env.WUHO) return;
   await pollUpdates(env);
@@ -393,7 +431,7 @@ async function cron(env){
   const recs = (await Promise.all(idx.map(async c => [c, JSON.parse(await env.WUHO.get('al:' + c) || 'null')]))).filter(([, r]) => r && r.chat);
   if(!recs.length) return;
   recs.forEach(([, r]) => r.list = r.list || []);
-  await Promise.allSettled([checkAlerts(env, recs.filter(([, r]) => r.list.length)), pushFeeds(env, recs), weekly(env, recs), calAlerts(env, recs), tbAlerts(env, recs)]);
+  await Promise.allSettled([checkAlerts(env, recs.filter(([, r]) => r.list.length)), pushFeeds(env, recs), weekly(env, recs), calAlerts(env, recs), tbAlerts(env, recs), bsAlerts(env, recs)]);
 }
 
 /* ---------- 라우터 ---------- */
@@ -459,7 +497,15 @@ export default {
       }
       if(p === '/calendar' && req.method === 'GET'){ if(!env.WUHO) return J({ error: 'KV 없음' }, 500); return J(await calendar(env)) }
       m = p.match(/^\/opt\/([A-Z2-9]{10})$/);
-      if(m && req.method === 'PUT'){ const r = await rec(env, m[1]), b = await req.json(); r.opt = { upbit: b.upbit !== false, news: b.news !== false, weekly: b.weekly !== false, cal: b.cal !== false, tb: b.tb === true }; await putRec(env, m[1], r); return J({ ok: true, opt: r.opt }) }
+      if(m && req.method === 'PUT'){ const r = await rec(env, m[1]), b = await req.json(); r.opt = { upbit: b.upbit !== false, news: b.news !== false, weekly: b.weekly !== false, cal: b.cal !== false, tb: b.tb === true, bs: b.bs === true }; await putRec(env, m[1], r); return J({ ok: true, opt: r.opt }) }
+      /* 사이트 스캐너 알림 전달: 사이트가 열려 있을 때 지표 칸에서 난 새 타점을 텔레그램으로 */
+      m = p.match(/^\/push\/([A-Z2-9]{10})$/);
+      if(m && req.method === 'POST'){ if(limited(req, 'push', 60, 6e5)) return J({ error: '잠시 후 다시 해 주세요' }, 429);
+        const r = await rec(env, m[1]); if(!r.chat) return J({ error: '아직 텔레그램이 연결되지 않았어요' }, 409);
+        const b = await req.json().catch(() => ({})), items = (b.items || []).filter(x => x && typeof x.text === 'string').slice(0, 10);
+        for(const x of items){ const sym = /^[A-Z0-9]{2,20}USDT$/.test(x.sym || '') ? x.sym : 'BTCUSDT';
+          await say(env, r.chat, '🔔 ' + x.text.slice(0, 400), chartBtn(env, { sym, m: 'futures' })) }
+        return J({ ok: true, n: items.length }) }
       if(p === '/tg/test' && req.method === 'POST'){
         const b = await req.json(); if(!CODE_RE.test(b.code || '')) return J({ error: '코드가 이상해요' }, 400);
         const r = await rec(env, b.code); if(!r.chat) return J({ error: '아직 텔레그램이 연결되지 않았어요' }, 409);
