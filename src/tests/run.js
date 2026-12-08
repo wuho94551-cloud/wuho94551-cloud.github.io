@@ -577,6 +577,15 @@ test('올인원 v4.3: 파라미터 모드 · 돌파 여러 개 추적 · 흡수 
   ok(fx.e === 0 && fx.a === 1, '옛 설정 옮기기 ' + JSON.stringify(fx));
 });
 
+test('타점 알림 창: 켜 둔 지표를 여러 코인에 돌려 방금 마감된 봉의 신호를 한 번씩 알린다', async p => {
+  const r = await p.evaluate(async () => { const P = LC.sigAl, D = LC.IND.DEFS, keep = D.BWJ.alert, calls = [], ba = LC.bigAlert;
+    P.cfg.on = { BWJ: true }; P.cfg.src = 'base'; P.cfg.alert = true; P.seen = {}; P.log = []; P.at = {};
+    D.BWJ.alert = (R, prm, c) => ({ t: c[c.length - 2].time, up: true, msg: '시험 신호' }); LC.bigAlert = o => calls.push(o);
+    try{ await P.run(true); const n1 = P.log.length, c1 = calls.length; await P.run(true); return { n1, c1, n2: P.log.length, c2: calls.length, rail: !!document.querySelector('#rail [data-p=sigal]'), tag: calls[0] && calls[0].tag } }
+    finally{ D.BWJ.alert = keep; LC.bigAlert = ba; P.cfg.alert = false } });
+  ok(r.n1 >= 10 && r.c1 === r.n1 && r.n2 === r.n1 && r.c2 === r.c1 && r.rail && /파동 후보/.test(r.tag), '타점 알림 ' + JSON.stringify(r));
+});
+
 test('폴더 지표 최신화: 와이코프 v5 · 파동 스윙 v3.3 · 과매도 반등 v2가 계산되고 이름에 사람 이름이 없다', async p => {
   const r = await p.evaluate(() => { const D = LC.IND.DEFS, mk = (step, n, seed) => { let sd = seed, rr = () => (sd = (sd * 16807) % 2147483647) / 2147483647, q = 100, tr = 0; const c = [];
       for(let i = 0; i < n; i++){ if(i % 80 === 0) tr = (rr() - .5) * .003; const o = q, cl = o * (1 + tr + (rr() - .5) * .012), h = Math.max(o, cl) * (1 + rr() * .006), l = Math.min(o, cl) * (1 - rr() * .006);
