@@ -8817,7 +8817,7 @@ const make = ({ id, key, rail, tf, recent, icon, note }) => {
           <label class="chk" title="사이트가 열려 있는 동안 ${TFN[tf]}이 마감될 때마다 확인해서, 새로 나온 타점을 소리와 함께 알려요"><input type="checkbox" data-c="alert" ${this.cfg.alert ? 'checked' : ''}>새 타점 알림</label>
           <button class="hb" data-a="reload" title="지금 다시 받기">새로고침</button></div>
         <div class="flow-ctl tb-sort"><span class="dim">정렬</span><span class="seg"><button data-o="new" title="방금 나온 신호부터">최근</button><button data-o="long" title="롱 신호 먼저, 그 안에서 최근 순">롱</button><button data-o="short" title="숏 신호 먼저, 그 안에서 최근 순">숏</button><button data-o="vol" title="주요 20개·거래량 순위·내 목록 순서 그대로">목록순</button></span><label class="chk"><input type="checkbox" data-c="only" ${this.cfg.only ? 'checked' : ''}>신호만</label></div><div class="tb-head"></div><div class="feed tb-feed"></div>
-        <details class="tb-foot muted"><summary>이 표 읽는 법</summary>"${esc(this.def().label)}"을 각 코인의 ${TFN[tf]}(최근 1,000봉)에 그대로 돌린 결과예요. "최근 타점"은 ${recent}봉 안에 나온 마지막 타점이고, 마지막 봉은 아직 진행 중이라 빼고 봐요. ${note} 차트에 이 지표를 켜 두었으면 그 설정으로 계산해요. 줄을 누르면 그 코인 ${TFN[tf]} 차트에 지표가 켜져요.</details>`;
+        <details class="tb-foot muted"><summary>이 표 읽는 법</summary>"${esc(this.def().label)}" 지표를 각 코인의 ${TFN[tf]}(최근 1,000봉)에 그대로 돌린 결과예요. "최근 타점"은 ${recent}봉 안에 나온 마지막 타점이고, 마지막 봉은 아직 진행 중이라 빼고 봐요. ${note} 차트에 이 지표를 켜 두었으면 그 설정으로 계산해요. 줄을 누르면 그 코인 ${TFN[tf]} 차트에 지표가 켜져요.</details>`;
       const seg = () => { el.querySelectorAll('[data-src]').forEach(b => b.classList.toggle('on', b.dataset.src === this.cfg.src)); el.querySelectorAll('[data-o]').forEach(b => b.classList.toggle('on', b.dataset.o === this.cfg.sort)) }; seg();
       el.querySelector('.tb-sort').onclick = e => { const b = e.target.closest('[data-o]'); if(!b) return; this.cfg.sort = b.dataset.o; this.save(); seg(); this.render() };
       el.querySelector('.tb-sort').onchange = e => { if(e.target.dataset.c === 'only'){ this.cfg.only = e.target.checked; this.save(); this.render() } };
@@ -8859,7 +8859,7 @@ const make = ({ id, key, rail, tf, recent, icon, note }) => {
       if(!this.rows){ head.innerHTML = `<div class="tb-sum"><b>${ttl}</b> <span class="dim tb-st"></span></div>`; feed.innerHTML = `<div class="empty">${this.busy ? `코인들의 ${TFN[tf]}을 받는 중이에요…` : '아직 받지 않았어요. 새로고침을 눌러 주세요.'}</div>`; this.status(); return }
       const rows = this.rows, nS = rows.filter(r => r.sig).length;
       head.innerHTML = `<div class="tb-sum"><b>${rows.length}개 코인: 최근 타점 ${nS}</b> <span class="dim tb-st"></span></div>
-        <div class="tb-mk"><span class="${this.cfg.alert ? 'up' : 'dim'}">${this.cfg.alert ? '🔔 새 타점 알림 켜짐' : '알림 꺼짐'}</span><span class="dim">${TFN[tf]} · ${this.cfg.recent}봉 안</span></div>`;
+        <div class="tb-mk"><span class="${this.cfg.alert ? 'up' : 'dim'}">${this.cfg.alert ? '🔔 새 타점 알림 켜짐' : '알림 꺼짐'}</span><span class="dim">${ttl.replace(/\s*v[\d.]+.*$/, '')} · ${TFN[tf]} · ${this.cfg.recent}봉 안</span></div>`;
       const o = this.cfg.sort, ix = new Map(rows.map((r, i) => [r.s, i])), dd = r => !r.sig ? 2 : o === 'long' ? (r.sig.d > 0 ? 0 : 1) : o === 'short' ? (r.sig.d < 0 ? 0 : 1) : 0,
         sc = r => r.err ? 9 : r.sig ? 0 : 2, age = r => r.sig ? r.sig.age : 1e9;
       let list = rows.slice().sort(o === 'vol' ? (a, b) => sc(a) - sc(b) || ix.get(a.s) - ix.get(b.s) : (a, b) => sc(a) - sc(b) || dd(a) - dd(b) || age(a) - age(b) || ix.get(a.s) - ix.get(b.s));
@@ -8873,7 +8873,7 @@ const make = ({ id, key, rail, tf, recent, icon, note }) => {
       this.status();
     }
   };
-  Object.defineProperty(P, 'label', { enumerable: true, get(){ const D = LC.IND.DEFS[key]; return (D ? D.label.replace(/\s*v[\d.]+.*$/, '') : rail) + ' 스캐너' } });
+  Object.defineProperty(P, 'label', { enumerable: true, get(){ return rail + ' 스캐너' } });
   LC.panels.push(P); return P;
 };
 const I = d => `<path d="${d}"/>`;
