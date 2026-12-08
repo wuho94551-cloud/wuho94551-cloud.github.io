@@ -584,10 +584,12 @@ test('지표별 칸: 새 지표마다 오른쪽 칸이 있고, 방금 마감된 
     D.BWJ.calc = (c, prm, st, v) => { const R = keep(c, prm, st, v), sg = new Array(c.length).fill(0); sg[c.length - 2] = 1; R._sig = sg; return R };
     LC.bigAlert = o => calls.push(o);
     try{ await P.load(true); const n = P.rows.filter(x => x.sig && x.sig.age === 1).length, c1 = calls.length; P.at = 0; await P.load(true);
-      return { rails, n, c1, c2: calls.length, tag: calls[0] && calls[0].tag, lbl: P.label, ok: Object.values(S).every(x => x.def()) } }
+      const c2 = calls.length; P.cfg.alert = false; P.cfg.src = 'top'; const tl = await P.coins(); await P.load(true); const nt = P.rows.length; P.cfg.src = 'base';
+      return { rails, n, c1, c2, tag: calls[0] && calls[0].tag, lbl: P.label, ok: Object.values(S).every(x => x.def()), tl: tl.length, nt } }
     finally{ D.BWJ.calc = keep; LC.bigAlert = ba; P.cfg.alert = false; P.save() } });
   ok(r.rails === 5 && r.ok, '칸 5개 ' + JSON.stringify(r));
   ok(r.n >= 10 && r.c1 === r.n && r.c2 === r.c1 && /파동/.test(r.tag) && /스캐너/.test(r.lbl), '타점 알림 ' + JSON.stringify(r));
+  ok(r.tl >= 1 && r.tl <= 100 && r.nt === r.tl, '거래량 상위 ' + JSON.stringify(r));
 });
 
 test('폴더 지표 최신화: 와이코프 v5 · 파동 스윙 v3.3 · 과매도 반등 v2가 계산되고 이름에 사람 이름이 없다', async p => {

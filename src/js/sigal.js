@@ -8,6 +8,12 @@ const COINS = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'ADA', 'AVAX', 'LINK', 'BNB',
 const SEC = { '5m':300, '15m':900, '1h':3600, '4h':14400, '1d':86400 };
 const TFN = { '5m':'5분봉', '15m':'15분봉', '1h':'1시간봉', '4h':'4시간봉', '1d':'일봉' };
 const nm = s => s.replace(/^1000/, '').replace(/USDT$/, '');
+/* 선물 24시간 거래대금 상위 100개 (10분 보관, 모든 칸이 같이 씀) */
+let TOP = { at: 0, list: null, pr: null };
+const top100 = async () => { if(TOP.list && Date.now() - TOP.at < 6e5) return TOP.list; if(TOP.pr) return TOP.pr;
+  TOP.pr = LC.getJSON(`${LC.EP.futures.rest}/ticker/24hr`).then(r => { const L = r.filter(x => /USDT$/.test(x.symbol) && +x.quoteVolume > 0 && (!x.closeTime || Date.now() - x.closeTime < 36e5)).sort((a, b) => b.quoteVolume - a.quoteVolume).slice(0, 100).map(x => x.symbol);
+    if(L.length){ TOP = { at: Date.now(), list: L, pr: null } } else TOP.pr = null; return L.length ? L : COINS }).catch(() => { TOP.pr = null; return TOP.list || COINS });
+  return TOP.pr };
 const hm = t => new Date(t * 1000).toLocaleString('ko-KR', { timeZone:'Asia/Seoul', month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit', hour12:false });
 
 const make = ({ id, key, rail, tf, recent, icon, note }) => {
@@ -18,10 +24,10 @@ const make = ({ id, key, rail, tf, recent, icon, note }) => {
     save(){ store.set(SK, this.cfg) },
     def(){ return LC.IND.DEFS[key] },
     params(){ const v = this.app && this.app.v, i = v && v.inds.find(x => x.key === key); return { ...this.def().params, ...(i ? i.params : {}) } },
-    coins(){ if(this.cfg.src !== 'my') return COINS; const L = LC.panels.find(x => x.id === 'list'), fav = (L && L.favs ? L.favs('futures') : store.get('favs_futures', [])).filter(s => s && /USDT$/.test(s) && !s.includes(':')); return fav.length ? [...new Set(fav)].slice(0, 30) : COINS },
+    async coins(){ if(this.cfg.src === 'top') return top100(); if(this.cfg.src !== 'my') return COINS; const L = LC.panels.find(x => x.id === 'list'), fav = (L && L.favs ? L.favs('futures') : store.get('favs_futures', [])).filter(s => s && /USDT$/.test(s) && !s.includes(':')); return fav.length ? [...new Set(fav)].slice(0, 30) : COINS },
     mount(el, app){
       this.el = el; this.app = app;
-      el.innerHTML = `<div class="flow-ctl tb-ctl"><span class="seg"><button data-src="base">주요 20개</button><button data-src="my">내 목록</button></span>
+      el.innerHTML = `<div class="flow-ctl tb-ctl"><span class="seg"><button data-src="base">주요 20개</button><button data-src="top">거래량 100</button><button data-src="my">내 목록</button></span>
           <label class="chk" title="사이트가 열려 있는 동안 ${TFN[tf]}이 마감될 때마다 확인해서, 새로 나온 타점을 소리와 함께 알려요"><input type="checkbox" data-c="alert" ${this.cfg.alert ? 'checked' : ''}>새 타점 알림</label>
           <button class="hb" data-a="reload" title="지금 다시 받기">새로고침</button></div>
         <div class="tb-head"></div><div class="feed tb-feed"></div>
@@ -40,8 +46,8 @@ const make = ({ id, key, rail, tf, recent, icon, note }) => {
     /* 시간봉이 새로 마감됐으면(마감 20초 뒤) 확인할 차례 */
     due(){ const s = SEC[tf], now = Date.now() / 1000, last = this.at / 1000; return Math.floor((now - 20) / s) > Math.floor((last - 20) / s) },
     async load(force){
-      if(this.busy) return; if(!force && this.rows && Date.now() - this.at < 6e4) return; const D = this.def(); if(!D) return;
-      this.busy = true; const src = this.cfg.src, p = this.params(), list = this.coins(), out = [], q = list.slice(); let done = 0; this.prog = `0 / ${list.length}`; this.render();
+      if(this.busy){ if(force) this.again = true; return } if(!force && this.rows && Date.now() - this.at < 6e4) return; const D = this.def(); if(!D) return;
+      this.busy = true; const src = this.cfg.src, p = this.params(), list = await this.coins(), out = [], q = list.slice(); let done = 0; this.prog = `0 / ${list.length}`; this.render();
       try{ const one = async () => { while(q.length){ const s = q.shift(); let row = { s, err: true };
             try{ const r = await LC.getJSON(`${LC.EP.futures.rest}/klines?symbol=${s}&interval=${tf}&limit=1000`), c = r.map(x => ({ time: Math.floor(x[0] / 1000), open: +x[1], high: +x[2], low: +x[3], close: +x[4], volume: +x[5] }));
               if(c.length > 60){ const v = { market:'futures', sym: s, tf, prec: LC.autoPrec(c[c.length - 1].close), candles: c };
@@ -50,9 +56,9 @@ const make = ({ id, key, rail, tf, recent, icon, note }) => {
                 const a = D.alert ? D.alert(R, p, c) : null, ev = a && a.t === c[last - 1].time ? a : null;
                 row = { s, close: c[last].close, sig: k >= 0 ? { d: sg[k] > 0 ? 1 : -1, age: last - k, t: c[k].time, px: c[k].close } : null, ev } } }catch(e){}
             out.push(row); done++; this.prog = `${done} / ${list.length}`; if(done % 5 === 0) this.status() } };
-        await Promise.all(Array.from({ length: 4 }, one));
+        await Promise.all(Array.from({ length: list.length > 40 ? 6 : 4 }, one));
         if(this.cfg.src === src){ this.rows = list.map(s => out.find(x => x.s === s)).filter(Boolean); this.at = Date.now(); this.notify() }
-      }catch(e){} finally{ this.busy = false; this.prog = ''; this.render() }
+      }catch(e){} finally{ this.busy = false; this.prog = ''; this.render(); if(this.again){ this.again = false; setTimeout(() => this.load(true), 50) } }
     },
     /* 방금 마감된 봉의 타점만 한 번씩 */
     notify(){ if(!this.cfg.alert || !this.rows) return; let ch = false;
