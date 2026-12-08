@@ -2,6 +2,7 @@
 :root{--bg:#0b0c0f;--panel:#111317;--panel2:#181a20;--hover:#1e2027;--line:rgba(255,255,255,.07);--line2:rgba(255,255,255,.14);--ink:#e6e8ec;--dim:#8b8f98;--faint:#7d8596;--up:#5b9cf6;--down:#f0616d;--accent:#5b9cf6;--blue:#5b9cf6;--acc-rgb:91,156,246}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
+html,body,button,a,label,input,select,textarea,.frow{touch-action:manipulation}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,"Noto Sans KR","Malgun Gothic",sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
 .num{font-family:-apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,"Noto Sans KR","Malgun Gothic",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
 .up{color:var(--up)}.down{color:var(--down)}.muted{color:var(--dim);font-size:13px;margin:0 0 12px}

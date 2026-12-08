@@ -577,6 +577,14 @@ test('올인원 v4.3: 파라미터 모드 · 돌파 여러 개 추적 · 흡수 
   ok(fx.e === 0 && fx.a === 1, '옛 설정 옮기기 ' + JSON.stringify(fx));
 });
 
+test('휴대폰 화면 확대 고정 막기: 화면 전체 확대는 막고(차트 확대는 그대로), 확대돼 버리면 되돌린다', async p => {
+  const r = await p.evaluate(() => { const vp = document.querySelector('meta[name=viewport]').content, e = new Event('gesturestart', { cancelable: true, bubbles: true }); document.body.dispatchEvent(e);
+    const before = document.querySelector('meta[name=viewport]').content; LC.zoomReset && LC.zoomReset();
+    return { vp, prevented: e.defaultPrevented, fn: typeof LC.zoomReset, ta: getComputedStyle(document.body).touchAction, pinch: LC.app.v.chart.options().handleScale.pinch, same: before === vp } });
+  await p.waitForTimeout(100); const after = await p.evaluate(() => document.querySelector('meta[name=viewport]').content);
+  ok(/maximum-scale=1\b/.test(r.vp) && /user-scalable=no/.test(r.vp) && r.prevented && r.fn === 'function' && r.ta === 'manipulation' && r.pinch === true && after === r.vp, JSON.stringify({ ...r, after }));
+});
+
 test('내 지표 스캐너: 탭 6개 한 칸에 묶이고, 타점마다 진입·손절·목표와 합산 성적이 나오며, 새 타점을 한 번씩 알린다', async p => {
   const r = await p.evaluate(async () => { const S = LC.sigScan, P = S.bwj, D = LC.IND.DEFS, keep = D.BWJ.calc, calls = [], ba = LC.bigAlert, pushed = [], ps = LC.srv.pushSig;
     const rail = !!document.querySelector('#rail [data-p=mysc]'), old = ['sc_ict', 'sc_bss'].filter(id => document.querySelector(`#rail [data-p=${id}]`)).length;

@@ -3,6 +3,7 @@
 :root[data-theme=light]{--bg:#ffffff;--panel:#f6f7f9;--panel2:#eceef2;--hover:#e4e7ec;--line:rgba(0,0,0,.08);--line2:rgba(0,0,0,.16);--ink:#16181d;--dim:#5f636b;--faint:#6b7079;--up:#2f6fe0;--down:#e0424f;--accent:#2f6fe0;--blue:#2f6fe0;--acc-rgb:47,111,224}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
+html,body,button,a,label,input,select,textarea{touch-action:manipulation}
 body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.45 -apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,"Noto Sans KR","Malgun Gothic",sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
 .num{font-family:-apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,"Noto Sans KR","Malgun Gothic",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
 .up{color:var(--up)}.down{color:var(--down)}.dim{color:var(--dim)}

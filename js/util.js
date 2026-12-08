@@ -2,6 +2,23 @@
 window.LC = window.LC || {};
 LC.FONT = "-apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, Ubuntu, 'Noto Sans KR', 'Malgun Gothic', sans-serif";
 LC.panels = LC.panels || [];
+/* 휴대폰에서 화면 전체가 확대된 채 굳는 것 막기 (차트 페이지만: viewport에 user-scalable=no가 있는 페이지).
+   차트는 두 손가락 확대를 직접 처리하니까 화면 전체 확대는 막고, 그래도 확대돼 버리면(아이폰 입력칸 자동 확대 등) 원래 크기로 되돌려요. */
+(() => {
+  const vp = document.querySelector('meta[name=viewport]'); if(!vp || !/user-scalable=no/.test(vp.content)) return;
+  const base = vp.content;
+  /* 아이폰 사파리는 user-scalable=no를 무시하므로 확대 제스처 자체를 막아요 */
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
+  document.addEventListener('touchmove', e => { if(e.scale != null && e.scale !== 1 && e.cancelable) e.preventDefault() }, { passive: false });
+  /* 빠르게 두 번 톡 쳐서 확대되는 건 CSS(touch-action: manipulation)로 막아요 */
+  /* 그래도 확대돼 있으면 되돌리기: viewport 내용을 잠깐 바꿨다 돌려놓으면 브라우저가 배율을 1로 다시 잡아요 */
+  const reset = () => { vp.content = base.replace('maximum-scale=1', 'maximum-scale=1.0'); requestAnimationFrame(() => { vp.content = base; window.scrollTo(window.scrollX, window.scrollY) }) };
+  LC.zoomReset = reset;
+  const V = window.visualViewport; if(!V) return; let tm = 0;
+  const check = () => { clearTimeout(tm); if(V.scale <= 1.01) return;
+    tm = setTimeout(() => { const a = document.activeElement; if(V.scale > 1.01 && !(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) reset() }, 600) };
+  V.addEventListener('resize', check); document.addEventListener('focusout', () => setTimeout(check, 50));
+})();
 (() => {
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

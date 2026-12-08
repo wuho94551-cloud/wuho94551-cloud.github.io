@@ -3,6 +3,23 @@
 window.LC = window.LC || {};
 LC.FONT = "-apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, Ubuntu, 'Noto Sans KR', 'Malgun Gothic', sans-serif";
 LC.panels = LC.panels || [];
+/* 휴대폰에서 화면 전체가 확대된 채 굳는 것 막기 (차트 페이지만: viewport에 user-scalable=no가 있는 페이지).
+   차트는 두 손가락 확대를 직접 처리하니까 화면 전체 확대는 막고, 그래도 확대돼 버리면(아이폰 입력칸 자동 확대 등) 원래 크기로 되돌려요. */
+(() => {
+  const vp = document.querySelector('meta[name=viewport]'); if(!vp || !/user-scalable=no/.test(vp.content)) return;
+  const base = vp.content;
+  /* 아이폰 사파리는 user-scalable=no를 무시하므로 확대 제스처 자체를 막아요 */
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
+  document.addEventListener('touchmove', e => { if(e.scale != null && e.scale !== 1 && e.cancelable) e.preventDefault() }, { passive: false });
+  /* 빠르게 두 번 톡 쳐서 확대되는 건 CSS(touch-action: manipulation)로 막아요 */
+  /* 그래도 확대돼 있으면 되돌리기: viewport 내용을 잠깐 바꿨다 돌려놓으면 브라우저가 배율을 1로 다시 잡아요 */
+  const reset = () => { vp.content = base.replace('maximum-scale=1', 'maximum-scale=1.0'); requestAnimationFrame(() => { vp.content = base; window.scrollTo(window.scrollX, window.scrollY) }) };
+  LC.zoomReset = reset;
+  const V = window.visualViewport; if(!V) return; let tm = 0;
+  const check = () => { clearTimeout(tm); if(V.scale <= 1.01) return;
+    tm = setTimeout(() => { const a = document.activeElement; if(V.scale > 1.01 && !(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) reset() }, 600) };
+  V.addEventListener('resize', check); document.addEventListener('focusout', () => setTimeout(check, 50));
+})();
 (() => {
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -9278,6 +9295,9 @@ const Rd = LC.radar = {
 /* js/changelog.js */
 /* 업데이트 내역: 맨 위가 가장 최근. 종류는 '새 기능' / '바뀜' / '고침' */
 LC.CHANGELOG = [
+  { d:'2026-12-09', t:'휴대폰: 화면 전체가 확대된 채 굳는 문제 고침', items:[
+    ['고침', '휴대폰에서 차트 밖(위아래 막대, 창, 안내 카드)을 두 손가락으로 벌리거나 입력칸을 누르면 화면 전체가 확대되고, 다시 줄이려 해도 차트만 줄어들어 다른 코인·지표 버튼을 누를 수 없던 문제를 고쳤어요. 이제 화면 전체는 확대되지 않고, 두 손가락 확대는 차트에만 먹어요.'],
+    ['고침', '그래도 화면이 확대돼 버리면(아이폰 일부 상황) 잠시 뒤 저절로 원래 크기로 돌아와요. 버튼을 빠르게 두 번 눌러도 화면이 확대되지 않아요.'] ] },
   { d:'2026-12-08', t:'내 지표 스캐너 한 칸으로 묶음 · 진입·손절·목표 · 합산 성적 · 텔레그램', items:[
     ['바뀜', '오른쪽 줄의 ICT·와이코프·과매도·파동·스윕숏·스윙 칸 6개를 "내 스캐너" 한 칸으로 묶었어요. 칸 위쪽 탭으로 바꿔 보고, 알림을 켠 탭에는 🔔가 붙어요.'],
     ['새 기능', '타점 줄마다 진입·손절·목표 가격이 나와요. 알림에도 같이 실려요.'],
