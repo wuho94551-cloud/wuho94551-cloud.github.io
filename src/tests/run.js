@@ -650,7 +650,7 @@ test('내 지표 스캐너: 탭 6개 한 칸에 묶이고, 타점마다 진입·
     const rail = !!document.querySelector('#rail [data-p=mysc]'), old = ['sc_ict', 'sc_bss'].filter(id => document.querySelector(`#rail [data-p=${id}]`)).length;
     const W = LC.panels.find(x => x.id === 'mysc'); W.open('sc_bwj'); const tabs = W.el.querySelectorAll('[data-t]').length, shown = !P.el.hidden && S.ict.el.hidden;
     const idle = async () => { while(P.busy) await new Promise(r => setTimeout(r, 100)) }; await idle();
-    P.cfg.src = 'base'; P.cfg.alert = true; P.seen = {}; P.rows = null;
+    P.cfg.src = 'base'; P.cfg.alert = true; P.seen = {}; P.rows = null; P.memo && P.memo.clear();   /* 같은 봉 안에서는 지난 계산을 다시 쓰니, 가짜 계산으로 바꾼 뒤엔 비워요 */
     D.BWJ.calc = (c, prm, st, v) => { const R = keep(c, prm, st, v), sg = new Array(c.length).fill(0); sg[c.length - 2] = 1; R._sig = sg; R._st = { ...R._st, tDir: 1, tEntry: 100, tSL: 95, tTP1: 110, nTrades: 4, nWin: 3, sumR: 2.5 }; return R };
     LC.bigAlert = o => calls.push(o); LC.srv.pushSig = it => pushed.push(...it);
     try{ await P.load(true); const n = P.rows.filter(x => x.sig && x.sig.age === 1).length, c1 = calls.length; P.at = 0; await P.load(true);
@@ -790,6 +790,47 @@ test('진입 계획 카드: 포지션 도구에서 열고, 수량·청산가를 
   await p.evaluate(() => { const D = LC.app.v.drawings; D.removeMany(D.items.filter(x => x.type === 'pos' || x.type === 'alert')) }); await p.waitForTimeout(500);
   ok(await p.evaluate(() => !document.querySelector('.pl-card')), '포지션을 지우면 카드도 닫혀요');
   await p.evaluate(() => LC.store.set('riskCfg', {})) });
+
+test('내 스캐너 목록·새로고침: 칸 안에서 끝까지 내려가고, 같은 봉이면 다시 계산하지 않으며, 받는 중에 누르면 알려 주고 다 받은 뒤 한 번 더 확인한다', async p => {
+  await p.evaluate(() => LC.panels.find(x => x.id === 'mysc').open('sc_ict')); await p.waitForTimeout(300);
+  const r = await p.evaluate(async () => {
+    const P = LC.sigScan.ict, D = LC.IND.DEFS.ICT3, keep = D.calc, toasts = [], tk = LC.toast; let calls = 0;
+    const wait = async () => { for(let i = 0; i < 300 && P.busy; i++) await new Promise(r => setTimeout(r, 50)) };
+    await wait(); if(!P.rows) await P.load(true); await wait();
+    LC.toast = m => toasts.push(m); D.calc = (...a) => { calls++; return keep(...a) };
+    try{
+      /* 줄이 많아도 칸 안에서 스크롤되고 마지막 줄까지 보여요 */
+      const rows0 = P.rows; P.rows = Array.from({ length: 60 }, (_, i) => ({ ...rows0[i % rows0.length], s: 'Z' + i + 'USDT' })); P.render();
+      const f = P.el.querySelector('.tb-feed'), pn = P.el.closest('.pn').getBoundingClientRect(); f.scrollTop = f.scrollHeight;
+      const last = [...f.querySelectorAll('.frow')].pop().getBoundingClientRect(), fb = f.getBoundingClientRect().bottom;
+      const scroll = { h: f.clientHeight, sh: f.scrollHeight, top: f.scrollTop, lastIn: last.bottom <= fb + 1 && fb <= pn.bottom + 1 };
+      P.rows = rows0; P.render();
+      /* 같은 봉 안에서 새로고침: 계산을 건너뛰고 알려 줘요 */
+      calls = 0; P.el.querySelector('[data-a=reload]').click(); await wait(); const same = { calls, toast: toasts.pop() || '' };
+      /* 받는 중에 누르면: 단추가 "받는 중…", 알림, 다 받은 뒤 한 번 더 */
+      P.memo.clear(); calls = 0; P.load(true); await new Promise(r => setTimeout(r, 5)); const btn = P.el.querySelector('[data-a=reload]').textContent;
+      P.el.querySelector('[data-a=reload]').click(); const busyToast = toasts[toasts.length - 1] || '';
+      await wait(); await new Promise(r => setTimeout(r, 200)); await wait(); const after = { calls, btn: P.el.querySelector('[data-a=reload]').textContent, toasts: toasts.length };
+      /* 새 봉이 마감되면(지난 계산이 이전 봉) 다시 계산해요 */
+      P.memo.forEach(m => { m.lt -= 300 }); calls = 0; await P.load(true); const fresh = calls;
+      /* 다른 스캐너 창도 받는 중에 누른 새로고침을 기억해요 */
+      const TB = LC.panels.find(x => x.id === 'tb'), b0 = TB.busy; TB.busy = true; TB.load(true); const tbAgain = TB.again; TB.busy = b0; TB.again = false;
+      return { scroll, same, btn, busyToast, after, fresh, n: P.rows.length, tbAgain }
+    } finally { D.calc = keep; LC.toast = tk } });
+  ok(r.scroll.sh > r.scroll.h + 100 && r.scroll.top > 0 && r.scroll.lastIn, '목록 스크롤 ' + JSON.stringify(r.scroll));
+  eq(r.same.calls, 0, '같은 봉이면 다시 계산하지 않아요'); ok(/새로 마감된 봉이 없어서/.test(r.same.toast), '알림: ' + r.same.toast);
+  eq(r.btn, '받는 중…', '받는 중 단추'); ok(/지금 받는 중이에요/.test(r.busyToast), '받는 중 알림: ' + r.busyToast);
+  ok(r.after.calls >= r.n && r.after.btn === '새로고침' && r.after.toasts >= 2, '다 받은 뒤 한 번 더 ' + JSON.stringify(r.after));
+  ok(r.fresh >= r.n, '새 봉이면 다시 계산 ' + r.fresh); eq(r.tbAgain, true, '추세 돌파 스캐너도 다시 받기를 기억');
+});
+test('내 스캐너 목록: 휴대폰에서도 칸 안에서 끝까지 내려간다', async p => {
+  await p.evaluate(() => LC.app.mPanel('mysc')); await p.waitForTimeout(2500);
+  const r = await p.evaluate(() => { const P = LC.sigScan[LC.store.get('myscTab', 'sc_ict').replace('sc_', '')] || LC.sigScan.ict, rows0 = P.rows || [{ s: 'BTCUSDT', close: 1 }];
+    P.rows = Array.from({ length: 60 }, (_, i) => ({ ...rows0[i % rows0.length], s: 'Z' + i + 'USDT' })); P.render();
+    const f = P.el.querySelector('.tb-feed'); f.scrollTop = f.scrollHeight; const fb = f.getBoundingClientRect().bottom, nav = document.getElementById('mnav').getBoundingClientRect().top, last = [...f.querySelectorAll('.frow')].pop().getBoundingClientRect().bottom;
+    return { h: f.clientHeight, sh: f.scrollHeight, top: f.scrollTop, fb: Math.round(fb), nav: Math.round(nav), last: Math.round(last) } });
+  ok(r.sh > r.h + 100 && r.top > 0 && r.last <= r.fb + 1 && r.fb <= r.nav + 1, JSON.stringify(r));
+}, { viewport:{ width:393, height:760 } });
 
 (async () => {
   const b = await pw.chromium.launch({ args:['--no-sandbox'] }); let fail = 0; const t0 = Date.now();

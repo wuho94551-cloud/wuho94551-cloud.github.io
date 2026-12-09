@@ -21,7 +21,7 @@ const P = {
       <div class="tb-head"></div><div class="feed tb-feed"></div>
       <details class="tb-foot muted"><summary>이 표 읽는 법</summary>엘리엇 타점 표시기의 ①②④⑦(⑤는 켰을 때) 규칙을 각 코인의 4시간봉(최근 1,000봉)에 그대로 돌린 결과예요. 장세는 BTC 현물 일봉이 50일·200일 평균 위인지(전일 확정)로 정해요. 회복장은 ① 돌파·② 눌림 롱, 상승장은 ② 눌림 롱, 조정장은 ④ 반등·⑤ 5파 끝 숏만 보고, 하락장은 쉬어요. "대기 중"은 지금 장세에 맞는 지정가 자리이고, "최근 신호"는 12봉(이틀) 안에 체결된 타점이에요. ③ 이탈 숏은 원본 스캐너처럼 뺐어요. 줄을 누르면 그 코인 4시간봉 차트에 표시기가 켜져요.</details>`;
     const seg = () => el.querySelectorAll('[data-src]').forEach(b => b.classList.toggle('on', b.dataset.src === this.cfg.src)); seg();
-    el.querySelector('.tb-ctl').onclick = e => { const b = e.target.closest('button'); if(!b) return; if(b.dataset.src && b.dataset.src !== this.cfg.src){ this.cfg.src = b.dataset.src; this.save(); seg(); this.rows = null; this.load(true) } else if(b.dataset.a === 'reload') this.load(true) };
+    el.querySelector('.tb-ctl').onclick = e => { const b = e.target.closest('button'); if(!b) return; if(b.dataset.src && b.dataset.src !== this.cfg.src){ this.cfg.src = b.dataset.src; this.save(); seg(); this.rows = null; this.load(true) } else if(b.dataset.a === 'reload'){ if(this.busy && LC.scanUi) LC.scanUi.busyMsg(this); this.load(true) } };
     el.querySelector('.tb-ctl').onchange = e => { const k = e.target.dataset.c; if(k === 'alert' || k === 'strict'){ this.cfg[k] = e.target.checked; this.save(); if(k === 'strict') this.load(true); else if(this.cfg.alert) this.load(false) } };
     el.querySelector('.tb-feed').onclick = e => { const r = e.target.closest('[data-s]'); if(r) this.open(r.dataset.s) };
     setInterval(() => { if(document.hidden) return; const open = !this.el.hidden && !this.app.asideHidden, age = Date.now() - this.at; if((open && age > 6e5) || (this.cfg.alert && age > 12e5)) this.load(false) }, 60000);
@@ -34,7 +34,7 @@ const P = {
   async regimeMaps(p){ let rows = LC.IND.ewHist('spot', 'BTCUSDT', '1d', null); for(let k = 0; !rows && k < 30; k++){ await new Promise(r => setTimeout(r, 200)); rows = LC.IND.ewHist('spot', 'BTCUSDT', '1d', null) }
     return { f: LC.IND.ewAbove(rows, Math.round(+p.fLen)), l: LC.IND.ewAbove(rows, Math.round(+p.fLong)), ok: !!(rows && rows.length) } },
   async load(force){
-    if(this.busy) return; if(!force && this.rows && Date.now() - this.at < 6e4) return; this.busy = true; const src = this.cfg.src, strict = this.cfg.strict, p = { ...this.params(), strict: strict ? 1 : 0 }, list = this.coins(), out = []; let done = 0; this.prog = `0 / ${list.length}`; this.render();
+    if(this.busy){ if(force) this.again = true; return } if(!force && this.rows && Date.now() - this.at < 6e4) return; this.busy = true; const src = this.cfg.src, strict = this.cfg.strict, p = { ...this.params(), strict: strict ? 1 : 0 }, list = this.coins(), out = []; let done = 0; this.prog = `0 / ${list.length}`; this.render();
     try{ const M = await this.regimeMaps(p), fu = t => LC.IND.ewPrevDay(M.f, t), lu = t => LC.IND.ewPrevDay(M.l, t), now = Math.floor(Date.now() / 1000), rg = (fu(now) ? (lu(now) ? 2 : 1) : (lu(now) ? 3 : 4)); this.regime = M.ok ? rg : null;
       const q = list.slice(), one = async () => { while(q.length){ const s = q.shift(); let row = { s, err: true };
           try{ const r = await LC.getJSON(`${LC.EP.futures.rest}/klines?symbol=${s}&interval=4h&limit=1000`), c = r.map(k => ({ time: Math.floor(k[0] / 1000), open: +k[1], high: +k[2], low: +k[3], close: +k[4], volume: +k[5] }));
@@ -45,14 +45,14 @@ const P = {
           out.push(row); done++; this.prog = `${done} / ${list.length}`; if(done % 5 === 0) this.status() } };
       await Promise.all(Array.from({ length: 5 }, one));
       if(this.cfg.src === src){ this.rows = list.map(s => out.find(x => x.s === s)).filter(Boolean); this.at = Date.now(); this.notify() }
-    }catch(e){} finally{ this.busy = false; this.prog = ''; this.render() }
+    }catch(e){} finally{ this.busy = false; this.prog = ''; this.render(); if(this.again){ this.again = false; setTimeout(() => this.load(true), 50) } }
   },
   /* 새로 확정된 타점: 직전 봉 마감으로 체결된 것만 한 번씩 */
   notify(){ if(!this.cfg.alert || !this.rows) return; let ch = false;
     this.rows.forEach(r => { const x = r.recent; if(!x || x.age > 1) return; const id = r.s + ':' + x.t + ':' + x.code; if(this.seen[id]) return; this.seen[id] = 1; ch = true; const L = x.code <= 2;
       LC.bigAlert({ tag:'타점 알림', title:`${nm(r.s)} ${CODE[x.code]}`, sub:`4시간봉 · 진입 ${LC.fmtPx(x.entry)} · 손절 ${LC.fmtPx(x.stop)} · 익절1 ${LC.fmtPx(x.t1)}`, dir: L ? 'up' : 'down', dirText: L ? '▲ 롱' : '▼ 숏', tone: L ? 'up' : 'down', sym:r.s }) });
     if(ch){ const k = Object.keys(this.seen); if(k.length > 300) k.slice(0, k.length - 300).forEach(x => delete this.seen[x]); store.set('ewSeen', this.seen) } },
-  status(){ const h = this.el && this.el.querySelector('.tb-st'); if(h) h.textContent = this.busy ? `불러오는 중 ${this.prog || ''}` : this.at ? `${Math.max(0, Math.round((Date.now() - this.at) / 60000))}분 전 확인` : '' },
+  status(){ LC.scanUi && LC.scanUi.busyBtn(this); const h = this.el && this.el.querySelector('.tb-st'); if(h) h.textContent = this.busy ? `불러오는 중 ${this.prog || ''}` : this.at ? `${Math.max(0, Math.round((Date.now() - this.at) / 60000))}분 전 확인` : '' },
   render(){
     if(!this.el || this.el.hidden) return; const head = this.el.querySelector('.tb-head'), feed = this.el.querySelector('.tb-feed');
     if(!this.rows){ head.innerHTML = `<div class="tb-sum"><b>엘리엇 타점 현황</b> <span class="dim tb-st"></span></div>`; feed.innerHTML = `<div class="empty">${this.busy ? '코인들의 4시간봉을 받는 중이에요…' : '아직 받지 않았어요. 새로고침을 눌러 주세요.'}</div>`; this.status(); return }

@@ -19,7 +19,7 @@ const P = {
       <div class="tb-head"></div><div class="feed tb-feed"></div>
       <details class="tb-foot muted"><summary>이 표 읽는 법</summary>엘리어트 페이드 v2.2 규칙을 각 코인의 1시간봉(최근 1,000봉)에 그대로 돌린 결과예요. "지정가 대기"는 지금 주문을 걸어 둘 자리이고, 남은 시간이 지나거나 먼저 P0에 닿으면 취소예요. "보유 중"은 규칙대로 했다면의 상태라 실제 내 계좌와는 상관없어요. 차트에 넣은 페이드 지표의 설정을 그대로 써요 (B 스프링과 4H 스윙은 1시간봉을 묶어 만든 4시간봉으로 계산). 줄을 누르면 그 코인 1시간봉이 열려요.</details>`;
     const seg = () => el.querySelectorAll('[data-src]').forEach(b => b.classList.toggle('on', b.dataset.src === this.cfg.src)); seg();
-    el.querySelector('.tb-ctl').onclick = e => { const b = e.target.closest('button'); if(!b) return; if(b.dataset.src && b.dataset.src !== this.cfg.src){ this.cfg.src = b.dataset.src; this.save(); seg(); this.rows = null; this.load(true) } else if(b.dataset.a === 'reload') this.load(true) };
+    el.querySelector('.tb-ctl').onclick = e => { const b = e.target.closest('button'); if(!b) return; if(b.dataset.src && b.dataset.src !== this.cfg.src){ this.cfg.src = b.dataset.src; this.save(); seg(); this.rows = null; this.load(true) } else if(b.dataset.a === 'reload'){ if(this.busy && LC.scanUi) LC.scanUi.busyMsg(this); this.load(true) } };
     el.querySelector('.tb-ctl').onchange = e => { if(e.target.dataset.c === 'alert'){ this.cfg.alert = e.target.checked; this.save(); if(this.cfg.alert) this.load(false) } };
     el.querySelector('.tb-feed').onclick = e => { const r = e.target.closest('[data-s]'); if(r) this.open(r.dataset.s) };
     setInterval(() => { if(document.hidden) return; const open = !this.el.hidden && !this.app.asideHidden, age = Date.now() - this.at; if((open && age > 3e5) || (this.cfg.alert && age > 6e5)) this.load(false) }, 60000);
@@ -29,7 +29,7 @@ const P = {
   open(sym){ const v = this.app.active || this.app.v; if(!v) return; if(v.tf !== '1h') v.tf = '1h'; this.app.openSymbol(sym, 'futures'); this.app.syncHeader && this.app.syncHeader();
     setTimeout(() => { const w = this.app.v; if(w && !w.inds.some(i => i.key === 'EFADE')) w.addInd('EFADE') }, 900) },
   async load(force){
-    if(this.busy) return; if(!force && this.rows && Date.now() - this.at < 6e4) return; this.busy = true; const src = this.cfg.src, p = this.params(), D = LC.IND.DEFS.EFADE, list = this.coins(), out = []; let done = 0; this.prog = `0 / ${list.length}`; this.render();
+    if(this.busy){ if(force) this.again = true; return } if(!force && this.rows && Date.now() - this.at < 6e4) return; this.busy = true; const src = this.cfg.src, p = this.params(), D = LC.IND.DEFS.EFADE, list = this.coins(), out = []; let done = 0; this.prog = `0 / ${list.length}`; this.render();
     try{ if(+p.filt !== 0) await LC.IND.btcReady('1h');
       const q = list.slice(), one = async () => { while(q.length){ const s = q.shift(); let row = { s, err: true };
           try{ const r = await LC.getJSON(`${LC.EP.futures.rest}/klines?symbol=${s}&interval=1h&limit=1000`), c = r.map(k => ({ time: Math.floor(k[0] / 1000), open: +k[1], high: +k[2], low: +k[3], close: +k[4], volume: +k[5] }));
@@ -37,7 +37,7 @@ const P = {
           out.push(row); done++; this.prog = `${done} / ${list.length}`; if(done % 5 === 0) this.status() } };
       await Promise.all(Array.from({ length: 5 }, one));
       if(this.cfg.src === src){ this.rows = list.map(s => out.find(x => x.s === s)).filter(Boolean); this.at = Date.now(); this.p = p; this.notify() }
-    }catch(e){} finally{ this.busy = false; this.prog = ''; this.render() }
+    }catch(e){} finally{ this.busy = false; this.prog = ''; this.render(); if(this.again){ this.again = false; setTimeout(() => this.load(true), 50) } }
   },
   /* pend = 지정가 대기, hold = 보유 중, wait = 신호 기다림, quiet = 조용해서 진입 금지, short = 봉이 모자람 */
   kind(r){ if(!r.st) return 'err'; const s = r.st; return s.act ? (s.act.hold ? 'hold' : 'pend') : r.n < 760 ? 'short' : !s.volOk && +(this.p || this.params()).filt !== 0 ? 'quiet' : 'wait' },
@@ -45,7 +45,7 @@ const P = {
     this.rows.forEach(r => { if(this.kind(r) !== 'pend') return; const a = r.st.act; if(this.seen[r.s] === a.id) return; this.seen[r.s] = a.id; ch = true;
       LC.bigAlert({ tag:'페이드 알림', title:`${nm(r.s)} ${a.dir > 0 ? '롱' : '숏'} 지정가 ${LC.fmtPx(a.eP)}`, sub:`손절 ${LC.fmtPx(a.sP)} · TP1 ${LC.fmtPx(a.t1)} · ${a.left}시간 안에 체결 안 되면 취소`, dir: a.dir > 0 ? 'up' : 'down', dirText: a.dir > 0 ? '▲ 롱 대기' : '▼ 숏 대기', tone: a.dir > 0 ? 'up' : 'down', sym:r.s }) });
     if(ch) store.set('fSeen', this.seen) },
-  status(){ const h = this.el && this.el.querySelector('.tb-st'); if(h) h.textContent = this.busy ? `불러오는 중 ${this.prog || ''}` : this.at ? `${Math.max(0, Math.round((Date.now() - this.at) / 60000))}분 전 확인` : '' },
+  status(){ LC.scanUi && LC.scanUi.busyBtn(this); const h = this.el && this.el.querySelector('.tb-st'); if(h) h.textContent = this.busy ? `불러오는 중 ${this.prog || ''}` : this.at ? `${Math.max(0, Math.round((Date.now() - this.at) / 60000))}분 전 확인` : '' },
   render(){
     if(!this.el || this.el.hidden) return; const head = this.el.querySelector('.tb-head'), feed = this.el.querySelector('.tb-feed'), rc = store.get('riskCfg', {}), R = rc.acct && rc.pct ? rc.acct * rc.pct / 100 : null;
     const money = x => R ? (x >= 0 ? '+' : '−') + '$' + Math.abs(x * R).toFixed(Math.abs(x * R) >= 100 ? 0 : 2) : (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(2) + 'R';

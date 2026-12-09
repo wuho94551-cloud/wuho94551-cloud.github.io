@@ -8,6 +8,10 @@ const COINS = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'ADA', 'AVAX', 'LINK', 'BNB',
 const SEC = { '5m':300, '15m':900, '1h':3600, '4h':14400, '1d':86400 };
 const TFN = { '5m':'5분봉', '15m':'15분봉', '1h':'1시간봉', '4h':'4시간봉', '1d':'일봉' };
 const nm = s => s.replace(/^1000/, '').replace(/USDT$/, '');
+/* 새로고침 단추: 받는 중이면 "받는 중…"으로 바뀌고, 그때 누르면 다 받은 뒤 한 번 더 확인한다고 알려요 (다른 스캐너 창도 같이 써요) */
+const busyBtn = P => { const b = P.el && P.el.querySelector('[data-a=reload]'); if(!b) return; const t = P.busy ? '받는 중…' : '새로고침'; if(b.textContent !== t) b.textContent = t; b.classList.toggle('dim', !!P.busy) };
+const busyMsg = P => LC.toast && LC.toast(`지금 받는 중이에요${P.prog ? ` (${P.prog})` : ''}. 다 받으면 바로 한 번 더 확인할게요`, '', 3500);
+LC.scanUi = { busyBtn, busyMsg };
 /* 선물 USDT 무기한 전체를 24시간 거래대금 순으로 (10분 보관, 모든 탭이 같이 씀). 탭에서 상위 몇 개를 쓸지 골라요 */
 let TOP = { at: 0, list: null, pr: null };
 const topAll = async () => { if(TOP.list && Date.now() - TOP.at < 6e5) return TOP.list; if(TOP.pr) return TOP.pr;
@@ -21,7 +25,7 @@ const kl = async (s, tf, want = 1000) => { const k = s + '|' + tf, o = KC[k], se
   if(o && o.c.length > 60 && o.c.length >= Math.min(want, o.full || want) * 0.9){ const miss = Math.ceil((now - o.c[o.c.length - 1].time) / sec) + 2;
     if(miss < 400){ const n = await LC.getJSON(`${LC.EP.futures.rest}/klines?symbol=${s}&interval=${tf}&limit=${Math.max(3, miss)}`), add = toC(n);
       if(add.length && add[0].time <= o.c[o.c.length - 1].time){ const t0 = add[0].time, c = o.c.filter(x => x.time < t0).concat(add).slice(-1000); KC[k] = { c, full: o.full }; return c } } }
-  const c = toC(await LC.getJSON(`${LC.EP.futures.rest}/klines?symbol=${s}&interval=${tf}&limit=${want}`)); KC[k] = { c, full: c.length < want ? c.length : want }; return c };
+  const c = toC(await LC.getJSON(`${LC.EP.futures.rest}/klines?symbol=${s}&interval=${tf}&limit=${want}`)); KC[k] = { c, full: c.length < want ? c.length : 0 }; return c };
 const tick = () => new Promise(r => setTimeout(r, 0));
 const hm = t => new Date(t * 1000).toLocaleString('ko-KR', { timeZone:'Asia/Seoul', month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit', hour12:false });
 
@@ -40,11 +44,11 @@ const make = ({ id, key, rail, tf, recent, icon, note, lv, perf }) => {
           <label class="chk" title="사이트가 열려 있는 동안 ${TFN[tf]}이 마감될 때마다 확인해서, 새로 나온 타점을 소리와 함께 알려요"><input type="checkbox" data-c="alert" ${this.cfg.alert ? 'checked' : ''}>새 타점 알림</label>
           <button class="hb" data-a="reload" title="지금 다시 받기">새로고침</button></div>
         <div class="flow-ctl tb-sort"><span class="dim">정렬</span><span class="seg"><button data-o="new" title="방금 나온 신호부터">최근</button><button data-o="long" title="롱 신호 먼저, 그 안에서 최근 순">롱</button><button data-o="short" title="숏 신호 먼저, 그 안에서 최근 순">숏</button><button data-o="vol" title="주요 20개·거래량 순위·내 목록 순서 그대로">목록순</button></span><label class="chk"><input type="checkbox" data-c="only" ${this.cfg.only ? 'checked' : ''}>신호만</label></div><div class="tb-head"></div><div class="feed tb-feed"></div>
-        <details class="tb-foot muted"><summary>이 표 읽는 법</summary>"${esc(this.def().label)}" 지표를 각 코인의 ${TFN[tf]}(최근 1,000봉, 코인이 120개를 넘으면 500봉)에 그대로 돌린 결과예요. "최근 타점"은 ${recent}봉 안에 나온 마지막 타점이고, 마지막 봉은 아직 진행 중이라 빼고 봐요. ${note} 차트에 이 지표를 켜 두었으면 그 설정으로 계산해요. 줄을 누르면 그 코인 ${TFN[tf]} 차트에 지표가 켜져요.</details>`;
+        <details class="tb-foot muted"><summary>이 표 읽는 법</summary>"${esc(this.def().label)}" 지표를 각 코인의 ${TFN[tf]}(최근 1,000봉, 코인이 120개를 넘으면 약 500봉)에 그대로 돌린 결과예요. 새로고침하면 새 봉이 마감된 코인만 다시 계산하고, 나머지는 가격만 바꿔요. "최근 타점"은 ${recent}봉 안에 나온 마지막 타점이고, 마지막 봉은 아직 진행 중이라 빼고 봐요. ${note} 차트에 이 지표를 켜 두었으면 그 설정으로 계산해요. 줄을 누르면 그 코인 ${TFN[tf]} 차트에 지표가 켜져요.</details>`;
       const seg = () => { el.querySelectorAll('[data-src]').forEach(b => b.classList.toggle('on', b.dataset.src === this.cfg.src)); el.querySelector('[data-c=topN]').hidden = this.cfg.src !== 'top'; el.querySelectorAll('[data-o]').forEach(b => b.classList.toggle('on', b.dataset.o === this.cfg.sort)) }; seg();
       el.querySelector('.tb-sort').onclick = e => { const b = e.target.closest('[data-o]'); if(!b) return; this.cfg.sort = b.dataset.o; this.save(); seg(); this.render() };
       el.querySelector('.tb-sort').onchange = e => { if(e.target.dataset.c === 'only'){ this.cfg.only = e.target.checked; this.save(); this.render() } };
-      el.querySelector('.tb-ctl').onclick = e => { const b = e.target.closest('button'); if(!b) return; if(b.dataset.src && b.dataset.src !== this.cfg.src){ this.cfg.src = b.dataset.src; this.save(); seg(); this.rows = null; this.load(true) } else if(b.dataset.a === 'reload') this.load(true) };
+      el.querySelector('.tb-ctl').onclick = e => { const b = e.target.closest('button'); if(!b) return; if(b.dataset.src && b.dataset.src !== this.cfg.src){ this.cfg.src = b.dataset.src; this.save(); seg(); this.rows = null; this.load(true) } else if(b.dataset.a === 'reload'){ if(this.busy) busyMsg(this); this.load('btn') } };
       el.querySelector('.tb-ctl').addEventListener('change', e => { if(e.target.dataset.c !== 'topN') return; this.cfg.topN = +e.target.value; this.save(); this.rows = null; this.load(true);
         if(!+this.cfg.topN || +this.cfg.topN > 120) LC.toast && LC.toast('코인이 많으면 처음 한 번은 1~3분쯤 걸려요. 받은 코인부터 바로 보이고, 다음부터는 새 봉만 받아서 빨라요', '', 5000) });
       el.querySelector('.tb-ctl').onchange = e => { if(e.target.dataset.c !== 'alert') return; this.cfg.alert = e.target.checked; this.save();
@@ -60,20 +64,24 @@ const make = ({ id, key, rail, tf, recent, icon, note, lv, perf }) => {
     /* 시간봉이 새로 마감됐으면(마감 20초 뒤) 확인할 차례 */
     due(){ const s = SEC[tf], now = Date.now() / 1000, last = this.at / 1000; return Math.floor((now - 20) / s) > Math.floor((last - 20) / s) },
     async load(force){
-      if(this.busy){ if(force) this.again = true; return } if(!force && this.rows && Date.now() - this.at < 6e4) return; const D = this.def(); if(!D) return;
-      this.busy = true; const src = this.cfg.src, p = this.params(), list = await this.coins(), want = list.length > 120 ? 500 : 1000, out = [], q = list.slice(); let done = 0, lr = 0; this.bars = want; this.prog = `0 / ${list.length}`; this.render();
-      try{ const one = async () => { while(q.length){ const s = q.shift(); let row = { s, err: true };
-            try{ const c = await kl(s, tf, want);
+      if(this.busy){ if(force) this.again = force === 'btn' ? 'btn' : (this.again || true); return } if(!force && this.rows && Date.now() - this.at < 6e4) return; const D = this.def(); if(!D) return;
+      this.busy = true; const src = this.cfg.src, p = this.params(); let list = COINS; try{ list = await this.coins() }catch(_){}
+      /* 같은 봉 안에서 다시 확인하면(새로 마감된 봉이 없으면) 지난 계산을 그대로 쓰고 가격만 바꿔요. 코인이 많으면 499봉: 요청 무게가 5에서 2로 줄어요 */
+      const want = list.length > 120 ? 499 : 1000, out = [], q = list.slice(), sec = SEC[tf], cur = Math.floor(Date.now() / 1000 / sec) * sec, ps = JSON.stringify(p) + '|' + want,
+        MEMO = this.memo || (this.memo = new Map()), TK = (this.app && this.app.tickers && this.app.tickers.futures) || {}; let done = 0, lr = 0, fresh = 0; this.bars = want; this.prog = `0 / ${list.length}`; this.render();
+      try{ const one = async () => { while(q.length){ const s = q.shift(); let row = { s, err: true }; const m0 = MEMO.get(s);
+            if(m0 && m0.lt === cur && m0.ps === ps){ const t = TK[s]; row = t && +t.c > 0 ? { ...m0.row, close: +t.c } : m0.row }
+            else try{ let c = await kl(s, tf, want); if(c.length > want) c = c.slice(-want);
               if(c.length > 60){ const v = { market:'futures', sym: s, tf, prec: LC.autoPrec(c[c.length - 1].close), candles: c };
                 let R = D.calc(c, p, {}, v); if(LC.IND.histBusy && LC.IND.histBusy()){ await LC.IND.histPending(); R = D.calc(c, p, {}, v) } await tick();
                 const sg = R._sig || [], last = c.length - 1; let k = -1; for(let j = last - 1; j >= Math.max(0, last - 1 - this.cfg.recent); j--) if(sg[j]){ k = j; break }
                 const a = D.alert ? D.alert(R, p, c) : null, ev = a && a.t === c[last - 1].time ? a : null;
                 const S0 = R._st || {}, d0 = k >= 0 ? (sg[k] > 0 ? 1 : -1) : 0; let L0 = null, F0 = null; try{ L0 = k >= 0 && lv ? lv(S0, d0) : null; F0 = perf ? perf(S0) : null }catch(_){}
-                row = { s, close: c[last].close, sig: k >= 0 ? { d: d0, age: last - k, t: c[k].time, px: c[k].close } : null, ev, lv: L0 && isFinite(L0.e) && isFinite(L0.s) ? L0 : null, pf: F0 && F0.n > 0 ? F0 : null } } }catch(e){}
+                row = { s, close: c[last].close, sig: k >= 0 ? { d: d0, age: last - k, t: c[k].time, px: c[k].close } : null, ev, lv: L0 && isFinite(L0.e) && isFinite(L0.s) ? L0 : null, pf: F0 && F0.n > 0 ? F0 : null }; MEMO.set(s, { lt: c[last].time, ps, row }); fresh++ } }catch(e){}
             out.push(row); done++; this.prog = `${done} / ${list.length}`; if(this.cfg.src === src && (!this.rows || this.part)){ this.part = true; const nw = Date.now(); if(!this.rows || nw - lr > (list.length > 60 ? 900 : 300) || done === list.length){ lr = nw; const M = new Map(out.map(x => [x.s, x])); this.rows = list.map(x => M.get(x)).filter(Boolean); this.render() } } else if(done % 5 === 0) this.status() } };
         await Promise.all(Array.from({ length: list.length > 40 ? 8 : 5 }, one));
-        if(this.cfg.src === src){ this.part = false; const M = new Map(out.map(x => [x.s, x])); this.rows = list.map(s => M.get(s)).filter(Boolean); this.at = Date.now(); this.notify() }
-      }catch(e){} finally{ this.busy = false; this.prog = ''; this.render(); if(this.again){ this.again = false; setTimeout(() => this.load(true), 50) } }
+        if(this.cfg.src === src){ this.part = false; const M = new Map(out.map(x => [x.s, x])); this.rows = list.map(s => M.get(s)).filter(Boolean); this.at = Date.now(); this.notify(); if(force === 'btn' && !fresh && list.length) LC.toast && LC.toast('방금 확인했어요. 새로 마감된 봉이 없어서 타점은 그대로예요 (가격만 새로)', '', 3000) }
+      }catch(e){} finally{ this.busy = false; this.prog = ''; this.render(); if(this.again){ const f = this.again; this.again = false; setTimeout(() => this.load(f), 50) } }
     },
     /* 방금 마감된 봉의 타점만 한 번씩 */
     notify(){ if(!this.cfg.alert || !this.rows) return; let ch = false; const relay = [];
@@ -83,13 +91,13 @@ const make = ({ id, key, rail, tf, recent, icon, note, lv, perf }) => {
         if(!(id === 'sc_bss' && store.get('srvBs', false))) relay.push({ sym: r.s, text: `${nm(r.s)} ${L ? '롱' : '숏'} 타점 · ${rail} (${TFN[tf]})\n${lvT}` }) });
       if(relay.length && LC.srv && LC.srv.pushSig) LC.srv.pushSig(relay);
       if(ch){ const k = Object.keys(this.seen); if(k.length > 300) k.slice(0, k.length - 300).forEach(x => delete this.seen[x]); store.set(SK + 'Seen', this.seen) } },
-    status(){ const h = this.el && this.el.querySelector('.tb-st'); if(h) h.textContent = this.busy ? `불러오는 중 ${this.prog || ''}` : this.at ? `${Math.max(0, Math.round((Date.now() - this.at) / 60000))}분 전 확인` : '' },
+    status(){ busyBtn(this); const h = this.el && this.el.querySelector('.tb-st'); if(h) h.textContent = this.busy ? `불러오는 중 ${this.prog || ''}` : this.at ? `${Math.max(0, Math.round((Date.now() - this.at) / 60000))}분 전 확인` : '' },
     render(){
       if(!this.el || this.el.hidden) return; const head = this.el.querySelector('.tb-head'), feed = this.el.querySelector('.tb-feed'), ttl = esc(this.def().label);
       if(!this.rows){ head.innerHTML = `<div class="tb-sum"><b>${ttl}</b> <span class="dim tb-st"></span></div>`; feed.innerHTML = `<div class="empty">${this.busy ? `코인들의 ${TFN[tf]}을 받는 중이에요…` : '아직 받지 않았어요. 새로고침을 눌러 주세요.'}</div>`; this.status(); return }
       const rows = this.rows, nS = rows.filter(r => r.sig).length;
       const pr = rows.filter(r => r.pf), pn = pr.reduce((a, r) => a + r.pf.n, 0), pw = pr.reduce((a, r) => a + (r.pf.w || 0), 0), ps = pr.reduce((a, r) => a + r.pf.r, 0), pu = pr[0] ? pr[0].pf.u : 'R', pp = pr.filter(r => r.pf.r > 0).length;
-      const perfH = pn ? `<div class="tb-mk" title="각 코인 최근 ${this.bars === 500 ? '500' : '1,000'}봉에서 이 지표 규칙대로 거래했다고 친 결과를 더한 값이에요 (지표 설정·수수료 그대로). 과거 성적이라 앞으로도 같다는 보장은 없어요"><span class="${ps > 0 ? 'up' : 'down'}">합산 ${pn}회 · 승률 ${pn && pr.some(r => r.pf.w != null) ? Math.round(pw / pn * 100) + '%' : '-'} · ${pu === 'R' ? '합 ' + (ps >= 0 ? '+' : '') + ps.toFixed(1) + 'R' : '평균 ' + (ps / pn >= 0 ? '+' : '') + (ps / pn).toFixed(2) + '%'}</span><span class="dim">플러스 코인 ${pp}/${pr.length}</span></div>` : '';
+      const perfH = pn ? `<div class="tb-mk" title="각 코인 최근 ${this.bars < 1000 ? '약 500' : '1,000'}봉에서 이 지표 규칙대로 거래했다고 친 결과를 더한 값이에요 (지표 설정·수수료 그대로). 과거 성적이라 앞으로도 같다는 보장은 없어요"><span class="${ps > 0 ? 'up' : 'down'}">합산 ${pn}회 · 승률 ${pn && pr.some(r => r.pf.w != null) ? Math.round(pw / pn * 100) + '%' : '-'} · ${pu === 'R' ? '합 ' + (ps >= 0 ? '+' : '') + ps.toFixed(1) + 'R' : '평균 ' + (ps / pn >= 0 ? '+' : '') + (ps / pn).toFixed(2) + '%'}</span><span class="dim">플러스 코인 ${pp}/${pr.length}</span></div>` : '';
       head.innerHTML = `<div class="tb-sum"><b>${rows.length}개 코인: 최근 타점 ${nS}</b> <span class="dim tb-st"></span></div>${perfH}
         <div class="tb-mk"><span class="${this.cfg.alert ? 'up' : 'dim'}">${this.cfg.alert ? '🔔 새 타점 알림 켜짐' : '알림 꺼짐'}</span><span class="dim">${ttl.replace(/\s*v[\d.]+.*$/, '')} · ${TFN[tf]} · ${this.cfg.recent}봉 안</span></div>`;
       const o = this.cfg.sort, ix = new Map(rows.map((r, i) => [r.s, i])), dd = r => !r.sig ? 2 : o === 'long' ? (r.sig.d > 0 ? 0 : 1) : o === 'short' ? (r.sig.d < 0 ? 0 : 1) : 0,

@@ -9,7 +9,8 @@ LC.panels = LC.panels || [];
   const base = vp.content;
   /* 아이폰 사파리는 user-scalable=no를 무시하므로 확대 제스처 자체를 막아요 */
   ['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
-  document.addEventListener('touchmove', e => { if(e.scale != null && e.scale !== 1 && e.cancelable) e.preventDefault() }, { passive: false });
+  /* 아래 touchmove 처리는 아이폰·아이패드 사파리(GestureEvent가 있는 브라우저)에만 붙여요. 다른 휴대폰에 붙이면 계산이 바쁠 때 스크롤이 그 계산을 기다려서 멈칫해요 */
+  if(window.GestureEvent) document.addEventListener('touchmove', e => { if(e.scale != null && e.scale !== 1 && e.cancelable) e.preventDefault() }, { passive: false });
   /* 빠르게 두 번 톡 쳐서 확대되는 건 CSS(touch-action: manipulation)로 막아요 */
   /* 그래도 확대돼 있으면 되돌리기: viewport 내용을 잠깐 바꿨다 돌려놓으면 브라우저가 배율을 1로 다시 잡아요 */
   const reset = () => { vp.content = base.replace('maximum-scale=1', 'maximum-scale=1.0'); requestAnimationFrame(() => { vp.content = base; window.scrollTo(window.scrollX, window.scrollY) }) };
