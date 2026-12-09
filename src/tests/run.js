@@ -577,6 +577,23 @@ test('올인원 v4.3: 파라미터 모드 · 돌파 여러 개 추적 · 흡수 
   ok(fx.e === 0 && fx.a === 1, '옛 설정 옮기기 ' + JSON.stringify(fx));
 });
 
+test('추세 바스켓 신호판: 8개 코인 일봉으로 표를 만들고, 점수가 바뀐 날 09:00 마감에 한 번 알린다', async p => {
+  const r = await p.evaluate(async () => { const v = LC.app.v, D = LC.IND.DEFS.TBSK; v.addInd('TBSK'); await new Promise(r => setTimeout(r, 2500));
+    const ind = v.inds.find(i => i.key === 'TBSK'), S = ind.data._st, pan = ind.data._sh.panel, txt = JSON.stringify(pan);
+    /* 알림: 어제까지 내리다가 어제 하루 크게 오른 일봉 → 점수가 바뀜. 차트 1시간봉의 마지막 마감 봉이 09:00(UTC 0시)에 끝나는 봉이면 알림 */
+    const T = LC.IND.TBSK_, now = Date.now(), d0 = Math.floor(now / 864e5) * 86400, keep = {};
+    const rows = []; for(let i = 0; i < 400; i++){ const t = d0 - (399 - i) * 86400; rows.push({ time: t, close: i < 398 ? 200 - i * 0.3 : i === 398 ? 400 : 401 }) }
+    ['BTC', 'ETH', 'SOL', 'BNB', 'XRP', 'DOGE', 'ADA', 'LINK'].forEach(b => { keep[b] = T.BK[b + 'USDT']; T.BK[b + 'USDT'] = { t: now, at: now, rows } });
+    const mk = last => Array.from({ length: 50 }, (_, k) => { const t = last - (49 - k) * 3600; return { time: t, open: 1, high: 1, low: 1, close: 1, volume: 1 } });
+    const R1 = D.calc(mk(d0), { ...D.params }, {}, { tf: '1h' }), R2 = D.calc(mk(d0 + 3600), { ...D.params }, {}, { tf: '1h' }), R3 = D.calc(mk(d0), { ...D.params, useAl: 0 }, {}, { tf: '1h' });
+    Object.keys(keep).forEach(b => { T.BK[b + 'USDT'] = keep[b] });
+    return { n: pan.length, bad: /undefined|NaN|Infinity/.test(txt), coins: S.rows.filter(x => x.day != null).length, cash: S.cash, sum: S.rows.reduce((a, x) => a + (x.w || 0) / 8 * 100, 0),
+      ev1: R1._ev && R1._ev.msg, t1: R1._ev && R1._ev.t === d0 - 3600, ev2: !!R2._ev, ev3: !!R3._ev, up: R1._st.rows[0].up, pup: R1._st.rows[0].pup, name: D.label + D.desc + JSON.stringify(LC.IND.GUIDE.TBSK) } });
+  ok(r.n === 12 && !r.bad && r.coins === 8 && r.cash >= 0 && r.cash <= 100 && Math.abs(r.sum + r.cash - 100) < 1e-6, '표 ' + JSON.stringify({ ...r, name: undefined }));
+  ok(r.ev1 && /목표 비중 변경/.test(r.ev1) && /BTC \d\/6 → [\d.]+%/.test(r.ev1) && /현금/.test(r.ev1) && r.t1 && !r.ev2 && !r.ev3, '알림 ' + JSON.stringify({ ...r, name: undefined }));
+  ok(!/김봉찬|Bong|kintaro|백원좌|100WON|아서|Arthur|몽타|mongta|와이코프스케/i.test(r.name), '이름에 사람·채널 이름이 없어야 해요');
+});
+
 test('종목 찾기: 검색어가 없으면 최근 검색 → 관심 항목 → 거래 많은 순, ☆로 바로 관심 등록', async p => {
   await p.evaluate(() => { LC.store.set('srRecent', []); LC.store.set('srCat', 'all'); LC.app.symSearch() }); await p.waitForTimeout(400);
   const a = await p.evaluate(() => { const secs = [...document.querySelectorAll('#srL .sr-sec span')].map(e => e.textContent); return { secs, n: document.querySelectorAll('#srL .sr-row').length, stars: document.querySelectorAll('#srL .sr-fav.on').length } });
