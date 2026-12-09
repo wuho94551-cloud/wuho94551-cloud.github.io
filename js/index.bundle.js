@@ -4545,7 +4545,7 @@ function tombTrack(k, v){ if(!Array.isArray(v)) return; const old = store.get(k,
   now.forEach(id => { if(T[id]){ delete T[id]; ch = true } });
   if(ch) try{ localStorage.setItem('lc_tomb', JSON.stringify(tombPrune(T))) }catch(e){} }
 /* 사이트가 기대하는 서버 버전. 이보다 낮으면 새 서버 코드를 붙여넣으라고 알려요 */
-const NEED_V = '1.6', oldV = i => !!(i && i.ok !== false && (parseFloat(i.v) || 0) < parseFloat(NEED_V));
+const NEED_V = '1.7', oldV = i => !!(i && i.ok !== false && (parseFloat(i.v) || 0) < parseFloat(NEED_V));
 const S = LC.srv = {
   need: NEED_V,
   get url(){ return (store.get('srvUrl', '') || '').replace(/\/+$/, '') },
@@ -4727,7 +4727,7 @@ const S = LC.srv = {
         catch(err){ say('#bk-st', /quota/i.test(err.message) ? '저장 공간이 모자라요' : err.message, true) } };
       const paint = () => { const i = this.info; $('#sv-code').textContent = this.code || '아직 없음';
         say('#sv-st', !this.on ? '주소를 넣고 연결 확인을 눌러 주세요' : !i ? '확인 전' : `연결됨 · 서버 v${esc(String(i.v || '?'))} · 텔레그램 ${i.tg ? '✓' : '✗ (TG_TOKEN 없음)'} · 번역 ${i.ai ? '✓' : '✗ (번역 연결 없음)'} · 저장소 ${i.kv ? '✓' : '✗'}`
-          + (oldV(i) ? ` · ⚠ 서버 코드가 옛 버전이에요. GitHub의 worker/wuho-api.js(v${NEED_V})를 Cloudflare에 붙여넣으면 경제 일정·주간 복기·무료 번역·추세 돌파 텔레그램 알림이 켜져요` : ''), this.on && i && (!(i.kv && i.tg) || oldV(i)));
+          + (oldV(i) ? ` · ⚠ 서버 코드가 옛 버전이에요. GitHub의 worker/wuho-api.js(v${NEED_V})를 Cloudflare에 붙여넣으면 X 피드 최신 글·경제 일정·주간 복기·무료 번역·추세 돌파 텔레그램 알림이 켜져요` : ''), this.on && i && (!(i.kv && i.tg) || oldV(i)));
         say('#sv-trst', this.info && !this.info.ai ? '서버에 번역이 아직 꺼져 있어요. Cloudflare 워커 설정 → 바인딩에서 Workers AI 를 이름 AI 로 넣으면 키 없이 무료로 켜져요' : this.info && this.info.aiKind === 'workers-ai' ? 'Cloudflare 무료 번역 모델을 쓰는 중이에요' : '');
         const a = $('#sv-link'); if(i && i.bot && this.code){ a.href = `https://t.me/${i.bot}?start=${this.code}`; a.classList.remove('off') } else { a.removeAttribute('href'); a.classList.add('off') } };
       const tgStatus = async () => { if(!this.on || !this.code) return say('#sv-tgst', '먼저 동기화 코드를 만들어 주세요(“이 기기 설정 올리기”)');
@@ -4756,7 +4756,7 @@ if(LC.Drawings){ const o = LC.Drawings.prototype.save; LC.Drawings.prototype.sav
 { const set0 = store.set.bind(store); store.set = (k, v) => { if(k === 'journal' || k.startsWith('dr_')) tombTrack(k, v); const ok = set0(k, v); if(!/^(srv|newsSeen|cgMeta|trCache)/.test(k)) S.autoQueue(k); return ok } }
 S._merge = { mergeArr, applyRemote, tombTrack };
 if(S.on){ S.check().then(i => { if(oldV(i) && Date.now() - store.get('srvOldWarn', 0) > 864e5){ store.set('srvOldWarn', Date.now());
-    setTimeout(() => LC.toast(`내 서버가 옛 버전(v${i.v || '?'})이에요. 새 서버 코드(v${NEED_V})를 Cloudflare에 붙여넣으면 박스 스윕 실패 숏 서버 알림과 내 지표 스캐너 텔레그램 알림이 켜져요.`, 'alert', 12000), 3000) } }).catch(() => {}); S.autoPull(); if(LC.Drawings){ setTimeout(() => S.pull(), 4000); setInterval(() => S.pull(), 60000) } } else S.ready = true;
+    setTimeout(() => LC.toast(`내 서버가 옛 버전(v${i.v || '?'})이에요. 새 서버 코드(v${NEED_V})를 Cloudflare에 붙여넣으면 X 피드가 다시 최신 글을 받고, 박스 스윕 실패 숏 서버 알림과 내 지표 스캐너 텔레그램 알림도 켜져요.`, 'alert', 12000), 3000) } }).catch(() => {}); S.autoPull(); if(LC.Drawings){ setTimeout(() => S.pull(), 4000); setInterval(() => S.pull(), 60000) } } else S.ready = true;
 })();
 
 ;
@@ -5548,33 +5548,45 @@ const NEWS = {
       : `<div class="empty">${this.busy ? LC.skel(7, 'tall') : this.tab === 'coin' ? `${esc(coin)} 관련 최근 뉴스가 없어요` : '뉴스를 못 받았어요. 잠시 뒤 다시 열어 주세요.'}</div>` }
 };
 
-/* ── X 피드: 공개 미러(니터) RSS로 계정들의 최근 글을 모아요 ── */
+/* ── X 피드: 계정들의 최근 글을 모아요 ──
+   1순위: 내 서버(도우미 v1.7 이상)의 /x. 서버가 RSS를 열어 둔 공개 니터 인스턴스에서 바로 받아서 최신이에요 (브라우저는 CORS 때문에 직접 못 받아요).
+   서버가 없거나 옛 버전이면 예전처럼 RSS 변환 서비스로 받는데, 이 서비스는 X 계정이면 오래된 사본만 돌려줘서(예전 미러 nitter.net·xcancel은 막힘) "늦은 사본"이라고 알려요 */
 const X_DEF = ['WuBlockchain','tier10k','whale_alert','lookonchain','KobeissiLetter','zerohedge','BitcoinMagazine','DeItaone'];
-const MIRRORS = ['https://nitter.net', 'https://xcancel.com', 'https://nitter.poast.org'];
 const XF = {
   id:'x', label:'X 피드', items:[], accts: store.get('xAccts', X_DEF),
   mount(el, app){ this.el = el;
     el.innerHTML = `<div class="sub-tabs"><button data-t="feed" class="on">피드</button><button data-t="set">계정 설정</button></div><div class="fd-sub dim"></div><div class="fd-list x-list"></div>`;
     el.querySelector('.sub-tabs').onclick = e => { const b = e.target.closest('button'); if(!b) return; this.tab = b.dataset.t; el.querySelectorAll('.sub-tabs button').forEach(x => x.classList.toggle('on', x === b)); this.render() };
-    el.querySelector('.x-list').addEventListener('click', e => { const d = e.target.closest('[data-del]'); if(d){ this.accts = this.accts.filter(a => a !== d.dataset.del); store.set('xAccts', this.accts); this.render() }
+    el.querySelector('.x-list').addEventListener('click', e => { if(e.target.closest('[data-srv]')){ e.preventDefault(); LC.srv && LC.srv.open && LC.srv.open(); return } const d = e.target.closest('[data-del]'); if(d){ this.accts = this.accts.filter(a => a !== d.dataset.del); store.set('xAccts', this.accts); this.render() }
       if(e.target.id === 'xAdd'){ const v = (el.querySelector('#xIn').value || '').trim().replace(/^@/, '').replace(/^https?:\/\/(x|twitter)\.com\//, '').split(/[/?]/)[0];
         if(/^\w{1,15}$/.test(v) && !this.accts.includes(v)){ this.accts.push(v); store.set('xAccts', this.accts); this.render(); this.load() } }
       if(e.target.id === 'xReset'){ this.accts = [...X_DEF]; store.set('xAccts', this.accts); this.render(); this.load() } });
     this.tab = 'feed'; setInterval(() => { if(!el.hidden) this.load() }, 180000); setInterval(() => { if(!el.hidden && this.tab === 'feed') this.render() }, 30000) },
   onShow(on){ if(on){ if(!this.at || Date.now() - this.at > 90000) this.load(); this.render() } },
-  async one(a){ for(const m of MIRRORS){ try{ const d = await getJSON(RSS(`${m}/${a}/rss`)); if(d.status === 'ok' && d.items.length) return d.items.map(i => {
-      const rt = /^RT by/i.test(i.title); return { a, rt, text: strip(i.description) || strip(i.title), link: String(i.link).replace(/^https?:\/\/[^/]+/, 'https://x.com').replace(/#m$/, ''), t:pTime(i.pubDate) } }) }catch(e){} } throw 0 },
-  async load(){ if(this.busy) return; this.busy = true; this.render();
-    const r = await Promise.allSettled(this.accts.map(a => this.one(a))); const all = []; let ok = 0;
-    r.forEach(x => { if(x.status === 'fulfilled'){ ok++; all.push(...x.value) } });
-    this.items = all.sort((a, b) => b.t - a.t).slice(0, 150); this.ok = ok; this.at = Date.now(); this.busy = false; this.render() },
+  /* 예전 길: RSS 변환 서비스 (X 계정이면 늦은 사본) */
+  async one(a){ const d = await getJSON(RSS(`https://nitter.net/${a}/rss`)); if(d.status === 'ok' && d.items.length) return d.items.map(i => {
+      const rt = /^RT by/i.test(i.title); return { a, rt, by: '', text: strip(i.description) || strip(i.title), link: String(i.link).replace(/^https?:\/\/[^/]+/, 'https://x.com').replace(/#m$/, ''), t:pTime(i.pubDate) } }); throw 0 },
+  async load(){ if(this.busy) return; this.busy = true; this.render(); let d = null; this.srvErr = '';
+    if(LC.srv && LC.srv.on){ try{ d = await LC.srv.api('/x?u=' + encodeURIComponent(this.accts.join(',')), { ms: 40000 }); if(!d || !Array.isArray(d.items)) throw new Error('응답이 이상해요') }catch(e){ d = null; this.srvErr = String((e && e.message) || e) } }
+    if(d){ this.items = d.items.filter(x => x && +x.t > 0).map(x => ({ a: String(x.a || ''), rt: !!x.rt, by: String(x.by || ''), text: String(x.text || ''), link: String(x.link || ''), t: +x.t })).sort((a, b) => b.t - a.t).slice(0, 150);
+      this.ok = (d.ok || []).length; this.fail = d.fail || []; this.mode = 'srv' }
+    else { const r = await Promise.allSettled(this.accts.map(a => this.one(a))); const all = []; let ok = 0;
+      r.forEach(x => { if(x.status === 'fulfilled'){ ok++; all.push(...x.value) } });
+      this.items = all.sort((a, b) => b.t - a.t).slice(0, 150); this.ok = ok; this.fail = []; this.mode = 'old' }
+    this.at = Date.now(); this.busy = false; this.render() },
+  /* 늦은 사본일 때 위에 띄우는 안내 */
+  warn(){ if(this.mode !== 'old') return ''; const newest = this.items.length ? this.items[0].t : 0, S = LC.srv || {};
+    const why = !S.on ? '내 서버(도우미)를 연결하면' : /not found/i.test(this.srvErr) ? '내 서버 코드를 v1.7로 바꿔 붙여넣으면' : `내 서버에서도 못 받았어요(${esc(this.srvErr.slice(0, 60))}). 잠시 뒤 다시 열거나 서버 설정을 확인하면`;
+    return `<div class="x-warn"><b>지금 보이는 글은 늦은 사본이에요.</b> X 글을 주던 공개 미러가 막혀서, 남은 길은 오래된 사본만 돌려줘요${newest ? ` (가장 최근 글 ${ago(newest)})` : ''}. ${why} 최신 글을 받아요. <button class="btn sm" data-srv>서버 설정</button></div>` },
   render(){ if(this.el.hidden) return; const L = this.el.querySelector('.x-list'), sub = this.el.querySelector('.fd-sub');
-    if(this.tab === 'set'){ sub.textContent = '글을 모을 X 계정 (아이디만, @ 없이)';
+    if(this.tab === 'set'){ sub.textContent = '글을 모을 X 계정 (아이디만, @ 없이) · 글은 내 서버(v1.7)가 공개 니터 인스턴스에서 받아요';
       L.innerHTML = `<div class="x-add"><input class="inp" id="xIn" placeholder="예: lookonchain"><button class="btn sm" id="xAdd">추가</button></div>`
         + this.accts.map(a => `<div class="arow"><b>@${esc(a)}</b><span></span><button class="hb" data-del="${esc(a)}" title="빼기">✕</button></div>`).join('') + '<div style="padding:10px"><button class="btn sm" id="xReset">기본 계정으로</button></div>'; return }
-    sub.textContent = this.busy && !this.items.length ? `계정 ${this.accts.length}곳 글을 모으는 중…` : `${this.ok || 0}/${this.accts.length}개 계정 · ${this.at ? ago(this.at) : ''} 갱신 · 공개 미러라 가끔 늦거나 빠질 수 있어요`;
-    L.innerHTML = this.items.length ? this.items.map(x => `<a class="xrow" href="${esc(x.link)}" target="_blank" rel="noopener"><div class="nmeta"><b>@${esc(x.a)}</b>${x.rt ? '<span class="tag">리포스트</span>' : ''}<span class="dim">${ago(x.t)}</span></div><div class="xtext">${esc(x.text.slice(0, 420))}</div></a>`).join('')
-      : `<div class="empty">${this.busy ? LC.skel(7, 'tall') : '글을 못 받았어요. 공개 미러가 잠시 막혔을 수 있어요.'}</div>` }
+    const fl = this.mode === 'srv' && this.fail && this.fail.length ? ` · 못 받은 계정 ${this.fail.length}개` : '';
+    sub.textContent = this.busy && !this.items.length ? `계정 ${this.accts.length}곳 글을 모으는 중…` : `${this.ok || 0}/${this.accts.length}개 계정 · ${this.at ? ago(this.at) : ''} 갱신${fl}${this.mode === 'srv' ? ' · 내 서버 경유' : ''}`;
+    if(fl) sub.title = this.fail.join('\n'); else sub.removeAttribute('title');
+    L.innerHTML = this.warn() + (this.items.length ? this.items.map(x => `<a class="xrow" href="${esc(x.link)}" target="_blank" rel="noopener"><div class="nmeta"><b>@${esc(x.a)}</b>${x.rt ? `<span class="tag">리포스트${x.by ? ' @' + esc(x.by) : ''}</span>` : ''}<span class="dim">${ago(x.t)}</span></div><div class="xtext">${esc(x.text.slice(0, 420))}</div></a>`).join('')
+      : `<div class="empty">${this.busy ? LC.skel(7, 'tall') : this.mode === 'srv' ? '글을 못 받았어요. 니터 인스턴스가 잠시 막혔을 수 있어요. 서버 변수 NITTER로 다른 인스턴스를 넣을 수 있어요.' : '글을 못 받았어요.'}</div>`) }
 };
 
 LC.panels.push(IND, ARB, NEWS, XF);
@@ -9417,6 +9429,10 @@ const Rd = LC.radar = {
 /* js/changelog.js */
 /* 업데이트 내역: 맨 위가 가장 최근. 종류는 '새 기능' / '바뀜' / '고침' */
 LC.CHANGELOG = [
+  { d:'2026-12-10', t:'X 피드: 막힌 공개 미러 대신 내 서버로 최신 글 받기', items:[
+    ['고침', 'X 피드 글이 며칠에서 몇 주 전 것에서 멈춰 있던 문제예요. 글을 주던 공개 미러(nitter.net·xcancel)가 막혔고, 남은 RSS 변환 서비스는 X 계정이면 오래된 사본만 돌려주고 있었어요.'],
+    ['새 기능', '내 서버(도우미) v1.7에 X 계정 글 받기를 넣었어요. 서버가 RSS를 열어 둔 공개 니터 인스턴스에서 바로 받아서 최신 글이 나와요 (계정마다 5분 보관). 새 서버 코드를 Cloudflare에 붙여넣으면 켜지고, 인스턴스가 막히면 서버 변수 NITTER로 다른 곳을 넣을 수 있어요.'],
+    ['바뀜', '서버가 없거나 옛 버전이면 예전처럼 늦은 사본을 보여 주되, 맨 위에 "늦은 사본"이라고 가장 최근 글 시각과 함께 알려요. 리포스트는 원래 글쓴이도 같이 보여요.'] ] },
   { d:'2026-12-09', t:'내 스캐너: 신호 목록이 끝까지 안 내려가던 문제, 새로고침 반응 고침', items:[
     ['고침', '"내 스캐너" 칸의 신호 목록이 칸 높이에 맞춰지지 않아서, 휴대폰과 컴퓨터 모두 아래쪽 코인까지 내려 볼 수 없던 문제를 고쳤어요. 이제 위쪽 단추는 그대로 두고 목록만 스크롤돼요.'],
     ['고침', '받는 중에 새로고침을 누르면 아무 반응이 없던 문제를 고쳤어요. 받는 동안 단추가 "받는 중…"으로 바뀌고, 그때 누르면 몇 개째 받는 중인지 알려 준 뒤 다 받으면 한 번 더 확인해요. 추세 돌파·페이드·엘리엇 타점 스캐너도 같아요.'],

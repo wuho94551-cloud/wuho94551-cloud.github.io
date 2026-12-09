@@ -11,6 +11,7 @@
  *  7) 추세 돌파 v5 신호            일봉 34코인의 매수 확정·1차 익절·손절·청산을 텔레그램으로 (기본 꺼짐, 사이트 서버 설정이나 /tb on 으로 켜요)
  *  8) 박스 스윕 실패 숏                15분봉 주요 20코인, 봉이 마감될 때마다 확인해서 새 숏 신호를 텔레그램으로 (기본 꺼짐, /opt 의 bs)
  *  9) 사이트 스캐너 알림 전달          POST /push/:code (사이트가 열려 있을 때 지표 칸에서 난 타점 알림을 텔레그램으로)
+ * 10) X 계정 글                      GET /x?u=WuBlockchain,whale_alert (RSS를 열어 둔 공개 니터 인스턴스에서 받아 JSON으로, 계정마다 5분 보관)
  *     업비트 상장 공지와 ★★★ 뉴스도 텔레그램으로 보내고, 봇 명령어(/btc, /list, /help)에 답해요
  *
  * 필요한 설정 (대시보드 > Settings)
@@ -18,10 +19,11 @@
  *  - 비밀값(Secret): TG_TOKEN (텔레그램 봇 토큰), ANTHROPIC_API_KEY (번역용, 선택)
  *  - 바인딩(선택): Workers AI 를 이름 AI 로 넣으면 키 없이도 무료 번역이 켜져요
  *  - 변수(Variable, 선택): ALLOW_ORIGIN·SITE_URL (기본 https://wuho94551-cloud.github.io), MODEL (기본 claude-opus-5-5)
+ *  - 변수(Variable, 선택): NITTER (X 글을 받을 니터 주소들, 쉼표로. 비우면 아래 NITTER 목록)
  *  - Cron 트리거: * * * * *  (1분마다)
  */
 
-const VERSION = '1.6';
+const VERSION = '1.7';
 const DEFAULT_ORIGIN = 'https://wuho94551-cloud.github.io';
 const UA = { 'user-agent': 'Mozilla/5.0 (wuho-api)', accept: 'application/json,text/html' };
 
@@ -434,6 +436,36 @@ async function cron(env){
   await Promise.allSettled([checkAlerts(env, recs.filter(([, r]) => r.list.length)), pushFeeds(env, recs), weekly(env, recs), calAlerts(env, recs), tbAlerts(env, recs), bsAlerts(env, recs)]);
 }
 
+/* ---------- 10) X 계정 글 ----------
+   예전 공개 미러(nitter.net·xcancel)는 막혔고, RSS 변환 서비스는 X 주소면 오래된 사본만 돌려줘요.
+   그래서 RSS를 열어 둔 공개 니터 인스턴스에서 서버가 직접 받아요 (브라우저는 CORS 때문에 직접 못 받아요).
+   인스턴스는 자주 바뀌니 변수 NITTER로 바꿀 수 있고, 계정마다 시작 인스턴스를 나눠서 한 곳에 몰리지 않게, 막힌 곳은 10분 쉬어요.
+   목록 출처: status.d420.de 에서 RSS가 켜져 있고 브라우저 확인(봇 검사) 없이 RSS를 주는 곳 (2026-12-09 확인). 봇 검사가 있는 곳은 서버가 못 받아요.
+   공개 인스턴스라 계정마다 5분 보관해서 자주 묻지 않아요 */
+const NITTER = ['nitter.mie.foundation', 'nitter.netbub.com'];
+const X_BAD = new Map();
+const xDec = s => String(s || '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+  .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16))).replace(/&amp;/g, '&');
+const xTag = (b, t) => { const m = b.match(new RegExp(`<${t}(?:\\s[^>]*)?>([\\s\\S]*?)</${t}>`)); return m ? m[1].replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/, '$1').trim() : '' };
+const xText = h => { if(!/<[a-z]/i.test(h) && /&lt;/.test(h)) h = xDec(h);
+  return xDec(h.replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n').replace(/<[^>]+>/g, '')).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim() };
+const xParse = (xml, a) => xml.split(/<item>/).slice(1).map(b => {
+  const title = xDec(xTag(b, 'title')), who = xTag(b, 'dc:creator').replace(/^@/, ''), t = Date.parse(xTag(b, 'pubDate'));
+  const rt = /^RT by /i.test(title) || (!!who && who.toLowerCase() !== a.toLowerCase());
+  return { a, rt, by: rt && who ? who : '', text: (xText(xTag(b, 'description')) || title).slice(0, 1200), link: xTag(b, 'link').replace(/^https?:\/\/[^/]+/, 'https://x.com').replace(/#m$/, ''), t: isFinite(t) ? t : 0 } }).filter(x => x.t);
+const xOne = async (env, a) => {
+  const H = String(env.NITTER || NITTER.join(',')).split(',').map(h => h.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '')).filter(Boolean), now = Date.now();
+  const k = [...a.toLowerCase()].reduce((s, c) => s + c.charCodeAt(0), 0), order = H.map((_, i) => H[(i + k) % H.length]).sort((x, y) => (X_BAD.get(x) > now) - (X_BAD.get(y) > now));
+  let why = '', nf = false;
+  for(const h of order){ const c = new AbortController(), tm = setTimeout(() => c.abort(), 7000);
+    try{ const r = await fetch(`https://${h}/${a}/rss`, { headers: { 'user-agent': 'Mozilla/5.0 (wuho-api; RSS reader)', accept: 'application/rss+xml, application/xml;q=0.9, */*;q=0.5' }, signal: c.signal, cf: { cacheTtl: 120, cacheEverything: true } });
+      if(r.status === 404){ nf = true; continue }
+      if(!r.ok) throw new Error(String(r.status));
+      const xml = await r.text(); if(!/<rss[\s>]/.test(xml)) throw new Error('RSS가 아님');
+      X_BAD.delete(h); return { items: xParse(xml, a), via: h };
+    }catch(e){ why = h + ' ' + (e.name === 'AbortError' ? '응답 없음' : e.message); X_BAD.set(h, now + 6e5) }finally{ clearTimeout(tm) } }
+  throw new Error(nf ? '없는 계정이거나 글이 안 보여요' : why || '받을 곳이 없어요') };
+
 /* ---------- 라우터 ---------- */
 const KINDS = ['price', 'move', 'fund', 'vol'];
 const clean = a => ({ id: String(a.id || (a.sym + '|' + a.lv)).slice(0, 40), sym: String(a.sym).slice(0, 40), m: ['hl', 'spot'].includes(a.m) ? a.m : 'futures', alt: typeof a.alt === 'string' ? a.alt.slice(0, 40) : '',
@@ -464,6 +496,16 @@ export default {
         const titles = [...new Set((b.titles || []).filter(t => typeof t === 'string').map(t => t.slice(0, 300)))].slice(0, 40);
         if(!titles.length) return J({ map: {} });
         return J({ map: await translate(env, titles) });
+      }
+
+      /* X 계정 글: ?u=계정1,계정2 (20개까지) */
+      if(p === '/x'){
+        if(limited(req, 'x', 30, 6e4)) return J({ error: '잠시 후 다시 해 주세요' }, 429);
+        const U = [...new Set((url.searchParams.get('u') || '').split(',').map(s => s.trim().replace(/^@/, '')).filter(s => /^\w{1,15}$/.test(s)))].slice(0, 20);
+        const r = await Promise.allSettled(U.map(a => memo('x:' + a.toLowerCase(), 3e5, () => xOne(env, a))));
+        const items = r.flatMap(x => x.status === 'fulfilled' ? x.value.items : []).sort((a, b) => b.t - a.t).slice(0, 300);
+        return J({ items, ok: U.filter((_, i) => r[i].status === 'fulfilled'), fail: U.map((a, i) => r[i].status === 'fulfilled' ? null : a + ': ' + String((r[i].reason && r[i].reason.message) || r[i].reason).slice(0, 80)).filter(Boolean),
+          via: [...new Set(r.filter(x => x.status === 'fulfilled').map(x => x.value.via))], at: Date.now() }, 200, { 'cache-control': 'public, max-age=60' });
       }
 
       if(!env.WUHO) return J({ error: 'KV(WUHO) 연결이 아직 안 됐어요' }, 503);

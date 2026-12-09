@@ -832,6 +832,39 @@ test('내 스캐너 목록: 휴대폰에서도 칸 안에서 끝까지 내려간
   ok(r.sh > r.h + 100 && r.top > 0 && r.last <= r.fb + 1 && r.fb <= r.nav + 1, JSON.stringify(r));
 }, { viewport:{ width:393, height:760 } });
 
+test('X 피드: 내 서버(v1.7)에서 최신 글을 받고, 서버가 없거나 옛 버전이면 늦은 사본이라고 알린다 · 서버는 니터 RSS를 JSON으로 바꾼다', async p => {
+  /* 서버 코드: 가짜 니터 응답으로 /x 확인 (첫 인스턴스가 막혀도 다음 곳에서, 없는 계정은 실패 목록에) */
+  const fs = require('fs'), os = require('os'), tmp = path.join(os.tmpdir(), 'wuho-api-test-' + process.pid + '.mjs');
+  fs.copyFileSync(path.join(__dirname, '..', 'worker', 'wuho-api.js'), tmp);
+  const W = (await import('file://' + tmp)).default, keepFetch = globalThis.fetch, calls = [];
+  const RSSX = a => `<?xml version="1.0"?><rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>${a}</title>
+    <item><title>Hello &amp; bye</title><dc:creator>@${a}</dc:creator><description><![CDATA[<p>Hello &amp; <a href="x">bye</a><br>line2</p>]]></description><pubDate>Wed, 09 Dec 2026 15:26:58 GMT</pubDate><link>http://nitter.example/${a}/status/1#m</link></item>
+    <item><title>RT by @${a}: other</title><dc:creator>@someone</dc:creator><description><![CDATA[<p>other</p>]]></description><pubDate>Wed, 09 Dec 2026 15:20:00 GMT</pubDate><link>http://nitter.example/someone/status/2#m</link></item></channel></rss>`;
+  let wr;
+  try{ globalThis.fetch = async u => { u = String(u); calls.push(u); if(/mie\.foundation/.test(u)) return new Response('down', { status: 503 }); if(/\/ghost\/rss/.test(u)) return new Response('nf', { status: 404 });
+      return new Response(RSSX(u.split('/')[3]), { status: 200 }) };
+    const r = await W.fetch(new Request('https://w.example/x?u=whale_alert,ghost,bad!name', { headers: { origin: 'https://wuho94551-cloud.github.io', 'cf-connecting-ip': '9.9.9.9' } }), {}, { waitUntil(){} });
+    wr = { status: r.status, acao: r.headers.get('access-control-allow-origin'), ...(await r.json()) } }
+  finally{ globalThis.fetch = keepFetch; try{ fs.unlinkSync(tmp) }catch(e){} }
+  const w0 = wr.items.find(x => !x.rt), w1 = wr.items.find(x => x.rt);
+  ok(wr.status === 200 && wr.acao === 'https://wuho94551-cloud.github.io' && wr.ok.join() === 'whale_alert' && /^ghost: 없는 계정/.test(wr.fail.join()) && wr.items.length === 2, '서버 /x ' + JSON.stringify(wr).slice(0, 400));
+  ok(w0.text === 'Hello & bye\nline2' && w0.link === 'https://x.com/whale_alert/status/1' && w0.t === Date.parse('2026-12-09T15:26:58Z') && w1.by === 'someone', '글 변환 ' + JSON.stringify(wr.items));
+  /* 사이트: 서버가 있으면 서버 글, 옛 서버(not found)·서버 없음이면 늦은 사본 안내 */
+  const r = await p.evaluate(async () => { const S = LC.srv, keepApi = S.api, P = LC.panels.find(x => x.id === 'x'), now = Date.now(), out = {};
+    const setOn = v => Object.defineProperty(S, 'on', { get: () => v, configurable: true });
+    LC.app.asideHidden && LC.app.toggleAside(false); LC.app.showPanel('x'); await new Promise(r => setTimeout(r, 200)); while(P.busy) await new Promise(r => setTimeout(r, 50));
+    try{ setOn(true); S.api = async path => { out.path = path; return { items: [{ a: 'whale_alert', text: '방금 글', link: 'https://x.com/whale_alert/status/9', t: now - 60000 }, { a: 'lookonchain', rt: true, by: 'someone', text: '리포스트 글', link: 'https://x.com/someone/status/8', t: now - 120000 }], ok: ['whale_alert', 'lookonchain'], fail: ['ghost: 없는 계정'] } };
+      await P.load(); const L = P.el.querySelector('.x-list'); out.srv = { rows: L.querySelectorAll('.xrow').length, warn: !!L.querySelector('.x-warn'), sub: P.el.querySelector('.fd-sub').textContent, first: L.querySelector('.xrow .xtext').textContent, rt: L.querySelector('.tag') && L.querySelector('.tag').textContent };
+      S.api = async () => { throw new Error('not found') }; await P.load(); out.old = { mode: P.mode, warn: (P.el.querySelector('.x-warn') || {}).textContent || '' };
+      setOn(false); await P.load(); out.none = (P.el.querySelector('.x-warn') || {}).textContent || '';
+    } finally { S.api = keepApi; delete S.on; Object.defineProperty(S, 'on', { get(){ return !!this.url }, configurable: true, enumerable: true }) }
+    return out });
+  ok(/^\/x\?u=/.test(r.path) && /whale_alert/.test(decodeURIComponent(r.path)), '서버 요청 ' + r.path);
+  ok(r.srv.rows === 2 && !r.srv.warn && /내 서버 경유/.test(r.srv.sub) && /못 받은 계정 1개/.test(r.srv.sub) && r.srv.first === '방금 글' && /리포스트 @someone/.test(r.srv.rt), '서버 글 ' + JSON.stringify(r.srv));
+  ok(r.old.mode === 'old' && /늦은 사본/.test(r.old.warn) && /v1\.7/.test(r.old.warn), '옛 서버 ' + JSON.stringify(r.old));
+  ok(/늦은 사본/.test(r.none) && /연결하면/.test(r.none), '서버 없음 ' + r.none);
+});
+
 (async () => {
   const b = await pw.chromium.launch({ args:['--no-sandbox'] }); let fail = 0; const t0 = Date.now();
   for(const t of T){ if(only && !t.name.includes(only)) continue;
