@@ -577,6 +577,49 @@ test('올인원 v4.3: 파라미터 모드 · 돌파 여러 개 추적 · 흡수 
   ok(fx.e === 0 && fx.a === 1, '옛 설정 옮기기 ' + JSON.stringify(fx));
 });
 
+test('종목 찾기: 검색어가 없으면 최근 검색 → 관심 항목 → 거래 많은 순, ☆로 바로 관심 등록', async p => {
+  await p.evaluate(() => { LC.store.set('srRecent', []); LC.store.set('srCat', 'all'); LC.app.symSearch() }); await p.waitForTimeout(400);
+  const a = await p.evaluate(() => { const secs = [...document.querySelectorAll('#srL .sr-sec span')].map(e => e.textContent); return { secs, n: document.querySelectorAll('#srL .sr-row').length, stars: document.querySelectorAll('#srL .sr-fav.on').length } });
+  /* ETH를 검색해서 고르면 최근 검색에 남아요 */
+  await p.fill('#srQ', 'ETH'); await p.waitForTimeout(200); await p.keyboard.press('Enter'); await p.waitForTimeout(600);
+  await p.evaluate(() => LC.app.symSearch()); await p.waitForTimeout(400);
+  const b = await p.evaluate(() => { const secs = [...document.querySelectorAll('#srL .sr-sec span')].map(e => e.textContent), first = document.querySelector('#srL .sr-row b'); return { secs, first: first && first.textContent, rec: LC.store.get('srRecent', []).map(x => x.s) } });
+  /* 관심 항목이 아닌 종목의 ☆를 누르면 내 목록에 들어가요 */
+  const c = await p.evaluate(() => { const LP = LC.panels.find(x => x.id === 'list'), keep = LC.store.get('favs_futures', null), before = LP.favs('futures').slice(), btn = document.querySelector('#srL .sr-fav.on'); if(!btn) return { none: true };
+    const sym = btn.closest('.sr-row').querySelector('b').textContent; btn.click(); const mid = LP.favs('futures').length;
+    const back = [...document.querySelectorAll('#srL .sr-row')].find(r => r.querySelector('b').textContent === sym && !r.querySelector('.sr-fav.on')); back && back.querySelector('.sr-fav').click();
+    const after = LP.favs('futures').length, on = [...document.querySelectorAll('#srL .sr-row')].some(r => r.querySelector('b').textContent === sym && r.querySelector('.sr-fav.on'));
+    if(keep) LC.store.set('favs_futures', keep); else localStorage.removeItem('lc_favs_futures'); return { added: mid === before.length - 1 && after === before.length, on, still: !!document.querySelector('#srQ') } });
+  const cl = await p.evaluate(() => { const x = document.querySelector('#srL [data-clr]'); x && x.click(); return LC.store.get('srRecent', []).length });
+  await p.evaluate(() => { const x = document.querySelector('.modal-bg .x'); x && x.click() });
+  ok(a.secs[0] === '관심 항목' && a.stars >= 1 && a.n >= 6, '처음 ' + JSON.stringify(a));
+  ok(b.secs[0] === '최근 검색' && b.secs.includes('관심 항목') && b.rec[0] === 'ETHUSDT' && /ETH/.test(b.first), '최근 검색 ' + JSON.stringify(b));
+  ok(c.added && c.on && c.still && cl === 0, '☆ 관심 등록 · 지우기 ' + JSON.stringify({ c, cl }));
+});
+
+test('정렬 버튼: 가격 차이·펀딩 차이·김프를 큰 순/작은 순으로, 시장 자료 김프 표는 머리글로', async p => {
+  const r = await p.evaluate(async () => { const A = LC.panels.find(x => x.id === 'arb'); LC.app.showPanel('arb'); await new Promise(r => setTimeout(r, 300));
+    A.data = { Binance: { BTC: { p: 100, f: 0.01 }, ETH: { p: 10, f: 0.01 }, SOL: { p: 50, f: 0.01 } }, Bybit: { BTC: { p: 101, f: 0.05 }, ETH: { p: 10.5, f: -0.02 }, SOL: { p: 50.1, f: 0.011 } }, OKX: { BTC: { p: 100.5 }, ETH: { p: 10.2 }, SOL: { p: 50.05 } } };
+    const col = () => [...A.el.querySelectorAll('.arb-list .arow')].map(e => e.dataset.s.replace('USDT', ''));
+    A.tab = 'px'; A.sort.px = 'd'; A.render(); const pxD = col(); A.el.querySelector('.arb-sort [data-o=a]').click(); const pxA = col();
+    A.tab = 'fd'; A.sort.fd = 'd'; A.render(); const fdD = col(); A.el.querySelector('.arb-head [data-hk]').click(); const fdA = col();
+    A.kp = { usdt: 1450, rows: [{ c: 'AAA', krw: 1, kp: 1.5, vol: 9e10 }, { c: 'BBB', krw: 1, kp: -2, vol: 5e10 }, { c: 'CCC', krw: 1, kp: 4, vol: 1e9 }] };
+    A.tab = 'kp'; A.sort.kp = 'vol'; A.render(); const kpV = col(); A.el.querySelector('.arb-sort [data-o=d]').click(); const kpD = col(); A.el.querySelector('.arb-sort [data-o=a]').click(); const kpA = col();
+    A.sort = { px: 'd', fd: 'd', kp: 'vol' }; LC.store.set('arbSort', A.sort); A.tab = 'px'; LC.store.set('arbTab', 'px');
+    return { pxD, pxA, fdD, fdA, kpV, kpD, kpA } });
+  ok(r.pxD.join() === 'ETH,BTC,SOL' && r.pxA.join() === 'SOL,BTC,ETH', '가격 차이 ' + JSON.stringify(r));
+  ok(r.fdD.join() === 'BTC,ETH,SOL' && r.fdA.join() === 'SOL,ETH,BTC', '펀딩 차이 ' + JSON.stringify(r));
+  ok(r.kpV.join() === 'AAA,BBB,CCC' && r.kpD.join() === 'CCC,AAA,BBB' && r.kpA.join() === 'BBB,AAA,CCC', '김프 ' + JSON.stringify(r));
+  const m = await p.evaluate(async () => { LC.market.open('kimp'); await new Promise(r => setTimeout(r, 1200)); const M = LC.market;
+    M.kpRaw = { up: [{ market: 'KRW-AAA', trade_price: 1500, signed_change_rate: 0, acc_trade_price_24h: 9e10 }, { market: 'KRW-BBB', trade_price: 1400, signed_change_rate: 0, acc_trade_price_24h: 5e10 }, { market: 'KRW-CCC', trade_price: 1600, signed_change_rate: 0, acc_trade_price_24h: 1e9 }, { market: 'KRW-USDT', trade_price: 1450, signed_change_rate: 0, acc_trade_price_24h: 1e10 }],
+      bn: [{ symbol: 'AAAUSDT', price: '1' }, { symbol: 'BBBUSDT', price: '1' }, { symbol: 'CCCUSDT', price: '1' }], bt: { data: {} } }; M.fx = 1450; M.kpSort = { k: 'vol', d: -1 };
+    await M.kimp(true); const col = () => [...M.body.querySelectorAll('tbody tr')].map(e => e.dataset.s.replace('USDT', ''));
+    const v = col(); M.body.querySelector('.kp-sort [data-q=kpd]').click(); await new Promise(r => setTimeout(r, 100)); const d = col();
+    M.body.querySelector('thead [data-k=kp]').click(); await new Promise(r => setTimeout(r, 100)); const a = col();
+    const x = document.querySelector('.modal-bg .x'); x && x.click(); LC.store.set('kpSort', { k: 'vol', d: -1 }); M.kpSort = null; return { v, d, a } });
+  ok(m.v.join() === 'AAA,BBB,CCC' && m.d.join() === 'CCC,AAA,BBB' && m.a.join() === 'BBB,AAA,CCC', '시장 자료 김프 ' + JSON.stringify(m));
+});
+
 test('휴대폰 화면 확대 고정 막기: 화면 전체 확대는 막고(차트 확대는 그대로), 확대돼 버리면 되돌린다', async p => {
   const r = await p.evaluate(() => { const vp = document.querySelector('meta[name=viewport]').content, e = new Event('gesturestart', { cancelable: true, bubbles: true }); document.body.dispatchEvent(e);
     const before = document.querySelector('meta[name=viewport]').content; LC.zoomReset && LC.zoomReset();
@@ -594,14 +637,14 @@ test('내 지표 스캐너: 탭 6개 한 칸에 묶이고, 타점마다 진입·
     D.BWJ.calc = (c, prm, st, v) => { const R = keep(c, prm, st, v), sg = new Array(c.length).fill(0); sg[c.length - 2] = 1; R._sig = sg; R._st = { ...R._st, tDir: 1, tEntry: 100, tSL: 95, tTP1: 110, nTrades: 4, nWin: 3, sumR: 2.5 }; return R };
     LC.bigAlert = o => calls.push(o); LC.srv.pushSig = it => pushed.push(...it);
     try{ await P.load(true); const n = P.rows.filter(x => x.sig && x.sig.age === 1).length, c1 = calls.length; P.at = 0; await P.load(true);
-      const c2 = calls.length; P.cfg.alert = false; P.cfg.src = 'top'; const tl = await P.coins(); await P.load(true); const nt = P.rows.length; P.cfg.src = 'base'; await P.load(true);
+      const c2 = calls.length; P.cfg.alert = false; P.cfg.src = 'top'; P.cfg.topN = 2; const t2 = (await P.coins()).length; P.cfg.topN = 0; const tAll = (await P.coins()).length; P.cfg.topN = 100; const sel = P.el.querySelectorAll('[data-c=topN] option').length; const tl = await P.coins(); await P.load(true); const nt = P.rows.length; P.cfg.src = 'base'; await P.load(true);
       const txt = P.el.innerText;
-      return { rail, old, tabs, shown, n, c1, c2, tag: calls[0] && calls[0].tag, sub: calls[0] && calls[0].sub, lbl: P.label, ok: Object.values(S).every(x => x.def()), tl: tl.length, nt, pushed: pushed.length, lvRow: /손절 95/.test(txt) && /목표 110/.test(txt), sum: /합산 \d+회/.test(txt) } }
+      return { rail, old, tabs, shown, n, c1, c2, tag: calls[0] && calls[0].tag, sub: calls[0] && calls[0].sub, lbl: P.label, ok: Object.values(S).every(x => x.def()), tl: tl.length, nt, t2, tAll, sel, pushed: pushed.length, lvRow: /손절 95/.test(txt) && /목표 110/.test(txt), sum: /합산 \d+회/.test(txt) } }
     finally{ D.BWJ.calc = keep; LC.bigAlert = ba; LC.srv.pushSig = ps; P.cfg.alert = false; P.save() } });
   ok(r.rail && r.old === 0 && r.tabs === 6 && r.shown && r.ok, '묶음 칸 ' + JSON.stringify(r));
   ok(r.n >= 10 && r.c1 === r.n && r.c2 === r.c1 && r.pushed === r.n && /파동/.test(r.tag) && /손절 95/.test(r.sub) && /스캐너/.test(r.lbl), '타점 알림 ' + JSON.stringify(r));
   ok(r.lvRow && r.sum, '진입·손절·목표 · 합산 ' + JSON.stringify(r));
-  ok(r.tl >= 1 && r.tl <= 100 && r.nt === r.tl, '거래량 상위 ' + JSON.stringify(r));
+  ok(r.tl >= 1 && r.tl <= 100 && r.nt === r.tl && r.t2 === Math.min(2, r.tAll) && r.tAll >= r.tl && r.sel === 5, '거래량 상위 ' + JSON.stringify(r));
 });
 
 test('폴더 지표 최신화: 와이코프 v5 · 파동 스윙 v3.3 · 과매도 반등 v2가 계산되고 이름에 사람 이름이 없다', async p => {

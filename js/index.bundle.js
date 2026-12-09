@@ -3246,32 +3246,43 @@ const M = LC.market = {
   goto(sym){ LC.app.openSymbol(sym, 'futures'); document.querySelector('.modal-bg .x') && document.querySelector('.modal-bg .x').click() },
 
   /* 김치 프리미엄: 업비트·빗썸 원화 가격 ÷ (바이낸스 현물 USDT 가격 × 환율) − 1 */
-  async kimp(){
-    /* 업비트는 브라우저 요청을 10초에 한 번쯤만 받아 줘서, 원화 전체 시세를 한 번에 받고 실패하면 직전 값을 써요 */
-    let up = this.upCache;
-    try{ up = await getJSON('https://api.upbit.com/v1/ticker/all?quote_currencies=KRW'); this.upCache = up; this.upAt = Date.now() }catch(e){ if(!up) throw new Error('업비트 요청이 잠시 막혔어요') }
-    if(!this.fx || Date.now() - this.fxAt > 6e5){ try{ const f = await getJSON('https://open.er-api.com/v6/latest/USD'); this.fx = f.rates.KRW; this.fxAt = Date.now() }catch(e){ this.fx = this.fx || 1400 } }
-    const [bn, bt] = await Promise.all([getJSON(`${LC.EP.spot.rest}/ticker/price`), getJSON('https://api.bithumb.com/public/ticker/ALL_KRW').catch(() => ({data:{}}))]);
+  async kimp(reuse){
+    /* 업비트는 브라우저 요청을 10초에 한 번쯤만 받아 줘서, 원화 전체 시세를 한 번에 받고 실패하면 직전 값을 써요. 정렬만 바꿀 땐 받은 값을 다시 써요 */
+    let up = this.upCache, bn, bt;
+    if(reuse && this.kpRaw) ({ up, bn, bt } = this.kpRaw);
+    else {
+      try{ up = await getJSON('https://api.upbit.com/v1/ticker/all?quote_currencies=KRW'); this.upCache = up; this.upAt = Date.now() }catch(e){ if(!up) throw new Error('업비트 요청이 잠시 막혔어요') }
+      if(!this.fx || Date.now() - this.fxAt > 6e5){ try{ const f = await getJSON('https://open.er-api.com/v6/latest/USD'); this.fx = f.rates.KRW; this.fxAt = Date.now() }catch(e){ this.fx = this.fx || 1400 } }
+      [bn, bt] = await Promise.all([getJSON(`${LC.EP.spot.rest}/ticker/price`), getJSON('https://api.bithumb.com/public/ticker/ALL_KRW').catch(() => ({data:{}}))]); this.kpRaw = { up, bn, bt } }
     const bnP = Object.fromEntries(bn.filter(x => x.symbol.endsWith('USDT')).map(x => [x.symbol.slice(0, -4), +x.price]));
     const usdt = (up.find(x => x.market === 'KRW-USDT') || {}).trade_price;
     const totalVol = up.reduce((s, x) => s + x.acc_trade_price_24h, 0);
     const rows = up.filter(x => bnP[x.market.slice(4)]).map(x => { const c = x.market.slice(4), b = bnP[c];
       const bth = bt.data && bt.data[c] ? +bt.data[c].closing_price : null;
       return { c, up:x.trade_price, ch:x.signed_change_rate*100, vol:x.acc_trade_price_24h, share:x.acc_trade_price_24h/totalVol*100, b, kp:(x.trade_price/(b*this.fx)-1)*100, tp: usdt ? (x.trade_price/(b*usdt)-1)*100 : null, bth, bkp: bth ? (bth/(b*this.fx)-1)*100 : null } })
-      .sort((a, b) => b.vol - a.vol).slice(0, 60);
+      .sort((a, b) => b.vol - a.vol);
     if(this.tab !== 'kimp') return;
     const btc = rows.find(r => r.c === 'BTC') || {};
     /* 김프가 ±15%를 넘으면 같은 이름의 다른 코인일 가능성이 커서 평균에서 빼고 표시해요 */
     const ok = rows.filter(r => Math.abs(r.kp) < 15).slice(0, 20), avg = ok.reduce((s, r) => s + r.kp, 0) / (ok.length || 1);
+    /* 정렬: 머리글을 누르면 그 칸 기준 큰 순 → 한 번 더 누르면 작은 순 (기본 거래대금 순) */
+    const S = this.kpSort || (this.kpSort = LC.store.get('kpSort', { k: 'vol', d: -1 }));
+    const val = r => r[S.k] == null ? null : r[S.k];
+    const shown = (S.k === 'vol' && S.d < 0 ? rows.slice() : rows.slice().sort((a, b) => { const x = val(a), y = val(b); if(x == null) return 1; if(y == null) return -1; return S.k === 'c' ? S.d * String(x).localeCompare(String(y)) : S.d * (x - y) })).slice(0, 60);
+    const th = (k, t) => `<th data-k="${k}" class="${S.k === k ? 'on' : ''}">${t}${S.k === k ? (S.d < 0 ? ' ▼' : ' ▲') : ''}</th>`;
     const pc = v => v == null ? '-' : `<span class="${v >= 0 ? 'up' : 'down'}">${LC.fmtPct(v)}</span>`;
     this.body.innerHTML = `<div class="kpis">
         <div><small>BTC 김프 (환율)</small><b class="num">${pc(btc.kp)}</b></div><div><small>BTC 김프 (업비트 테더)</small><b class="num">${pc(btc.tp)}</b></div>
         <div><small>거래 상위 20 평균 김프</small><b class="num">${pc(avg)}</b></div><div><small>원/달러 · 업비트 USDT</small><b class="num">${LC.fmtN(this.fx, 1)} · ${usdt ? LC.fmtN(usdt, 0) : '-'}</b></div></div>
       <p class="muted">김프 = 업비트 원화 가격 ÷ (바이낸스 현물 가격 × 원/달러 환율) − 1. 테더 김프는 환율 대신 업비트 USDT 원화 가격으로 나눠요. 업비트 거래대금 순, 15초마다 새로 고쳐요. 업비트 시세 기준 ${LC.fmtClock(this.upAt)}.</p>
-      <div class="scroll"><table class="tbl"><thead><tr><th>코인</th><th>업비트 (원)</th><th>24h</th><th>바이낸스 ($)</th><th>김프</th><th>테더 김프</th><th>빗썸 김프</th><th>업비트 거래대금</th><th>점유율</th></tr></thead>
-      <tbody>${rows.map(r => `<tr data-s="${esc(r.c)}USDT"><td><b>${esc(r.c)}</b>${Math.abs(r.kp) >= 15 ? ' <span class="tag" title="업비트와 바이낸스에서 같은 이름의 다른 코인일 수 있어요">이름 겹침?</span>' : ''}</td><td class="num">${LC.fmtN(r.up, r.up < 100 ? 2 : 0)}</td><td class="num">${pc(r.ch)}</td>
+      <div class="flow-ctl kp-sort"><span class="dim">정렬</span><span class="seg"><button data-q="vol" class="${S.k === 'vol' && S.d < 0 ? 'on' : ''}">거래대금 순</button><button data-q="kpd" class="${S.k === 'kp' && S.d < 0 ? 'on' : ''}">김프 높은 순 ▼</button><button data-q="kpa" class="${S.k === 'kp' && S.d > 0 ? 'on' : ''}">김프 낮은 순 ▲</button></span><span class="dim">머리글을 눌러도 바뀌어요</span></div>
+      <div class="scroll"><table class="tbl"><thead><tr>${th('c', '코인')}${th('up', '업비트 (원)')}${th('ch', '24h')}${th('b', '바이낸스 ($)')}${th('kp', '김프')}${th('tp', '테더 김프')}${th('bkp', '빗썸 김프')}${th('vol', '업비트 거래대금')}${th('share', '점유율')}</tr></thead>
+      <tbody>${shown.map(r => `<tr data-s="${esc(r.c)}USDT"><td><b>${esc(r.c)}</b>${Math.abs(r.kp) >= 15 ? ' <span class="tag" title="업비트와 바이낸스에서 같은 이름의 다른 코인일 수 있어요">이름 겹침?</span>' : ''}</td><td class="num">${LC.fmtN(r.up, r.up < 100 ? 2 : 0)}</td><td class="num">${pc(r.ch)}</td>
         <td class="num">${LC.fmtPx(r.b)}</td><td class="num">${pc(r.kp)}</td><td class="num">${pc(r.tp)}</td><td class="num">${pc(r.bkp)}</td><td class="num">${LC.fmtBig(r.vol)}</td><td class="num">${r.share.toFixed(1)}%</td></tr>`).join('')}</tbody></table></div>`;
     this.body.querySelector('tbody').onclick = e => { const tr = e.target.closest('tr'); if(tr) this.goto(tr.dataset.s) };
+    const reSort = () => { LC.store.set('kpSort', this.kpSort); this.kimp(true).catch(() => {}) };
+    this.body.querySelector('thead').onclick = e => { const h = e.target.closest('[data-k]'); if(!h) return; const k = h.dataset.k; this.kpSort = { k, d: this.kpSort.k === k ? -this.kpSort.d : (k === 'c' ? 1 : -1) }; reSort() };
+    this.body.querySelector('.kp-sort').onclick = e => { const b = e.target.closest('[data-q]'); if(!b) return; this.kpSort = b.dataset.q === 'vol' ? { k: 'vol', d: -1 } : { k: 'kp', d: b.dataset.q === 'kpd' ? -1 : 1 }; reSort() };
   },
 
   /* 히트맵: 선물 거래대금 상위 종목을 네모 크기로, 색은 고른 값으로 */
@@ -5462,10 +5473,14 @@ const EX = {
     d.forEach(x => { if(x.contract.endsWith('_USDT') && +x.last) o[x.contract.slice(0, -5)] = { p:+x.last, f: x.funding_rate != null ? +x.funding_rate*100 : null } }); return o }
 };
 const ARB = {
-  id:'arb', label:'아비트라지', tab: store.get('arbTab', 'px'), data:{},
+  id:'arb', label:'아비트라지', tab: store.get('arbTab', 'px'), data:{}, sort: Object.assign({ px:'d', fd:'d', kp:'vol' }, store.get('arbSort', {})),
   mount(el, app){ this.el = el; this.app = app;
     el.innerHTML = `<div class="sub-tabs"><button data-t="px">가격 차이</button><button data-t="fd">펀딩 차이</button><button data-t="kp">김치 프리미엄</button></div>
-      <div class="fd-sub dim"></div><div class="arb-head"></div><div class="fd-list arb-list"></div>`;
+      <div class="fd-sub dim"></div><div class="flow-ctl arb-sort"></div><div class="arb-head"></div><div class="fd-list arb-list"></div>`;
+    /* 정렬: 큰 순(내림차순) · 작은 순(오름차순), 김프는 거래대금 순도 */
+    const setSort = v => { this.sort[this.tab] = v; store.set('arbSort', this.sort); this.render() };
+    el.querySelector('.arb-sort').onclick = e => { const b = e.target.closest('[data-o]'); if(b) setSort(b.dataset.o) };
+    el.querySelector('.arb-head').onclick = e => { const h = e.target.closest('[data-hk]'); if(h) setSort(this.sort[this.tab] === 'd' ? 'a' : 'd') };
     el.querySelector('.sub-tabs').onclick = e => { const b = e.target.closest('button'); if(!b) return; this.tab = b.dataset.t; store.set('arbTab', this.tab); this.render(); if(this.tab === 'kp') this.loadKp() };
     el.querySelector('.arb-list').onclick = e => { const r = e.target.closest('[data-s]'); if(r) app.openSymbol(r.dataset.s, 'futures') };
     setInterval(() => { if(!el.hidden){ this.load(); if(this.tab === 'kp') this.loadKp() } }, 15000) },
@@ -5476,26 +5491,32 @@ const ARB = {
   async loadKp(){ try{ if(!this.kpAt || Date.now() - this.kpAt > 14000){ this.kpAt = Date.now();
       const [up, bn] = await Promise.all([getJSON('https://api.upbit.com/v1/ticker/all?quote_currencies=KRW'), getJSON(`${LC.EP.spot.rest}/ticker/price`)]);
       const P = Object.fromEntries(bn.filter(x => x.symbol.endsWith('USDT')).map(x => [x.symbol.slice(0, -4), +x.price])), usdt = (up.find(x => x.market === 'KRW-USDT') || {}).trade_price;
-      this.kp = { usdt, rows: up.filter(x => P[x.market.slice(4)] && usdt).map(x => { const c = x.market.slice(4); return { c, krw:x.trade_price, kp:(x.trade_price/(P[c]*usdt) - 1)*100, vol:x.acc_trade_price_24h } }).sort((a, b) => b.vol - a.vol).slice(0, 60) } } }catch(e){} this.render() },
+      this.kp = { usdt, rows: up.filter(x => P[x.market.slice(4)] && usdt).map(x => { const c = x.market.slice(4); return { c, krw:x.trade_price, kp:(x.trade_price/(P[c]*usdt) - 1)*100, vol:x.acc_trade_price_24h } }).sort((a, b) => b.vol - a.vol) } } }catch(e){} this.render() },
   render(){
     if(this.el.hidden) return; this.el.querySelectorAll('.sub-tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === this.tab));
-    const L = this.el.querySelector('.arb-list'), H = this.el.querySelector('.arb-head'), sub = this.el.querySelector('.fd-sub'), names = Object.keys(this.data);
-    if(this.tab === 'kp'){ sub.textContent = '업비트 원화 가격을 업비트 USDT 시세로 바꿔 바이낸스와 비교 (거래대금 순)';
-      H.innerHTML = '<div class="arow h"><span>코인</span><span>업비트</span><span>김프</span></div>';
-      L.innerHTML = this.kp ? this.kp.rows.map(r => `<div class="arow" data-s="${esc(r.c)}USDT"><b>${esc(r.c)}</b><span class="num">₩${LC.fmtPx(r.krw)}</span><span class="num ${r.kp >= 0 ? 'up' : 'down'}">${Math.abs(r.kp) >= 15 ? '⚠ ' : ''}${LC.fmtPct(r.kp)}</span></div>`).join('') : '<div class="empty">불러오는 중…</div>'; return }
+    const L = this.el.querySelector('.arb-list'), H = this.el.querySelector('.arb-head'), sub = this.el.querySelector('.fd-sub'), names = Object.keys(this.data), so = this.sort[this.tab] || 'd';
+    const SO = this.tab === 'kp' ? [['vol', '거래대금 순'], ['d', '김프 높은 순 ▼'], ['a', '김프 낮은 순 ▲']] : [['d', '차이 큰 순 ▼'], ['a', '차이 작은 순 ▲']];
+    this.el.querySelector('.arb-sort').innerHTML = `<span class="dim">정렬</span><span class="seg">${SO.map(([k, t]) => `<button data-o="${k}" class="${so === k ? 'on' : ''}">${t}</button>`).join('')}</span>`;
+    const arrow = so === 'a' ? ' ▲' : so === 'd' ? ' ▼' : '', ord = (A, f) => so === 'a' ? A.sort((x, y) => f(x) - f(y)) : A.sort((x, y) => f(y) - f(x));
+    if(this.tab === 'kp'){ sub.textContent = `업비트 원화 가격을 업비트 USDT 시세로 바꿔 바이낸스와 비교 (${so === 'vol' ? '거래대금 순' : so === 'd' ? '김프 높은 순' : '김프 낮은 순'}, 60개)`;
+      H.innerHTML = `<div class="arow h"><span>코인</span><span>업비트</span><span data-hk="kp" title="눌러서 높은 순 / 낮은 순">김프${arrow}</span></div>`;
+      const R = this.kp ? (so === 'vol' ? this.kp.rows.slice() : ord(this.kp.rows.slice(), r => r.kp)).slice(0, 60) : null;
+      L.innerHTML = R ? R.map(r => `<div class="arow" data-s="${esc(r.c)}USDT"><b>${esc(r.c)}<small class="dim">${r.vol >= 1e8 ? Math.round(r.vol / 1e8).toLocaleString('ko-KR') + '억' : Math.round(r.vol / 1e4).toLocaleString('ko-KR') + '만'}</small></b><span class="num">₩${LC.fmtPx(r.krw)}</span><span class="num ${r.kp >= 0 ? 'up' : 'down'}">${Math.abs(r.kp) >= 15 ? '⚠ ' : ''}${LC.fmtPct(r.kp)}</span></div>`).join('') : '<div class="empty">불러오는 중…</div>'; return }
     if(!names.length){ L.innerHTML = '<div class="empty">거래소 5곳 시세를 모으는 중…</div>'; return }
     const top = new Set(Object.entries((this.app.tickers.futures || {})).sort((a, b) => b[1].q - a[1].q).slice(0, 200).map(x => x[0].slice(0, -4)));
     const bases = Object.keys(this.data.Binance || {}).filter(b => !top.size || top.has(b));
     sub.textContent = `${names.join(' · ')} 무기한 선물 · ${this.at ? ago(this.at) : ''} 갱신 · 차이가 20% 넘으면 같은 이름 다른 코인일 수 있어 뺐어요`;
     if(this.tab === 'px'){
       const rows = bases.map(b => { const q = names.map(n => [n, (this.data[n][b] || {}).p]).filter(x => x[1]); if(q.length < 3) return null;
-        q.sort((x, y) => x[1] - y[1]); const lo = q[0], hi = q[q.length-1], sp = (hi[1]/lo[1] - 1)*100; return sp > 20 ? null : { b, lo, hi, sp, n:q.length } }).filter(Boolean).sort((x, y) => y.sp - x.sp).slice(0, 60);
-      H.innerHTML = '<div class="arow h"><span>코인</span><span>싸게 → 비싸게</span><span>차이</span></div>';
+        q.sort((x, y) => x[1] - y[1]); const lo = q[0], hi = q[q.length-1], sp = (hi[1]/lo[1] - 1)*100; return sp > 20 ? null : { b, lo, hi, sp, n:q.length } }).filter(Boolean);
+      ord(rows, r => r.sp); rows.length = Math.min(rows.length, 60);
+      H.innerHTML = `<div class="arow h"><span>코인</span><span>싸게 → 비싸게</span><span data-hk="sp" title="눌러서 큰 순 / 작은 순">차이${arrow}</span></div>`;
       L.innerHTML = rows.map(r => `<div class="arow" data-s="${esc(r.b)}USDT"><b>${esc(r.b)}<small class="dim">${r.n}곳</small></b><span class="num"><small>${r.lo[0]}</small> ${LC.fmtPx(r.lo[1])}<br><small>${r.hi[0]}</small> ${LC.fmtPx(r.hi[1])}</span><span class="num ${r.sp >= 0.3 ? 'up' : ''}">${r.sp.toFixed(3)}%</span></div>`).join('');
     } else {
       const rows = bases.map(b => { const q = names.map(n => [n, (this.data[n][b] || {}).f]).filter(x => x[1] != null && isFinite(x[1])); if(q.length < 2) return null;
-        q.sort((x, y) => x[1] - y[1]); const lo = q[0], hi = q[q.length-1]; return { b, lo, hi, d:hi[1] - lo[1] } }).filter(Boolean).sort((x, y) => y.d - x.d).slice(0, 60);
-      H.innerHTML = '<div class="arow h"><span>코인</span><span>낮은 곳 → 높은 곳</span><span>차이</span></div>';
+        q.sort((x, y) => x[1] - y[1]); const lo = q[0], hi = q[q.length-1]; return { b, lo, hi, d:hi[1] - lo[1] } }).filter(Boolean);
+      ord(rows, r => r.d); rows.length = Math.min(rows.length, 60);
+      H.innerHTML = `<div class="arow h"><span>코인</span><span>낮은 곳 → 높은 곳</span><span data-hk="d" title="눌러서 큰 순 / 작은 순">차이${arrow}</span></div>`;
       L.innerHTML = rows.map(r => `<div class="arow" data-s="${esc(r.b)}USDT"><b>${esc(r.b)}</b><span class="num"><small>${r.lo[0]}</small> <span class="${r.lo[1] >= 0 ? 'up' : 'down'}">${r.lo[1].toFixed(4)}%</span><br><small>${r.hi[0]}</small> <span class="${r.hi[1] >= 0 ? 'up' : 'down'}">${r.hi[1].toFixed(4)}%</span></span><span class="num">${r.d.toFixed(4)}%</span></div>`).join('');
     }
   }
@@ -8805,20 +8826,20 @@ const COINS = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'ADA', 'AVAX', 'LINK', 'BNB',
 const SEC = { '5m':300, '15m':900, '1h':3600, '4h':14400, '1d':86400 };
 const TFN = { '5m':'5분봉', '15m':'15분봉', '1h':'1시간봉', '4h':'4시간봉', '1d':'일봉' };
 const nm = s => s.replace(/^1000/, '').replace(/USDT$/, '');
-/* 선물 24시간 거래대금 상위 100개 (10분 보관, 모든 칸이 같이 씀) */
+/* 선물 USDT 무기한 전체를 24시간 거래대금 순으로 (10분 보관, 모든 탭이 같이 씀). 탭에서 상위 몇 개를 쓸지 골라요 */
 let TOP = { at: 0, list: null, pr: null };
-const top100 = async () => { if(TOP.list && Date.now() - TOP.at < 6e5) return TOP.list; if(TOP.pr) return TOP.pr;
-  TOP.pr = LC.getJSON(`${LC.EP.futures.rest}/ticker/24hr`).then(r => { const L = r.filter(x => /USDT$/.test(x.symbol) && +x.quoteVolume > 0 && (!x.closeTime || Date.now() - x.closeTime < 36e5)).sort((a, b) => b.quoteVolume - a.quoteVolume).slice(0, 100).map(x => x.symbol);
+const topAll = async () => { if(TOP.list && Date.now() - TOP.at < 6e5) return TOP.list; if(TOP.pr) return TOP.pr;
+  TOP.pr = LC.getJSON(`${LC.EP.futures.rest}/ticker/24hr`).then(r => { const L = r.filter(x => /USDT$/.test(x.symbol) && +x.quoteVolume > 0 && (!x.closeTime || Date.now() - x.closeTime < 36e5)).sort((a, b) => b.quoteVolume - a.quoteVolume).map(x => x.symbol);
     if(L.length){ TOP = { at: Date.now(), list: L, pr: null } } else TOP.pr = null; return L.length ? L : COINS }).catch(() => { TOP.pr = null; return TOP.list || COINS });
   return TOP.pr };
-/* 봉 보관: 코인·시간봉마다 한 번 1,000봉을 받고, 다음부터는 그 뒤에 새로 생긴 봉만 받아 붙여요 (같은 시간봉 칸끼리 같이 써요) */
+/* 봉 보관: 코인·시간봉마다 한 번 want봉(1,000, 코인이 많으면 500)을 받고, 다음부터는 그 뒤에 새로 생긴 봉만 받아 붙여요 (같은 시간봉 탭끼리 같이 써요) */
 const KC = {};
-const kl = async (s, tf) => { const k = s + '|' + tf, o = KC[k], sec = SEC[tf], now = Date.now() / 1000;
+const kl = async (s, tf, want = 1000) => { const k = s + '|' + tf, o = KC[k], sec = SEC[tf], now = Date.now() / 1000;
   const toC = r => r.map(x => ({ time: Math.floor(x[0] / 1000), open: +x[1], high: +x[2], low: +x[3], close: +x[4], volume: +x[5] }));
-  if(o && o.c.length > 60){ const miss = Math.ceil((now - o.c[o.c.length - 1].time) / sec) + 2;
+  if(o && o.c.length > 60 && o.c.length >= Math.min(want, o.full || want) * 0.9){ const miss = Math.ceil((now - o.c[o.c.length - 1].time) / sec) + 2;
     if(miss < 400){ const n = await LC.getJSON(`${LC.EP.futures.rest}/klines?symbol=${s}&interval=${tf}&limit=${Math.max(3, miss)}`), add = toC(n);
-      if(add.length && add[0].time <= o.c[o.c.length - 1].time){ const t0 = add[0].time, c = o.c.filter(x => x.time < t0).concat(add).slice(-1000); KC[k] = { c }; return c } } }
-  const c = toC(await LC.getJSON(`${LC.EP.futures.rest}/klines?symbol=${s}&interval=${tf}&limit=1000`)); KC[k] = { c }; return c };
+      if(add.length && add[0].time <= o.c[o.c.length - 1].time){ const t0 = add[0].time, c = o.c.filter(x => x.time < t0).concat(add).slice(-1000); KC[k] = { c, full: o.full }; return c } } }
+  const c = toC(await LC.getJSON(`${LC.EP.futures.rest}/klines?symbol=${s}&interval=${tf}&limit=${want}`)); KC[k] = { c, full: c.length < want ? c.length : want }; return c };
 const tick = () => new Promise(r => setTimeout(r, 0));
 const hm = t => new Date(t * 1000).toLocaleString('ko-KR', { timeZone:'Asia/Seoul', month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit', hour12:false });
 
@@ -8826,22 +8847,24 @@ const make = ({ id, key, rail, tf, recent, icon, note, lv, perf }) => {
   const SK = 'sc_' + id;
   const P = {
     id, icon, rail, tf_: tf,
-    cfg: Object.assign({ alert:false, src:'base', recent, sort:'new', only:false }, store.get(SK, {})), rows: null, at: 0, busy: false, prog: '', seen: store.get(SK + 'Seen', {}),
+    cfg: Object.assign({ alert:false, src:'base', recent, sort:'new', only:false, topN:100 }, store.get(SK, {})), rows: null, at: 0, busy: false, prog: '', seen: store.get(SK + 'Seen', {}),
     save(){ store.set(SK, this.cfg) },
     def(){ return LC.IND.DEFS[key] },
     params(){ const v = this.app && this.app.v, i = v && v.inds.find(x => x.key === key); return { ...this.def().params, ...(i ? i.params : {}) } },
-    async coins(){ if(this.cfg.src === 'top') return top100(); if(this.cfg.src !== 'my') return COINS; const L = LC.panels.find(x => x.id === 'list'), fav = (L && L.favs ? L.favs('futures') : store.get('favs_futures', [])).filter(s => s && /USDT$/.test(s) && !s.includes(':')); return fav.length ? [...new Set(fav)].slice(0, 30) : COINS },
+    async coins(){ if(this.cfg.src === 'top'){ const A = await topAll(); return +this.cfg.topN > 0 ? A.slice(0, +this.cfg.topN) : A } if(this.cfg.src !== 'my') return COINS; const L = LC.panels.find(x => x.id === 'list'), fav = (L && L.favs ? L.favs('futures') : store.get('favs_futures', [])).filter(s => s && /USDT$/.test(s) && !s.includes(':')); return fav.length ? [...new Set(fav)].slice(0, 300) : COINS },
     mount(el, app){
       this.el = el; this.app = app;
-      el.innerHTML = `<div class="flow-ctl tb-ctl"><span class="seg"><button data-src="base">주요 20개</button><button data-src="top">거래량 100</button><button data-src="my">내 목록</button></span>
+      el.innerHTML = `<div class="flow-ctl tb-ctl"><span class="seg"><button data-src="base">주요 20개</button><button data-src="top">거래량 상위</button><button data-src="my">내 목록</button></span><select data-c="topN" title="거래량 상위 몇 개를 볼지 (선물 24시간 거래대금 순)">${[[50, '50개'], [100, '100개'], [200, '200개'], [300, '300개'], [0, '전체']].map(([n, t]) => `<option value="${n}" ${+this.cfg.topN === n ? 'selected' : ''}>${t}</option>`).join('')}</select><span></span>
           <label class="chk" title="사이트가 열려 있는 동안 ${TFN[tf]}이 마감될 때마다 확인해서, 새로 나온 타점을 소리와 함께 알려요"><input type="checkbox" data-c="alert" ${this.cfg.alert ? 'checked' : ''}>새 타점 알림</label>
           <button class="hb" data-a="reload" title="지금 다시 받기">새로고침</button></div>
         <div class="flow-ctl tb-sort"><span class="dim">정렬</span><span class="seg"><button data-o="new" title="방금 나온 신호부터">최근</button><button data-o="long" title="롱 신호 먼저, 그 안에서 최근 순">롱</button><button data-o="short" title="숏 신호 먼저, 그 안에서 최근 순">숏</button><button data-o="vol" title="주요 20개·거래량 순위·내 목록 순서 그대로">목록순</button></span><label class="chk"><input type="checkbox" data-c="only" ${this.cfg.only ? 'checked' : ''}>신호만</label></div><div class="tb-head"></div><div class="feed tb-feed"></div>
-        <details class="tb-foot muted"><summary>이 표 읽는 법</summary>"${esc(this.def().label)}" 지표를 각 코인의 ${TFN[tf]}(최근 1,000봉)에 그대로 돌린 결과예요. "최근 타점"은 ${recent}봉 안에 나온 마지막 타점이고, 마지막 봉은 아직 진행 중이라 빼고 봐요. ${note} 차트에 이 지표를 켜 두었으면 그 설정으로 계산해요. 줄을 누르면 그 코인 ${TFN[tf]} 차트에 지표가 켜져요.</details>`;
-      const seg = () => { el.querySelectorAll('[data-src]').forEach(b => b.classList.toggle('on', b.dataset.src === this.cfg.src)); el.querySelectorAll('[data-o]').forEach(b => b.classList.toggle('on', b.dataset.o === this.cfg.sort)) }; seg();
+        <details class="tb-foot muted"><summary>이 표 읽는 법</summary>"${esc(this.def().label)}" 지표를 각 코인의 ${TFN[tf]}(최근 1,000봉, 코인이 120개를 넘으면 500봉)에 그대로 돌린 결과예요. "최근 타점"은 ${recent}봉 안에 나온 마지막 타점이고, 마지막 봉은 아직 진행 중이라 빼고 봐요. ${note} 차트에 이 지표를 켜 두었으면 그 설정으로 계산해요. 줄을 누르면 그 코인 ${TFN[tf]} 차트에 지표가 켜져요.</details>`;
+      const seg = () => { el.querySelectorAll('[data-src]').forEach(b => b.classList.toggle('on', b.dataset.src === this.cfg.src)); el.querySelector('[data-c=topN]').hidden = this.cfg.src !== 'top'; el.querySelectorAll('[data-o]').forEach(b => b.classList.toggle('on', b.dataset.o === this.cfg.sort)) }; seg();
       el.querySelector('.tb-sort').onclick = e => { const b = e.target.closest('[data-o]'); if(!b) return; this.cfg.sort = b.dataset.o; this.save(); seg(); this.render() };
       el.querySelector('.tb-sort').onchange = e => { if(e.target.dataset.c === 'only'){ this.cfg.only = e.target.checked; this.save(); this.render() } };
       el.querySelector('.tb-ctl').onclick = e => { const b = e.target.closest('button'); if(!b) return; if(b.dataset.src && b.dataset.src !== this.cfg.src){ this.cfg.src = b.dataset.src; this.save(); seg(); this.rows = null; this.load(true) } else if(b.dataset.a === 'reload') this.load(true) };
+      el.querySelector('.tb-ctl').addEventListener('change', e => { if(e.target.dataset.c !== 'topN') return; this.cfg.topN = +e.target.value; this.save(); this.rows = null; this.load(true);
+        if(!+this.cfg.topN || +this.cfg.topN > 120) LC.toast && LC.toast('코인이 많으면 처음 한 번은 1~3분쯤 걸려요. 받은 코인부터 바로 보이고, 다음부터는 새 봉만 받아서 빨라요', '', 5000) });
       el.querySelector('.tb-ctl').onchange = e => { if(e.target.dataset.c !== 'alert') return; this.cfg.alert = e.target.checked; this.save();
         if(this.cfg.alert){ LC.toast && LC.toast(`${this.def().label} 타점 알림을 켰어요. 사이트가 열려 있는 동안 ${TFN[tf]}이 마감될 때마다 확인해요`, 'ok'); if(window.Notification && Notification.permission === 'default') try{ Notification.requestPermission() }catch(_){} this.load(false) } };
       el.querySelector('.tb-feed').onclick = e => { const r = e.target.closest('[data-s]'); if(r) this.open(r.dataset.s) };
@@ -8856,18 +8879,18 @@ const make = ({ id, key, rail, tf, recent, icon, note, lv, perf }) => {
     due(){ const s = SEC[tf], now = Date.now() / 1000, last = this.at / 1000; return Math.floor((now - 20) / s) > Math.floor((last - 20) / s) },
     async load(force){
       if(this.busy){ if(force) this.again = true; return } if(!force && this.rows && Date.now() - this.at < 6e4) return; const D = this.def(); if(!D) return;
-      this.busy = true; const src = this.cfg.src, p = this.params(), list = await this.coins(), out = [], q = list.slice(); let done = 0; this.prog = `0 / ${list.length}`; this.render();
+      this.busy = true; const src = this.cfg.src, p = this.params(), list = await this.coins(), want = list.length > 120 ? 500 : 1000, out = [], q = list.slice(); let done = 0, lr = 0; this.bars = want; this.prog = `0 / ${list.length}`; this.render();
       try{ const one = async () => { while(q.length){ const s = q.shift(); let row = { s, err: true };
-            try{ const c = await kl(s, tf);
+            try{ const c = await kl(s, tf, want);
               if(c.length > 60){ const v = { market:'futures', sym: s, tf, prec: LC.autoPrec(c[c.length - 1].close), candles: c };
                 let R = D.calc(c, p, {}, v); if(LC.IND.histBusy && LC.IND.histBusy()){ await LC.IND.histPending(); R = D.calc(c, p, {}, v) } await tick();
                 const sg = R._sig || [], last = c.length - 1; let k = -1; for(let j = last - 1; j >= Math.max(0, last - 1 - this.cfg.recent); j--) if(sg[j]){ k = j; break }
                 const a = D.alert ? D.alert(R, p, c) : null, ev = a && a.t === c[last - 1].time ? a : null;
                 const S0 = R._st || {}, d0 = k >= 0 ? (sg[k] > 0 ? 1 : -1) : 0; let L0 = null, F0 = null; try{ L0 = k >= 0 && lv ? lv(S0, d0) : null; F0 = perf ? perf(S0) : null }catch(_){}
                 row = { s, close: c[last].close, sig: k >= 0 ? { d: d0, age: last - k, t: c[k].time, px: c[k].close } : null, ev, lv: L0 && isFinite(L0.e) && isFinite(L0.s) ? L0 : null, pf: F0 && F0.n > 0 ? F0 : null } } }catch(e){}
-            out.push(row); done++; this.prog = `${done} / ${list.length}`; if(this.cfg.src === src && (!this.rows || this.part)){ this.part = true; this.rows = list.map(x => out.find(y => y.s === x)).filter(Boolean); if(done % 4 === 0 || done === list.length) this.render() } else if(done % 5 === 0) this.status() } };
+            out.push(row); done++; this.prog = `${done} / ${list.length}`; if(this.cfg.src === src && (!this.rows || this.part)){ this.part = true; const nw = Date.now(); if(!this.rows || nw - lr > (list.length > 60 ? 900 : 300) || done === list.length){ lr = nw; const M = new Map(out.map(x => [x.s, x])); this.rows = list.map(x => M.get(x)).filter(Boolean); this.render() } } else if(done % 5 === 0) this.status() } };
         await Promise.all(Array.from({ length: list.length > 40 ? 8 : 5 }, one));
-        if(this.cfg.src === src){ this.part = false; this.rows = list.map(s => out.find(x => x.s === s)).filter(Boolean); this.at = Date.now(); this.notify() }
+        if(this.cfg.src === src){ this.part = false; const M = new Map(out.map(x => [x.s, x])); this.rows = list.map(s => M.get(s)).filter(Boolean); this.at = Date.now(); this.notify() }
       }catch(e){} finally{ this.busy = false; this.prog = ''; this.render(); if(this.again){ this.again = false; setTimeout(() => this.load(true), 50) } }
     },
     /* 방금 마감된 봉의 타점만 한 번씩 */
@@ -8884,7 +8907,7 @@ const make = ({ id, key, rail, tf, recent, icon, note, lv, perf }) => {
       if(!this.rows){ head.innerHTML = `<div class="tb-sum"><b>${ttl}</b> <span class="dim tb-st"></span></div>`; feed.innerHTML = `<div class="empty">${this.busy ? `코인들의 ${TFN[tf]}을 받는 중이에요…` : '아직 받지 않았어요. 새로고침을 눌러 주세요.'}</div>`; this.status(); return }
       const rows = this.rows, nS = rows.filter(r => r.sig).length;
       const pr = rows.filter(r => r.pf), pn = pr.reduce((a, r) => a + r.pf.n, 0), pw = pr.reduce((a, r) => a + (r.pf.w || 0), 0), ps = pr.reduce((a, r) => a + r.pf.r, 0), pu = pr[0] ? pr[0].pf.u : 'R', pp = pr.filter(r => r.pf.r > 0).length;
-      const perfH = pn ? `<div class="tb-mk" title="각 코인 최근 1,000봉에서 이 지표 규칙대로 거래했다고 친 결과를 더한 값이에요 (지표 설정·수수료 그대로). 과거 성적이라 앞으로도 같다는 보장은 없어요"><span class="${ps > 0 ? 'up' : 'down'}">합산 ${pn}회 · 승률 ${pn && pr.some(r => r.pf.w != null) ? Math.round(pw / pn * 100) + '%' : '-'} · ${pu === 'R' ? '합 ' + (ps >= 0 ? '+' : '') + ps.toFixed(1) + 'R' : '평균 ' + (ps / pn >= 0 ? '+' : '') + (ps / pn).toFixed(2) + '%'}</span><span class="dim">플러스 코인 ${pp}/${pr.length}</span></div>` : '';
+      const perfH = pn ? `<div class="tb-mk" title="각 코인 최근 ${this.bars === 500 ? '500' : '1,000'}봉에서 이 지표 규칙대로 거래했다고 친 결과를 더한 값이에요 (지표 설정·수수료 그대로). 과거 성적이라 앞으로도 같다는 보장은 없어요"><span class="${ps > 0 ? 'up' : 'down'}">합산 ${pn}회 · 승률 ${pn && pr.some(r => r.pf.w != null) ? Math.round(pw / pn * 100) + '%' : '-'} · ${pu === 'R' ? '합 ' + (ps >= 0 ? '+' : '') + ps.toFixed(1) + 'R' : '평균 ' + (ps / pn >= 0 ? '+' : '') + (ps / pn).toFixed(2) + '%'}</span><span class="dim">플러스 코인 ${pp}/${pr.length}</span></div>` : '';
       head.innerHTML = `<div class="tb-sum"><b>${rows.length}개 코인: 최근 타점 ${nS}</b> <span class="dim tb-st"></span></div>${perfH}
         <div class="tb-mk"><span class="${this.cfg.alert ? 'up' : 'dim'}">${this.cfg.alert ? '🔔 새 타점 알림 켜짐' : '알림 꺼짐'}</span><span class="dim">${ttl.replace(/\s*v[\d.]+.*$/, '')} · ${TFN[tf]} · ${this.cfg.recent}봉 안</span></div>`;
       const o = this.cfg.sort, ix = new Map(rows.map((r, i) => [r.s, i])), dd = r => !r.sig ? 2 : o === 'long' ? (r.sig.d > 0 ? 0 : 1) : o === 'short' ? (r.sig.d < 0 ? 0 : 1) : 0,
@@ -9295,6 +9318,11 @@ const Rd = LC.radar = {
 /* js/changelog.js */
 /* 업데이트 내역: 맨 위가 가장 최근. 종류는 '새 기능' / '바뀜' / '고침' */
 LC.CHANGELOG = [
+  { d:'2026-12-09', t:'종목 찾기에 최근 검색·관심 항목, 김프·가격 차이 정렬, 스캐너 코인 늘림', items:[
+    ['새 기능', '종목 찾기 창을 열면 검색어를 넣기 전에 최근 검색한 종목과 관심 항목(내 목록 별표)이 먼저 떠요. 줄 오른쪽 ☆를 누르면 바로 관심 항목에 넣거나 뺄 수 있고, 최근 검색은 "지우기"로 비워요.'],
+    ['새 기능', '아비트라지 창의 가격 차이·펀딩 차이·김치 프리미엄에 정렬 버튼이 생겼어요 (차이 큰 순 ▼ / 작은 순 ▲, 김프는 거래대금 순도). 머리글의 "차이"·"김프"를 눌러도 바뀌어요. 김프 정렬은 거래대금 상위만이 아니라 업비트 원화 코인 전체에서 골라요.'],
+    ['새 기능', '시장 자료 → 김치 프리미엄 표도 정렬 버튼(거래대금 순 · 김프 높은 순 · 낮은 순)이 생기고, 표 머리글을 누르면 그 칸 기준으로 정렬돼요.'],
+    ['새 기능', '내 지표 스캐너의 "거래량 상위"에서 50 · 100 · 200 · 300개 · 전체를 고를 수 있어요. 내 목록은 300개까지 봐요. 코인이 120개를 넘으면 처음 받는 봉을 500개로 줄여서 덜 기다리게 했어요.'] ] },
   { d:'2026-12-09', t:'휴대폰: 화면 전체가 확대된 채 굳는 문제 고침', items:[
     ['고침', '휴대폰에서 차트 밖(위아래 막대, 창, 안내 카드)을 두 손가락으로 벌리거나 입력칸을 누르면 화면 전체가 확대되고, 다시 줄이려 해도 차트만 줄어들어 다른 코인·지표 버튼을 누를 수 없던 문제를 고쳤어요. 이제 화면 전체는 확대되지 않고, 두 손가락 확대는 차트에만 먹어요.'],
     ['고침', '그래도 화면이 확대돼 버리면(아이폰 일부 상황) 잠시 뒤 저절로 원래 크기로 돌아와요. 버튼을 빠르게 두 번 눌러도 화면이 확대되지 않아요.'] ] },
@@ -9841,6 +9869,10 @@ const app = LC.app = {
       <input class="sr-in" id="srQ" placeholder="종목 이름 (예: BTC, 삼성전자, 금, NVDA)" autocomplete="off"><div class="sr-list" id="srL"></div>`;
     LC.modal('종목 찾기', html, (mb, close) => {
       const q = mb.querySelector('#srQ'), L = mb.querySelector('#srL'); let sel = 0, rows = [];
+      const LP = this.panels.find(p => p.id === 'list'), favOf = m => LP && LP.favs ? LP.favs(m) : store.get('favs_' + m, []);
+      const toggleFav = (sy, m) => { const f = favOf(m), had = f.includes(sy); store.set('favs_' + m, had ? f.filter(x => x !== sy) : [...f, sy]);
+        if(had) ['futures', 'spot'].forEach(k => { const o = store.get('lsFavOrd_' + k, null); if(o && o.includes(m + '|' + sy)) store.set('lsFavOrd_' + k, o.filter(x => x !== m + '|' + sy)) });
+        LC.toast && LC.toast(had ? `관심 항목에서 뺐어요 · ${A.base(sy)}` : `관심 항목(내 목록)에 넣었어요 · ${A.base(sy)}`, '', 1800); try{ LP && LP.render && LP.render() }catch(e){} };
       const loadSpot = async () => { if(Object.keys(this.tickers.spot || {}).length || this.spotBusy) return; this.spotBusy = true;
         try{ const r = await LC.getJSON(`${LC.EP.spot.rest}/ticker/24hr`); const T = this.tickers.spot = {}; r.forEach(x => { if(x.symbol.endsWith('USDT') && +x.quoteVolume > 0) T[x.symbol] = { c:+x.lastPrice, P:+x.priceChangePercent, q:+x.quoteVolume, h:+x.highPrice, l:+x.lowPrice } }) }catch(e){}
         this.spotBusy = false; if(document.body.contains(L)) draw() };
@@ -9853,17 +9885,26 @@ const app = LC.app = {
           all.push({ s, m, sc, q:(T[s] || {}).q || 0 }) });
         push('futures', this.tickers.futures); push('hl', this.tickers.hl); push('spot', this.tickers.spot);
         rows = all.sort((x, y) => y.sc - x.sc || y.q - x.q).slice(0, 80);
+        /* 검색어가 없으면: 최근 검색 → 관심 항목(내 목록 별표) → 거래 많은 순 */
+        if(!k){ const catOf = (sy, m) => { const g = A.group(sy, m); return m === 'spot' ? 'spot' : g === 'coin' ? 'coin' : (g === 'cmd' || g === 'fx') ? 'cmd' : 'stock' }, okc = (sy, m) => cat === 'all' || catOf(sy, m) === cat;
+          const seen = new Set(), take = (L, sec) => L.filter(x => x && x.s && okc(x.s, x.m) && !seen.has(x.m + '|' + x.s)).map(x => { seen.add(x.m + '|' + x.s); return { s: x.s, m: x.m, sec } });
+          const rec = take(store.get('srRecent', []).slice(0, 8), '최근 검색'), fav = take((cat === 'spot' ? ['spot'] : ['futures', 'hl'].concat(store.get('favs_spot', null) ? ['spot'] : [])).flatMap(m => favOf(m).map(sy => ({ s: sy, m }))), '관심 항목');
+          if((rec.concat(fav)).some(x => x.m === 'spot')) loadSpot();
+          rows = rec.concat(fav, rows.filter(x => !seen.has(x.m + '|' + x.s)).slice(0, 60).map(x => ({ ...x, sec: rec.length || fav.length ? '거래 많은 순' : '' }))) }
         sel = Math.min(sel, Math.max(0, rows.length - 1));
-        L.innerHTML = rows.map((r, i) => { const t = (this.tickers[r.m] || {})[r.s] || {}, [nm] = A.info(r.s, r.m), g = A.group(r.s, r.m);
+        L.innerHTML = rows.map((r, i) => { const t = (this.tickers[r.m] || {})[r.s] || {}, [nm] = A.info(r.s, r.m), g = A.group(r.s, r.m), fv = favOf(r.m).includes(r.s);
           const ex = r.m === 'hl' ? LC.hlm.label(r.s) : r.m === 'spot' ? 'BINANCE 현물' : 'BINANCE 무기한';
-          return `<div class="sr-row ${i === sel ? 'on' : ''}" data-i="${i}">${A.icon(r.s, r.m, 22)}<div class="sr-nm"><b>${esc(g === 'kr' || g === 'cmd' || g === 'fx' ? nm : A.base(r.s))}</b><small>${esc(g === 'kr' || g === 'cmd' || g === 'fx' ? A.base(r.s) : nm)} · ${ex}</small></div>
-          <span class="num">${t.c ? LC.fmtPx(t.c) : '-'}</span><span class="num ${(t.P||0) >= 0 ? 'up' : 'down'}">${t.P != null ? LC.fmtChg(t.P) : ''}</span><span class="num dim">${t.q ? LC.fmtBig(t.q) : ''}</span></div>` }).join('')
+          const head = r.sec && (i === 0 || rows[i - 1].sec !== r.sec) ? `<div class="sr-sec"><span>${r.sec}</span>${r.sec === '최근 검색' ? '<button data-clr title="최근 검색 기록 지우기">지우기</button>' : ''}</div>` : '';
+          return `${head}<div class="sr-row ${i === sel ? 'on' : ''}" data-i="${i}">${A.icon(r.s, r.m, 22)}<div class="sr-nm"><b>${esc(g === 'kr' || g === 'cmd' || g === 'fx' ? nm : A.base(r.s))}</b><small>${esc(g === 'kr' || g === 'cmd' || g === 'fx' ? A.base(r.s) : nm)} · ${ex}</small></div>
+          <span class="num">${t.c ? LC.fmtPx(t.c) : '-'}</span><span class="num ${(t.P||0) >= 0 ? 'up' : 'down'}">${t.P != null ? LC.fmtChg(t.P) : ''}</span><span class="num dim">${t.q ? LC.fmtBig(t.q) : ''}</span><button class="sr-fav ${fv ? 'on' : ''}" data-f="${i}" title="${fv ? '관심 항목에서 빼기' : '관심 항목(내 목록)에 넣기'}" aria-label="관심 항목">${fv ? '★' : '☆'}</button></div>` }).join('')
           || (k ? '<div class="empty">찾는 종목이 없어요</div>' : LC.skel(8));
         const on = L.querySelector('.sr-row.on'); on && on.scrollIntoView({ block:'nearest' }) };
-      const pick = r => { close(); this.openSymbol(r.s, r.m) };
+      const pick = r => { store.set('srRecent', [{ s: r.s, m: r.m }, ...store.get('srRecent', []).filter(x => !(x.s === r.s && x.m === r.m))].slice(0, 12)); close(); this.openSymbol(r.s, r.m) };
       q.oninput = () => { sel = 0; draw() };
       q.onkeydown = e => { if(e.key === 'ArrowDown'){ sel = Math.min(sel + 1, rows.length - 1); draw(); e.preventDefault() } else if(e.key === 'ArrowUp'){ sel = Math.max(sel - 1, 0); draw(); e.preventDefault() } else if(e.key === 'Enter' && rows[sel]) pick(rows[sel]) };
-      L.onclick = e => { const r = e.target.closest('[data-i]'); if(r) pick(rows[+r.dataset.i]) };
+      L.onclick = e => { if(e.target.closest('[data-clr]')){ store.set('srRecent', []); draw(); q.focus(); return }
+        const f = e.target.closest('[data-f]'); if(f){ const r = rows[+f.dataset.f]; if(r) toggleFav(r.s, r.m); draw(); return }
+        const r = e.target.closest('[data-i]'); if(r) pick(rows[+r.dataset.i]) };
       mb.querySelector('#srM').onclick = e => { const b = e.target.closest('button'); if(b){ cat = b.dataset.c; store.set('srCat', cat); sel = 0; if(cat === 'spot') loadSpot(); draw(); q.focus() } };
       if(cat === 'spot') loadSpot();
       const tick = () => { if(!document.body.contains(L)) return LC.bus.h.hlTick = (LC.bus.h.hlTick || []).filter(f => f !== tick); draw() }; LC.bus.on('hlTick', tick);
@@ -10308,7 +10349,7 @@ const palette = {
     Object.keys(D).forEach(k => add('지표', D[k].label + (v && v.inds.some(i => i.key === k) ? ' 끄기' : ' 켜기'), () => { const on = v.inds.filter(i => i.key === k); if(on.length) on.forEach(i => v.removeInd(i)); else if(D[k].futuresOnly && v.market !== 'futures') LC.toast('선물 차트에서만 쓸 수 있는 지표예요'); else v.addInd(k) }, D[k].cat, k + ' ' + (D[k].desc || '') + ' ' + ((LC.indPick && Object.keys(LC.indPick.TAGS).filter(t => LC.indPick.TAGS[t].includes(k)).join(' ')) || '')));
     /* 종목 */
     ['futures', 'spot', 'hl'].forEach(m => Object.keys(app.tickers[m] || {}).forEach(s => { const t = app.tickers[m][s], nm = LC.assets.info(s, m)[0] || '';
-      out.push({ kind: m === 'spot' ? '현물' : m === 'hl' ? 'HL' : '선물', name: LC.assets.base(s) + (nm ? ' · ' + nm : ''), run: () => app.openSymbol(s, m), hint: t && t.c ? LC.fmtPx(t.c) : '', key: (s + ' ' + nm).toLowerCase(), q: (t && t.q) || 0, sym: true }) }));
+      out.push({ kind: m === 'spot' ? '현물' : m === 'hl' ? 'HL' : '선물', name: LC.assets.base(s) + (nm ? ' · ' + nm : ''), run: () => app.openSymbol(s, m), hint: t && t.c ? LC.fmtPx(t.c) : '', key: (s + ' ' + nm).toLowerCase(), q: (t && t.q) || 0, sym: true, s, m }) }));
     return out;
   },
   open(){
@@ -10324,7 +10365,7 @@ const palette = {
       sel = Math.max(0, Math.min(sel, shown.length - 1));
       L.innerHTML = shown.map((it, i) => `<div class="pal-i ${i === sel ? 'on' : ''}" data-i="${i}"><em>${esc(it.kind)}</em><span>${esc(it.name)}</span><small>${esc(it.hint)}</small></div>`).join('') || `<div class="empty">"${esc(q.value)}"에 맞는 것이 없어요</div>`;
       const on = L.querySelector('.on'); if(on) on.scrollIntoView({ block:'nearest' }) };
-    const run = i => { const it = shown[i]; if(!it) return; close(); if(!it.sym) store.set('palRecent', [it.name, ...recent.filter(n => n !== it.name)].slice(0, 5)); try{ it.run() }catch(e){ console.error(e) } };
+    const run = i => { const it = shown[i]; if(!it) return; close(); if(!it.sym) store.set('palRecent', [it.name, ...recent.filter(n => n !== it.name)].slice(0, 5)); else if(it.s) store.set('srRecent', [{ s: it.s, m: it.m }, ...store.get('srRecent', []).filter(x => !(x.s === it.s && x.m === it.m))].slice(0, 12)); try{ it.run() }catch(e){ console.error(e) } };
     const onKey = e => { if(e.key === 'Escape'){ close(); e.stopPropagation(); e.preventDefault() } else if(e.key === 'ArrowDown'){ sel++; draw(); e.preventDefault() } else if(e.key === 'ArrowUp'){ sel--; draw(); e.preventDefault() } else if(e.key === 'Enter'){ run(sel); e.preventDefault() } };
     document.addEventListener('keydown', onKey, true); q.oninput = () => { sel = 0; draw() };
     bg.addEventListener('mousedown', e => { if(e.target === bg) close() }); L.onclick = e => { const r = e.target.closest('.pal-i'); if(r) run(+r.dataset.i) };

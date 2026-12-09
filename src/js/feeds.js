@@ -39,10 +39,14 @@ const EX = {
     d.forEach(x => { if(x.contract.endsWith('_USDT') && +x.last) o[x.contract.slice(0, -5)] = { p:+x.last, f: x.funding_rate != null ? +x.funding_rate*100 : null } }); return o }
 };
 const ARB = {
-  id:'arb', label:'아비트라지', tab: store.get('arbTab', 'px'), data:{},
+  id:'arb', label:'아비트라지', tab: store.get('arbTab', 'px'), data:{}, sort: Object.assign({ px:'d', fd:'d', kp:'vol' }, store.get('arbSort', {})),
   mount(el, app){ this.el = el; this.app = app;
     el.innerHTML = `<div class="sub-tabs"><button data-t="px">가격 차이</button><button data-t="fd">펀딩 차이</button><button data-t="kp">김치 프리미엄</button></div>
-      <div class="fd-sub dim"></div><div class="arb-head"></div><div class="fd-list arb-list"></div>`;
+      <div class="fd-sub dim"></div><div class="flow-ctl arb-sort"></div><div class="arb-head"></div><div class="fd-list arb-list"></div>`;
+    /* 정렬: 큰 순(내림차순) · 작은 순(오름차순), 김프는 거래대금 순도 */
+    const setSort = v => { this.sort[this.tab] = v; store.set('arbSort', this.sort); this.render() };
+    el.querySelector('.arb-sort').onclick = e => { const b = e.target.closest('[data-o]'); if(b) setSort(b.dataset.o) };
+    el.querySelector('.arb-head').onclick = e => { const h = e.target.closest('[data-hk]'); if(h) setSort(this.sort[this.tab] === 'd' ? 'a' : 'd') };
     el.querySelector('.sub-tabs').onclick = e => { const b = e.target.closest('button'); if(!b) return; this.tab = b.dataset.t; store.set('arbTab', this.tab); this.render(); if(this.tab === 'kp') this.loadKp() };
     el.querySelector('.arb-list').onclick = e => { const r = e.target.closest('[data-s]'); if(r) app.openSymbol(r.dataset.s, 'futures') };
     setInterval(() => { if(!el.hidden){ this.load(); if(this.tab === 'kp') this.loadKp() } }, 15000) },
@@ -53,26 +57,32 @@ const ARB = {
   async loadKp(){ try{ if(!this.kpAt || Date.now() - this.kpAt > 14000){ this.kpAt = Date.now();
       const [up, bn] = await Promise.all([getJSON('https://api.upbit.com/v1/ticker/all?quote_currencies=KRW'), getJSON(`${LC.EP.spot.rest}/ticker/price`)]);
       const P = Object.fromEntries(bn.filter(x => x.symbol.endsWith('USDT')).map(x => [x.symbol.slice(0, -4), +x.price])), usdt = (up.find(x => x.market === 'KRW-USDT') || {}).trade_price;
-      this.kp = { usdt, rows: up.filter(x => P[x.market.slice(4)] && usdt).map(x => { const c = x.market.slice(4); return { c, krw:x.trade_price, kp:(x.trade_price/(P[c]*usdt) - 1)*100, vol:x.acc_trade_price_24h } }).sort((a, b) => b.vol - a.vol).slice(0, 60) } } }catch(e){} this.render() },
+      this.kp = { usdt, rows: up.filter(x => P[x.market.slice(4)] && usdt).map(x => { const c = x.market.slice(4); return { c, krw:x.trade_price, kp:(x.trade_price/(P[c]*usdt) - 1)*100, vol:x.acc_trade_price_24h } }).sort((a, b) => b.vol - a.vol) } } }catch(e){} this.render() },
   render(){
     if(this.el.hidden) return; this.el.querySelectorAll('.sub-tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === this.tab));
-    const L = this.el.querySelector('.arb-list'), H = this.el.querySelector('.arb-head'), sub = this.el.querySelector('.fd-sub'), names = Object.keys(this.data);
-    if(this.tab === 'kp'){ sub.textContent = '업비트 원화 가격을 업비트 USDT 시세로 바꿔 바이낸스와 비교 (거래대금 순)';
-      H.innerHTML = '<div class="arow h"><span>코인</span><span>업비트</span><span>김프</span></div>';
-      L.innerHTML = this.kp ? this.kp.rows.map(r => `<div class="arow" data-s="${esc(r.c)}USDT"><b>${esc(r.c)}</b><span class="num">₩${LC.fmtPx(r.krw)}</span><span class="num ${r.kp >= 0 ? 'up' : 'down'}">${Math.abs(r.kp) >= 15 ? '⚠ ' : ''}${LC.fmtPct(r.kp)}</span></div>`).join('') : '<div class="empty">불러오는 중…</div>'; return }
+    const L = this.el.querySelector('.arb-list'), H = this.el.querySelector('.arb-head'), sub = this.el.querySelector('.fd-sub'), names = Object.keys(this.data), so = this.sort[this.tab] || 'd';
+    const SO = this.tab === 'kp' ? [['vol', '거래대금 순'], ['d', '김프 높은 순 ▼'], ['a', '김프 낮은 순 ▲']] : [['d', '차이 큰 순 ▼'], ['a', '차이 작은 순 ▲']];
+    this.el.querySelector('.arb-sort').innerHTML = `<span class="dim">정렬</span><span class="seg">${SO.map(([k, t]) => `<button data-o="${k}" class="${so === k ? 'on' : ''}">${t}</button>`).join('')}</span>`;
+    const arrow = so === 'a' ? ' ▲' : so === 'd' ? ' ▼' : '', ord = (A, f) => so === 'a' ? A.sort((x, y) => f(x) - f(y)) : A.sort((x, y) => f(y) - f(x));
+    if(this.tab === 'kp'){ sub.textContent = `업비트 원화 가격을 업비트 USDT 시세로 바꿔 바이낸스와 비교 (${so === 'vol' ? '거래대금 순' : so === 'd' ? '김프 높은 순' : '김프 낮은 순'}, 60개)`;
+      H.innerHTML = `<div class="arow h"><span>코인</span><span>업비트</span><span data-hk="kp" title="눌러서 높은 순 / 낮은 순">김프${arrow}</span></div>`;
+      const R = this.kp ? (so === 'vol' ? this.kp.rows.slice() : ord(this.kp.rows.slice(), r => r.kp)).slice(0, 60) : null;
+      L.innerHTML = R ? R.map(r => `<div class="arow" data-s="${esc(r.c)}USDT"><b>${esc(r.c)}<small class="dim">${r.vol >= 1e8 ? Math.round(r.vol / 1e8).toLocaleString('ko-KR') + '억' : Math.round(r.vol / 1e4).toLocaleString('ko-KR') + '만'}</small></b><span class="num">₩${LC.fmtPx(r.krw)}</span><span class="num ${r.kp >= 0 ? 'up' : 'down'}">${Math.abs(r.kp) >= 15 ? '⚠ ' : ''}${LC.fmtPct(r.kp)}</span></div>`).join('') : '<div class="empty">불러오는 중…</div>'; return }
     if(!names.length){ L.innerHTML = '<div class="empty">거래소 5곳 시세를 모으는 중…</div>'; return }
     const top = new Set(Object.entries((this.app.tickers.futures || {})).sort((a, b) => b[1].q - a[1].q).slice(0, 200).map(x => x[0].slice(0, -4)));
     const bases = Object.keys(this.data.Binance || {}).filter(b => !top.size || top.has(b));
     sub.textContent = `${names.join(' · ')} 무기한 선물 · ${this.at ? ago(this.at) : ''} 갱신 · 차이가 20% 넘으면 같은 이름 다른 코인일 수 있어 뺐어요`;
     if(this.tab === 'px'){
       const rows = bases.map(b => { const q = names.map(n => [n, (this.data[n][b] || {}).p]).filter(x => x[1]); if(q.length < 3) return null;
-        q.sort((x, y) => x[1] - y[1]); const lo = q[0], hi = q[q.length-1], sp = (hi[1]/lo[1] - 1)*100; return sp > 20 ? null : { b, lo, hi, sp, n:q.length } }).filter(Boolean).sort((x, y) => y.sp - x.sp).slice(0, 60);
-      H.innerHTML = '<div class="arow h"><span>코인</span><span>싸게 → 비싸게</span><span>차이</span></div>';
+        q.sort((x, y) => x[1] - y[1]); const lo = q[0], hi = q[q.length-1], sp = (hi[1]/lo[1] - 1)*100; return sp > 20 ? null : { b, lo, hi, sp, n:q.length } }).filter(Boolean);
+      ord(rows, r => r.sp); rows.length = Math.min(rows.length, 60);
+      H.innerHTML = `<div class="arow h"><span>코인</span><span>싸게 → 비싸게</span><span data-hk="sp" title="눌러서 큰 순 / 작은 순">차이${arrow}</span></div>`;
       L.innerHTML = rows.map(r => `<div class="arow" data-s="${esc(r.b)}USDT"><b>${esc(r.b)}<small class="dim">${r.n}곳</small></b><span class="num"><small>${r.lo[0]}</small> ${LC.fmtPx(r.lo[1])}<br><small>${r.hi[0]}</small> ${LC.fmtPx(r.hi[1])}</span><span class="num ${r.sp >= 0.3 ? 'up' : ''}">${r.sp.toFixed(3)}%</span></div>`).join('');
     } else {
       const rows = bases.map(b => { const q = names.map(n => [n, (this.data[n][b] || {}).f]).filter(x => x[1] != null && isFinite(x[1])); if(q.length < 2) return null;
-        q.sort((x, y) => x[1] - y[1]); const lo = q[0], hi = q[q.length-1]; return { b, lo, hi, d:hi[1] - lo[1] } }).filter(Boolean).sort((x, y) => y.d - x.d).slice(0, 60);
-      H.innerHTML = '<div class="arow h"><span>코인</span><span>낮은 곳 → 높은 곳</span><span>차이</span></div>';
+        q.sort((x, y) => x[1] - y[1]); const lo = q[0], hi = q[q.length-1]; return { b, lo, hi, d:hi[1] - lo[1] } }).filter(Boolean);
+      ord(rows, r => r.d); rows.length = Math.min(rows.length, 60);
+      H.innerHTML = `<div class="arow h"><span>코인</span><span>낮은 곳 → 높은 곳</span><span data-hk="d" title="눌러서 큰 순 / 작은 순">차이${arrow}</span></div>`;
       L.innerHTML = rows.map(r => `<div class="arow" data-s="${esc(r.b)}USDT"><b>${esc(r.b)}</b><span class="num"><small>${r.lo[0]}</small> <span class="${r.lo[1] >= 0 ? 'up' : 'down'}">${r.lo[1].toFixed(4)}%</span><br><small>${r.hi[0]}</small> <span class="${r.hi[1] >= 0 ? 'up' : 'down'}">${r.hi[1].toFixed(4)}%</span></span><span class="num">${r.d.toFixed(4)}%</span></div>`).join('');
     }
   }

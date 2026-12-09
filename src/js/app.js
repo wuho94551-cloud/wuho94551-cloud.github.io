@@ -218,6 +218,10 @@ const app = LC.app = {
       <input class="sr-in" id="srQ" placeholder="종목 이름 (예: BTC, 삼성전자, 금, NVDA)" autocomplete="off"><div class="sr-list" id="srL"></div>`;
     LC.modal('종목 찾기', html, (mb, close) => {
       const q = mb.querySelector('#srQ'), L = mb.querySelector('#srL'); let sel = 0, rows = [];
+      const LP = this.panels.find(p => p.id === 'list'), favOf = m => LP && LP.favs ? LP.favs(m) : store.get('favs_' + m, []);
+      const toggleFav = (sy, m) => { const f = favOf(m), had = f.includes(sy); store.set('favs_' + m, had ? f.filter(x => x !== sy) : [...f, sy]);
+        if(had) ['futures', 'spot'].forEach(k => { const o = store.get('lsFavOrd_' + k, null); if(o && o.includes(m + '|' + sy)) store.set('lsFavOrd_' + k, o.filter(x => x !== m + '|' + sy)) });
+        LC.toast && LC.toast(had ? `관심 항목에서 뺐어요 · ${A.base(sy)}` : `관심 항목(내 목록)에 넣었어요 · ${A.base(sy)}`, '', 1800); try{ LP && LP.render && LP.render() }catch(e){} };
       const loadSpot = async () => { if(Object.keys(this.tickers.spot || {}).length || this.spotBusy) return; this.spotBusy = true;
         try{ const r = await LC.getJSON(`${LC.EP.spot.rest}/ticker/24hr`); const T = this.tickers.spot = {}; r.forEach(x => { if(x.symbol.endsWith('USDT') && +x.quoteVolume > 0) T[x.symbol] = { c:+x.lastPrice, P:+x.priceChangePercent, q:+x.quoteVolume, h:+x.highPrice, l:+x.lowPrice } }) }catch(e){}
         this.spotBusy = false; if(document.body.contains(L)) draw() };
@@ -230,17 +234,26 @@ const app = LC.app = {
           all.push({ s, m, sc, q:(T[s] || {}).q || 0 }) });
         push('futures', this.tickers.futures); push('hl', this.tickers.hl); push('spot', this.tickers.spot);
         rows = all.sort((x, y) => y.sc - x.sc || y.q - x.q).slice(0, 80);
+        /* 검색어가 없으면: 최근 검색 → 관심 항목(내 목록 별표) → 거래 많은 순 */
+        if(!k){ const catOf = (sy, m) => { const g = A.group(sy, m); return m === 'spot' ? 'spot' : g === 'coin' ? 'coin' : (g === 'cmd' || g === 'fx') ? 'cmd' : 'stock' }, okc = (sy, m) => cat === 'all' || catOf(sy, m) === cat;
+          const seen = new Set(), take = (L, sec) => L.filter(x => x && x.s && okc(x.s, x.m) && !seen.has(x.m + '|' + x.s)).map(x => { seen.add(x.m + '|' + x.s); return { s: x.s, m: x.m, sec } });
+          const rec = take(store.get('srRecent', []).slice(0, 8), '최근 검색'), fav = take((cat === 'spot' ? ['spot'] : ['futures', 'hl'].concat(store.get('favs_spot', null) ? ['spot'] : [])).flatMap(m => favOf(m).map(sy => ({ s: sy, m }))), '관심 항목');
+          if((rec.concat(fav)).some(x => x.m === 'spot')) loadSpot();
+          rows = rec.concat(fav, rows.filter(x => !seen.has(x.m + '|' + x.s)).slice(0, 60).map(x => ({ ...x, sec: rec.length || fav.length ? '거래 많은 순' : '' }))) }
         sel = Math.min(sel, Math.max(0, rows.length - 1));
-        L.innerHTML = rows.map((r, i) => { const t = (this.tickers[r.m] || {})[r.s] || {}, [nm] = A.info(r.s, r.m), g = A.group(r.s, r.m);
+        L.innerHTML = rows.map((r, i) => { const t = (this.tickers[r.m] || {})[r.s] || {}, [nm] = A.info(r.s, r.m), g = A.group(r.s, r.m), fv = favOf(r.m).includes(r.s);
           const ex = r.m === 'hl' ? LC.hlm.label(r.s) : r.m === 'spot' ? 'BINANCE 현물' : 'BINANCE 무기한';
-          return `<div class="sr-row ${i === sel ? 'on' : ''}" data-i="${i}">${A.icon(r.s, r.m, 22)}<div class="sr-nm"><b>${esc(g === 'kr' || g === 'cmd' || g === 'fx' ? nm : A.base(r.s))}</b><small>${esc(g === 'kr' || g === 'cmd' || g === 'fx' ? A.base(r.s) : nm)} · ${ex}</small></div>
-          <span class="num">${t.c ? LC.fmtPx(t.c) : '-'}</span><span class="num ${(t.P||0) >= 0 ? 'up' : 'down'}">${t.P != null ? LC.fmtChg(t.P) : ''}</span><span class="num dim">${t.q ? LC.fmtBig(t.q) : ''}</span></div>` }).join('')
+          const head = r.sec && (i === 0 || rows[i - 1].sec !== r.sec) ? `<div class="sr-sec"><span>${r.sec}</span>${r.sec === '최근 검색' ? '<button data-clr title="최근 검색 기록 지우기">지우기</button>' : ''}</div>` : '';
+          return `${head}<div class="sr-row ${i === sel ? 'on' : ''}" data-i="${i}">${A.icon(r.s, r.m, 22)}<div class="sr-nm"><b>${esc(g === 'kr' || g === 'cmd' || g === 'fx' ? nm : A.base(r.s))}</b><small>${esc(g === 'kr' || g === 'cmd' || g === 'fx' ? A.base(r.s) : nm)} · ${ex}</small></div>
+          <span class="num">${t.c ? LC.fmtPx(t.c) : '-'}</span><span class="num ${(t.P||0) >= 0 ? 'up' : 'down'}">${t.P != null ? LC.fmtChg(t.P) : ''}</span><span class="num dim">${t.q ? LC.fmtBig(t.q) : ''}</span><button class="sr-fav ${fv ? 'on' : ''}" data-f="${i}" title="${fv ? '관심 항목에서 빼기' : '관심 항목(내 목록)에 넣기'}" aria-label="관심 항목">${fv ? '★' : '☆'}</button></div>` }).join('')
           || (k ? '<div class="empty">찾는 종목이 없어요</div>' : LC.skel(8));
         const on = L.querySelector('.sr-row.on'); on && on.scrollIntoView({ block:'nearest' }) };
-      const pick = r => { close(); this.openSymbol(r.s, r.m) };
+      const pick = r => { store.set('srRecent', [{ s: r.s, m: r.m }, ...store.get('srRecent', []).filter(x => !(x.s === r.s && x.m === r.m))].slice(0, 12)); close(); this.openSymbol(r.s, r.m) };
       q.oninput = () => { sel = 0; draw() };
       q.onkeydown = e => { if(e.key === 'ArrowDown'){ sel = Math.min(sel + 1, rows.length - 1); draw(); e.preventDefault() } else if(e.key === 'ArrowUp'){ sel = Math.max(sel - 1, 0); draw(); e.preventDefault() } else if(e.key === 'Enter' && rows[sel]) pick(rows[sel]) };
-      L.onclick = e => { const r = e.target.closest('[data-i]'); if(r) pick(rows[+r.dataset.i]) };
+      L.onclick = e => { if(e.target.closest('[data-clr]')){ store.set('srRecent', []); draw(); q.focus(); return }
+        const f = e.target.closest('[data-f]'); if(f){ const r = rows[+f.dataset.f]; if(r) toggleFav(r.s, r.m); draw(); return }
+        const r = e.target.closest('[data-i]'); if(r) pick(rows[+r.dataset.i]) };
       mb.querySelector('#srM').onclick = e => { const b = e.target.closest('button'); if(b){ cat = b.dataset.c; store.set('srCat', cat); sel = 0; if(cat === 'spot') loadSpot(); draw(); q.focus() } };
       if(cat === 'spot') loadSpot();
       const tick = () => { if(!document.body.contains(L)) return LC.bus.h.hlTick = (LC.bus.h.hlTick || []).filter(f => f !== tick); draw() }; LC.bus.on('hlTick', tick);
