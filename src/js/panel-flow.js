@@ -126,77 +126,143 @@ const FLOW = {
   onShow(on){ if(on){ this.renderFeed(); this.drawLiqChart() } }
 };
 
-/* 호가창 */
+/* 호가창
+   보기 3가지: 이 칸만(지금 보는 차트 칸) · 칸마다(2칸·4칸에서 칸마다 그 종목 호가를 같이) · 거래소 둘(바이낸스·바이비트를 나란히).
+   "칸마다"인데 칸이 하나이거나 모든 칸이 같은 종목이면 "이 칸만"과 같아요. 하이퍼리퀴드 종목은 출처가 하나라 "거래소 둘"이어도 하나만 보여요. */
+const MULT = [1, 2, 5, 10, 50, 100, 500];
+/* 묶음 단위로 모아요. 나눗셈 오차(57999.7/0.1 = 579996.99…)로 한 칸 아래로 떨어지지 않게 아주 작은 여유를 둬요 */
+const aggOf = (map, side, g, n) => { const out = new Map();
+  map.forEach((q, p) => { const k = +(g ? (side === 'bid' ? Math.floor(p / g + 1e-7) * g : Math.ceil(p / g - 1e-7) * g) : p).toFixed(10); out.set(k, (out.get(k) || 0) + q) });
+  return [...out.entries()].sort((a, b) => side === 'bid' ? b[0] - a[0] : a[0] - b[0]).slice(0, n) };
+/* 묶기 전 실제 최우선 호가: 스프레드·가운데 값은 이걸로 (묶으면 벌어져 보여서) */
+const bestOf = (map, side) => { let x = side === 'bid' ? -Infinity : Infinity; map.forEach((q, p) => { if(side === 'bid' ? p > x : p < x) x = p }); return x };
+const cumOf = arr => { let c = 0; return arr.map(([p, q]) => { c += p * q; return [p, q, c] }) };
+const qtyTxt = q => q >= 1000 ? LC.fmtBig(q) : q.toFixed(q < 10 ? 3 : 1);
+const nmOf = (sym, m) => m === 'hl' ? (sym.split(':')[1] || sym) : LC.assets && LC.assets.base ? LC.assets.base(sym) : sym.replace(/USDT$/, '');
+/* 호가 연결 하나. 받은 호가는 o.bids·o.asks(가격 → 수량)에 넣어요. 연결마다 따로 담아서, 끊긴 연결이 다른 종목 호가를 덮지 않아요 */
+function openBook(o){ const s = o.sym, m = o.market;
+  if(m === 'hl'){ const ws = LC.openWS('wss://api.hyperliquid.xyz/ws', d => { if(d.channel !== 'l2Book' || !d.data || d.data.coin !== s) return; const [b, a] = d.data.levels;
+      o.bids = new Map(b.map(x => [+x.px, +x.sz])); o.asks = new Map(a.map(x => [+x.px, +x.sz])) }, null,
+    w => w.send(JSON.stringify({ method:'subscribe', subscription:{ type:'l2Book', coin:s } }))); ws.keepAlive({ method:'ping' }, 45000); return ws }
+  if(o.ex === 'Binance') return LC.openWS(`${LC.EP[m].wsPub}/${s.toLowerCase()}@depth20@100ms`, d => {
+    const b = d.b || d.bids, a = d.a || d.asks; if(!b) return;
+    o.bids = new Map(b.map(x => [+x[0], +x[1]])); o.asks = new Map(a.map(x => [+x[0], +x[1]])) });
+  const url = m === 'futures' ? 'wss://stream.bybit.com/v5/public/linear' : 'wss://stream.bybit.com/v5/public/spot';
+  const ws = LC.openWS(url, d => {
+    if(!d.topic || !d.data) return;
+    if(d.type === 'snapshot'){ o.bids = new Map(); o.asks = new Map() }
+    d.data.b.forEach(([p, q]) => +q ? o.bids.set(+p, +q) : o.bids.delete(+p));
+    d.data.a.forEach(([p, q]) => +q ? o.asks.set(+p, +q) : o.asks.delete(+p));
+  }, null, w => w.send(JSON.stringify({op:'subscribe', args:[`orderbook.50.${s}`]})));
+  ws.keepAlive({op:'ping'}, 20000); return ws }
 const BOOK = {
-  id:'book', label:'호가', ex: store.get('bookEx', 'Binance'), group:0, bids:new Map(), asks:new Map(),
+  id:'book', label:'호가', ex: store.get('bookEx', 'Binance'), mode: store.get('bookMode', 'cells'), group:0, gi:0, one:null, multi:new Map(), specs:[],
   mount(el, app){
     this.el = el; this.app = app;
     el.innerHTML = `<div class="book-ctl"><div class="seg" data-c="ex"><button data-v="Binance">Binance</button><button data-v="Bybit">Bybit</button></div><span class="book-src dim" hidden>Hyperliquid 호가</span>
+      <select data-c="mode" title="호가를 몇 개 볼지: 칸마다 = 2칸·4칸으로 볼 때 칸마다 그 종목 호가 · 거래소 둘 = 바이낸스·바이비트 나란히"><option value="one">이 칸만</option><option value="cells">칸마다</option><option value="ex">거래소 둘</option></select>
       <label>묶음 <select data-c="group"></select></label></div>
       <div class="book-head"><span>가격</span><span>수량</span><span>누적(USDT)</span></div>
       <div class="book"><div class="asks"></div><div class="mid num"></div><div class="bids"></div></div>
-      <div class="imb"><div class="imb-bar"><i></i></div><div class="imb-t num"></div></div>`;
-    el.querySelector('[data-c=ex]').onclick = e => { const b = e.target.closest('button'); if(!b) return; this.ex = b.dataset.v; store.set('bookEx', this.ex); this.connect() };
-    el.querySelector('[data-c=group]').onchange = e => { this.group = +e.target.value; this.render() };
-    setInterval(() => { if(!document.hidden && this.vis()) this.render() }, 250);
+      <div class="imb"><div class="imb-bar"><i></i></div><div class="imb-t num"></div></div>
+      <div class="mbooks" hidden></div>`;
+    el.querySelector('[data-c=mode]').value = this.mode;
+    el.querySelector('[data-c=ex]').onclick = e => { const b = e.target.closest('button'); if(!b) return; this.ex = b.dataset.v; store.set('bookEx', this.ex); this.refresh(true) };
+    el.querySelector('[data-c=mode]').onchange = e => { this.mode = e.target.value; store.set('bookMode', this.mode); this.refresh(true); this.draw() };
+    el.querySelector('[data-c=group]').onchange = e => { this.group = +e.target.value; this.gi = Math.max(0, e.target.selectedIndex); this.draw() };
+    /* 칸마다 보기: 호가를 누르면 그 차트 칸으로 옮겨요 */
+    el.querySelector('.mbooks').onclick = e => { const h = e.target.closest('.mb'); if(!h || this.eff() !== 'cells') return; const s = this.specs[+h.dataset.i]; if(s && s.view && s.view !== app.active && app.views.includes(s.view)) app.setActive(s.view) };
+    /* 칸 배치·칸 종목이 바뀌면 바로 다시 맞추고, 0.25초마다 그려요 */
+    setInterval(() => { if(document.hidden || !this.vis()) return; if(this.sig() !== this.lastSig) this.refresh(false); this.draw() }, 250);
     /* 호가는 초당 10번씩 들어와서, 패널이 보일 때만 연결하고 안 보인 지 20초가 지나면 끊어요 */
-    setInterval(() => { const on = this.vis() && !document.hidden; if(on){ this.offAt = 0; if(!this.ws && this.sym) this.connect() } else if(this.ws){ this.offAt = this.offAt || Date.now(); if(Date.now() - this.offAt > 20000){ this.ws.close(); this.ws = null; this.offAt = 0 } } }, 2000);
+    setInterval(() => { const on = this.vis() && !document.hidden; if(on){ this.offAt = 0; this.refresh(false) } else if(this.ws || this.multi.size){ this.offAt = this.offAt || Date.now(); if(Date.now() - this.offAt > 20000){ this.ws && this.ws.close(); this.ws = null; this.one = null; this.closeMulti(); this.offAt = 0 } } }, 2000);
   },
   vis(){ const pn = this.el && (this.el.closest('.pn') || this.el); return !!pn && !pn.hidden && !(this.app && this.app.asideHidden) },
-  onShow(on){ if(on && !this.ws && this.sym) this.connect() },
-  onSymbol(v){ if(this.sym === v.sym && this.market === v.market){ if(this.prec !== v.prec) this.setupGroups(v); return } this.sym = v.sym; this.market = v.market; this.setupGroups(v); if(this.vis()) this.connect(); else { this.ws && this.ws.close(); this.ws = null; this.bids = new Map(); this.asks = new Map() } },
+  sig(){ const A = this.app; return this.mode + '|' + this.ex + '|' + (A.views || []).map(v => v.market + ':' + v.sym + (v === A.active ? '*' : '')).join(',') },
+  /* 지금 실제로 쓰는 보기 */
+  eff(){ const A = this.app, v = A && A.v;
+    if(this.mode === 'cells') return new Set((A.views || []).map(x => x.market + ':' + x.sym)).size > 1 ? 'cells' : 'one';
+    if(this.mode === 'ex') return v && v.market !== 'hl' ? 'ex' : 'one';
+    return 'one' },
+  onShow(on){ if(on) this.refresh(false) },
+  onSymbol(v){ if(this.sym === v.sym && this.market === v.market){ if(this.prec !== v.prec) this.setupGroups(v); if(this.vis()) this.refresh(false); return } this.sym = v.sym; this.market = v.market; this.setupGroups(v);
+    if(this.vis()) this.refresh(true); else { this.ws && this.ws.close(); this.ws = null; this.one = null; this.closeMulti() } },
   setupGroups(v){
-    this.prec = v.prec; const tick = 1 / 10 ** v.prec; const g = [1, 2, 5, 10, 50, 100, 500].map(m => +(tick*m).toFixed(10));
-    this.group = g[0];
-    this.el.querySelector('[data-c=group]').innerHTML = g.map(x => `<option value="${x}">${x}</option>`).join('');
+    this.prec = v.prec; const tick = 1 / 10 ** v.prec; const g = MULT.map(m => +(tick*m).toFixed(10));
+    this.group = g[0]; this.gi = 0;
+    this.el.querySelector('[data-c=group]').innerHTML = g.map((x, i) => `<option value="${x}">${this.eff() === 'one' ? x : '×' + MULT[i]}</option>`).join('');
   },
+  /* 보기에 맞게 연결해요. 하나면 지금 칸 하나만, 여럿이면 칸(또는 거래소)마다. re = 하나 보기도 새로 연결 */
+  refresh(re){ const v = this.app && this.app.v; if(v && v.sym && (v.sym !== this.sym || v.market !== this.market)) return this.onSymbol(v);
+    if(!this.sym) return; this.lastSig = this.sig(); this.layoutDom();
+    if(this.eff() === 'one'){ this.closeMulti(); if(re || !this.ws) this.connect() }
+    else { if(this.ws){ this.ws.close(); this.ws = null; this.one = null } this.syncMulti() } },
+  layoutDom(){ const eff = this.eff(), multi = eff !== 'one', el = this.el, m = this.market;
+    el.querySelector('[data-c=ex]').hidden = m === 'hl' || eff === 'ex'; el.querySelector('.book-src').hidden = m !== 'hl' || multi;
+    el.querySelectorAll('[data-c=ex] button').forEach(b => b.classList.toggle('on', b.dataset.v === this.ex));
+    ['.book-head', '.book', '.imb'].forEach(s => { el.querySelector(s).hidden = multi }); el.querySelector('.mbooks').hidden = !multi;
+    /* 여럿일 때는 종목마다 호가 단위가 달라서, 묶음을 "호가 단위의 몇 배"로 보여 줘요 */
+    [...el.querySelector('[data-c=group]').options].forEach((op, i) => { const t = multi ? '×' + MULT[i] : op.value; if(op.textContent !== t) op.textContent = t }) },
   connect(){
-    this.ws && this.ws.close(); this.bids = new Map(); this.asks = new Map();
-    this.el.querySelectorAll('[data-c=ex] button').forEach(b => b.classList.toggle('on', b.dataset.v === this.ex));
-    const s = this.sym, m = this.market;
-    this.el.querySelector('[data-c=ex]').hidden = m === 'hl'; this.el.querySelector('.book-src').hidden = m !== 'hl';
-    if(m === 'hl'){ this.ws = LC.openWS('wss://api.hyperliquid.xyz/ws', d => { if(d.channel !== 'l2Book' || !d.data || d.data.coin !== s) return; const [b, a] = d.data.levels;
-        this.bids = new Map(b.map(x => [+x.px, +x.sz])); this.asks = new Map(a.map(x => [+x.px, +x.sz])) }, null,
-      ws => ws.send(JSON.stringify({ method:'subscribe', subscription:{ type:'l2Book', coin:s } }))); this.ws.keepAlive({ method:'ping' }, 45000); return }
-    if(this.ex === 'Binance'){
-      this.ws = LC.openWS(`${LC.EP[m].wsPub}/${s.toLowerCase()}@depth20@100ms`, d => {
-        const b = d.b || d.bids, a = d.a || d.asks; if(!b) return;
-        this.bids = new Map(b.map(x => [+x[0], +x[1]])); this.asks = new Map(a.map(x => [+x[0], +x[1]])) });
-    } else {
-      const url = m === 'futures' ? 'wss://stream.bybit.com/v5/public/linear' : 'wss://stream.bybit.com/v5/public/spot';
-      this.ws = LC.openWS(url, d => {
-        if(!d.topic || !d.data) return;
-        if(d.type === 'snapshot'){ this.bids = new Map(); this.asks = new Map() }
-        d.data.b.forEach(([p, q]) => +q ? this.bids.set(+p, +q) : this.bids.delete(+p));
-        d.data.a.forEach(([p, q]) => +q ? this.asks.set(+p, +q) : this.asks.delete(+p));
-      }, null, ws => ws.send(JSON.stringify({op:'subscribe', args:[`orderbook.50.${s}`]})));
-      this.ws.keepAlive({op:'ping'}, 20000);
-    }
+    this.ws && this.ws.close();
+    const o = this.one = { sym: this.sym, market: this.market, ex: this.ex, bids: new Map(), asks: new Map() };
+    this.ws = openBook(o); this.layoutDom();
   },
-  agg(map, side){
-    const g = this.group || 0, out = new Map();
-    map.forEach((q, p) => { const k = g ? (side === 'bid' ? Math.floor(p/g)*g : Math.ceil(p/g)*g) : p; out.set(+k.toFixed(10), (out.get(+k.toFixed(10)) || 0) + q) });
-    return [...out.entries()].sort((a, b) => side === 'bid' ? b[0] - a[0] : a[0] - b[0]).slice(0, this.depth || 14);
-  },
+  /* 여러 개: 칸마다(같은 종목 칸은 하나로 묶어요) 또는 지금 종목의 거래소 둘 */
+  wantSpecs(){ const A = this.app, eff = this.eff(), v = A.v;
+    if(eff === 'cells'){ const by = new Map();
+      A.views.forEach((x, i) => { if(!x.sym) return; const ex = x.market === 'hl' ? 'HL' : this.ex, key = `${ex}|${x.market}|${x.sym}`, s = by.get(key);
+        if(s){ s.cells.push(i + 1); if(x === A.active) s.view = x } else by.set(key, { key, sym: x.sym, market: x.market, ex, view: x, cells: [i + 1] }) });
+      return [...by.values()].map(s => Object.assign(s, { tag: `칸 ${s.cells.join('·')}${s.view === A.active ? ' · 보는 칸' : ''}${s.market === 'hl' ? ' · HL' : ''}` })) }
+    if(eff === 'ex' && v) return ['Binance', 'Bybit'].map(ex => ({ key: `${ex}|${v.market}|${v.sym}`, sym: v.sym, market: v.market, ex, view: v, tag: ex }));
+    return [] },
+  syncMulti(){ const L = this.specs = this.wantSpecs(), want = new Set(L.map(s => s.key));
+    this.multi.forEach((o, k) => { if(!want.has(k)){ o.ws && o.ws.close(); this.multi.delete(k) } });
+    L.forEach(s => { if(!this.multi.has(s.key)){ const o = { sym: s.sym, market: s.market, ex: s.ex, bids: new Map(), asks: new Map() }; o.ws = openBook(o); this.multi.set(s.key, o) } }) },
+  closeMulti(){ this.multi.forEach(o => { o.ws && o.ws.close() }); this.multi.clear() },
+  draw(){ if(!this.el || this.el.hidden || !this.sym) return; this.eff() === 'one' ? this.render() : this.renderMulti() },
   render(){
-    if(this.el.hidden || !this.sym) return;
-    /* 패널 높이에 맞춰 호가 줄 수를 정해요 (한 줄 약 19px) */
-    const bh = this.el.querySelector('.book').clientHeight; if(bh) this.depth = Math.max(6, Math.min(40, Math.floor((bh - 40) / 2 / 19)));
-    const bids = this.agg(this.bids, 'bid'), asks = this.agg(this.asks, 'ask');
-    if(!bids.length || !asks.length){ const sk = '<div class="skel-row"></div>'.repeat(this.depth || 10); this.el.querySelector('.asks').innerHTML = sk; this.el.querySelector('.bids').innerHTML = sk; this.el.querySelector('.mid').innerHTML = '<span class="dim">호가 기다리는 중</span>'; return }
+    if(this.el.hidden || !this.sym) return; const o = this.one || { bids: new Map(), asks: new Map() };
+    /* 칸 높이에 맞춰 호가 줄 수를 정해요. 한 줄 높이는 실제로 그려진 줄에서 재요 (기기마다 달라서) */
+    const ah = this.el.querySelector('.asks').clientHeight; if(ah) this.depth = Math.max(4, Math.min(40, Math.floor(ah / (this.rowH || 19))));
+    const n = this.depth || 14, bids = aggOf(o.bids, 'bid', this.group || 0, n), asks = aggOf(o.asks, 'ask', this.group || 0, n);
+    if(!bids.length || !asks.length){ const sk = '<div class="skel-row"></div>'.repeat(n); this.el.querySelector('.asks').innerHTML = sk; this.el.querySelector('.bids').innerHTML = sk; this.el.querySelector('.mid').innerHTML = '<span class="dim">호가 기다리는 중</span>'; return }
     const v = this.app.v, pr = v ? Math.max(0, v.prec) : 2;
-    const cum = arr => { let c = 0; return arr.map(([p, q]) => { c += p*q; return [p, q, c] }) };
-    const B = cum(bids), A = cum(asks); const max = Math.max(B[B.length-1][2], A[A.length-1][2]);
-    const row = ([p, q, c], side) => `<div class="brow ${side}"><i style="width:${(c/max*100).toFixed(1)}%"></i><span class="num">${LC.fmtN(p, pr)}</span><span class="num">${q >= 1000 ? LC.fmtBig(q) : q.toFixed(q < 10 ? 3 : 1)}</span><span class="num">${LC.fmtBig(c)}</span></div>`;
+    const B = cumOf(bids), A = cumOf(asks); const max = Math.max(B[B.length-1][2], A[A.length-1][2]);
+    const row = ([p, q, c], side) => `<div class="brow ${side}"><i style="width:${(c/max*100).toFixed(1)}%"></i><span class="num">${LC.fmtN(p, pr)}</span><span class="num">${qtyTxt(q)}</span><span class="num">${LC.fmtBig(c)}</span></div>`;
     this.el.querySelector('.asks').innerHTML = A.slice().reverse().map(r => row(r, 'ask')).join('');
     this.el.querySelector('.bids').innerHTML = B.map(r => row(r, 'bid')).join('');
-    const bb = bids[0][0], ba = asks[0][0], spread = ba - bb;
-    const last = v && v.last ? v.last.close : (bb + ba) / 2;
+    const r0 = this.el.querySelector('.bids .brow'); if(r0 && r0.offsetHeight) this.rowH = r0.offsetHeight;
+    const bb = bestOf(o.bids, 'bid'), ba = bestOf(o.asks, 'ask'), spread = ba - bb;
+    /* 가운데 값은 차트 현재가. 차트 연결이 늦거나 다른 거래소라 호가와 0.3% 넘게 벌어지면 호가 가운데 값으로 */
+    const md = (bb + ba) / 2, last = v && v.last && v.sym === this.sym && Math.abs(v.last.close / md - 1) < 0.003 ? v.last.close : md;
     this.el.querySelector('.mid').innerHTML = `<b class="${last >= (this.prevLast||last) ? 'up' : 'down'}">${LC.fmtN(last, pr)}</b> <small class="dim">스프레드 ${LC.fmtN(spread, pr)} (${(spread/ba*1e4).toFixed(2)}bp)</small>`;
     this.prevLast = last;
     const bs = B[B.length-1][2], as = A[A.length-1][2], r = bs / (bs + as) * 100;
     this.el.querySelector('.imb i').style.width = r.toFixed(1) + '%';
     this.el.querySelector('.imb-t').innerHTML = `<span class="up">매수 ${r.toFixed(1)}%</span><span class="down">매도 ${(100-r).toFixed(1)}%</span>`;
+  },
+  /* 여러 개: 칸(또는 거래소)마다 작은 호가. 줄 수는 칸 높이에 맞추고, 좁으면 누적 칸을 빼요 */
+  renderMulti(){
+    const host = this.el.querySelector('.mbooks'), L = this.specs, A = this.app, cells = this.eff() === 'cells';
+    if(!L.length){ if(host.dataset.sig !== '-'){ host.dataset.sig = '-'; host.className = 'mbooks'; host.innerHTML = '<div class="empty">호가 기다리는 중</div>' } return }
+    const cols = host.clientWidth >= 300 && (!cells || A.layout === '2h' || L.length >= 3);
+    const sig = L.map(s => s.key + '/' + s.tag).join(',') + (cols ? '|c' : '');
+    if(host.dataset.sig !== sig){ host.dataset.sig = sig; host.className = 'mbooks' + (cols ? ' cols' : '');
+      host.innerHTML = L.map((s, i) => `<div class="mb${cells && s.view === A.active ? ' on' : ''}" data-i="${i}"${cells ? ' title="눌러서 이 칸의 차트 보기"' : ''}><div class="mb-h"><b>${esc(nmOf(s.sym, s.market))}</b><span class="dim">${esc(s.tag)}</span><span class="mb-sp num dim"></span></div><div class="mb-a"></div><div class="mb-m num"></div><div class="mb-b"></div><div class="mb-i"><i></i></div></div>`).join('') }
+    L.forEach((s, i) => { const sec = host.children[i], o = this.multi.get(s.key); if(!sec || !o) return;
+      const narrow = sec.clientWidth < 230, a = sec.querySelector('.mb-a'), b = sec.querySelector('.mb-b'), m = sec.querySelector('.mb-m'); sec.classList.toggle('narrow', narrow);
+      const n = Math.max(2, Math.min(20, Math.floor(a.clientHeight / (this.rowM || 17)))), pv = s.view && s.view.sym === s.sym ? s.view.prec : null, pr = Math.max(0, pv != null ? pv : 2), g = +((1 / 10 ** pr) * MULT[this.gi || 0]).toFixed(10);
+      const bids = aggOf(o.bids, 'bid', g, n), asks = aggOf(o.asks, 'ask', g, n);
+      if(!bids.length || !asks.length){ const sk = '<div class="skel-row"></div>'.repeat(n); if(a.dataset.sk !== String(n)){ a.dataset.sk = String(n); a.innerHTML = sk; b.innerHTML = sk; m.innerHTML = '<span class="dim">호가 기다리는 중</span>' } return }
+      a.dataset.sk = '';
+      const B = cumOf(bids), As = cumOf(asks), max = Math.max(B[B.length - 1][2], As[As.length - 1][2]);
+      const row = ([p, q, c], side) => `<div class="brow ${side}"><i style="width:${(c / max * 100).toFixed(1)}%"></i><span class="num">${LC.fmtN(p, pr)}</span><span class="num">${qtyTxt(q)}</span>${narrow ? '' : `<span class="num">${LC.fmtBig(c)}</span>`}</div>`;
+      a.innerHTML = As.slice().reverse().map(r => row(r, 'ask')).join(''); b.innerHTML = B.map(r => row(r, 'bid')).join('');
+      const r0 = b.firstElementChild; if(r0 && r0.offsetHeight) this.rowM = r0.offsetHeight;
+      const bb = bestOf(o.bids, 'bid'), ba = bestOf(o.asks, 'ask'), mid = (bb + ba) / 2, bs = B[B.length - 1][2], as = As[As.length - 1][2], r = bs / (bs + as) * 100;
+      m.innerHTML = `<b class="${mid >= (o.prevMid || mid) ? 'up' : 'down'}">${LC.fmtN(mid, pr)}</b> <small class="dim">매수 ${r.toFixed(0)}%</small>`; o.prevMid = mid;
+      const bp = (ba - bb) / ba * 1e4; sec.querySelector('.mb-sp').textContent = `${bp.toFixed(bp < 1 ? 2 : 1)}bp`; sec.querySelector('.mb-i i').style.width = r.toFixed(1) + '%' });
   }
 };
 

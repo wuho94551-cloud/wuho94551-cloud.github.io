@@ -865,6 +865,65 @@ test('X 피드: 내 서버(v1.7)에서 최신 글을 받고, 서버가 없거나
   ok(/늦은 사본/.test(r.none) && /연결하면/.test(r.none), '서버 없음 ' + r.none);
 });
 
+/* 호가 웹소켓 가짜: 바이낸스 depth20 · 바이비트 orderbook.50 (바이비트는 3틱 위). 열린 바이낸스 호가 연결 수를 종목별로 세요. 페이지를 열기 전(pre)에 걸어야 해요 */
+const bookWS = async p => { const S = { open: {}, timers: [] }, BASE = { BTCUSDT:58000, ETHUSDT:3000, SOLUSDT:150, XRPUSDT:0.6 };
+  const lv = (s, side, off, n) => { const b = BASE[s] || 100, t = b >= 1000 ? 0.1 : 0.01; let sd = s.length * 7 + (side === 'b' ? 3 : 5) + off; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+    return Array.from({ length: n }, (_, i) => [(side === 'b' ? b + off * t - (i + 1) * t : b + off * t + i * t).toFixed(2), (r() * 3 + .01).toFixed(3)]) };
+  await p.routeWebSocket(/@depth20@100ms/, ws => { const s = ws.url().split('/').pop().split('@')[0].toUpperCase(); S.open[s] = (S.open[s] || 0) + 1;
+    const send = () => { try{ ws.send(JSON.stringify({ e:'depthUpdate', s, b: lv(s, 'b', 0, 20), a: lv(s, 'a', 0, 20) })) }catch(_){} }; send(); const t = setInterval(send, 300); S.timers.push(t);
+    ws.onClose(() => { clearInterval(t); S.open[s]-- }) });
+  await p.routeWebSocket(/stream\.bybit\.com\/v5\/public\/(linear|spot)/, ws => ws.onMessage(m => { let d; try{ d = JSON.parse(m) }catch(_){ return } if(d.op !== 'subscribe' || !/^orderbook/.test(d.args[0])) return; const s = d.args[0].split('.').pop();
+    ws.send(JSON.stringify({ topic: d.args[0], type:'snapshot', ts: Date.now(), data:{ s, b: lv(s, 'b', 3, 30), a: lv(s, 'a', 3, 30), u:1, seq:1 } })) }));
+  return S };
+test('호가창 여러 개: 4칸이면 칸마다 호가, 누르면 그 칸으로, 같은 종목·1칸이면 하나, 거래소 둘은 나란히, 하나 보기는 안 잘리고 한 호가씩', async p => {
+  const S = p._bk;
+  try{
+    const r1 = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), P = LC.panels.find(x => x.id === 'book');
+      LC.app.applyLayout('4'); LC.app.asideHidden && LC.app.toggleAside(false); LC.app.showPanel('book');
+      const sel = P.el.querySelector('[data-c=mode]'); sel.value = 'cells'; sel.dispatchEvent(new Event('change')); await w(1500);
+      const secs = [...P.el.querySelectorAll('.mb')];
+      const fit = secs.every(s => { const a = s.querySelector('.mb-a').getBoundingClientRect(), b = s.querySelector('.mb-b').getBoundingClientRect(), A = s.querySelectorAll('.mb-a .brow'), B = s.querySelectorAll('.mb-b .brow');
+        return A.length >= 1 && B.length >= 1 && A[0].getBoundingClientRect().top >= a.top - .5 && B[B.length - 1].getBoundingClientRect().bottom <= b.bottom + .5 });
+      const heads = secs.map(s => s.querySelector('.mb-h').innerText.replace(/\s+/g, ' ')), on0 = secs.findIndex(s => s.classList.contains('on'));
+      secs[1].click(); await w(700);
+      const on1 = [...P.el.querySelectorAll('.mb')].findIndex(s => s.classList.contains('on'));
+      return { n: secs.length, multi: P.multi.size, fit, heads, on0, act: LC.app.views.indexOf(LC.app.active), on1, single: !P.el.querySelector('.book').hidden, cols: P.el.querySelector('.mbooks').classList.contains('cols'), grp: P.el.querySelector('[data-c=group]').selectedOptions[0].textContent } });
+    eq([r1.n, r1.multi], [4, 4], '4칸 호가 수'); ok(r1.fit, '칸마다 호가 줄이 칸 안에 다 들어감'); ok(r1.cols && !r1.single, '4칸은 두 줄 두 칸으로');
+    ok(/BTC/.test(r1.heads[0]) && /칸 1/.test(r1.heads[0]) && /보는 칸/.test(r1.heads[0]) && /ETH/.test(r1.heads[1]) && /칸 2/.test(r1.heads[1]), '칸 이름 ' + r1.heads.join(' | '));
+    eq([r1.on0, r1.act, r1.on1], [0, 1, 1], '호가를 누르면 그 차트 칸으로'); eq(r1.grp, '×1', '여럿일 때 묶음은 호가 단위의 배수로');
+    eq([S.open.BTCUSDT, S.open.ETHUSDT, S.open.SOLUSDT, S.open.XRPUSDT], [1, 1, 1, 1], '칸마다 연결 하나씩');
+    const r2 = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), P = LC.panels.find(x => x.id === 'book');
+      LC.app.applyLayout('2h'); await w(800); const n2 = P.el.querySelectorAll('.mb').length, cols = P.el.querySelector('.mbooks').classList.contains('cols');
+      LC.app.openSymbol('BTCUSDT', 'futures'); await w(900); const same = P.eff(), sameBook = !P.el.querySelector('.book').hidden && P.el.querySelector('.mbooks').hidden;
+      LC.app.applyLayout('1'); await w(800);
+      return { n2, cols, same, sameBook, eff1: P.eff(), multi: P.multi.size, ws: !!P.ws } });
+    eq([r2.n2, r2.cols], [2, true], '좌우 2칸은 호가도 좌우로'); eq([r2.same, r2.sameBook], ['one', true], '두 칸이 같은 종목이면 호가 하나'); eq([r2.eff1, r2.multi, r2.ws], ['one', 0, true], '1칸이면 하나 보기');
+    await p.waitForTimeout(600); eq([S.open.BTCUSDT, S.open.ETHUSDT || 0, S.open.SOLUSDT || 0, S.open.XRPUSDT || 0], [1, 0, 0, 0], '안 쓰는 연결은 닫힘');
+    const r3 = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), P = LC.panels.find(x => x.id === 'book'), sel = P.el.querySelector('[data-c=mode]');
+      sel.value = 'ex'; sel.dispatchEvent(new Event('change')); await w(1300); const secs = [...P.el.querySelectorAll('.mb')];
+      return { heads: secs.map(s => s.querySelector('.mb-h').innerText.replace(/\s+/g, ' ')), mids: secs.map(s => (s.querySelector('.mb-m b') || {}).textContent), cols: P.el.querySelector('.mbooks').classList.contains('cols'), seg: P.el.querySelector('[data-c=ex]').hidden } });
+    ok(r3.heads.length === 2 && /Binance/.test(r3.heads[0]) && /Bybit/.test(r3.heads[1]), '거래소 둘 ' + r3.heads.join(' | ')); ok(r3.mids[0] && r3.mids[1] && r3.mids[0] !== r3.mids[1], '거래소마다 가운데 값 ' + r3.mids); ok(r3.cols && r3.seg, '나란히, 거래소 단추는 숨김');
+    const r4 = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), P = LC.panels.find(x => x.id === 'book'), sel = P.el.querySelector('[data-c=mode]');
+      sel.value = 'one'; sel.dispatchEvent(new Event('change')); await w(1200);
+      const bk = P.el.querySelector('.book').getBoundingClientRect(), rows = [...P.el.querySelectorAll('.bids .brow')], last = rows[rows.length - 1].getBoundingClientRect();
+      return { cut: last.bottom > bk.bottom + .5, px: rows.slice(0, 4).map(r => r.querySelector('span').textContent), multi: P.multi.size, grp: P.el.querySelector('[data-c=group]').selectedOptions[0].textContent, saved: localStorage.getItem('lc_bookMode') } });
+    ok(!r4.cut, '매수 호가 마지막 줄이 안 잘림'); eq(r4.px, ['57,999.9', '57,999.8', '57,999.7', '57,999.6'], '가장 촘촘한 묶음에서 한 호가씩'); eq([r4.multi, r4.grp], [0, '0.1']); ok(/one/.test(r4.saved || ''), '보기 저장 ' + r4.saved);
+  } finally { S.timers.forEach(clearInterval) }
+}, { pre: async p => { p._bk = await bookWS(p) } });
+test('호가창: 휴대폰에서 매수 호가가 아래 막대 밑으로 안 잘리고, 거래소 둘도 칸 안에 들어간다', async p => {
+  const S = p._bk;
+  try{
+    const r = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), P = LC.panels.find(x => x.id === 'book'), sel = P.el.querySelector('[data-c=mode]');
+      LC.app.mPanel('book'); sel.value = 'one'; sel.dispatchEvent(new Event('change')); await w(1300);
+      const bk = P.el.querySelector('.book').getBoundingClientRect(), imb = P.el.querySelector('.imb').getBoundingClientRect(), rows = [...P.el.querySelectorAll('.bids .brow')], last = rows[rows.length - 1].getBoundingClientRect();
+      const one = { n: rows.length, cut: last.bottom > bk.bottom + .5 || last.bottom > imb.top + .5 };
+      sel.value = 'ex'; sel.dispatchEvent(new Event('change')); await w(1300);
+      const secs = [...P.el.querySelectorAll('.mb')], fit = secs.every(s => { const b = s.querySelector('.mb-b').getBoundingClientRect(), B = s.querySelectorAll('.mb-b .brow'); return B.length >= 3 && B[B.length - 1].getBoundingClientRect().bottom <= b.bottom + .5 && s.getBoundingClientRect().right <= innerWidth + .5 });
+      return { phone: LC.app.isPhone, one, ex: secs.length, fit } });
+    ok(r.phone, '휴대폰 화면'); ok(r.one.n >= 6 && !r.one.cut, '하나 보기 ' + JSON.stringify(r.one)); eq(r.ex, 2); ok(r.fit, '거래소 둘이 화면 안에');
+  } finally { S.timers.forEach(clearInterval) }
+}, { viewport:{ width:393, height:760 }, pre: async p => { p._bk = await bookWS(p) } });
+
 (async () => {
   const b = await pw.chromium.launch({ args:['--no-sandbox'] }); let fail = 0; const t0 = Date.now();
   for(const t of T){ if(only && !t.name.includes(only)) continue;
