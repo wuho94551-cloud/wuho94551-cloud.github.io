@@ -970,6 +970,24 @@ test('휴대폰 차트 옆 호가: 펀딩·큰 현재가·표시 가격·비율�
   } finally { S.timers.forEach(clearInterval) }
 }, { viewport:{ width:393, height:760 }, pre: async p => { p._bk = await bookWS(p) } });
 
+test('내 지표 스캐너: 변동성 상위는 24시간 고가·저가 폭이 큰 순이고, 거래가 거의 없는 코인은 빼며, 상위 개수를 고른다', async p => {
+  const r = await p.evaluate(async () => { const P = LC.sigScan.ict, W = LC.panels.find(x => x.id === 'mysc'); W.open('sc_ict'); const w = ms => new Promise(r => setTimeout(r, ms));
+    const vol = await LC.scanTop('vol'), top = await LC.scanTop('top'); P.cfg.src = 'vol'; P.cfg.topN = 2; const two = await P.coins(); P.cfg.topN = 100; P.cfg.src = 'base';
+    const btn = P.el.querySelector('[data-src=vol]'); btn.click(); await w(300); const on = btn.classList.contains('on'), sel = !P.el.querySelector('[data-c=topN]').hidden;
+    while(P.busy) await w(100); const rows = [...P.el.querySelectorAll('.tb-feed [data-s]')].map(x => x.dataset.s);
+    P.el.querySelector('[data-src=base]').click(); await w(200); const hid = P.el.querySelector('[data-c=topN]').hidden; while(P.busy) await w(100);
+    return { vol, top, two, on, sel, hid, rows } });
+  eq(r.top, ['AAAUSDT', 'BBBUSDT', 'CCCUSDT', 'DDDUSDT', 'EEEUSDT'], '거래량 순');
+  eq(r.vol, ['CCCUSDT', 'DDDUSDT', 'BBBUSDT', 'AAAUSDT'], '변동성 순 (24시간 거래대금 200만 USDT 미만 EEE는 빠짐)');
+  eq(r.two, ['CCCUSDT', 'DDDUSDT'], '상위 2개'); ok(r.on && r.sel && r.hid, '단추와 개수 고르기 ' + JSON.stringify(r));
+  ok(r.rows.length === 4 && r.rows.every(s => r.vol.includes(s)), '목록 ' + r.rows.join(','));
+}, { pre: p => p.route(/fapi\/v1\/ticker\/24hr/, r => r.fulfill({ contentType:'application/json', headers:{ 'access-control-allow-origin':'*' }, body: JSON.stringify([
+  { symbol:'AAAUSDT', quoteVolume:'900000000', highPrice:'101', lowPrice:'100', lastPrice:'100.5', priceChangePercent:'0.5' },
+  { symbol:'BBBUSDT', quoteVolume:'500000000', highPrice:'110', lowPrice:'100', lastPrice:'105', priceChangePercent:'5' },
+  { symbol:'CCCUSDT', quoteVolume:'300000000', highPrice:'2', lowPrice:'1', lastPrice:'1.5', priceChangePercent:'-20' },
+  { symbol:'DDDUSDT', quoteVolume:'10000000', highPrice:'150', lowPrice:'100', lastPrice:'140', priceChangePercent:'40' },
+  { symbol:'EEEUSDT', quoteVolume:'1000000', highPrice:'300', lowPrice:'100', lastPrice:'200', priceChangePercent:'100' } ]) })) });
+
 (async () => {
   const b = await pw.chromium.launch({ args:['--no-sandbox'] }); let fail = 0; const t0 = Date.now();
   for(const t of T){ if(only && !t.name.includes(only)) continue;
