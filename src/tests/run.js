@@ -874,6 +874,8 @@ const bookWS = async p => { const S = { open: {}, timers: [] }, BASE = { BTCUSDT
     ws.onClose(() => { clearInterval(t); S.open[s]-- }) });
   await p.routeWebSocket(/stream\.bybit\.com\/v5\/public\/(linear|spot)/, ws => ws.onMessage(m => { let d; try{ d = JSON.parse(m) }catch(_){ return } if(d.op !== 'subscribe' || !/^orderbook/.test(d.args[0])) return; const s = d.args[0].split('.').pop();
     ws.send(JSON.stringify({ topic: d.args[0], type:'snapshot', ts: Date.now(), data:{ s, b: lv(s, 'b', 3, 30), a: lv(s, 'a', 3, 30), u:1, seq:1 } })) }));
+  await p.routeWebSocket(/@markPrice@1s/, ws => { const s = ws.url().split('/').pop().split('@')[0].toUpperCase(); S.mark = (S.mark || 0) + 1;
+    const send = () => { try{ ws.send(JSON.stringify({ e:'markPriceUpdate', s, p: String((BASE[s] || 100) - 1.7), r:'0.00004900', T: Math.ceil(Date.now() / 288e5) * 288e5 })) }catch(_){} }; send(); const t = setInterval(send, 1000); S.timers.push(t); ws.onClose(() => clearInterval(t)) });
   return S };
 test('호가창 여러 개: 4칸이면 칸마다 호가, 누르면 그 칸으로, 같은 종목·1칸이면 하나, 거래소 둘은 나란히, 하나 보기는 안 잘리고 한 호가씩', async p => {
   const S = p._bk;
@@ -888,6 +890,7 @@ test('호가창 여러 개: 4칸이면 칸마다 호가, 누르면 그 칸으로
       secs[1].click(); await w(700);
       const on1 = [...P.el.querySelectorAll('.obk')].findIndex(s => s.classList.contains('on'));
       return { n: secs.length, multi: P.multi.size, fit, heads, on0, act: LC.app.views.indexOf(LC.app.active), on1, single: !P.el.querySelector('.book').hidden, cols: P.el.querySelector('.mbooks').classList.contains('cols'), grp: P.el.querySelector('[data-c=group]').selectedOptions[0].textContent } });
+    ok(await p.evaluate(() => { const e = document.getElementById('sbk'); return !!e && e.hidden && !document.querySelector('.app').classList.contains('m-bk') }), '컴퓨터 화면에는 차트 옆 호가가 안 나옴');
     eq([r1.n, r1.multi], [4, 4], '4칸 호가 수'); ok(r1.fit, '칸마다 호가 줄이 칸 안에 다 들어감'); ok(r1.cols && !r1.single, '4칸은 두 줄 두 칸으로');
     ok(/BTC/.test(r1.heads[0]) && /칸 1/.test(r1.heads[0]) && /보는 칸/.test(r1.heads[0]) && /ETH/.test(r1.heads[1]) && /칸 2/.test(r1.heads[1]), '칸 이름 ' + r1.heads.join(' | '));
     eq([r1.on0, r1.act, r1.on1], [0, 1, 1], '호가를 누르면 그 차트 칸으로'); eq(r1.grp, '×1', '여럿일 때 묶음은 호가 단위의 배수로');
@@ -923,6 +926,47 @@ test('호가창: 휴대폰에서 매수 호가가 아래 막대 밑으로 안 �
       const secs = [...P.el.querySelectorAll('.obk')], fit = secs.every(s => { const b = s.querySelector('.obk-b').getBoundingClientRect(), B = s.querySelectorAll('.obk-b .brow'); return B.length >= 3 && B[B.length - 1].getBoundingClientRect().bottom <= b.bottom + .5 && s.getBoundingClientRect().right <= innerWidth + .5 });
       return { phone: LC.app.isPhone, one, ex: secs.length, fit } });
     ok(r.phone, '휴대폰 화면'); ok(r.one.n >= 6 && !r.one.cut, '하나 보기 ' + JSON.stringify(r.one)); eq(r.ex, 2); ok(r.fit, '거래소 둘이 화면 안에');
+  } finally { S.timers.forEach(clearInterval) }
+}, { viewport:{ width:393, height:760 }, pre: async p => { p._bk = await bookWS(p) } });
+
+test('휴대폰 차트 옆 호가: 펀딩·큰 현재가·표시 가격·비율이 나오고, 보기·묶음·켜고 끄기·종목 바꾸기·줄 눌러 알림이 된다', async p => {
+  const S = p._bk;
+  try{
+    const r1 = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), el = document.getElementById('sbk'); await w(1500);
+      const box = s => el.querySelector(s).getBoundingClientRect(), A = [...el.querySelectorAll('.sbk-a .sbr:not(.sk)')], B = [...el.querySelectorAll('.sbk-b .sbr:not(.sk)')];
+      const fit = A.length && B.length && A[0].getBoundingClientRect().top >= box('.sbk-a').top - .5 && B[B.length - 1].getBoundingClientRect().bottom <= box('.sbk-b').bottom + .5;
+      const col = r => getComputedStyle(r.querySelector('span')).color;
+      return { phone: LC.app.isPhone, shown: !el.hidden, sbkW: Math.round(el.getBoundingClientRect().width), cvW: Math.round(document.querySelector('.cv').getBoundingClientRect().width), vw: innerWidth,
+        nA: A.length, nB: B.length, fit, askCol: col(A[0]), bidCol: col(B[0]), fd: el.querySelector('.sbk-fd').innerText.replace(/\s+/g, ' '), big: el.querySelector('.sbk-m b').textContent, mark: el.querySelector('.sbk-m small').textContent,
+        ratio: el.querySelector('.sbk-r').innerText.replace(/\s+/g, ' '), unit: el.querySelector('.sbk-u').textContent, btn: document.querySelector('#mbar [data-m=book]').classList.contains('on') } });
+    ok(r1.phone && r1.shown && r1.btn, '휴대폰에서 처음부터 켜져 있음 ' + JSON.stringify(r1));
+    ok(r1.cvW + r1.sbkW <= r1.vw + 1 && r1.sbkW >= 130, '차트 폭이 호가만큼 줄어듦 ' + r1.cvW + '+' + r1.sbkW);
+    ok(r1.nA >= 8 && r1.nB >= 8 && r1.fit, '호가 줄이 칸에 맞게 ' + r1.nA + '/' + r1.nB);
+    eq([r1.askCol, r1.bidCol], ['rgb(240, 97, 109)', 'rgb(91, 156, 246)'], '매도 빨강·매수 파랑 가격');
+    ok(/0\.0049% \/ \d\d:\d\d:\d\d/.test(r1.fd), '펀딩비 / 남은 시간 ' + r1.fd); ok(/^5[78],\d{3}\.\d$/.test(r1.big) && r1.mark === '57,998.3', '큰 현재가와 표시 가격 ' + r1.big + ' ' + r1.mark);
+    ok(/^B \d+% \d+% S$/.test(r1.ratio), '매수·매도 비율 ' + r1.ratio); eq(r1.unit, '(BTC)');
+    const r2 = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), el = document.getElementById('sbk'), vb = el.querySelector('.sbk-v'), out = {};
+      vb.click(); await w(600); out.bid = { a: el.querySelector('.sbk-a').hidden, n: el.querySelectorAll('.sbk-b .sbr:not(.sk)').length };
+      vb.click(); await w(600); out.ask = { b: el.querySelector('.sbk-b').hidden, n: el.querySelectorAll('.sbk-a .sbr:not(.sk)').length };
+      vb.click(); await w(500); out.both = !el.querySelector('.sbk-a').hidden && !el.querySelector('.sbk-b').hidden; out.saved = localStorage.getItem('lc_mBookView');
+      const g = el.querySelector('.sbk-g'); g.selectedIndex = 1; g.dispatchEvent(new Event('change')); await w(600);
+      out.grp = [...el.querySelectorAll('.sbk-b .sbr:not(.sk)')].slice(0, 3).map(r => +r.dataset.p); g.selectedIndex = 0; g.dispatchEvent(new Event('change')); await w(400);
+      const row = el.querySelectorAll('.sbk-b .sbr:not(.sk)')[2]; out.px = +row.dataset.p; row.click(); await w(500);
+      const lv = document.querySelector('#al-lv'); out.alert = lv ? +lv.value : null; document.querySelectorAll('.modal-bg').forEach(m => m.remove());
+      return out });
+    ok(r2.bid.a && r2.bid.n >= 15 && r2.ask.b && r2.ask.n >= 15 && r2.both, '보기: 매수만·매도만·같이 ' + JSON.stringify(r2)); ok(/both/.test(r2.saved || ''), '보기 저장');
+    ok(r2.grp.length === 3 && Math.abs(r2.grp[0] - r2.grp[1] - 0.2) < 1e-6 && Math.abs(r2.grp[1] - r2.grp[2] - 0.2) < 1e-6, '묶음 0.2 ' + r2.grp);
+    ok(r2.px > 0 && r2.alert === r2.px, '호가 줄을 누르면 그 가격으로 알림 창 ' + r2.px + ' → ' + r2.alert);
+    const r3 = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), el = document.getElementById('sbk'), btn = document.querySelector('#mbar [data-m=book]'), cw = () => Math.round(document.querySelector('.cv').getBoundingClientRect().width), out = {};
+      btn.click(); await w(600); out.off = { hidden: el.hidden, cv: cw(), saved: localStorage.getItem('lc_mBook'), btn: btn.classList.contains('on') };
+      btn.click(); await w(600); out.on = { hidden: el.hidden, cv: cw() };
+      LC.app.mPanel('list'); await w(300); out.covered = LC.sbk.vis(); LC.app.mPanel(false); await w(300); out.back = LC.sbk.vis();
+      LC.app.openSymbol('ETHUSDT', 'futures'); await w(1500); out.eth = { unit: el.querySelector('.sbk-u').textContent, px: +(el.querySelector('.sbk-b .sbr:not(.sk)') || { dataset: {} }).dataset.p };
+      return out });
+    ok(r3.off.hidden && r3.off.cv === 393 && /false/.test(r3.off.saved || '') && !r3.off.btn, '끄면 차트가 화면 가득 ' + JSON.stringify(r3.off)); ok(!r3.on.hidden && r3.on.cv < 393, '다시 켜짐');
+    eq([r3.covered, r3.back], [false, true], '목록 창이 덮으면 쉬고 닫으면 다시');
+    ok(r3.eth.unit === '(ETH)' && r3.eth.px > 2900 && r3.eth.px < 3100, '종목을 바꾸면 따라감 ' + JSON.stringify(r3.eth));
+    await p.waitForTimeout(400); eq([S.open.BTCUSDT || 0, S.open.ETHUSDT], [0, 1], '앞 종목 호가 연결은 닫힘');
   } finally { S.timers.forEach(clearInterval) }
 }, { viewport:{ width:393, height:760 }, pre: async p => { p._bk = await bookWS(p) } });
 

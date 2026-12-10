@@ -490,8 +490,9 @@ const app = LC.app = {
     if(!bar || !nav || !tfs) return;
     const svg = p => `<svg viewBox="0 0 24 24">${p}</svg>`, home = document.createComment('tfs');
     tfs.parentNode.insertBefore(home, tfs);
-    bar.innerHTML = '<button class="mb-sym" id="mSym" title="눌러서 종목 찾기 · 위아래로 밀면 내 목록의 다음/앞 종목"><b>-</b><span class="num"></span></button><span class="mb-sep"></span><button class="mb-b" data-m="undo" title="작도 되돌리기" aria-label="작도 되돌리기">' + svg('<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/>') + '</button>';
-    bar.onclick = e => { const b = e.target.closest('[data-m]'); if(!b || !this.v) return; if(b.dataset.m === 'undo') this.v.drawings.undo() };
+    bar.innerHTML = '<button class="mb-sym" id="mSym" title="눌러서 종목 찾기 · 위아래로 밀면 내 목록의 다음/앞 종목"><b>-</b><span class="num"></span></button><span class="mb-sep"></span><button class="mb-b" data-m="undo" title="작도 되돌리기" aria-label="작도 되돌리기">' + svg('<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/>') + '</button>'
+      + '<button class="mb-b" data-m="book" title="차트 옆 호가 켜기·끄기" aria-label="차트 옆 호가">' + svg('<path d="M4 4.5h9M4 8h14M4 16h14M4 19.5h9"/><path d="M4 12h6" stroke-width="2.6"/>') + '</button>';
+    bar.onclick = e => { const b = e.target.closest('[data-m]'); if(!b || !this.v) return; if(b.dataset.m === 'undo') this.v.drawings.undo(); if(b.dataset.m === 'book' && LC.sbk) LC.sbk.toggle() };
     /* 아래 줄 왼쪽 종목: 누르면 종목 찾기, 위로 밀면 내 목록의 다음 종목, 아래로 밀면 앞 종목 */
     const ms = $('mSym'); let sy = null, sx = 0, moved = false;
     ms.addEventListener('pointerdown', e => { sy = e.clientY; sx = e.clientX; moved = false; try{ ms.setPointerCapture(e.pointerId) }catch(_){} });
@@ -518,7 +519,7 @@ const app = LC.app = {
     const place = () => { const on = this.isPhone = mq.matches;
       if(on){ if(tfs.parentNode !== bar) bar.insertBefore(tfs, $('mSym').nextSibling); if(md && md.parentNode !== bar) bar.insertBefore(md, bar.querySelector('[data-m=undo]')) }
       else { if(tfs.parentNode === bar) home.parentNode.insertBefore(tfs, home.nextSibling); if(md && md.parentNode === bar) document.querySelector('.main').appendChild(md); if(this.mPn) this.mPanel(false) }
-      this.mNavSync(); this.mTfMarks(); this.mSymSync() };
+      this.mNavSync(); this.mTfMarks(); this.mSymSync(); LC.sbk && LC.sbk.apply() };
     mq.addEventListener ? mq.addEventListener('change', place) : mq.addListener(place);
     place();
     addEventListener('beforeinstallprompt', e => { e.preventDefault(); this._bip = e });
@@ -554,7 +555,7 @@ const app = LC.app = {
   mNavSync(){ const nav = $('mnav'); if(!nav) return; const k = !this.mPn ? 'chart' : this.panelId === 'list' ? 'list' : 'menu';
     nav.querySelectorAll('[data-n]').forEach(b => b.classList.toggle('on', b.dataset.n === k)) },
   /* 휴대폰에서 오른쪽 창은 차트 자리를 덮는 한 화면이에요 (닫으면 다시 차트) */
-  mPanel(id){ this.mPn = !!id; document.querySelector('.app').classList.toggle('m-pn', this.mPn); if(id) this.showPanel(id); this.mNavSync(); window.dispatchEvent(new Event('resize')) },
+  mPanel(id){ this.mPn = !!id; document.querySelector('.app').classList.toggle('m-pn', this.mPn); if(id) this.showPanel(id); this.mNavSync(); window.dispatchEvent(new Event('resize')); LC.sbk && LC.sbk.tick() },
   /* 휴대폰 메뉴: 위 메뉴·아래 줄·오른쪽 줄에 있던 나머지를 한 장에 모아요 */
   mMenu(){
     document.querySelectorAll('.msheet').forEach(x => x.remove());
