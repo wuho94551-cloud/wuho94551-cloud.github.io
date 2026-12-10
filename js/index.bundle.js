@@ -3139,7 +3139,7 @@ const BOOK = {
     el.querySelector('[data-c=mode]').onchange = e => { this.mode = e.target.value; store.set('bookMode', this.mode); this.refresh(true); this.draw() };
     el.querySelector('[data-c=group]').onchange = e => { this.group = +e.target.value; this.gi = Math.max(0, e.target.selectedIndex); this.draw() };
     /* 칸마다 보기: 호가를 누르면 그 차트 칸으로 옮겨요 */
-    el.querySelector('.mbooks').onclick = e => { const h = e.target.closest('.mb'); if(!h || this.eff() !== 'cells') return; const s = this.specs[+h.dataset.i]; if(s && s.view && s.view !== app.active && app.views.includes(s.view)) app.setActive(s.view) };
+    el.querySelector('.mbooks').onclick = e => { const h = e.target.closest('.obk'); if(!h || this.eff() !== 'cells') return; const s = this.specs[+h.dataset.i]; if(s && s.view && s.view !== app.active && app.views.includes(s.view)) app.setActive(s.view) };
     /* 칸 배치·칸 종목이 바뀌면 바로 다시 맞추고, 0.25초마다 그려요 */
     setInterval(() => { if(document.hidden || !this.vis()) return; if(this.sig() !== this.lastSig) this.refresh(false); this.draw() }, 250);
     /* 호가는 초당 10번씩 들어와서, 패널이 보일 때만 연결하고 안 보인 지 20초가 지나면 끊어요 */
@@ -3217,9 +3217,9 @@ const BOOK = {
     const cols = host.clientWidth >= 300 && (!cells || A.layout === '2h' || L.length >= 3);
     const sig = L.map(s => s.key + '/' + s.tag).join(',') + (cols ? '|c' : '');
     if(host.dataset.sig !== sig){ host.dataset.sig = sig; host.className = 'mbooks' + (cols ? ' cols' : '');
-      host.innerHTML = L.map((s, i) => `<div class="mb${cells && s.view === A.active ? ' on' : ''}" data-i="${i}"${cells ? ' title="눌러서 이 칸의 차트 보기"' : ''}><div class="mb-h"><b>${esc(nmOf(s.sym, s.market))}</b><span class="dim">${esc(s.tag)}</span><span class="mb-sp num dim"></span></div><div class="mb-a"></div><div class="mb-m num"></div><div class="mb-b"></div><div class="mb-i"><i></i></div></div>`).join('') }
+      host.innerHTML = L.map((s, i) => `<div class="obk${cells && s.view === A.active ? ' on' : ''}" data-i="${i}"${cells ? ' title="눌러서 이 칸의 차트 보기"' : ''}><div class="obk-h"><b>${esc(nmOf(s.sym, s.market))}</b><span class="dim">${esc(s.tag)}</span><span class="obk-sp num dim"></span></div><div class="obk-a"></div><div class="obk-m num"></div><div class="obk-b"></div><div class="obk-i"><i></i></div></div>`).join('') }
     L.forEach((s, i) => { const sec = host.children[i], o = this.multi.get(s.key); if(!sec || !o) return;
-      const narrow = sec.clientWidth < 230, a = sec.querySelector('.mb-a'), b = sec.querySelector('.mb-b'), m = sec.querySelector('.mb-m'); sec.classList.toggle('narrow', narrow);
+      const narrow = sec.clientWidth < 230, a = sec.querySelector('.obk-a'), b = sec.querySelector('.obk-b'), m = sec.querySelector('.obk-m'); sec.classList.toggle('narrow', narrow);
       const n = Math.max(2, Math.min(20, Math.floor(a.clientHeight / (this.rowM || 17)))), pv = s.view && s.view.sym === s.sym ? s.view.prec : null, pr = Math.max(0, pv != null ? pv : 2), g = +((1 / 10 ** pr) * MULT[this.gi || 0]).toFixed(10);
       const bids = aggOf(o.bids, 'bid', g, n), asks = aggOf(o.asks, 'ask', g, n);
       if(!bids.length || !asks.length){ const sk = '<div class="skel-row"></div>'.repeat(n); if(a.dataset.sk !== String(n)){ a.dataset.sk = String(n); a.innerHTML = sk; b.innerHTML = sk; m.innerHTML = '<span class="dim">호가 기다리는 중</span>' } return }
@@ -3230,7 +3230,7 @@ const BOOK = {
       const r0 = b.firstElementChild; if(r0 && r0.offsetHeight) this.rowM = r0.offsetHeight;
       const bb = bestOf(o.bids, 'bid'), ba = bestOf(o.asks, 'ask'), mid = (bb + ba) / 2, bs = B[B.length - 1][2], as = As[As.length - 1][2], r = bs / (bs + as) * 100;
       m.innerHTML = `<b class="${mid >= (o.prevMid || mid) ? 'up' : 'down'}">${LC.fmtN(mid, pr)}</b> <small class="dim">매수 ${r.toFixed(0)}%</small>`; o.prevMid = mid;
-      const bp = (ba - bb) / ba * 1e4; sec.querySelector('.mb-sp').textContent = `${bp.toFixed(bp < 1 ? 2 : 1)}bp`; sec.querySelector('.mb-i i').style.width = r.toFixed(1) + '%' });
+      const bp = (ba - bb) / ba * 1e4; sec.querySelector('.obk-sp').textContent = `${bp.toFixed(bp < 1 ? 2 : 1)}bp`; sec.querySelector('.obk-i i').style.width = r.toFixed(1) + '%' });
   }
 };
 
@@ -9499,7 +9499,8 @@ LC.CHANGELOG = [
     ['새 기능', '호가창 위에 보기 고르기를 넣었어요. "칸마다"는 2칸·4칸으로 여러 종목을 볼 때 칸마다 그 종목 호가를 같이 띄우고(처음 값), 호가를 누르면 그 차트 칸으로 옮겨요. "거래소 둘"은 지금 종목의 바이낸스·바이비트 호가를 나란히, "이 칸만"은 예전처럼 하나만 보여요.'],
     ['바뀜', '칸이 하나이거나 모든 칸이 같은 종목이면 "칸마다"여도 예전 호가창 하나로 보여요. 여럿일 때 묶음은 종목마다 호가 단위가 달라서 ×1·×2·×5처럼 호가 단위의 배수로 골라요.'],
     ['고침', '가장 촘촘한 묶음에서 나눗셈 오차로 호가 두 줄이 한 줄로 합쳐지던 문제(예: 57,999.7이 57,999.6에 더해짐)를 고쳤어요.'],
-    ['고침', '휴대폰에서 매수 호가 마지막 줄이 아래 매수·매도 비율 막대 밑으로 반쯤 잘리던 문제를 고쳤어요. 스프레드는 묶기 전 실제 최우선 호가로 계산해요.'] ] },
+    ['고침', '휴대폰에서 매수 호가 마지막 줄이 아래 매수·매도 비율 막대 밑으로 반쯤 잘리던 문제를 고쳤어요. 스프레드는 묶기 전 실제 최우선 호가로 계산해요.'],
+    ['고침', '이 업데이트 직후 잠깐, 설정·알림 같은 다른 창의 본문 글씨가 작아지고 배치가 흐트러지던 문제를 바로 고쳤어요.'] ] },
   { d:'2026-12-10', t:'X 피드: 막힌 공개 미러 대신 내 서버로 최신 글 받기', items:[
     ['고침', 'X 피드 글이 며칠에서 몇 주 전 것에서 멈춰 있던 문제예요. 글을 주던 공개 미러(nitter.net·xcancel)가 막혔고, 남은 RSS 변환 서비스는 X 계정이면 오래된 사본만 돌려주고 있었어요.'],
     ['새 기능', '내 서버(도우미) v1.7에 X 계정 글 받기를 넣었어요. 서버가 RSS를 열어 둔 공개 니터 인스턴스에서 바로 받아서 최신 글이 나와요 (계정마다 5분 보관). 새 서버 코드를 Cloudflare에 붙여넣으면 켜지고, 인스턴스가 막히면 서버 변수 NITTER로 다른 곳을 넣을 수 있어요.'],

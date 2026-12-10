@@ -171,7 +171,7 @@ const BOOK = {
     el.querySelector('[data-c=mode]').onchange = e => { this.mode = e.target.value; store.set('bookMode', this.mode); this.refresh(true); this.draw() };
     el.querySelector('[data-c=group]').onchange = e => { this.group = +e.target.value; this.gi = Math.max(0, e.target.selectedIndex); this.draw() };
     /* 칸마다 보기: 호가를 누르면 그 차트 칸으로 옮겨요 */
-    el.querySelector('.mbooks').onclick = e => { const h = e.target.closest('.mb'); if(!h || this.eff() !== 'cells') return; const s = this.specs[+h.dataset.i]; if(s && s.view && s.view !== app.active && app.views.includes(s.view)) app.setActive(s.view) };
+    el.querySelector('.mbooks').onclick = e => { const h = e.target.closest('.obk'); if(!h || this.eff() !== 'cells') return; const s = this.specs[+h.dataset.i]; if(s && s.view && s.view !== app.active && app.views.includes(s.view)) app.setActive(s.view) };
     /* 칸 배치·칸 종목이 바뀌면 바로 다시 맞추고, 0.25초마다 그려요 */
     setInterval(() => { if(document.hidden || !this.vis()) return; if(this.sig() !== this.lastSig) this.refresh(false); this.draw() }, 250);
     /* 호가는 초당 10번씩 들어와서, 패널이 보일 때만 연결하고 안 보인 지 20초가 지나면 끊어요 */
@@ -249,9 +249,9 @@ const BOOK = {
     const cols = host.clientWidth >= 300 && (!cells || A.layout === '2h' || L.length >= 3);
     const sig = L.map(s => s.key + '/' + s.tag).join(',') + (cols ? '|c' : '');
     if(host.dataset.sig !== sig){ host.dataset.sig = sig; host.className = 'mbooks' + (cols ? ' cols' : '');
-      host.innerHTML = L.map((s, i) => `<div class="mb${cells && s.view === A.active ? ' on' : ''}" data-i="${i}"${cells ? ' title="눌러서 이 칸의 차트 보기"' : ''}><div class="mb-h"><b>${esc(nmOf(s.sym, s.market))}</b><span class="dim">${esc(s.tag)}</span><span class="mb-sp num dim"></span></div><div class="mb-a"></div><div class="mb-m num"></div><div class="mb-b"></div><div class="mb-i"><i></i></div></div>`).join('') }
+      host.innerHTML = L.map((s, i) => `<div class="obk${cells && s.view === A.active ? ' on' : ''}" data-i="${i}"${cells ? ' title="눌러서 이 칸의 차트 보기"' : ''}><div class="obk-h"><b>${esc(nmOf(s.sym, s.market))}</b><span class="dim">${esc(s.tag)}</span><span class="obk-sp num dim"></span></div><div class="obk-a"></div><div class="obk-m num"></div><div class="obk-b"></div><div class="obk-i"><i></i></div></div>`).join('') }
     L.forEach((s, i) => { const sec = host.children[i], o = this.multi.get(s.key); if(!sec || !o) return;
-      const narrow = sec.clientWidth < 230, a = sec.querySelector('.mb-a'), b = sec.querySelector('.mb-b'), m = sec.querySelector('.mb-m'); sec.classList.toggle('narrow', narrow);
+      const narrow = sec.clientWidth < 230, a = sec.querySelector('.obk-a'), b = sec.querySelector('.obk-b'), m = sec.querySelector('.obk-m'); sec.classList.toggle('narrow', narrow);
       const n = Math.max(2, Math.min(20, Math.floor(a.clientHeight / (this.rowM || 17)))), pv = s.view && s.view.sym === s.sym ? s.view.prec : null, pr = Math.max(0, pv != null ? pv : 2), g = +((1 / 10 ** pr) * MULT[this.gi || 0]).toFixed(10);
       const bids = aggOf(o.bids, 'bid', g, n), asks = aggOf(o.asks, 'ask', g, n);
       if(!bids.length || !asks.length){ const sk = '<div class="skel-row"></div>'.repeat(n); if(a.dataset.sk !== String(n)){ a.dataset.sk = String(n); a.innerHTML = sk; b.innerHTML = sk; m.innerHTML = '<span class="dim">호가 기다리는 중</span>' } return }
@@ -262,7 +262,7 @@ const BOOK = {
       const r0 = b.firstElementChild; if(r0 && r0.offsetHeight) this.rowM = r0.offsetHeight;
       const bb = bestOf(o.bids, 'bid'), ba = bestOf(o.asks, 'ask'), mid = (bb + ba) / 2, bs = B[B.length - 1][2], as = As[As.length - 1][2], r = bs / (bs + as) * 100;
       m.innerHTML = `<b class="${mid >= (o.prevMid || mid) ? 'up' : 'down'}">${LC.fmtN(mid, pr)}</b> <small class="dim">매수 ${r.toFixed(0)}%</small>`; o.prevMid = mid;
-      const bp = (ba - bb) / ba * 1e4; sec.querySelector('.mb-sp').textContent = `${bp.toFixed(bp < 1 ? 2 : 1)}bp`; sec.querySelector('.mb-i i').style.width = r.toFixed(1) + '%' });
+      const bp = (ba - bb) / ba * 1e4; sec.querySelector('.obk-sp').textContent = `${bp.toFixed(bp < 1 ? 2 : 1)}bp`; sec.querySelector('.obk-i i').style.width = r.toFixed(1) + '%' });
   }
 };
 
