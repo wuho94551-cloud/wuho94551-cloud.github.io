@@ -218,10 +218,7 @@ const app = LC.app = {
       <input class="sr-in" id="srQ" placeholder="종목 이름 (예: BTC, 삼성전자, 금, NVDA)" autocomplete="off"><div class="sr-list" id="srL"></div>`;
     LC.modal('종목 찾기', html, (mb, close) => {
       const q = mb.querySelector('#srQ'), L = mb.querySelector('#srL'); let sel = 0, rows = [];
-      const LP = this.panels.find(p => p.id === 'list'), favOf = m => LP && LP.favs ? LP.favs(m) : store.get('favs_' + m, []);
-      const toggleFav = (sy, m) => { const f = favOf(m), had = f.includes(sy); store.set('favs_' + m, had ? f.filter(x => x !== sy) : [...f, sy]);
-        if(had) ['futures', 'spot'].forEach(k => { const o = store.get('lsFavOrd_' + k, null); if(o && o.includes(m + '|' + sy)) store.set('lsFavOrd_' + k, o.filter(x => x !== m + '|' + sy)) });
-        LC.toast && LC.toast(had ? `관심 항목에서 뺐어요 · ${A.base(sy)}` : `관심 항목(내 목록)에 넣었어요 · ${A.base(sy)}`, '', 1800); try{ LP && LP.render && LP.render() }catch(e){} };
+      const favOf = m => this.favOf(m), toggleFav = (sy, m) => this.favToggle(sy, m);
       const loadSpot = async () => { if(Object.keys(this.tickers.spot || {}).length || this.spotBusy) return; this.spotBusy = true;
         try{ const r = await LC.getJSON(`${LC.EP.spot.rest}/ticker/24hr`); const T = this.tickers.spot = {}; r.forEach(x => { if(x.symbol.endsWith('USDT') && +x.quoteVolume > 0) T[x.symbol] = { c:+x.lastPrice, P:+x.priceChangePercent, q:+x.quoteVolume, h:+x.highPrice, l:+x.lowPrice } }) }catch(e){}
         this.spotBusy = false; if(document.body.contains(L)) draw() };
@@ -490,17 +487,17 @@ const app = LC.app = {
     if(!bar || !nav || !tfs) return;
     const svg = p => `<svg viewBox="0 0 24 24">${p}</svg>`, home = document.createComment('tfs');
     tfs.parentNode.insertBefore(home, tfs);
-    bar.innerHTML = '<button class="mb-sym" id="mSym" title="눌러서 종목 찾기 · 위아래로 밀면 내 목록의 다음/앞 종목"><b>-</b><span class="num"></span></button><span class="mb-sep"></span><button class="mb-b" data-m="undo" title="작도 되돌리기" aria-label="작도 되돌리기">' + svg('<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/>') + '</button>'
-      + '<button class="mb-b" data-m="book" title="차트 옆 호가 켜기·끄기" aria-label="차트 옆 호가">' + svg('<path d="M4 4.5h9M4 8h14M4 16h14M4 19.5h9"/><path d="M4 12h6" stroke-width="2.6"/>') + '</button>';
-    bar.onclick = e => { const b = e.target.closest('[data-m]'); if(!b || !this.v) return; if(b.dataset.m === 'undo') this.v.drawings.undo(); if(b.dataset.m === 'book' && LC.sbk) LC.sbk.toggle() };
-    /* 아래 줄 왼쪽 종목: 누르면 종목 찾기, 위로 밀면 내 목록의 다음 종목, 아래로 밀면 앞 종목 */
-    const ms = $('mSym'); let sy = null, sx = 0, moved = false;
-    ms.addEventListener('pointerdown', e => { sy = e.clientY; sx = e.clientX; moved = false; try{ ms.setPointerCapture(e.pointerId) }catch(_){} });
-    ms.addEventListener('pointermove', e => { if(sy != null && Math.abs(e.clientY - sy) > 10) moved = true });
-    ms.addEventListener('pointerup', e => { if(sy == null) return; const dy = e.clientY - sy, dx = e.clientX - sx; sy = null;
-      if(Math.abs(dy) > 24 && Math.abs(dy) > Math.abs(dx)) return this.mSymStep(dy < 0 ? 1 : -1);
-      if(!moved) this.symSearch() });
-    ms.addEventListener('pointercancel', () => { sy = null });
+    bar.innerHTML = '<button class="mb-sym" id="mSym" title="눌러서 종목 찾기 · 위아래로 밀면 내 목록의 다음/앞 종목"><b>-</b><span class="num"></span></button><span class="mb-sep"></span><button class="mb-b" data-m="undo" title="작도 되돌리기" aria-label="작도 되돌리기">' + svg('<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/>') + '</button>';
+    bar.onclick = e => { const b = e.target.closest('[data-m]'); if(!b || !this.v) return; if(b.dataset.m === 'undo') this.v.drawings.undo() };
+    /* 종목 칸: 누르면 종목 찾기, 위로 밀면 내 목록의 다음 종목, 아래로 밀면 앞 종목 (아래 줄 왼쪽 칸 · 휴대폰 세로 화면 위 가격 칸이 같이 써요) */
+    this.bindSymSwipe = ms => { let sy = null, sx = 0, moved = false;
+      ms.addEventListener('pointerdown', e => { sy = e.clientY; sx = e.clientX; moved = false; try{ ms.setPointerCapture(e.pointerId) }catch(_){} });
+      ms.addEventListener('pointermove', e => { if(sy != null && Math.abs(e.clientY - sy) > 10) moved = true });
+      ms.addEventListener('pointerup', e => { if(sy == null) return; const dy = e.clientY - sy, dx = e.clientX - sx; sy = null;
+        if(Math.abs(dy) > 24 && Math.abs(dy) > Math.abs(dx)) return this.mSymStep(dy < 0 ? 1 : -1);
+        if(!moved) this.symSearch() });
+      ms.addEventListener('pointercancel', () => { sy = null }) };
+    this.bindSymSwipe($('mSym'));
     const NAV = [['list', '목록', '<path d="M4 6h16M4 12h16M4 18h16"/>'],
       ['chart', '차트', '<path d="M8 3.5v3.5M8 17v3.5M16 3.5v2.5M16 16v4.5"/><rect x="5.5" y="7" width="5" height="10" rx="1"/><rect x="13.5" y="6" width="5" height="10" rx="1"/>'],
       ['ind', '지표', '<path d="M3 17l5-6 4 4 9-10"/><path d="M15 5h6v6"/>'],
@@ -519,12 +516,18 @@ const app = LC.app = {
     const place = () => { const on = this.isPhone = mq.matches;
       if(on){ if(tfs.parentNode !== bar) bar.insertBefore(tfs, $('mSym').nextSibling); if(md && md.parentNode !== bar) bar.insertBefore(md, bar.querySelector('[data-m=undo]')) }
       else { if(tfs.parentNode === bar) home.parentNode.insertBefore(tfs, home.nextSibling); if(md && md.parentNode === bar) document.querySelector('.main').appendChild(md); if(this.mPn) this.mPanel(false) }
-      this.mNavSync(); this.mTfMarks(); this.mSymSync(); LC.sbk && LC.sbk.apply() };
+      this.mNavSync(); this.mTfMarks(); this.mSymSync(); LC.mpage && LC.mpage.apply() };
     mq.addEventListener ? mq.addEventListener('change', place) : mq.addListener(place);
+    LC.mpage && LC.mpage.init(this);
     place();
     addEventListener('beforeinstallprompt', e => { e.preventDefault(); this._bip = e });
     store.set('visits', store.get('visits', 0) + 1); setTimeout(() => this.installHint(), 25000);
   },
+  /* 관심 항목(내 목록) 넣기·빼기: 종목 찾기의 ☆와 휴대폰 세로 화면 위 가격 칸의 ☆가 같이 써요 */
+  favOf(m){ const LP = this.panels.find(p => p.id === 'list'); return LP && LP.favs ? LP.favs(m) : store.get('favs_' + m, []) },
+  favToggle(sy, m){ const A = LC.assets, LP = this.panels.find(p => p.id === 'list'), f = this.favOf(m), had = f.includes(sy); store.set('favs_' + m, had ? f.filter(x => x !== sy) : [...f, sy]);
+    if(had) ['futures', 'spot'].forEach(k => { const o = store.get('lsFavOrd_' + k, null); if(o && o.includes(m + '|' + sy)) store.set('lsFavOrd_' + k, o.filter(x => x !== m + '|' + sy)) });
+    LC.toast && LC.toast(had ? `관심 항목에서 뺐어요 · ${A.base(sy)}` : `관심 항목(내 목록)에 넣었어요 · ${A.base(sy)}`, '', 1800); try{ LP && LP.render && LP.render() }catch(e){} return !had },
   /* 휴대폰 아래 줄 종목 칸: 이름 · 지금 가격 · 오늘 등락 */
   mSymSync(){ const el = this.isPhone && $('mSym'), v = this.v; if(!el || !v) return;
     const nm = v.market === 'hl' ? (v.sym.split(':')[1] || v.sym) : LC.assets.base(v.sym), t = (this.tickers[v.market] || {})[v.sym], px = v.last && v.loadedSym === v.sym ? v.last.close : t && t.c;
@@ -534,7 +537,7 @@ const app = LC.app = {
   mSymStep(d){ const P = this.panels.find(p => p.id === 'list'), v = this.v; if(!P || !P.favRows || !v) return;
     const R = P.favRows(v.market === 'hl' ? 'futures' : v.market); if(!R.length) return LC.toast('내 목록이 비어 있어요. 목록에서 ☆을 눌러 담아요');
     const i = R.findIndex(r => r[0] === v.sym && r[1] === v.market), n = R[((i < 0 ? (d > 0 ? -1 : 0) : i) + d + R.length) % R.length];
-    const el = $('mSym'); if(el){ el.classList.remove('sw-up', 'sw-dn'); void el.offsetWidth; el.classList.add(d > 0 ? 'sw-up' : 'sw-dn') }
+    [$('mSym'), $('mtSym')].forEach(el => { if(el){ el.classList.remove('sw-up', 'sw-dn'); void el.offsetWidth; el.classList.add(d > 0 ? 'sw-up' : 'sw-dn') } });
     this.openSymbol(n[0], n[1]); this.mSymSync() },
   /* 휴대폰 브라우저로 두 번째 이상 들어왔을 때 한 번만: 홈 화면에 추가하면 주소창 없이 전체 화면으로 써요 */
   installHint(force){
@@ -555,7 +558,7 @@ const app = LC.app = {
   mNavSync(){ const nav = $('mnav'); if(!nav) return; const k = !this.mPn ? 'chart' : this.panelId === 'list' ? 'list' : 'menu';
     nav.querySelectorAll('[data-n]').forEach(b => b.classList.toggle('on', b.dataset.n === k)) },
   /* 휴대폰에서 오른쪽 창은 차트 자리를 덮는 한 화면이에요 (닫으면 다시 차트) */
-  mPanel(id){ this.mPn = !!id; document.querySelector('.app').classList.toggle('m-pn', this.mPn); if(id) this.showPanel(id); this.mNavSync(); window.dispatchEvent(new Event('resize')); LC.sbk && LC.sbk.tick() },
+  mPanel(id){ this.mPn = !!id; document.querySelector('.app').classList.toggle('m-pn', this.mPn); if(id) this.showPanel(id); this.mNavSync(); window.dispatchEvent(new Event('resize')); LC.mpage && LC.mpage.tick() },
   /* 휴대폰 메뉴: 위 메뉴·아래 줄·오른쪽 줄에 있던 나머지를 한 장에 모아요 */
   mMenu(){
     document.querySelectorAll('.msheet').forEach(x => x.remove());

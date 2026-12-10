@@ -339,14 +339,14 @@ test('작도 여러 개 고르기 · Ctrl+C/V/X/A · 설정창 함께 바꾸기 
 });
 test('휴대폰 화면: 열리고 지표 창이 뜬다', async p => {
   await p.evaluate(() => LC.app.indModal()); await p.waitForTimeout(300); ok(await p.$('.ixn'), '지표 창'); await p.click('.modal .x') }, { viewport:{ width:390, height:800 } });
-test('휴대폰 구조: 차트가 화면 대부분을 쓰고, 아래에 시간 단위·그리기 줄과 목록·차트·지표·알림·메뉴 탭이 있다', async p => {
+test('휴대폰 구조: 세로면 가격 칸 아래 시간 단위·그리기 줄과 차트, 맨 아래에 목록·차트·지표·알림·메뉴 탭이 있고, 가로나 넓은 화면은 예전 배치', async p => {
   const disp = s => p.evaluate(q => { const e = document.querySelector(q); return e ? getComputedStyle(e).display : 'none' }, s);
   const r = await p.evaluate(() => { const R = s => { const b = document.querySelector(s).getBoundingClientRect(); return { h: Math.round(b.height), top: Math.round(b.top), bottom: Math.round(b.bottom) } };
-    return { sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight, iw: innerWidth, ih: innerHeight, main: R('.main'), bar: R('#mbar'), nav: R('#mnav'),
+    return { page: document.querySelector('.app').classList.contains('m-page'), sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight, iw: innerWidth, ih: innerHeight, top: R('#mtop'), main: R('.main'), bar: R('#mbar'), nav: R('#mnav'),
       tfsIn: !!document.querySelector('#mbar #tfs'), tfN: document.querySelectorAll('#mbar #tfs [data-tf]').length, draw: !!document.querySelector('#mbar #mDraw'), undo: !!document.querySelector('#mbar [data-m=undo]'), navN: document.querySelectorAll('#mnav [data-n]').length } });
   ok(r.sw <= r.iw && r.sh <= r.ih, '화면이 옆이나 아래로 밀리면 안 돼요 ' + JSON.stringify(r));
-  ok(r.main.h >= r.ih * .7, '차트 높이 ' + r.main.h + ' / ' + r.ih);
-  ok(r.main.bottom <= r.bar.top + 1 && r.bar.bottom <= r.nav.top + 1 && r.nav.bottom <= r.ih + 1, '차트 → 시간 단위 줄 → 탭 순서 ' + JSON.stringify(r));
+  ok(r.page && r.main.h >= 300, '세로 휴대폰 배치, 차트 높이 ' + r.main.h + ' / ' + r.ih);
+  ok(r.top.bottom <= r.bar.top + 1 && r.bar.bottom <= r.main.top + 1 && r.main.bottom <= r.nav.top + 1 && r.nav.bottom <= r.ih + 1, '가격 칸 → 시간 단위 줄 → 차트 → 탭 순서 ' + JSON.stringify(r));
   ok(r.tfsIn && r.tfN >= 6 && r.draw && r.undo && r.navN === 5, '아래 줄 ' + JSON.stringify(r));
   eq(await disp('aside'), 'none', '목록은 처음엔 숨겨요'); eq(await disp('#rail'), 'none', '오른쪽 아이콘 줄'); eq(await disp('#bbar'), 'none', '아래 상태줄'); eq(await disp('.mtf'), 'none', '차트 위 요약 띠');
   await p.click('#mbar #tfs [data-tf="5m"]'); await p.waitForTimeout(800); eq(await p.evaluate(() => LC.app.v.tf), '5m', '아래 줄에서 분봉 바꾸기');
@@ -368,14 +368,15 @@ test('휴대폰 구조: 차트가 화면 대부분을 쓰고, 아래에 시간 �
   await p.click('#mnav [data-n=ind]'); await p.waitForTimeout(300); ok(await p.$('.ixn'), '지표 탭을 누르면 지표 창'); await p.click('.modal .x'); await p.waitForTimeout(200);
   await p.setViewportSize({ width:1400, height:850 }); await p.waitForTimeout(600);
   const d = await p.evaluate(() => ({ tfs: !!document.querySelector('header #tfs'), draw: !!document.querySelector('.main > #mDraw') }));
-  ok(d.tfs && d.draw && (await disp('#mbar')) === 'none' && (await disp('#mnav')) === 'none' && (await disp('aside')) !== 'none' && (await disp('#rail')) !== 'none', '넓어지면 원래 배치로 ' + JSON.stringify(d));
+  ok(d.tfs && d.draw && (await disp('#mbar')) === 'none' && (await disp('#mnav')) === 'none' && (await disp('#mtop')) === 'none' && (await disp('#mbelow')) === 'none' && (await disp('aside')) !== 'none' && (await disp('#rail')) !== 'none', '넓어지면 원래 배치로 ' + JSON.stringify(d));
   /* 마우스로 쓰는 낮은 창은 그대로, 가로로 눕힌 휴대폰(터치)은 휴대폰 배치 */
   await p.setViewportSize({ width:1000, height:420 }); await p.waitForTimeout(400); eq(await disp('#mnav'), 'none', '마우스로 쓰는 낮은 창');
   const ctx = await p.context().browser().newContext({ viewport:{ width:844, height:390 }, isMobile:true, hasTouch:true }), q = await ctx.newPage();
   try{ await mock(q); await q.addInitScript(() => { try{ localStorage.setItem('lc_tourDone', 'true'); localStorage.setItem('lc_ncCard', 'false'); localStorage.setItem('lc_briefDay', JSON.stringify(new Date(Date.now() + 9*36e5).toISOString().slice(0, 10))) }catch(e){} });
     await q.goto(DIST + 'index.html'); await q.waitForTimeout(3000);
-    const l = await q.evaluate(() => ({ sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight, iw: innerWidth, ih: innerHeight, main: Math.round(document.querySelector('.main').getBoundingClientRect().height), nav: getComputedStyle(document.querySelector('#mnav')).display, phone: LC.app.isPhone }));
-    ok(l.phone && l.nav !== 'none' && l.main >= 240 && l.sw <= l.iw && l.sh <= l.ih, '가로 휴대폰 ' + JSON.stringify(l)) } finally { await ctx.close() }
+    const l = await q.evaluate(() => ({ sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight, iw: innerWidth, ih: innerHeight, main: Math.round(document.querySelector('.main').getBoundingClientRect().height), nav: getComputedStyle(document.querySelector('#mnav')).display, phone: LC.app.isPhone,
+      page: document.querySelector('.app').classList.contains('m-page'), top: getComputedStyle(document.querySelector('#mtop')).display }));
+    ok(l.phone && l.nav !== 'none' && l.main >= 240 && l.sw <= l.iw && l.sh <= l.ih && !l.page && l.top === 'none', '가로 휴대폰은 예전 배치 ' + JSON.stringify(l)) } finally { await ctx.close() }
 }, { viewport:{ width:393, height:662 } });
 test('내 목록 순서: 꾹 눌러 끌면 옮겨지고 저장되며, 짧게 누르면 예전처럼 차트가 열린다', async p => {
   const order = () => p.evaluate(() => [...document.querySelectorAll('.pn[data-p=list] .list .wrow')].map(r => r.dataset.s.replace('USDT', '')).join(','));
@@ -866,7 +867,7 @@ test('X 피드: 내 서버(v1.7)에서 최신 글을 받고, 서버가 없거나
 });
 
 /* 호가 웹소켓 가짜: 바이낸스 depth20 · 바이비트 orderbook.50 (바이비트는 3틱 위). 열린 바이낸스 호가 연결 수를 종목별로 세요. 페이지를 열기 전(pre)에 걸어야 해요 */
-const bookWS = async p => { const S = { open: {}, timers: [] }, BASE = { BTCUSDT:58000, ETHUSDT:3000, SOLUSDT:150, XRPUSDT:0.6 };
+const bookWS = async (p, o = {}) => { const S = { open: {}, timers: [] }, BASE = { BTCUSDT:58000, ETHUSDT:3000, SOLUSDT:150, XRPUSDT:0.6 };
   const lv = (s, side, off, n) => { const b = BASE[s] || 100, t = b >= 1000 ? 0.1 : 0.01; let sd = s.length * 7 + (side === 'b' ? 3 : 5) + off; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
     return Array.from({ length: n }, (_, i) => [(side === 'b' ? b + off * t - (i + 1) * t : b + off * t + i * t).toFixed(2), (r() * 3 + .01).toFixed(3)]) };
   await p.routeWebSocket(/@depth20@100ms/, ws => { const s = ws.url().split('/').pop().split('@')[0].toUpperCase(); S.open[s] = (S.open[s] || 0) + 1;
@@ -876,6 +877,10 @@ const bookWS = async p => { const S = { open: {}, timers: [] }, BASE = { BTCUSDT
     ws.send(JSON.stringify({ topic: d.args[0], type:'snapshot', ts: Date.now(), data:{ s, b: lv(s, 'b', 3, 30), a: lv(s, 'a', 3, 30), u:1, seq:1 } })) }));
   await p.routeWebSocket(/@markPrice@1s/, ws => { const s = ws.url().split('/').pop().split('@')[0].toUpperCase(); S.mark = (S.mark || 0) + 1;
     const send = () => { try{ ws.send(JSON.stringify({ e:'markPriceUpdate', s, p: String((BASE[s] || 100) - 1.7), r:'0.00004900', T: Math.ceil(Date.now() / 288e5) * 288e5 })) }catch(_){} }; send(); const t = setInterval(send, 1000); S.timers.push(t); ws.onClose(() => clearInterval(t)) });
+  /* 체결 가짜(o.trades): 0.2초마다 한 건, 세 건에 한 번은 매도 */
+  if(o.trades) await p.routeWebSocket(/@aggTrade$/, ws => { const s = ws.url().split('/').pop().split('@')[0].toUpperCase(); let n = 0; S.tr = (S.tr || 0) + 1;
+    const send = () => { n++; try{ ws.send(JSON.stringify({ e:'aggTrade', s, p: String(+((BASE[s] || 100) + (n % 5 - 2) * 0.1).toFixed(2)), q: String((n % 4 + 1) * 0.01), T: Date.now(), m: n % 3 === 0 })) }catch(_){} };
+    send(); const t = setInterval(send, 200); S.timers.push(t); ws.onClose(() => clearInterval(t)) });
   return S };
 test('호가창 여러 개: 4칸이면 칸마다 호가, 누르면 그 칸으로, 같은 종목·1칸이면 하나, 거래소 둘은 나란히, 하나 보기는 안 잘리고 한 호가씩', async p => {
   const S = p._bk;
@@ -890,7 +895,7 @@ test('호가창 여러 개: 4칸이면 칸마다 호가, 누르면 그 칸으로
       secs[1].click(); await w(700);
       const on1 = [...P.el.querySelectorAll('.obk')].findIndex(s => s.classList.contains('on'));
       return { n: secs.length, multi: P.multi.size, fit, heads, on0, act: LC.app.views.indexOf(LC.app.active), on1, single: !P.el.querySelector('.book').hidden, cols: P.el.querySelector('.mbooks').classList.contains('cols'), grp: P.el.querySelector('[data-c=group]').selectedOptions[0].textContent } });
-    ok(await p.evaluate(() => { const e = document.getElementById('sbk'); return !!e && e.hidden && !document.querySelector('.app').classList.contains('m-bk') }), '컴퓨터 화면에는 차트 옆 호가가 안 나옴');
+    ok(await p.evaluate(() => getComputedStyle(document.getElementById('mtop')).display === 'none' && getComputedStyle(document.getElementById('mbelow')).display === 'none' && !document.querySelector('.app').classList.contains('m-page') && !LC.mpage.ob), '컴퓨터 화면에는 휴대폰 세로 배치가 안 나옴');
     eq([r1.n, r1.multi], [4, 4], '4칸 호가 수'); ok(r1.fit, '칸마다 호가 줄이 칸 안에 다 들어감'); ok(r1.cols && !r1.single, '4칸은 두 줄 두 칸으로');
     ok(/BTC/.test(r1.heads[0]) && /칸 1/.test(r1.heads[0]) && /보는 칸/.test(r1.heads[0]) && /ETH/.test(r1.heads[1]) && /칸 2/.test(r1.heads[1]), '칸 이름 ' + r1.heads.join(' | '));
     eq([r1.on0, r1.act, r1.on1], [0, 1, 1], '호가를 누르면 그 차트 칸으로'); eq(r1.grp, '×1', '여럿일 때 묶음은 호가 단위의 배수로');
@@ -929,58 +934,78 @@ test('호가창: 휴대폰에서 매수 호가가 아래 막대 밑으로 안 �
   } finally { S.timers.forEach(clearInterval) }
 }, { viewport:{ width:393, height:760 }, pre: async p => { p._bk = await bookWS(p) } });
 
-test('휴대폰 차트 옆 호가: 펀딩·큰 현재가·표시 가격·비율이 나오고, 보기·묶음·켜고 끄기·종목 바꾸기·줄 눌러 알림이 된다', async p => {
+test('휴대폰 세로 화면: 맨 위 가격 칸 → 시간 단위 줄 → 차트 → 지표 빠르게 켜기 · 기간별 등락 · 호가/깊이/체결 차례로, 앱 안에서 아래로 밀린다', async p => {
   const S = p._bk;
   try{
-    const r1 = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), el = document.getElementById('sbk'); await w(1500);
-      const box = s => el.querySelector(s).getBoundingClientRect(), A = [...el.querySelectorAll('.sbk-a .sbr:not(.sk)')], B = [...el.querySelectorAll('.sbk-b .sbr:not(.sk)')];
-      const fit = A.length && B.length && A[0].getBoundingClientRect().top >= box('.sbk-a').top - .5 && B[B.length - 1].getBoundingClientRect().bottom <= box('.sbk-b').bottom + .5;
-      const col = r => getComputedStyle(r.querySelector('span')).color;
-      return { phone: LC.app.isPhone, shown: !el.hidden, sbkW: Math.round(el.getBoundingClientRect().width), cvW: Math.round(document.querySelector('.cv').getBoundingClientRect().width), vw: innerWidth,
-        nA: A.length, nB: B.length, fit, askCol: col(A[0]), bidCol: col(B[0]), fd: el.querySelector('.sbk-fd').innerText.replace(/\s+/g, ' '), big: el.querySelector('.sbk-m b').textContent, mark: el.querySelector('.sbk-m small').textContent,
-        ratio: el.querySelector('.sbk-r').innerText.replace(/\s+/g, ' '), unit: el.querySelector('.sbk-u').textContent, btn: document.querySelector('#mbar [data-m=book]').classList.contains('on') } });
-    ok(r1.phone && r1.shown && r1.btn, '휴대폰에서 처음부터 켜져 있음 ' + JSON.stringify(r1));
-    ok(r1.cvW + r1.sbkW <= r1.vw + 1 && r1.sbkW >= 130, '차트 폭이 호가만큼 줄어듦 ' + r1.cvW + '+' + r1.sbkW);
-    ok(r1.nA >= 8 && r1.nB >= 8 && r1.fit, '호가 줄이 칸에 맞게 ' + r1.nA + '/' + r1.nB);
-    eq([r1.askCol, r1.bidCol], ['rgb(240, 97, 109)', 'rgb(91, 156, 246)'], '매도 빨강·매수 파랑 가격');
-    ok(/0\.0049% \/ \d\d:\d\d:\d\d/.test(r1.fd), '펀딩비 / 남은 시간 ' + r1.fd); ok(/^5[78],\d{3}\.\d$/.test(r1.big) && r1.mark === '57,998.3', '큰 현재가와 표시 가격 ' + r1.big + ' ' + r1.mark);
-    ok(/^B \d+% \d+% S$/.test(r1.ratio), '매수·매도 비율 ' + r1.ratio); eq(r1.unit, '(BTC)');
-    const r2 = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), el = document.getElementById('sbk'), vb = el.querySelector('.sbk-v'), out = {};
-      vb.click(); await w(600); out.bid = { a: el.querySelector('.sbk-a').hidden, n: el.querySelectorAll('.sbk-b .sbr:not(.sk)').length };
-      vb.click(); await w(600); out.ask = { b: el.querySelector('.sbk-b').hidden, n: el.querySelectorAll('.sbk-a .sbr:not(.sk)').length };
-      vb.click(); await w(500); out.both = !el.querySelector('.sbk-a').hidden && !el.querySelector('.sbk-b').hidden; out.saved = localStorage.getItem('lc_mBookView');
-      const g = el.querySelector('.sbk-g'); g.selectedIndex = 1; g.dispatchEvent(new Event('change')); await w(600);
-      out.grp = [...el.querySelectorAll('.sbk-b .sbr:not(.sk)')].slice(0, 3).map(r => +r.dataset.p); g.selectedIndex = 0; g.dispatchEvent(new Event('change')); await w(400);
-      const row = el.querySelectorAll('.sbk-b .sbr:not(.sk)')[2]; out.px = +row.dataset.p; row.click(); await w(500);
+    const r1 = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)); await w(1500);
+      const R = s => { const b = document.querySelector(s).getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom), h: Math.round(b.height) } };
+      const app = document.querySelector('.app'), top = document.getElementById('mtop'), q = s => top.querySelector(s).textContent;
+      return { on: app.classList.contains('m-page'), mtop: R('#mtop'), bar: R('#mbar'), main: R('.main'), below: R('#mbelow'), nav: R('#mnav'), ih: innerHeight, iw: innerWidth, sw: document.documentElement.scrollWidth,
+        docH: document.documentElement.scrollHeight, inner: app.scrollHeight - app.clientHeight, symHidden: getComputedStyle(document.querySelector('#mbar .mb-sym')).display === 'none',
+        name: q('.mt-sym b'), tag: q('.mt-tag'), last: q('.mt-last'), sub: q('.mt-sub'), mark: q('.mt-mark'), f: q('[data-k=f]'), n: q('[data-k=n]'), h: q('[data-k=h]'),
+        ret: [...document.querySelectorAll('.mr b')].map(b => b.textContent), rows: document.querySelectorAll('.mo-rows .mo-r').length,
+        ratio: document.querySelector('.mo-ratio').innerText.replace(/\s+/g, ' '), src: document.querySelector('.mo-src').textContent } });
+    ok(r1.on, '세로 휴대폰이면 새 배치');
+    ok(r1.mtop.top >= 0 && r1.mtop.bottom <= r1.bar.top + 1 && r1.bar.bottom <= r1.main.top + 1 && r1.main.bottom <= r1.below.top + 1, '가격 칸 → 시간 단위 줄 → 차트 → 아래 칸 ' + JSON.stringify(r1));
+    ok(r1.main.h >= 300 && r1.main.bottom <= r1.nav.top + 1, '차트는 300px 이상이고 첫 화면에 다 보임 ' + JSON.stringify([r1.main, r1.nav]));
+    ok(r1.nav.bottom <= r1.ih + 1 && r1.nav.top >= r1.ih - 70, '아래 탭은 화면 맨 아래 ' + JSON.stringify(r1.nav));
+    ok(r1.docH <= r1.ih && r1.sw <= r1.iw && r1.inner > 300, '문서는 그대로, 앱 안에서 아래로 밀림 ' + JSON.stringify([r1.docH, r1.inner]));
+    ok(r1.symHidden, '종목 이름은 맨 위에만');
+    eq([r1.name, r1.tag], ['BTC', '무기한'], '종목 · 무기한 표시'); ok(/^5[789],\d{3}\.\d$/.test(r1.last) && /-2\.10%/.test(r1.sub), '큰 현재가 · 24시간 등락 ' + r1.last + ' / ' + r1.sub);
+    ok(/57,998\.3/.test(r1.mark), '표시 가격 ' + r1.mark); eq(r1.f, '0.0049%', '펀딩비'); ok(/^\d\d:\d\d:\d\d$/.test(r1.n), '다음 펀딩까지 ' + r1.n); eq(r1.h, '59,000.0', '24시간 고가');
+    ok(r1.ret.length === 6 && r1.ret.every(x => /^[+-]?\d+\.\d\d%$/.test(x)), '기간별 등락 6칸 ' + r1.ret);
+    eq(r1.rows, 20, '호가 20줄'); ok(/^\d+\.\d\d% \d+\.\d\d%$/.test(r1.ratio), '매수·매도 비율 ' + r1.ratio); eq(r1.src, 'Binance 호가');
+    eq([S.open.BTCUSDT, S.mark], [1, 1], '호가 · 표시 가격 연결 하나씩');
+    const r2 = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), v = LC.app.v, out = {}, has = k => v.inds.some(i => i.key === k);
+      const bb = document.querySelector('.mq [data-q="2"]'); out.name = bb.textContent; out.bb0 = [bb.classList.contains('on'), has('BB')];
+      bb.click(); await w(500); out.bb1 = [bb.classList.contains('on'), has('BB')]; bb.click(); await w(500); out.bb2 = [bb.classList.contains('on'), has('BB')];
+      const row = document.querySelectorAll('.mo-rows .mo-b')[2]; out.px = +row.dataset.p; row.click(); await w(500);
       const lv = document.querySelector('#al-lv'); out.alert = lv ? +lv.value : null; document.querySelectorAll('.modal-bg').forEach(m => m.remove());
+      const sel = document.querySelector('.mo-g select'); sel.selectedIndex = 1; sel.dispatchEvent(new Event('change')); await w(600);
+      out.grp = [...document.querySelectorAll('.mo-rows .mo-b')].slice(0, 3).map(r => +r.dataset.p); sel.selectedIndex = 0; sel.dispatchEvent(new Event('change'));
+      document.querySelector('.mo-tabs [data-t=depth]').click(); await w(800);
+      const cv = document.querySelector('.mo-cv'), d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let n = 0; for(let i = 3; i < d.length; i += 4) if(d[i]) n++;
+      out.depth = { shown: !cv.closest('.mo-body').hidden, rowsHidden: document.querySelector('.mo-rows').closest('.mo-body').hidden, w: cv.width, filled: +(n / (cv.width * cv.height)).toFixed(3) };
+      document.querySelector('.mo-tabs [data-t=trades]').click(); await w(1500);
+      out.tr = { n: document.querySelectorAll('.mo-tl .mo-t').length, src: document.querySelector('.mo-src').textContent, saved: localStorage.getItem('lc_mTab'), exHidden: document.querySelector('.mo-ctl [data-c=ex]').hidden };
+      document.querySelector('.mo-tabs [data-t=book]').click(); await w(300);
       return out });
-    ok(r2.bid.a && r2.bid.n >= 15 && r2.ask.b && r2.ask.n >= 15 && r2.both, '보기: 매수만·매도만·같이 ' + JSON.stringify(r2)); ok(/both/.test(r2.saved || ''), '보기 저장');
-    ok(r2.grp.length === 3 && Math.abs(r2.grp[0] - r2.grp[1] - 0.2) < 1e-6 && Math.abs(r2.grp[1] - r2.grp[2] - 0.2) < 1e-6, '묶음 0.2 ' + r2.grp);
+    eq(r2.name, 'BOLL'); eq([r2.bb0, r2.bb1, r2.bb2], [[false, false], [true, true], [false, false]], '지표 단추로 켜고 끄기');
     ok(r2.px > 0 && r2.alert === r2.px, '호가 줄을 누르면 그 가격으로 알림 창 ' + r2.px + ' → ' + r2.alert);
-    const r3 = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), el = document.getElementById('sbk'), btn = document.querySelector('#mbar [data-m=book]'), cw = () => Math.round(document.querySelector('.cv').getBoundingClientRect().width), out = {};
-      btn.click(); await w(600); out.off = { hidden: el.hidden, cv: cw(), saved: localStorage.getItem('lc_mBook'), btn: btn.classList.contains('on') };
-      btn.click(); await w(600); out.on = { hidden: el.hidden, cv: cw() };
-      LC.app.mPanel('list'); await w(300); out.covered = LC.sbk.vis(); LC.app.mPanel(false); await w(300); out.back = LC.sbk.vis();
-      LC.app.openSymbol('ETHUSDT', 'futures'); await w(1500); out.eth = { unit: el.querySelector('.sbk-u').textContent, px: +(el.querySelector('.sbk-b .sbr:not(.sk)') || { dataset: {} }).dataset.p };
+    ok(r2.grp.length === 3 && Math.abs(r2.grp[0] - r2.grp[1] - 0.2) < 1e-6 && Math.abs(r2.grp[1] - r2.grp[2] - 0.2) < 1e-6, '묶음 0.2 ' + r2.grp);
+    ok(r2.depth.shown && r2.depth.rowsHidden && r2.depth.w > 300 && r2.depth.filled > 0.05, '깊이 그래프 ' + JSON.stringify(r2.depth));
+    ok(r2.tr.n >= 3 && r2.tr.src === 'Binance 체결' && /trades/.test(r2.tr.saved || '') && r2.tr.exHidden, '체결 ' + JSON.stringify(r2.tr));
+    const r3 = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), M = LC.mpage, out = {};
+      LC.app.mPanel('list'); await w(300); out.covered = M.vis(); M.ob.off = M.mk.off = Date.now() - 21000; M.sync(); out.closed = [!M.ob, !M.mk];
+      LC.app.mPanel(false); await w(800); out.back = [M.vis(), !!M.ob, !!M.mk];
+      LC.app.openSymbol('ETHUSDT', 'futures'); await w(1500);
+      out.eth = { name: document.querySelector('.mt-sym b').textContent, px: +(document.querySelector('.mo-rows .mo-b') || { dataset: {} }).dataset.p, mark: document.querySelector('.mt-mark').textContent };
       return out });
-    ok(r3.off.hidden && r3.off.cv === 393 && /false/.test(r3.off.saved || '') && !r3.off.btn, '끄면 차트가 화면 가득 ' + JSON.stringify(r3.off)); ok(!r3.on.hidden && r3.on.cv < 393, '다시 켜짐');
-    eq([r3.covered, r3.back], [false, true], '목록 창이 덮으면 쉬고 닫으면 다시');
-    ok(r3.eth.unit === '(ETH)' && r3.eth.px > 2900 && r3.eth.px < 3100, '종목을 바꾸면 따라감 ' + JSON.stringify(r3.eth));
+    eq([r3.covered, r3.closed, r3.back], [false, [true, true], [true, true, true]], '목록 창이 덮으면 쉬다가 20초 뒤 연결을 닫고, 닫으면 다시 연결');
+    ok(r3.eth.name === 'ETH' && r3.eth.px > 2900 && r3.eth.px < 3100 && /2,998\.3/.test(r3.eth.mark), '종목을 바꾸면 따라감 ' + JSON.stringify(r3.eth));
     await p.waitForTimeout(400); eq([S.open.BTCUSDT || 0, S.open.ETHUSDT], [0, 1], '앞 종목 호가 연결은 닫힘');
+    await p.setViewportSize({ width:700, height:390 }); await p.waitForTimeout(800);
+    const r4 = await p.evaluate(() => ({ on: document.querySelector('.app').classList.contains('m-page'), top: getComputedStyle(document.getElementById('mtop')).display, below: getComputedStyle(document.getElementById('mbelow')).display,
+      phone: LC.app.isPhone, ws: ['mk', 'ob', 'tr'].filter(k => LC.mpage[k]), order: document.querySelector('.main').getBoundingClientRect().bottom <= document.getElementById('mbar').getBoundingClientRect().top + 1 }));
+    eq(r4, { on: false, top: 'none', below: 'none', phone: true, ws: [], order: true }, '가로로 눕히면 예전 배치, 아래 칸 연결은 닫힘');
+    await p.waitForTimeout(400); eq(S.open.ETHUSDT || 0, 0, '가로일 땐 호가 연결 없음');
+    await p.setViewportSize({ width:393, height:760 }); await p.waitForTimeout(800); ok(await p.evaluate(() => document.querySelector('.app').classList.contains('m-page')), '다시 세우면 새 배치');
   } finally { S.timers.forEach(clearInterval) }
-}, { viewport:{ width:393, height:760 }, pre: async p => { p._bk = await bookWS(p) } });
+}, { viewport:{ width:393, height:760 }, pre: async p => { p._bk = await bookWS(p, { trades: true }) } });
 
 test('내 지표 스캐너: 변동성 상위는 24시간 고가·저가 폭이 큰 순이고, 거래가 거의 없는 코인은 빼며, 상위 개수를 고른다', async p => {
   const r = await p.evaluate(async () => { const P = LC.sigScan.ict, W = LC.panels.find(x => x.id === 'mysc'); W.open('sc_ict'); const w = ms => new Promise(r => setTimeout(r, ms));
     const vol = await LC.scanTop('vol'), top = await LC.scanTop('top'); P.cfg.src = 'vol'; P.cfg.topN = 2; const two = await P.coins(); P.cfg.topN = 100; P.cfg.src = 'base';
+    /* 창을 열 때 시작한 받기(주요 20개)가 끝난 뒤 누르고, 누른 뒤에는 변동성 상위 결과가 들어올 때까지 기다려요. 받는 중에 고르면 그 받기는 버리고 끝나자마자 다시 받아요 */
+    while(P.busy) await w(100);
     const btn = P.el.querySelector('[data-src=vol]'); btn.click(); await w(300); const on = btn.classList.contains('on'), sel = !P.el.querySelector('[data-c=topN]').hidden;
-    while(P.busy) await w(100); const rows = [...P.el.querySelectorAll('.tb-feed [data-s]')].map(x => x.dataset.s);
+    for(let i = 0; i < 150 && (P.busy || P.again || !P.rows); i++) await w(100); const rows = [...P.el.querySelectorAll('.tb-feed [data-s]')].map(x => x.dataset.s), feed = (P.el.querySelector('.tb-feed') || {}).innerText, src = P.cfg.src, n = (P.rows || []).length;
     P.el.querySelector('[data-src=base]').click(); await w(200); const hid = P.el.querySelector('[data-c=topN]').hidden; while(P.busy) await w(100);
-    return { vol, top, two, on, sel, hid, rows } });
+    return { vol, top, two, on, sel, hid, rows, feed: String(feed).slice(0, 160), src, n } });
   eq(r.top, ['AAAUSDT', 'BBBUSDT', 'CCCUSDT', 'DDDUSDT', 'EEEUSDT'], '거래량 순');
   eq(r.vol, ['CCCUSDT', 'DDDUSDT', 'BBBUSDT', 'AAAUSDT'], '변동성 순 (24시간 거래대금 200만 USDT 미만 EEE는 빠짐)');
   eq(r.two, ['CCCUSDT', 'DDDUSDT'], '상위 2개'); ok(r.on && r.sel && r.hid, '단추와 개수 고르기 ' + JSON.stringify(r));
-  ok(r.rows.length === 4 && r.rows.every(s => r.vol.includes(s)), '목록 ' + r.rows.join(','));
+  ok(r.rows.length === 4 && r.rows.every(s => r.vol.includes(s)), '목록 ' + JSON.stringify({ rows: r.rows, src: r.src, n: r.n, feed: r.feed }));
 }, { pre: p => p.route(/fapi\/v1\/ticker\/24hr/, r => r.fulfill({ contentType:'application/json', headers:{ 'access-control-allow-origin':'*' }, body: JSON.stringify([
   { symbol:'AAAUSDT', quoteVolume:'900000000', highPrice:'101', lowPrice:'100', lastPrice:'100.5', priceChangePercent:'0.5' },
   { symbol:'BBBUSDT', quoteVolume:'500000000', highPrice:'110', lowPrice:'100', lastPrice:'105', priceChangePercent:'5' },

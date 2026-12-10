@@ -3144,7 +3144,6 @@ const BOOK = {
     setInterval(() => { if(document.hidden || !this.vis()) return; if(this.sig() !== this.lastSig) this.refresh(false); this.draw() }, 250);
     /* 호가는 초당 10번씩 들어와서, 패널이 보일 때만 연결하고 안 보인 지 20초가 지나면 끊어요 */
     setInterval(() => { const on = this.vis() && !document.hidden; if(on){ this.offAt = 0; this.refresh(false) } else if(this.ws || this.multi.size){ this.offAt = this.offAt || Date.now(); if(Date.now() - this.offAt > 20000){ this.ws && this.ws.close(); this.ws = null; this.one = null; this.closeMulti(); this.offAt = 0 } } }, 2000);
-    SBK.init(app);
   },
   vis(){ const pn = this.el && (this.el.closest('.pn') || this.el); return !!pn && !pn.hidden && !(this.app && this.app.asideHidden) },
   sig(){ const A = this.app; return this.mode + '|' + this.ex + '|' + (A.views || []).map(v => v.market + ':' + v.sym + (v === A.active ? '*' : '')).join(',') },
@@ -3235,83 +3234,8 @@ const BOOK = {
   }
 };
 
-/* 휴대폰: 차트 오른쪽에 붙는 작은 호가창 (거래소 앱 거래 화면처럼, 주문 칸은 빼고)
-   위: 펀딩비 / 다음 펀딩까지 남은 시간 · 가격·수량 줄 · 가운데: 큰 현재가와 표시 가격 · 아래: 매수·매도 비율, 보기(같이·매수만·매도만), 묶음.
-   아래 줄의 호가 단추로 켜고 꺼요. 목록·메뉴 같은 창이 차트를 덮으면 그리기를 쉬고, 20초 넘게 안 보이면 연결을 끊어요 */
-const hms = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return [s / 3600, s / 60 % 60, s % 60].map(x => String(Math.floor(x)).padStart(2, '0')).join(':') };
-const VIEW_IC = { both:'<rect x="3" y="3" width="8" height="8" rx="1.5" fill="var(--down)"/><rect x="3" y="13" width="8" height="8" rx="1.5" fill="var(--up)"/><path d="M14 5h7M14 9h7M14 15h7M14 19h7" stroke="currentColor" stroke-width="2"/>',
-  bid:'<rect x="3" y="3" width="8" height="18" rx="1.5" fill="var(--up)"/><path d="M14 5h7M14 9h7M14 15h7M14 19h7" stroke="currentColor" stroke-width="2"/>',
-  ask:'<rect x="3" y="3" width="8" height="18" rx="1.5" fill="var(--down)"/><path d="M14 5h7M14 9h7M14 15h7M14 19h7" stroke="currentColor" stroke-width="2"/>' };
-const VIEW_NM = { both:'매수·매도 같이', bid:'매수만', ask:'매도만' };
-const SBK = {
-  on: store.get('mBook', true), view: store.get('mBookView', 'both'), gi: 0, o: null,
-  init(app){ const main = document.querySelector('.main'); if(this.el || !main) return; this.app = app;
-    const el = this.el = document.createElement('div'); el.id = 'sbk'; el.className = 'sbk'; el.hidden = true;
-    el.innerHTML = `<div class="sbk-fd" title="펀딩비 / 다음 펀딩까지 남은 시간"><span>펀딩비 / 남은 시간</span><b class="num">-</b></div>
-      <div class="sbk-hd"><span>가격<small>(USDT)</small></span><span>수량<small class="sbk-u"></small></span></div>
-      <div class="sbk-a"></div><div class="sbk-m"><b class="num"></b><small class="num" title="표시 가격(청산 기준 가격)"></small></div><div class="sbk-b"></div>
-      <div class="sbk-r"><span class="up num"></span><i><b></b></i><span class="down num"></span></div>
-      <div class="sbk-c"><button class="sbk-v"></button><select class="sbk-g" aria-label="호가 묶음"></select></div>`;
-    main.appendChild(el);
-    el.querySelector('.sbk-v').onclick = () => { this.view = ({ both:'bid', bid:'ask', ask:'both' })[this.view] || 'both'; store.set('mBookView', this.view); this.draw() };
-    el.querySelector('.sbk-g').onchange = e => { this.gi = Math.max(0, e.target.selectedIndex); this.draw() };
-    /* 호가 줄을 누르면 그 가격으로 가격 알림 창을 열어요 (거래소 앱에서 누르면 주문 가격이 들어가는 것처럼) */
-    el.addEventListener('click', e => { const r = e.target.closest('.sbr[data-p]'); if(r && LC.srv && LC.srv.alerts) LC.srv.alerts(+r.dataset.p) });
-    setInterval(() => { if(this.vis()) this.draw() }, 250);
-    setInterval(() => this.tick(), 2000);
-    LC.sbk = this; this.apply() },
-  vis(){ const A = this.app; return !!(this.el && !this.el.hidden && A && !A.mPn && !document.hidden) },
-  toggle(on){ this.on = on == null ? !this.on : !!on; store.set('mBook', this.on); this.apply();
-    LC.toast && LC.toast(this.on ? '차트 옆 호가를 켰어요' : '차트 옆 호가를 껐어요. 아래 줄 호가 단추로 다시 켜요', '', 1800) },
-  /* 휴대폰이고 켜져 있을 때만 보여요. 바뀌면 차트 폭을 다시 맞춰요 */
-  apply(){ const A = this.app; if(!this.el || !A) return; const show = !!A.isPhone && this.on, b = document.querySelector('#mbar [data-m=book]');
-    if(b){ b.classList.toggle('on', show); b.setAttribute('aria-pressed', show) }
-    if(this.el.hidden !== show) return this.tick();
-    this.el.hidden = !show; document.querySelector('.app').classList.toggle('m-bk', show);
-    requestAnimationFrame(() => { A.views.forEach(v => v.resize && v.resize()); dispatchEvent(new Event('resize')) });
-    this.tick(); if(show) this.draw() },
-  key(){ const v = this.app && this.app.v; return v && v.sym ? `${v.market === 'hl' ? 'HL' : BOOK.ex}|${v.market}|${v.sym}` : '' },
-  tick(){ const want = this.vis() ? this.key() : '';
-    if(want){ this.offAt = 0; if(!this.o || this.o.key !== want) this.open(want) }
-    else if(this.o){ this.offAt = this.offAt || Date.now(); if(Date.now() - this.offAt > 20000) this.close() } },
-  open(key){ this.close(); const v = this.app.v, o = this.o = { key, sym: v.sym, market: v.market, ex: key.split('|')[0], bids: new Map(), asks: new Map() };
-    o.ws = openBook(o);
-    /* 선물이면 표시 가격·펀딩비·다음 펀딩 시각을 1초마다 받아요 */
-    if(v.market === 'futures') o.mws = LC.openWS(`${LC.EP.futures.ws}/${v.sym.toLowerCase()}@markPrice@1s`, d => { if(d.e === 'markPriceUpdate' && d.s === o.sym){ o.mark = +d.p; o.rate = +d.r; o.next = +d.T } });
-    this.el.querySelector('.sbk-u').textContent = `(${nmOf(v.sym, v.market)})`; this.prevLast = null; this.setupGroups(v) },
-  close(){ const o = this.o; if(!o) return; o.ws && o.ws.close(); o.mws && o.mws.close(); this.o = null; this.offAt = 0 },
-  setupGroups(v){ this.prec = v.prec; this.gi = 0; const t = 1 / 10 ** Math.max(0, v.prec != null ? v.prec : 2);
-    this.el.querySelector('.sbk-g').innerHTML = MULT.map(m => { const x = +(t * m).toFixed(10); return `<option value="${x}">${x}</option>` }).join('') },
-  draw(){ const o = this.o, A = this.app, v = A && A.v, el = this.el; if(!v) return;
-    if(!o || o.key !== this.key()) return this.tick();
-    if(v.prec !== this.prec) this.setupGroups(v);
-    const pr = Math.max(0, v.prec != null ? v.prec : 2), g = +((1 / 10 ** pr) * MULT[this.gi || 0]).toFixed(10), V = this.view;
-    const a = el.querySelector('.sbk-a'), b = el.querySelector('.sbk-b'), m = el.querySelector('.sbk-m'), vb = el.querySelector('.sbk-v');
-    a.hidden = V === 'bid'; b.hidden = V === 'ask';
-    if(vb.dataset.v !== V){ vb.dataset.v = V; vb.innerHTML = `<svg viewBox="0 0 24 24">${VIEW_IC[V]}</svg>`; vb.title = `보기: ${VIEW_NM[V]} (누르면 바꿔요)`; vb.setAttribute('aria-label', vb.title) }
-    /* 펀딩: 선물만. 실시간 값이 없으면 차트가 받아 둔 값 */
-    const fd = el.querySelector('.sbk-fd'), f = A.fund && A.fund.sym === v.sym ? A.fund : null, rate = o.rate != null && !isNaN(o.rate) ? o.rate : f ? f.rate : null, next = o.next || (f ? f.next : 0);
-    fd.hidden = v.market !== 'futures';
-    if(!fd.hidden){ const t = rate == null ? '-' : `<span class="${rate >= 0 ? 'up' : 'down'}">${(rate * 100).toFixed(4)}%</span> / ${next > Date.now() ? hms(next - Date.now()) : '-'}`; const fb = fd.querySelector('b'); if(fb.innerHTML !== t) fb.innerHTML = t }
-    /* 줄 수: 칸 높이 ÷ 한 줄 높이 (한쪽만 보면 그쪽이 두 배) */
-    const box = V === 'bid' ? b : a, n = Math.max(3, Math.min(40, Math.floor(box.clientHeight / (this.rowH || 20))));
-    const bids = aggOf(o.bids, 'bid', g, n), asks = aggOf(o.asks, 'ask', g, n);
-    if(!bids.length || !asks.length){ const sk = '<div class="sbr sk"><i></i></div>'.repeat(n); if(a.dataset.sk !== String(n)){ a.dataset.sk = String(n); a.innerHTML = sk; b.innerHTML = sk; m.querySelector('b').textContent = '호가 기다리는 중'; m.querySelector('b').className = 'dim'; m.querySelector('small').textContent = '' } return }
-    a.dataset.sk = '';
-    const show = (V === 'bid' ? [] : asks).concat(V === 'ask' ? [] : bids), maxQ = Math.max(...show.map(x => x[1]), 1e-12);
-    const row = ([p, q], side) => `<div class="sbr ${side}" data-p="${p}"><i style="width:${Math.min(100, q / maxQ * 100).toFixed(1)}%"></i><span class="num">${LC.fmtN(p, pr)}</span><span class="num">${qtyTxt(q)}</span></div>`;
-    if(V !== 'bid') a.innerHTML = asks.slice().reverse().map(r => row(r, 'ask')).join('');
-    if(V !== 'ask') b.innerHTML = bids.map(r => row(r, 'bid')).join('');
-    const r0 = el.querySelector('.sbr:not(.sk)'); if(r0 && r0.offsetHeight) this.rowH = r0.offsetHeight;
-    /* 가운데: 큰 글씨는 현재가(차트와 0.3% 넘게 벌어지면 호가 가운데 값), 오르면 파랑·내리면 빨강. 작은 글씨는 표시 가격 */
-    const bb = bestOf(o.bids, 'bid'), ba = bestOf(o.asks, 'ask'), md = (bb + ba) / 2;
-    const last = v.last && v.loadedSym === v.sym && Math.abs(v.last.close / md - 1) < 0.003 ? v.last.close : md;
-    if(this.prevLast != null && last !== this.prevLast) this.dir = last > this.prevLast ? 'up' : 'down'; this.prevLast = last;
-    const mb = m.querySelector('b'); mb.textContent = LC.fmtN(last, pr); mb.className = 'num ' + (this.dir || 'up');
-    const mark = o.mark || (f && f.mark) || 0; m.querySelector('small').textContent = mark ? LC.fmtN(mark, pr) : '';
-    const sb = bids.reduce((s, [p, q]) => s + p * q, 0), sa = asks.reduce((s, [p, q]) => s + p * q, 0), r = sb / (sb + sa) * 100, rr = el.querySelector('.sbk-r');
-    rr.children[0].textContent = `B ${r.toFixed(0)}%`; rr.children[2].textContent = `${(100 - r).toFixed(0)}% S`; rr.querySelector('i b').style.width = r.toFixed(1) + '%' }
-};
+/* 휴대폰 세로 화면(mpage.js)의 차트 아래 호가·깊이·체결도 같은 연결·묶음 함수를 써요 */
+LC.bookKit = { openBook, aggOf, bestOf, cumOf, qtyTxt, nmOf, MULT, book: BOOK };
 
 /* 급등락 알림: 전체 종목 시세 흐름에서 1분·5분 사이 크게 움직인 종목 */
 const MOVE = {
@@ -9583,10 +9507,13 @@ LC.CHANGELOG = [
   { d:'2026-12-10', t:'내 지표 스캐너: 변동성 상위로 코인 고르기', items:[
     ['새 기능', '스캐너 코인 고르기에 "변동성 상위"를 넣었어요. 24시간 고가와 저가 사이 폭(%)이 큰 코인부터 골라요. 거래량 상위처럼 50·100·200·300개·전체 중에서 몇 개를 볼지 정해요.'],
     ['바뀜', '24시간 거래대금이 200만 USDT도 안 되는 거의 거래되지 않는 코인은 변동성 상위에서 빼요.'] ] },
-  { d:'2026-12-10', t:'휴대폰: 차트 옆에 호가창 (거래소 앱 거래 화면처럼)', items:[
-    ['새 기능', '휴대폰에서 차트 오른쪽에 작은 호가창이 붙어요. 위에는 펀딩비와 다음 펀딩까지 남은 시간, 가운데에는 큰 현재가(오르면 파랑, 내리면 빨강)와 그 아래 표시 가격, 맨 아래에는 매수·매도 비율 막대가 있어요.'],
-    ['새 기능', '호가창 왼쪽 아래 단추로 매수·매도 같이 / 매수만 / 매도만을 바꾸고, 옆 칸에서 묶음 단위를 골라요. 호가 줄을 누르면 그 가격이 들어간 가격 알림 창이 열려요.'],
-    ['바뀜', '아래 줄 맨 오른쪽 호가 단추로 켜고 꺼요 (처음에는 켜져 있어요). 끄면 차트가 다시 화면 가득 차요. 목록·메뉴 같은 창이 차트를 덮는 동안에는 쉬고, 가로 화면에서는 더 촘촘하게 보여요.'] ] },
+  { d:'2026-12-10', t:'휴대폰: 거래소 앱 차트 화면처럼 위에서 아래로 보는 배치', items:[
+    ['바뀜', '휴대폰을 세로로 들면 맨 위에 종목과 큰 현재가(오르면 파랑, 내리면 빨강), 24시간 등락, 표시 가격이 나오고, 오른쪽에 24시간 고가·저가·거래대금과 펀딩비, 다음 펀딩까지 남은 시간이 나와요. 그 아래가 시간 단위 줄, 그 아래가 차트예요.'],
+    ['새 기능', '차트 바로 아래에 MA·EMA·BOLL·SAR·SUPER·VWAP·일목·VOL·RSI·MACD·StochRSI 단추가 있어요. 한 번 누르면 켜지고 다시 누르면 꺼져요. 톱니바퀴는 지표 창을 열어요.'],
+    ['새 기능', '그 아래에 오늘·7일·30일·90일·180일·1년 등락률이 나와요. UTC 0시(한국 오전 9시)에 시작하는 일봉 시가와 지금 가격을 비교해요.'],
+    ['새 기능', '맨 아래는 호가·깊이·체결 탭이에요. 호가는 매수·매도 20단계를 나란히 보여 주고, 바이낸스·바이비트와 묶음 단위를 골라요. 호가 줄을 누르면 그 가격이 들어간 가격 알림 창이 열려요. 깊이는 누적 수량 그래프, 체결은 최근 체결이고, 위에 매수·매도 비율 막대가 있어요.'],
+    ['바뀜', '화면을 아래로 밀어서 보고, 목록·차트·지표·알림·메뉴 탭은 늘 맨 아래에 있어요. 맨 위 별을 누르면 관심 항목에 넣고, 종 단추는 알림 창을 열어요.'],
+    ['바뀜', '잠깐 붙었던 차트 옆 호가창은 이 배치로 바꾸면서 뺐어요. 가로로 눕히거나 컴퓨터 화면은 예전 배치 그대로예요. 실시간 연결(표시 가격·호가·체결)은 보일 때만 열고, 안 보인 지 20초가 지나면 닫아요.'] ] },
   { d:'2026-12-10', t:'호가창: 여러 칸이면 칸마다 호가, 거래소 둘 나란히', items:[
     ['새 기능', '호가창 위에 보기 고르기를 넣었어요. "칸마다"는 2칸·4칸으로 여러 종목을 볼 때 칸마다 그 종목 호가를 같이 띄우고(처음 값), 호가를 누르면 그 차트 칸으로 옮겨요. "거래소 둘"은 지금 종목의 바이낸스·바이비트 호가를 나란히, "이 칸만"은 예전처럼 하나만 보여요.'],
     ['바뀜', '칸이 하나이거나 모든 칸이 같은 종목이면 "칸마다"여도 예전 호가창 하나로 보여요. 여럿일 때 묶음은 종목마다 호가 단위가 달라서 ×1·×2·×5처럼 호가 단위의 배수로 골라요.'],
@@ -9937,6 +9864,178 @@ window.addEventListener('DOMContentLoaded', () => {
 })();
 
 ;
+/* js/mpage.js */
+/* 휴대폰 세로 화면: 거래소 앱 차트 화면처럼 위에서 아래로 읽는 배치 (주문 기능은 없어요)
+   맨 위 가격 칸(종목 · 큰 현재가 · 24시간 등락 · 표시 가격 | 24시간 고가·저가·거래대금 · 펀딩비)
+   → 시간 단위 줄 → 차트(화면의 약 60%) → 지표 빠르게 켜기 → 기간별 등락 → 호가 / 깊이 / 체결.
+   페이지를 아래로 밀어서 보고, 아래 탭(목록·차트·지표·알림·메뉴)은 늘 맨 아래에 있어요.
+   가로로 눕힌 휴대폰이나 넓은 화면은 예전 배치 그대로예요.
+   실시간 연결(표시 가격·호가·체결)은 보일 때만 열고, 안 보인 지 20초가 지나면 닫아요 */
+(() => {
+const { esc, store } = LC;
+const kit = () => LC.bookKit;
+const SVG = p => `<svg viewBox="0 0 24 24">${p}</svg>`;
+const STAR = '<path d="M12 3.6l2.55 5.2 5.75.83-4.15 4.05.98 5.7L12 16.7l-5.13 2.68.98-5.7L3.7 9.63l5.75-.83z"/>';
+const BELL = '<path d="M6 16v-5a6 6 0 0112 0v5l2 2H4z"/><path d="M10 20.5a2 2 0 004 0"/>';
+const GEAR = '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.34 1.87l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.7 1.7 0 00-1.87-.34 1.7 1.7 0 00-1 1.55V21a2 2 0 11-4 0v-.09a1.7 1.7 0 00-1.1-1.55 1.7 1.7 0 00-1.87.34l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.7 1.7 0 00.34-1.87 1.7 1.7 0 00-1.55-1H3a2 2 0 110-4h.09a1.7 1.7 0 001.55-1.1 1.7 1.7 0 00-.34-1.87l-.06-.06a2 2 0 112.83-2.83l.06.06a1.7 1.7 0 001.87.34H9a1.7 1.7 0 001-1.55V3a2 2 0 114 0v.09a1.7 1.7 0 001 1.55 1.7 1.7 0 001.87-.34l.06-.06a2 2 0 112.83 2.83l-.06.06a1.7 1.7 0 00-.34 1.87V9a1.7 1.7 0 001.55 1H21a2 2 0 110 4h-.09a1.7 1.7 0 00-1.55 1z"/>';
+/* 지표 빠르게 켜기: [이름, 지표 키들]. 앞쪽은 차트 위에 겹치는 것, null 뒤는 아래 칸 지표 */
+const QI = [['MA', ['MAS', 'MA']], ['EMA', ['RIBBON']], ['BOLL', ['BB']], ['SAR', ['PSAR']], ['SUPER', ['ST']], ['VWAP', ['VWAP']], ['일목', ['ICHI']], null, ['VOL', ['VOL']], ['RSI', ['RSI']], ['MACD', ['MACD']], ['StochRSI', ['STOCHRSI']]];
+/* 기간별 등락: UTC 0시(한국 오전 9시)에 시작하는 일봉 시가 기준 */
+const RET = [['오늘', 0], ['7일', 7], ['30일', 30], ['90일', 90], ['180일', 180], ['1년', 365]];
+const hms = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return [s / 3600, s / 60 % 60, s % 60].map(x => String(Math.floor(x)).padStart(2, '0')).join(':') };
+const pct = v => v == null || !isFinite(v) ? '-' : (v > 0 ? '+' : '') + v.toFixed(2) + '%';
+const cls = v => v == null || !isFinite(v) ? '' : v >= 0 ? 'up' : 'down';
+const setH = (el, h) => { if(el && el.innerHTML !== h) el.innerHTML = h };
+const setT = (el, t) => { if(el && el.textContent !== t) el.textContent = t };
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+const MP = {
+  on: false, tab: store.get('mTab', 'book'), gi: 0, ob: null, tr: null, mk: null, obIn: false,
+  init(app){ if(this.app) return; this.app = app; const root = document.querySelector('.app'), main = document.querySelector('.main'); if(!root || !main) return;
+    const top = this.top = document.createElement('div'); top.id = 'mtop';
+    top.innerHTML = `<div class="mt-row"><button class="mt-sym" id="mtSym" title="눌러서 종목 찾기 · 위아래로 밀면 내 목록의 다음/앞 종목"><b></b><span class="mt-tag"></span><i class="mt-caret">▾</i><small class="mt-name"></small></button>
+        <span class="mt-act"><button data-a="fav" aria-label="관심 항목에 넣기">${SVG(STAR)}</button><button data-a="al" aria-label="알림">${SVG(BELL)}</button></span></div>
+      <div class="mt-px"><div class="mt-l"><b class="mt-last num">-</b><div class="mt-sub num"></div><div class="mt-mark num"></div></div>
+        <dl class="mt-r num"><dt>24시간 고가</dt><dd data-k="h">-</dd><dt>24시간 저가</dt><dd data-k="l">-</dd><dt>24시간 거래대금</dt><dd data-k="q">-</dd><dt data-k="fl">펀딩비</dt><dd data-k="f">-</dd><dt data-k="nl">다음 펀딩</dt><dd data-k="n">-</dd></dl></div>`;
+    root.insertBefore(top, main);
+    const below = this.below = document.createElement('div'); below.id = 'mbelow';
+    below.innerHTML = `<div class="mq" role="toolbar" aria-label="지표 빠르게 켜기">${QI.map((q, i) => q ? `<button data-q="${i}">${esc(q[0])}</button>` : '<i></i>').join('')}<button class="mq-set" data-q="set" aria-label="지표 더 고르기">${SVG(GEAR)}</button></div>
+      <div class="mr" title="UTC 0시(한국 오전 9시)에 시작하는 일봉 시가와 지금 가격을 비교해요">${RET.map(([n], i) => `<div><span>${n}</span><b data-r="${i}">-</b></div>`).join('')}</div>
+      <div class="mo"><div class="mo-tabs"><button data-t="book">호가</button><button data-t="depth">깊이</button><button data-t="trades">체결</button><span class="mo-src dim"></span></div>
+        <div class="mo-ratio num"><span class="up">-</span><i><b></b><s></s></i><span class="down">-</span></div>
+        <div class="mo-ctl"><span class="seg" data-c="ex"><button data-v="Binance">Binance</button><button data-v="Bybit">Bybit</button></span><label class="mo-g">묶음 <select aria-label="호가 묶음"></select></label></div>
+        <div class="mo-body" data-b="book"><div class="mo-h"><span><i>수량</i><i>매수 가격</i></span><span><i>매도 가격</i><i>수량</i></span></div><div class="mo-rows"></div></div>
+        <div class="mo-body" data-b="depth"><canvas class="mo-cv"></canvas></div>
+        <div class="mo-body" data-b="trades"><div class="mo-th"><span>시간</span><span>가격</span><span>수량</span></div><div class="mo-tl"></div></div></div>`;
+    main.after(below);
+    app.bindSymSwipe && app.bindSymSwipe(top.querySelector('#mtSym'));
+    top.querySelector('.mt-act').onclick = e => { const b = e.target.closest('[data-a]'), v = app.v; if(!b || !v) return;
+      if(b.dataset.a === 'fav'){ app.favToggle(v.sym, v.market); this.drawTop(true) } else if(LC.srv && LC.srv.alerts) LC.srv.alerts() };
+    below.querySelector('.mq').onclick = e => { const b = e.target.closest('[data-q]'); if(!b) return; if(b.dataset.q === 'set') return app.indModal(); this.qToggle(+b.dataset.q) };
+    below.querySelector('.mo-tabs').onclick = e => { const b = e.target.closest('[data-t]'); if(!b) return; this.tab = b.dataset.t; store.set('mTab', this.tab); this.layoutOb(); this.sync(); this.drawOb() };
+    below.querySelector('[data-c=ex]').onclick = e => { const b = e.target.closest('[data-v]'), B = kit().book; if(!b) return; B.ex = b.dataset.v; store.set('bookEx', B.ex); this.sync(); this.layoutOb() };
+    below.querySelector('.mo-g select').onchange = e => { this.gi = Math.max(0, e.target.selectedIndex); this.drawOb() };
+    /* 호가 줄을 누르면 그 가격이 들어간 가격 알림 창 */
+    below.querySelector('.mo-rows').onclick = e => { const r = e.target.closest('[data-p]'); if(r && LC.srv && LC.srv.alerts) LC.srv.alerts(+r.dataset.p) };
+    if('IntersectionObserver' in window) new IntersectionObserver(es => { this.obIn = es.some(x => x.isIntersecting); this.sync() }, { root: root, rootMargin: '150px 0px' }).observe(below.querySelector('.mo'));
+    else this.obIn = true;
+    addEventListener('resize', () => this.apply());
+    document.addEventListener('visibilitychange', () => this.tick());
+    setInterval(() => this.tick(), 400);
+    LC.mpage = this; this.layoutOb() },
+  /* 휴대폰이고 세로일 때만 이 배치 */
+  apply(){ const A = this.app; if(!A || !this.top) return; const on = !!A.isPhone && innerWidth <= 760 && innerHeight >= innerWidth;
+    /* 차트는 크기가 바뀌면 저절로 맞춰져요(autoSize) */
+    if(on !== this.on){ this.on = on; document.querySelector('.app').classList.toggle('m-page', on); if(!on) this.closeAll(); else this.drawTop(true) }
+    this.tick() },
+  vis(){ const A = this.app; return this.on && !!A && !A.mPn && !document.hidden },
+  tick(){ if(!this.on) return; this.sync(); if(!this.vis()) return; const v = this.app.v; if(!v) return;
+    this.n = (this.n || 0) + 1; this.drawTop(); this.drawQuick(); if(this.n % 3 === 1) this.drawRet(); if(this.obIn) this.drawOb() },
+  /* 연결 맞추기: 표시 가격(선물) · 호가 · 체결 */
+  sync(){ const A = this.app, v = A && A.v, vis = this.vis() && !!v, now = Date.now();
+    const keep = (name, want, open) => { const c = this[name];
+      if(want){ if(!c || c.key !== want){ c && c.close(); this[name] = open(want) } this[name].off = 0 }
+      else if(c){ c.off = c.off || now; if(now - c.off > 20000){ c.close(); this[name] = null } } };
+    keep('mk', vis && v.market === 'futures' ? 'mk|' + v.sym : '', key => this.openMark(key, v.sym));
+    const ex = v && v.market === 'hl' ? 'HL' : kit().book.ex;
+    keep('ob', vis && this.obIn && this.tab !== 'trades' ? `${ex}|${v.market}|${v.sym}` : '', key => this.openOb(key, v));
+    keep('tr', vis && this.obIn && this.tab === 'trades' ? `tr|${v.market}|${v.sym}` : '', key => this.openTr(key, v)) },
+  closeAll(){ ['mk', 'ob', 'tr'].forEach(k => { if(this[k]){ this[k].close(); this[k] = null } }) },
+  openMark(key, sym){ const o = { key, close(){ this.ws && this.ws.close() } };
+    o.ws = LC.openWS(`${LC.EP.futures.ws}/${sym.toLowerCase()}@markPrice@1s`, d => { if(d.e === 'markPriceUpdate' && d.s === sym){ o.mark = +d.p; o.rate = +d.r; o.next = +d.T } }); return o },
+  openOb(key, v){ const o = { key, sym: v.sym, market: v.market, ex: key.split('|')[0], bids: new Map(), asks: new Map(), close(){ this.ws && this.ws.close() } }; o.ws = kit().openBook(o);
+    this.setupGroups(v); return o },
+  openTr(key, v){ const o = { key, list: [], close(){ this.ws && this.ws.close() } }, s = v.sym, push = x => { o.list.unshift(x); if(o.list.length > 40) o.list.length = 40 };
+    if(v.market === 'hl'){ o.ws = LC.openWS('wss://api.hyperliquid.xyz/ws', d => { if(d.channel === 'trades' && Array.isArray(d.data)) d.data.forEach(x => { if(x.coin === s) push({ p: +x.px, q: +x.sz, t: +x.time, buy: x.side === 'B' }) }) }, null,
+        w => w.send(JSON.stringify({ method:'subscribe', subscription:{ type:'trades', coin:s } }))); o.ws.keepAlive({ method:'ping' }, 45000); o.src = 'Hyperliquid 체결' }
+    else { o.ws = LC.openWS(`${LC.EP[v.market].ws}/${s.toLowerCase()}@aggTrade`, d => { if(d.e === 'aggTrade' && d.s === s) push({ p: +d.p, q: +d.q, t: +d.T, buy: !d.m }) }); o.src = 'Binance 체결' }
+    return o },
+  setupGroups(v){ if(this.gp === v.prec && this.gs === v.sym) return; this.gp = v.prec; this.gs = v.sym; this.gi = 0; const t = 1 / 10 ** Math.max(0, v.prec != null ? v.prec : 2);
+    this.below.querySelector('.mo-g select').innerHTML = kit().MULT.map(m => { const x = +(t * m).toFixed(10); return `<option value="${x}">${x}</option>` }).join('') },
+  /* 맨 위 가격 칸 */
+  drawTop(force){ const A = this.app, v = A && A.v, el = this.top; if(!v || !el || (!force && !this.vis())) return;
+    const t = (A.tickers[v.market] || {})[v.sym] || {}, pr = Math.max(0, v.prec != null ? v.prec : 2), P = t.P != null ? +t.P : null;
+    const last = v.last && v.loadedSym === v.sym ? v.last.close : +t.c || 0, [nm] = LC.assets && LC.assets.info ? LC.assets.info(v.sym, v.market) : [''];
+    setT(el.querySelector('.mt-sym b'), kit().nmOf(v.sym, v.market)); setT(el.querySelector('.mt-tag'), v.market === 'futures' ? '무기한' : v.market === 'spot' ? '현물' : LC.hlm ? LC.hlm.label(v.sym) : 'HL');
+    setT(el.querySelector('.mt-name'), nm && nm !== kit().nmOf(v.sym, v.market) ? nm : v.sym);
+    const lb = el.querySelector('.mt-last'); setT(lb, last ? LC.fmtN(last, pr) : '-'); lb.className = 'mt-last num ' + cls(P);
+    setH(el.querySelector('.mt-sub'), P == null ? '' : `<span class="${cls(P)}">${pct(P)}</span> <span class="dim">24시간</span>`);
+    const m = this.mk, f = A.fund && A.fund.sym === v.sym ? A.fund : null, mark = v.market === 'futures' ? (m && m.mark) || (f && f.mark) : 0;
+    setH(el.querySelector('.mt-mark'), mark ? `표시 가격 <b>${LC.fmtN(mark, pr)}</b>` : '');
+    const dd = k => el.querySelector(`[data-k="${k}"]`);
+    setT(dd('h'), t.h ? LC.fmtN(+t.h, pr) : '-'); setT(dd('l'), t.l ? LC.fmtN(+t.l, pr) : '-'); setT(dd('q'), t.q ? LC.fmtBig(+t.q) : '-');
+    const rate = m && m.rate != null && !isNaN(m.rate) ? m.rate : f ? f.rate : null, next = (m && m.next) || (f && f.next) || 0;
+    dd('fl').hidden = dd('f').hidden = dd('nl').hidden = dd('n').hidden = v.market !== 'futures';
+    setH(dd('f'), rate == null ? '-' : `<span class="${cls(rate)}">${(rate * 100).toFixed(4)}%</span>`); setT(dd('n'), next > Date.now() ? hms(next - Date.now()) : '-');
+    const fav = el.querySelector('[data-a=fav]'), on = A.favOf ? A.favOf(v.market).includes(v.sym) : false;
+    if(fav.classList.contains('on') !== on){ fav.classList.toggle('on', on); fav.setAttribute('aria-label', on ? '관심 항목에서 빼기' : '관심 항목에 넣기') } },
+  /* 지표 빠르게 켜기: 켜져 있으면 끄고, 꺼져 있으면 켜요 */
+  drawQuick(){ const v = this.app.v; if(!v) return; const sig = v.inds.map(i => i.key).join(','); if(sig === this.qs) return; this.qs = sig;
+    this.below.querySelectorAll('.mq [data-q]').forEach(b => { const q = QI[+b.dataset.q]; if(q) b.classList.toggle('on', v.inds.some(i => q[1].includes(i.key))) }) },
+  qToggle(i){ const v = this.app.v, q = QI[i]; if(!v || !q) return; const have = v.inds.filter(x => q[1].includes(x.key));
+    if(have.length) have.forEach(x => v.removeInd(x)); else v.addInd(q[1][0]);
+    LC.toast && LC.toast(`${q[0]} ${have.length ? '껐어요' : '켰어요'}`, '', 1200); this.qs = null; this.drawQuick() },
+  /* 기간별 등락: 일봉을 한 번 받아 10분 보관 */
+  async loadRet(v){ const key = v.market + '|' + v.sym; if(this.rcBusy === key) return; this.rcBusy = key;
+    try{ let k;
+      if(v.market === 'hl'){ const r = LC.hlm ? await LC.hlm.klines(v.sym, '1d') : []; k = r.map(x => [x.time * 1000, x.open, x.close]) }
+      else { const r = await LC.getJSON(`${LC.EP[v.market].rest}/klines?symbol=${v.sym}&interval=1d&limit=370`); k = Array.isArray(r) ? r.map(x => [+x[0], +x[1], +x[4]]) : [] }
+      this.rc = { key, at: Date.now(), k } }
+    catch(_){ this.rc = { key, at: Date.now(), k: [] } } finally { this.rcBusy = null } this.drawRet() },
+  drawRet(){ const A = this.app, v = A.v; if(!v) return; const key = v.market + '|' + v.sym, rc = this.rc;
+    if(!rc || rc.key !== key || Date.now() - rc.at > 6e5) this.loadRet(v);
+    const k = rc && rc.key === key ? rc.k : [], t = (A.tickers[v.market] || {})[v.sym] || {}, last = v.last && v.loadedSym === v.sym ? v.last.close : +t.c || 0;
+    RET.forEach(([, d], i) => { const b = this.below.querySelector(`[data-r="${i}"]`), c = k.length > d ? k[k.length - 1 - d] : null, r = c && last && c[1] ? (last / c[1] - 1) * 100 : null;
+      setT(b, pct(r)); b.className = cls(r) }) },
+  layoutOb(){ const b = this.below; if(!b) return; const hl = this.app && this.app.v && this.app.v.market === 'hl';
+    b.querySelectorAll('.mo-tabs [data-t]').forEach(x => x.classList.toggle('on', x.dataset.t === this.tab));
+    b.querySelectorAll('.mo-body').forEach(x => { x.hidden = x.dataset.b !== this.tab });
+    b.querySelector('[data-c=ex]').hidden = hl || this.tab === 'trades'; b.querySelector('.mo-g').hidden = this.tab !== 'book';
+    b.querySelectorAll('[data-c=ex] button').forEach(x => x.classList.toggle('on', x.dataset.v === kit().book.ex)) },
+  /* 호가 / 깊이 / 체결 */
+  drawOb(){ const v = this.app.v, b = this.below; if(!v || !b) return; this.layoutOb(); const pr = Math.max(0, v.prec != null ? v.prec : 2), K = kit();
+    const src = b.querySelector('.mo-src'), ratio = b.querySelector('.mo-ratio');
+    if(this.tab === 'trades'){ const o = this.tr; setT(src, o ? o.src : '');
+      const L = o ? o.list.slice(0, 30) : [], tl = b.querySelector('.mo-tl');
+      setH(tl, L.length ? L.map(x => { const d = new Date(x.t); return `<div class="mo-t"><span class="dim">${LC.pad(d.getHours())}:${LC.pad(d.getMinutes())}:${LC.pad(d.getSeconds())}</span><span class="${x.buy ? 'up' : 'down'}">${LC.fmtN(x.p, pr)}</span><span>${K.qtyTxt(x.q)}</span></div>` }).join('') : '<div class="mo-empty dim">체결 기다리는 중</div>');
+      const bq = L.reduce((s, x) => s + (x.buy ? x.p * x.q : 0), 0), aq = L.reduce((s, x) => s + (x.buy ? 0 : x.p * x.q), 0); this.drawRatio(ratio, bq, aq, '최근 체결'); return }
+    const o = this.ob; setT(src, o ? (o.ex === 'HL' ? 'Hyperliquid' : o.ex) + ' 호가' : '');
+    if(!o){ this.drawRatio(ratio, 0, 0); return } this.setupGroups(v);
+    const n = 20, g = this.tab === 'book' ? +((1 / 10 ** pr) * K.MULT[this.gi || 0]).toFixed(10) : 0, bids = K.aggOf(o.bids, 'bid', g, n), asks = K.aggOf(o.asks, 'ask', g, n);
+    const sb = bids.reduce((s, [p, q]) => s + p * q, 0), sa = asks.reduce((s, [p, q]) => s + p * q, 0); this.drawRatio(ratio, sb, sa, '호가 20단계');
+    if(this.tab === 'depth') return this.drawDepth(o, pr);
+    const rows = b.querySelector('.mo-rows');
+    if(!bids.length || !asks.length){ setH(rows, '<div class="mo-empty dim">호가 기다리는 중</div>'); return }
+    const maxQ = Math.max(...bids.map(x => x[1]), ...asks.map(x => x[1]), 1e-12), w = q => Math.min(100, q / maxQ * 100).toFixed(1);
+    let h = ''; for(let i = 0; i < n; i++){ const B = bids[i], A = asks[i];
+      h += `<div class="mo-r">${B ? `<div class="mo-b" data-p="${B[0]}"><i style="width:${w(B[1])}%"></i><span>${K.qtyTxt(B[1])}</span><span class="up">${LC.fmtN(B[0], pr)}</span></div>` : '<div></div>'}${A ? `<div class="mo-a" data-p="${A[0]}"><i style="width:${w(A[1])}%"></i><span class="down">${LC.fmtN(A[0], pr)}</span><span>${K.qtyTxt(A[1])}</span></div>` : '<div></div>'}</div>` }
+    rows.innerHTML = h },
+  drawRatio(el, b, a, what){ const t = b + a, r = t ? b / t * 100 : 50, sp = el.children, bar = el.querySelector('i');
+    setT(sp[0], t ? r.toFixed(2) + '%' : '-'); setT(sp[2], t ? (100 - r).toFixed(2) + '%' : '-'); bar.children[0].style.flexBasis = r.toFixed(2) + '%';
+    if(what && el.title !== `매수·매도 비율 (${what})`) el.title = `매수·매도 비율 (${what})` },
+  /* 깊이: 가운데 값에서 양쪽으로 누적 수량 계단 (매수 왼쪽 · 매도 오른쪽) */
+  drawDepth(o, pr){ const cv = this.below.querySelector('.mo-cv'), W = cv.clientWidth, H = cv.clientHeight; if(!W || !H) return;
+    const dpr = devicePixelRatio || 1; if(cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)){ cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr) }
+    const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+    const B = [...o.bids].filter(x => x[1] > 0).sort((a, b) => b[0] - a[0]), A = [...o.asks].filter(x => x[1] > 0).sort((a, b) => a[0] - b[0]);
+    const font = `11px ${LC.FONT || 'sans-serif'}`; c.font = font; c.fillStyle = css('--dim') || '#8b8f98';
+    if(!B.length || !A.length){ c.textAlign = 'center'; c.fillText('호가 기다리는 중', W / 2, H / 2); return }
+    let cb = 0, ca = 0; const cB = B.map(([p, q]) => [p, cb += q]), cA = A.map(([p, q]) => [p, ca += q]);
+    const mid = (B[0][0] + A[0][0]) / 2, half = Math.max(mid - B[B.length - 1][0], A[A.length - 1][0] - mid) || mid * 0.001, maxC = Math.max(cb, ca), padB = 18, padT = 16;
+    const X = p => (p - (mid - half)) / (2 * half) * W, Y = q => H - padB - q / maxC * (H - padB - padT);
+    const area = (pts, col) => { c.beginPath(); c.moveTo(X(pts[0][0]), H - padB); let py = H - padB; pts.forEach(([p, q]) => { const x = X(p); c.lineTo(x, py); py = Y(q); c.lineTo(x, py) });
+      c.lineTo(pts === cB ? 0 : W, py); c.lineTo(pts === cB ? 0 : W, H - padB); c.closePath(); c.globalAlpha = .18; c.fillStyle = col; c.fill(); c.globalAlpha = 1;
+      c.beginPath(); c.moveTo(X(pts[0][0]), H - padB); py = H - padB; pts.forEach(([p, q]) => { const x = X(p); c.lineTo(x, py); py = Y(q); c.lineTo(x, py) }); c.lineTo(pts === cB ? 0 : W, py); c.strokeStyle = col; c.lineWidth = 1.5; c.stroke() };
+    area(cB, css('--up') || '#5b9cf6'); area(cA, css('--down') || '#f0616d');
+    c.fillStyle = css('--dim') || '#8b8f98'; c.textBaseline = 'alphabetic';
+    c.textAlign = 'left'; c.fillText(LC.fmtN(mid - half, pr), 4, H - 4); c.textAlign = 'right'; c.fillText(LC.fmtN(mid + half, pr), W - 4, H - 4);
+    c.textAlign = 'center'; c.fillStyle = css('--ink') || '#e6e8ec'; c.fillText(LC.fmtN(mid, pr), W / 2, H - 4);
+    c.textAlign = 'left'; c.fillStyle = css('--dim') || '#8b8f98'; c.fillText('누적 ' + kit().qtyTxt(maxC), 4, 12) }
+};
+LC.mpage = MP;
+})();
+
+;
 /* js/app.js */
 /* 화면 전체: 헤더, 작도 도구 막대, 차트 칸 배치, 오른쪽 창 */
 (() => {
@@ -10158,10 +10257,7 @@ const app = LC.app = {
       <input class="sr-in" id="srQ" placeholder="종목 이름 (예: BTC, 삼성전자, 금, NVDA)" autocomplete="off"><div class="sr-list" id="srL"></div>`;
     LC.modal('종목 찾기', html, (mb, close) => {
       const q = mb.querySelector('#srQ'), L = mb.querySelector('#srL'); let sel = 0, rows = [];
-      const LP = this.panels.find(p => p.id === 'list'), favOf = m => LP && LP.favs ? LP.favs(m) : store.get('favs_' + m, []);
-      const toggleFav = (sy, m) => { const f = favOf(m), had = f.includes(sy); store.set('favs_' + m, had ? f.filter(x => x !== sy) : [...f, sy]);
-        if(had) ['futures', 'spot'].forEach(k => { const o = store.get('lsFavOrd_' + k, null); if(o && o.includes(m + '|' + sy)) store.set('lsFavOrd_' + k, o.filter(x => x !== m + '|' + sy)) });
-        LC.toast && LC.toast(had ? `관심 항목에서 뺐어요 · ${A.base(sy)}` : `관심 항목(내 목록)에 넣었어요 · ${A.base(sy)}`, '', 1800); try{ LP && LP.render && LP.render() }catch(e){} };
+      const favOf = m => this.favOf(m), toggleFav = (sy, m) => this.favToggle(sy, m);
       const loadSpot = async () => { if(Object.keys(this.tickers.spot || {}).length || this.spotBusy) return; this.spotBusy = true;
         try{ const r = await LC.getJSON(`${LC.EP.spot.rest}/ticker/24hr`); const T = this.tickers.spot = {}; r.forEach(x => { if(x.symbol.endsWith('USDT') && +x.quoteVolume > 0) T[x.symbol] = { c:+x.lastPrice, P:+x.priceChangePercent, q:+x.quoteVolume, h:+x.highPrice, l:+x.lowPrice } }) }catch(e){}
         this.spotBusy = false; if(document.body.contains(L)) draw() };
@@ -10430,17 +10526,17 @@ const app = LC.app = {
     if(!bar || !nav || !tfs) return;
     const svg = p => `<svg viewBox="0 0 24 24">${p}</svg>`, home = document.createComment('tfs');
     tfs.parentNode.insertBefore(home, tfs);
-    bar.innerHTML = '<button class="mb-sym" id="mSym" title="눌러서 종목 찾기 · 위아래로 밀면 내 목록의 다음/앞 종목"><b>-</b><span class="num"></span></button><span class="mb-sep"></span><button class="mb-b" data-m="undo" title="작도 되돌리기" aria-label="작도 되돌리기">' + svg('<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/>') + '</button>'
-      + '<button class="mb-b" data-m="book" title="차트 옆 호가 켜기·끄기" aria-label="차트 옆 호가">' + svg('<path d="M4 4.5h9M4 8h14M4 16h14M4 19.5h9"/><path d="M4 12h6" stroke-width="2.6"/>') + '</button>';
-    bar.onclick = e => { const b = e.target.closest('[data-m]'); if(!b || !this.v) return; if(b.dataset.m === 'undo') this.v.drawings.undo(); if(b.dataset.m === 'book' && LC.sbk) LC.sbk.toggle() };
-    /* 아래 줄 왼쪽 종목: 누르면 종목 찾기, 위로 밀면 내 목록의 다음 종목, 아래로 밀면 앞 종목 */
-    const ms = $('mSym'); let sy = null, sx = 0, moved = false;
-    ms.addEventListener('pointerdown', e => { sy = e.clientY; sx = e.clientX; moved = false; try{ ms.setPointerCapture(e.pointerId) }catch(_){} });
-    ms.addEventListener('pointermove', e => { if(sy != null && Math.abs(e.clientY - sy) > 10) moved = true });
-    ms.addEventListener('pointerup', e => { if(sy == null) return; const dy = e.clientY - sy, dx = e.clientX - sx; sy = null;
-      if(Math.abs(dy) > 24 && Math.abs(dy) > Math.abs(dx)) return this.mSymStep(dy < 0 ? 1 : -1);
-      if(!moved) this.symSearch() });
-    ms.addEventListener('pointercancel', () => { sy = null });
+    bar.innerHTML = '<button class="mb-sym" id="mSym" title="눌러서 종목 찾기 · 위아래로 밀면 내 목록의 다음/앞 종목"><b>-</b><span class="num"></span></button><span class="mb-sep"></span><button class="mb-b" data-m="undo" title="작도 되돌리기" aria-label="작도 되돌리기">' + svg('<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/>') + '</button>';
+    bar.onclick = e => { const b = e.target.closest('[data-m]'); if(!b || !this.v) return; if(b.dataset.m === 'undo') this.v.drawings.undo() };
+    /* 종목 칸: 누르면 종목 찾기, 위로 밀면 내 목록의 다음 종목, 아래로 밀면 앞 종목 (아래 줄 왼쪽 칸 · 휴대폰 세로 화면 위 가격 칸이 같이 써요) */
+    this.bindSymSwipe = ms => { let sy = null, sx = 0, moved = false;
+      ms.addEventListener('pointerdown', e => { sy = e.clientY; sx = e.clientX; moved = false; try{ ms.setPointerCapture(e.pointerId) }catch(_){} });
+      ms.addEventListener('pointermove', e => { if(sy != null && Math.abs(e.clientY - sy) > 10) moved = true });
+      ms.addEventListener('pointerup', e => { if(sy == null) return; const dy = e.clientY - sy, dx = e.clientX - sx; sy = null;
+        if(Math.abs(dy) > 24 && Math.abs(dy) > Math.abs(dx)) return this.mSymStep(dy < 0 ? 1 : -1);
+        if(!moved) this.symSearch() });
+      ms.addEventListener('pointercancel', () => { sy = null }) };
+    this.bindSymSwipe($('mSym'));
     const NAV = [['list', '목록', '<path d="M4 6h16M4 12h16M4 18h16"/>'],
       ['chart', '차트', '<path d="M8 3.5v3.5M8 17v3.5M16 3.5v2.5M16 16v4.5"/><rect x="5.5" y="7" width="5" height="10" rx="1"/><rect x="13.5" y="6" width="5" height="10" rx="1"/>'],
       ['ind', '지표', '<path d="M3 17l5-6 4 4 9-10"/><path d="M15 5h6v6"/>'],
@@ -10459,12 +10555,18 @@ const app = LC.app = {
     const place = () => { const on = this.isPhone = mq.matches;
       if(on){ if(tfs.parentNode !== bar) bar.insertBefore(tfs, $('mSym').nextSibling); if(md && md.parentNode !== bar) bar.insertBefore(md, bar.querySelector('[data-m=undo]')) }
       else { if(tfs.parentNode === bar) home.parentNode.insertBefore(tfs, home.nextSibling); if(md && md.parentNode === bar) document.querySelector('.main').appendChild(md); if(this.mPn) this.mPanel(false) }
-      this.mNavSync(); this.mTfMarks(); this.mSymSync(); LC.sbk && LC.sbk.apply() };
+      this.mNavSync(); this.mTfMarks(); this.mSymSync(); LC.mpage && LC.mpage.apply() };
     mq.addEventListener ? mq.addEventListener('change', place) : mq.addListener(place);
+    LC.mpage && LC.mpage.init(this);
     place();
     addEventListener('beforeinstallprompt', e => { e.preventDefault(); this._bip = e });
     store.set('visits', store.get('visits', 0) + 1); setTimeout(() => this.installHint(), 25000);
   },
+  /* 관심 항목(내 목록) 넣기·빼기: 종목 찾기의 ☆와 휴대폰 세로 화면 위 가격 칸의 ☆가 같이 써요 */
+  favOf(m){ const LP = this.panels.find(p => p.id === 'list'); return LP && LP.favs ? LP.favs(m) : store.get('favs_' + m, []) },
+  favToggle(sy, m){ const A = LC.assets, LP = this.panels.find(p => p.id === 'list'), f = this.favOf(m), had = f.includes(sy); store.set('favs_' + m, had ? f.filter(x => x !== sy) : [...f, sy]);
+    if(had) ['futures', 'spot'].forEach(k => { const o = store.get('lsFavOrd_' + k, null); if(o && o.includes(m + '|' + sy)) store.set('lsFavOrd_' + k, o.filter(x => x !== m + '|' + sy)) });
+    LC.toast && LC.toast(had ? `관심 항목에서 뺐어요 · ${A.base(sy)}` : `관심 항목(내 목록)에 넣었어요 · ${A.base(sy)}`, '', 1800); try{ LP && LP.render && LP.render() }catch(e){} return !had },
   /* 휴대폰 아래 줄 종목 칸: 이름 · 지금 가격 · 오늘 등락 */
   mSymSync(){ const el = this.isPhone && $('mSym'), v = this.v; if(!el || !v) return;
     const nm = v.market === 'hl' ? (v.sym.split(':')[1] || v.sym) : LC.assets.base(v.sym), t = (this.tickers[v.market] || {})[v.sym], px = v.last && v.loadedSym === v.sym ? v.last.close : t && t.c;
@@ -10474,7 +10576,7 @@ const app = LC.app = {
   mSymStep(d){ const P = this.panels.find(p => p.id === 'list'), v = this.v; if(!P || !P.favRows || !v) return;
     const R = P.favRows(v.market === 'hl' ? 'futures' : v.market); if(!R.length) return LC.toast('내 목록이 비어 있어요. 목록에서 ☆을 눌러 담아요');
     const i = R.findIndex(r => r[0] === v.sym && r[1] === v.market), n = R[((i < 0 ? (d > 0 ? -1 : 0) : i) + d + R.length) % R.length];
-    const el = $('mSym'); if(el){ el.classList.remove('sw-up', 'sw-dn'); void el.offsetWidth; el.classList.add(d > 0 ? 'sw-up' : 'sw-dn') }
+    [$('mSym'), $('mtSym')].forEach(el => { if(el){ el.classList.remove('sw-up', 'sw-dn'); void el.offsetWidth; el.classList.add(d > 0 ? 'sw-up' : 'sw-dn') } });
     this.openSymbol(n[0], n[1]); this.mSymSync() },
   /* 휴대폰 브라우저로 두 번째 이상 들어왔을 때 한 번만: 홈 화면에 추가하면 주소창 없이 전체 화면으로 써요 */
   installHint(force){
@@ -10495,7 +10597,7 @@ const app = LC.app = {
   mNavSync(){ const nav = $('mnav'); if(!nav) return; const k = !this.mPn ? 'chart' : this.panelId === 'list' ? 'list' : 'menu';
     nav.querySelectorAll('[data-n]').forEach(b => b.classList.toggle('on', b.dataset.n === k)) },
   /* 휴대폰에서 오른쪽 창은 차트 자리를 덮는 한 화면이에요 (닫으면 다시 차트) */
-  mPanel(id){ this.mPn = !!id; document.querySelector('.app').classList.toggle('m-pn', this.mPn); if(id) this.showPanel(id); this.mNavSync(); window.dispatchEvent(new Event('resize')); LC.sbk && LC.sbk.tick() },
+  mPanel(id){ this.mPn = !!id; document.querySelector('.app').classList.toggle('m-pn', this.mPn); if(id) this.showPanel(id); this.mNavSync(); window.dispatchEvent(new Event('resize')); LC.mpage && LC.mpage.tick() },
   /* 휴대폰 메뉴: 위 메뉴·아래 줄·오른쪽 줄에 있던 나머지를 한 장에 모아요 */
   mMenu(){
     document.querySelectorAll('.msheet').forEach(x => x.remove());
