@@ -968,7 +968,7 @@ test('휴대폰 세로 화면: 맨 위 가격 칸 → 시간 단위 줄 → 차�
       out.grp = [...document.querySelectorAll('.mo-rows .mo-b')].slice(0, 3).map(r => +r.dataset.p); sel.selectedIndex = 0; sel.dispatchEvent(new Event('change'));
       document.querySelector('.mo-tabs [data-t=depth]').click(); await w(800);
       const cv = document.querySelector('.mo-cv'), d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let n = 0; for(let i = 3; i < d.length; i += 4) if(d[i]) n++;
-      out.depth = { shown: !cv.closest('.mo-body').hidden, rowsHidden: document.querySelector('.mo-rows').closest('.mo-body').hidden, w: cv.width, filled: +(n / (cv.width * cv.height)).toFixed(3) };
+      out.depth = { shown: !cv.closest('.mo-body').hidden, rowsHidden: document.querySelector('.mo-rows').closest('.mo-body').hidden, w: cv.width, filled: +(n / (cv.width * cv.height)).toFixed(3), range: LC.mpage.dRange };
       document.querySelector('.mo-tabs [data-t=trades]').click(); await w(1500);
       out.tr = { n: document.querySelectorAll('.mo-tl .mo-t').length, src: document.querySelector('.mo-src').textContent, saved: localStorage.getItem('lc_mTab'), exHidden: document.querySelector('.mo-ctl [data-c=ex]').hidden };
       document.querySelector('.mo-tabs [data-t=book]').click(); await w(300);
@@ -977,6 +977,7 @@ test('휴대폰 세로 화면: 맨 위 가격 칸 → 시간 단위 줄 → 차�
     ok(r2.px > 0 && r2.alert === r2.px, '호가 줄을 누르면 그 가격으로 알림 창 ' + r2.px + ' → ' + r2.alert);
     ok(r2.grp.length === 3 && Math.abs(r2.grp[0] - r2.grp[1] - 0.2) < 1e-6 && Math.abs(r2.grp[1] - r2.grp[2] - 0.2) < 1e-6, '묶음 0.2 ' + r2.grp);
     ok(r2.depth.shown && r2.depth.rowsHidden && r2.depth.w > 300 && r2.depth.filled > 0.05, '깊이 그래프 ' + JSON.stringify(r2.depth));
+    ok(r2.depth.range && r2.depth.range[2] >= 290 && r2.depth.range[3] >= 290 && r2.depth.range[1] - r2.depth.range[0] > 50, '깊이는 실시간 20단계 바깥까지 깊은 호가를 이어 붙여요 ' + JSON.stringify(r2.depth.range));
     ok(r2.tr.n >= 3 && r2.tr.src === 'Binance 체결' && /trades/.test(r2.tr.saved || '') && r2.tr.exHidden, '체결 ' + JSON.stringify(r2.tr));
     const r3 = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), M = LC.mpage, out = {};
       LC.app.mPanel('list'); await w(300); out.covered = M.vis(); M.ob.off = M.mk.off = Date.now() - 21000; M.sync(); out.closed = [!M.ob, !M.mk];
@@ -994,7 +995,10 @@ test('휴대폰 세로 화면: 맨 위 가격 칸 → 시간 단위 줄 → 차�
     await p.waitForTimeout(400); eq(S.open.ETHUSDT || 0, 0, '가로일 땐 호가 연결 없음');
     await p.setViewportSize({ width:393, height:760 }); await p.waitForTimeout(800); ok(await p.evaluate(() => document.querySelector('.app').classList.contains('m-page')), '다시 세우면 새 배치');
   } finally { S.timers.forEach(clearInterval) }
-}, { viewport:{ width:393, height:760 }, pre: async p => { p._bk = await bookWS(p, { trades: true }) } });
+}, { viewport:{ width:393, height:760 }, pre: async p => { p._bk = await bookWS(p, { trades: true });
+  /* 깊이 탭용 깊은 호가: 0.1 간격 300단계씩 */
+  await p.route(/fapi\/v1\/depth\?/, r => { const lv = s => Array.from({ length: 300 }, (_, i) => [(s === 'b' ? 58000 - 0.1 * (i + 1) : 58000 + 0.1 * i).toFixed(1), '0.5']);
+    r.fulfill({ contentType:'application/json', headers:{ 'access-control-allow-origin':'*' }, body: JSON.stringify({ lastUpdateId: 1, bids: lv('b'), asks: lv('a') }) }) }) } });
 
 test('내 지표 스캐너: 변동성 상위는 24시간 고가·저가 폭이 큰 순이고, 거래가 거의 없는 코인은 빼며, 상위 개수를 고른다', async p => {
   const r = await p.evaluate(async () => { const P = LC.sigScan.ict, W = LC.panels.find(x => x.id === 'mysc'); W.open('sc_ict'); const w = ms => new Promise(r => setTimeout(r, ms));

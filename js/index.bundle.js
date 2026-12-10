@@ -9511,7 +9511,7 @@ LC.CHANGELOG = [
     ['바뀜', '휴대폰을 세로로 들면 맨 위에 종목과 큰 현재가(오르면 파랑, 내리면 빨강), 24시간 등락, 표시 가격이 나오고, 오른쪽에 24시간 고가·저가·거래대금과 펀딩비, 다음 펀딩까지 남은 시간이 나와요. 그 아래가 시간 단위 줄, 그 아래가 차트예요.'],
     ['새 기능', '차트 바로 아래에 MA·EMA·BOLL·SAR·SUPER·VWAP·일목·VOL·RSI·MACD·StochRSI 단추가 있어요. 한 번 누르면 켜지고 다시 누르면 꺼져요. 톱니바퀴는 지표 창을 열어요.'],
     ['새 기능', '그 아래에 오늘·7일·30일·90일·180일·1년 등락률이 나와요. UTC 0시(한국 오전 9시)에 시작하는 일봉 시가와 지금 가격을 비교해요.'],
-    ['새 기능', '맨 아래는 호가·깊이·체결 탭이에요. 호가는 매수·매도 20단계를 나란히 보여 주고, 바이낸스·바이비트와 묶음 단위를 골라요. 호가 줄을 누르면 그 가격이 들어간 가격 알림 창이 열려요. 깊이는 누적 수량 그래프, 체결은 최근 체결이고, 위에 매수·매도 비율 막대가 있어요.'],
+    ['새 기능', '맨 아래는 호가·깊이·체결 탭이에요. 호가는 매수·매도 20단계를 나란히 보여 주고, 바이낸스·바이비트와 묶음 단위를 골라요. 호가 줄을 누르면 그 가격이 들어간 가격 알림 창이 열려요. 깊이는 가운데 값에서 ±2%까지의 누적 수량 그래프(바이낸스는 8초마다 더 깊은 호가를 받아 이어 붙여요), 체결은 최근 체결이고, 위에 매수·매도 비율 막대가 있어요.'],
     ['바뀜', '화면을 아래로 밀어서 보고, 목록·차트·지표·알림·메뉴 탭은 늘 맨 아래에 있어요. 맨 위 별을 누르면 관심 항목에 넣고, 종 단추는 알림 창을 열어요.'],
     ['바뀜', '잠깐 붙었던 차트 옆 호가창은 이 배치로 바꾸면서 뺐어요. 가로로 눕히거나 컴퓨터 화면은 예전 배치 그대로예요. 실시간 연결(표시 가격·호가·체결)은 보일 때만 열고, 안 보인 지 20초가 지나면 닫아요.'] ] },
   { d:'2026-12-10', t:'호가창: 여러 칸이면 칸마다 호가, 거래소 둘 나란히', items:[
@@ -10003,7 +10003,7 @@ const MP = {
     if(!o){ this.drawRatio(ratio, 0, 0); return } this.setupGroups(v);
     const n = 20, g = this.tab === 'book' ? +((1 / 10 ** pr) * K.MULT[this.gi || 0]).toFixed(10) : 0, bids = K.aggOf(o.bids, 'bid', g, n), asks = K.aggOf(o.asks, 'ask', g, n);
     const sb = bids.reduce((s, [p, q]) => s + p * q, 0), sa = asks.reduce((s, [p, q]) => s + p * q, 0); this.drawRatio(ratio, sb, sa, '호가 20단계');
-    if(this.tab === 'depth') return this.drawDepth(o, pr);
+    if(this.tab === 'depth') return this.drawDepth(this.deepOf(v, o), pr);
     const rows = b.querySelector('.mo-rows');
     if(!bids.length || !asks.length){ setH(rows, '<div class="mo-empty dim">호가 기다리는 중</div>'); return }
     const maxQ = Math.max(...bids.map(x => x[1]), ...asks.map(x => x[1]), 1e-12), w = q => Math.min(100, q / maxQ * 100).toFixed(1) + '%';
@@ -10014,6 +10014,15 @@ const MP = {
       const bar = c.children[0], ww = w(L[1]); if(bar.style.width !== ww) bar.style.width = ww; const q = K.qtyTxt(L[1]), pt = LC.fmtN(L[0], pr);
       if(side === 'b'){ setT(c.children[1], q); setT(c.children[2], pt) } else { setT(c.children[1], pt); setT(c.children[2], q) } };
     for(let i = 0; i < n; i++){ const r = rows.children[i]; put(r.children[0], bids[i], 'b'); put(r.children[1], asks[i], 'a') } },
+  /* 깊이: 바이낸스 실시간 호가는 20단계뿐이라, 깊이 탭이 보이는 동안 8초마다 더 깊은 호가(선물 1000 · 현물 500단계)를 한 번 받아 실시간 20단계 바깥에 이어 붙여요 */
+  deepOf(v, o){ if(o.ex !== 'Binance' || v.market === 'hl' || !o.bids.size || !o.asks.size) return o; const key = v.market + '|' + v.sym, d = this.dp;
+    if(!this.dpBusy && (!d || d.key !== key || Date.now() - d.at > 8000)){ this.dpBusy = true;
+      LC.getJSON(`${LC.EP[v.market].rest}/depth?symbol=${v.sym}&limit=${v.market === 'futures' ? 1000 : 500}`)
+        .then(r => { if(r && Array.isArray(r.bids) && Array.isArray(r.asks)) this.dp = { key, at: Date.now(), bids: r.bids.map(x => [+x[0], +x[1]]), asks: r.asks.map(x => [+x[0], +x[1]]) } })
+        .catch(() => {}).finally(() => { this.dpBusy = false }) }
+    if(!d || d.key !== key || Date.now() - d.at > 30000) return o;
+    const lb = Math.min(...o.bids.keys()), ha = Math.max(...o.asks.keys());
+    return { ex: o.ex, bids: new Map([...d.bids.filter(([p]) => p < lb), ...o.bids]), asks: new Map([...d.asks.filter(([p]) => p > ha), ...o.asks]) } },
   drawRatio(el, b, a, what){ const t = b + a, r = t ? b / t * 100 : 50, sp = el.children, bar = el.querySelector('i');
     setT(sp[0], t ? r.toFixed(2) + '%' : '-'); setT(sp[2], t ? (100 - r).toFixed(2) + '%' : '-'); bar.children[0].style.flexBasis = r.toFixed(2) + '%';
     if(what && el.title !== `매수·매도 비율 (${what})`) el.title = `매수·매도 비율 (${what})` },
@@ -10024,8 +10033,10 @@ const MP = {
     const B = [...o.bids].filter(x => x[1] > 0).sort((a, b) => b[0] - a[0]), A = [...o.asks].filter(x => x[1] > 0).sort((a, b) => a[0] - b[0]);
     const font = `11px ${LC.FONT || 'sans-serif'}`; c.font = font; c.fillStyle = css('--dim') || '#8b8f98';
     if(!B.length || !A.length){ c.textAlign = 'center'; c.fillText('호가 기다리는 중', W / 2, H / 2); return }
-    let cb = 0, ca = 0; const cB = B.map(([p, q]) => [p, cb += q]), cA = A.map(([p, q]) => [p, ca += q]);
-    const mid = (B[0][0] + A[0][0]) / 2, half = Math.max(mid - B[B.length - 1][0], A[A.length - 1][0] - mid) || mid * 0.001, maxC = Math.max(cb, ca), padB = 18, padT = 16;
+    /* 가운데 값에서 ±2%까지만 그려요. 멀리 있는 큰 벽 때문에 가까운 쪽이 납작해지지 않게, 누적도 그 안에서만 세요 */
+    const mid = (B[0][0] + A[0][0]) / 2, half = Math.max(Math.min(Math.max(mid - B[B.length - 1][0], A[A.length - 1][0] - mid) || mid * 0.001, mid * 0.02), (A[0][0] - B[0][0]) * 0.6), padB = 18, padT = 16;
+    let cb = 0, ca = 0; const cB = [], cA = []; for(const [p, q] of B){ if(p < mid - half) break; cB.push([p, cb += q]) } for(const [p, q] of A){ if(p > mid + half) break; cA.push([p, ca += q]) }
+    const maxC = Math.max(cb, ca) || 1; this.dRange = [mid - half, mid + half, cB.length, cA.length];
     const X = p => (p - (mid - half)) / (2 * half) * W, Y = q => H - padB - q / maxC * (H - padB - padT);
     const area = (pts, col) => { c.beginPath(); c.moveTo(X(pts[0][0]), H - padB); let py = H - padB; pts.forEach(([p, q]) => { const x = X(p); c.lineTo(x, py); py = Y(q); c.lineTo(x, py) });
       c.lineTo(pts === cB ? 0 : W, py); c.lineTo(pts === cB ? 0 : W, H - padB); c.closePath(); c.globalAlpha = .18; c.fillStyle = col; c.fill(); c.globalAlpha = 1;
