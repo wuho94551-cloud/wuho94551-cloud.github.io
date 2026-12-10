@@ -698,15 +698,18 @@ test('내 지표 3종: ICT 타점 · 파동 후보 · 올인원 v4가 계산되�
   await p.evaluate(() => { const v = LC.app.v; v.editInd(v.inds.find(i => i.key === 'AIO4')) }); await p.waitForTimeout(400);
   ok(await p.evaluate(() => { const t = document.querySelector('.modal').innerText; return t.includes('진입 최소 점수 (0~10)') && t.includes('통합 진입 방향') && t.includes('3. 눌림 구간') }), '설정 창 이름표');
   await p.click('#indCancel'); await p.waitForTimeout(200);
-  /* 마우스 설명 풍선: 설명이 붙은 표시 위에 올리면 떠요 */
-  const pos = await p.evaluate(() => { const v = LC.app.v, ind = v.inds.find(i => i.key === 'AIO4'), c = v.candles, b = c[c.length - 5];
-    ind.data._sh.texts.push({ time: b.time, price: b.close, mid: true, text: '◆', col: 'u', tip: '시험용 설명 풍선' }); v.chart.applyOptions({});
-    const x = v.chart.timeScale().timeToCoordinate(b.time), y = v.series.priceToCoordinate(b.close), rc = v.box.querySelector('.cv-chart').getBoundingClientRect(); return { x: rc.left + x, y: rc.top + y } });
-  await p.mouse.move(pos.x - 40, pos.y - 40); await p.waitForTimeout(120); await p.mouse.move(pos.x, pos.y); await p.waitForTimeout(300);
-  ok(await p.evaluate(() => { const el = document.querySelector('.cv-stip'); return !!el && !el.hidden && el.textContent === '시험용 설명 풍선' }), '마우스를 올리면 설명 풍선이 떠요');
+  /* 마우스 설명 풍선: 설명이 붙은 표시 위에 올리면 떠요. 실시간 가격이 들어와도 눈금이 안 움직이게 잠깐 고정하고, 느린 컴퓨터를 위해 몇 번 다시 올려 봐요 */
+  await p.evaluate(() => { const v = LC.app.v, ind = v.inds.find(i => i.key === 'AIO4'), c = v.candles, b = c[c.length - 5]; window.__tipAt = { time: b.time, price: b.close };
+    ind.data._sh.texts.push({ time: b.time, price: b.close, mid: true, text: '◆', col: 'u', tip: '시험용 설명 풍선' }); v.series.priceScale().applyOptions({ autoScale: false }); v.chart.applyOptions({}) });
+  const where = () => p.evaluate(() => { const v = LC.app.v, a = window.__tipAt, x = v.chart.timeScale().timeToCoordinate(a.time), y = v.series.priceToCoordinate(a.price), rc = v.box.querySelector('.cv-chart').getBoundingClientRect(); return { x: rc.left + x, y: rc.top + y } });
+  let pos = null, tipOk = false;
+  for(let i = 0; i < 6 && !tipOk; i++){ pos = await where(); await p.mouse.move(pos.x - 40, pos.y - 40); await p.waitForTimeout(100); await p.mouse.move(pos.x, pos.y); await p.waitForTimeout(250);
+    tipOk = await p.evaluate(() => { const el = document.querySelector('.cv-stip'); return !!el && !el.hidden && el.textContent === '시험용 설명 풍선' }) }
+  const why = tipOk ? '' : ' ' + JSON.stringify(await p.evaluate(q => { const v = LC.app.v, e = document.elementFromPoint(q.x, q.y); return { q, top: e ? (e.className && e.className.baseVal == null ? e.className : e.tagName) : null, stip: !!document.querySelector('.cv-stip'), n: v.candles.length, last: v.candles[v.candles.length - 1].close, replay: !!v.replay, w: innerWidth } }, pos));
+  ok(tipOk, '마우스를 올리면 설명 풍선이 떠요' + why);
   await p.mouse.move(pos.x, pos.y - 120); await p.waitForTimeout(200);
   ok(await p.evaluate(() => { const el = document.querySelector('.cv-stip'); return !el || el.hidden }), '벗어나면 풍선이 사라져요');
-  await p.evaluate(() => { const v = LC.app.v; [...v.inds].forEach(i => { if(i.key !== 'VOL') v.removeInd(i) }) }) });
+  await p.evaluate(() => { const v = LC.app.v; v.series.priceScale().applyOptions({ autoScale: true }); [...v.inds].forEach(i => { if(i.key !== 'VOL') v.removeInd(i) }) }) });
 
 test('마감 시계: 봉·펀딩·미국장·옵션 만기 시각이 맞고, 종을 켜면 그 전에 알린다', async p => {
   const r = await p.evaluate(() => { const now = Date.UTC(2026, 11, 7, 4, 7, 30), R = LC.clock.rows(now), g = k => { const x = R.find(r => r[0] === k); return x ? new Date(x[3]).toISOString() : null };

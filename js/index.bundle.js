@@ -10006,10 +10006,14 @@ const MP = {
     if(this.tab === 'depth') return this.drawDepth(o, pr);
     const rows = b.querySelector('.mo-rows');
     if(!bids.length || !asks.length){ setH(rows, '<div class="mo-empty dim">호가 기다리는 중</div>'); return }
-    const maxQ = Math.max(...bids.map(x => x[1]), ...asks.map(x => x[1]), 1e-12), w = q => Math.min(100, q / maxQ * 100).toFixed(1);
-    let h = ''; for(let i = 0; i < n; i++){ const B = bids[i], A = asks[i];
-      h += `<div class="mo-r">${B ? `<div class="mo-b" data-p="${B[0]}"><i style="width:${w(B[1])}%"></i><span>${K.qtyTxt(B[1])}</span><span class="up">${LC.fmtN(B[0], pr)}</span></div>` : '<div></div>'}${A ? `<div class="mo-a" data-p="${A[0]}"><i style="width:${w(A[1])}%"></i><span class="down">${LC.fmtN(A[0], pr)}</span><span>${K.qtyTxt(A[1])}</span></div>` : '<div></div>'}</div>` }
-    rows.innerHTML = h },
+    const maxQ = Math.max(...bids.map(x => x[1]), ...asks.map(x => x[1]), 1e-12), w = q => Math.min(100, q / maxQ * 100).toFixed(1) + '%';
+    /* 줄은 한 번 만들고 글자·막대만 바꿔요. 매번 새로 만들면 누르는 사이에 줄이 바뀌어 눌림이 빠질 수 있어요 */
+    if(rows.children.length !== n || !rows.firstElementChild.classList.contains('mo-r'))
+      rows.innerHTML = Array.from({ length: n }, () => '<div class="mo-r"><div class="mo-b"><i></i><span></span><span class="up"></span></div><div class="mo-a"><i></i><span class="down"></span><span></span></div></div>').join('');
+    const put = (c, L, side) => { if(!L){ if(c.dataset.p){ delete c.dataset.p; c.style.visibility = 'hidden' } return } const px = String(L[0]); if(c.dataset.p !== px) c.dataset.p = px; c.style.visibility = '';
+      const bar = c.children[0], ww = w(L[1]); if(bar.style.width !== ww) bar.style.width = ww; const q = K.qtyTxt(L[1]), pt = LC.fmtN(L[0], pr);
+      if(side === 'b'){ setT(c.children[1], q); setT(c.children[2], pt) } else { setT(c.children[1], pt); setT(c.children[2], q) } };
+    for(let i = 0; i < n; i++){ const r = rows.children[i]; put(r.children[0], bids[i], 'b'); put(r.children[1], asks[i], 'a') } },
   drawRatio(el, b, a, what){ const t = b + a, r = t ? b / t * 100 : 50, sp = el.children, bar = el.querySelector('i');
     setT(sp[0], t ? r.toFixed(2) + '%' : '-'); setT(sp[2], t ? (100 - r).toFixed(2) + '%' : '-'); bar.children[0].style.flexBasis = r.toFixed(2) + '%';
     if(what && el.title !== `매수·매도 비율 (${what})`) el.title = `매수·매도 비율 (${what})` },
