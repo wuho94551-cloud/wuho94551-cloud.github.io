@@ -1,7 +1,14 @@
-/* 시장 자료 창: 김치 프리미엄, 히트맵, 펀딩·OI 흐름, 시장 온도·공포 탐욕 지수 */
+/* 시장 자료 창: 김치 프리미엄, 히트맵, RSI 히트맵, 펀딩·OI 흐름, 시장 온도·공포 탐욕 지수 */
 (() => {
 const { $, esc, getJSON } = LC;
-const TABS = [['kimp','김치 프리미엄'],['heat','히트맵'],['flow','펀딩·OI 흐름'],['temp','시장 온도·공포 탐욕']];
+const TABS = [['kimp','김치 프리미엄'],['heat','히트맵'],['rsi','RSI 히트맵'],['flow','펀딩·OI 흐름'],['temp','시장 온도·공포 탐욕']];
+/* RSI(14), 트레이딩뷰와 같은 방식(처음 n봉 평균으로 시작해 와일더 평균). 지금 값과 한 봉 전 값 */
+const rsiOf = (c, n = 14) => { if(c.length < n + 2) return null; let g = 0, l = 0;
+  for(let i = 1; i <= n; i++){ const d = c[i] - c[i - 1]; if(d > 0) g += d; else l -= d } g /= n; l /= n;
+  const val = () => l === 0 ? (g === 0 ? 50 : 100) : 100 - 100 / (1 + g / l); let cur = val(), prev = cur;
+  for(let i = n + 1; i < c.length; i++){ const d = c[i] - c[i - 1]; g = (g * (n - 1) + Math.max(d, 0)) / n; l = (l * (n - 1) + Math.max(-d, 0)) / n; prev = cur; cur = val() }
+  return { now: cur, prev } };
+const RSI_TF = [['15m','15분'],['1h','1시간'],['4h','4시간'],['1d','1일']];
 let timer = null;
 
 const M = LC.market = {
@@ -19,7 +26,7 @@ const M = LC.market = {
     this.mb.querySelectorAll('.mk-tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
     this.body.innerHTML = LC.skel(8);
     const run = () => this[t]().catch(e => { if(this.tab === t) this.body.innerHTML = `<div class="empty">자료를 못 불러왔어요 (${esc(e.message)}). 잠시 뒤 다시 열어 주세요.</div>` });
-    run(); timer = setInterval(() => { if(!document.hidden) run() }, t === 'flow' ? 60000 : t === 'kimp' ? 15000 : 10000);
+    run(); timer = setInterval(() => { if(!document.hidden) run() }, t === 'flow' || t === 'rsi' ? 60000 : t === 'kimp' ? 15000 : 10000);
   },
   goto(sym){ LC.app.openSymbol(sym, 'futures'); document.querySelector('.modal-bg .x') && document.querySelector('.modal-bg .x').click() },
 
@@ -85,6 +92,51 @@ const M = LC.market = {
     box.innerHTML = rects.map(r => { const big = r.w > 70 && r.h > 38;
       return `<div class="tile" data-s="${esc(r.s)}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;background:${col(metric === 'ch' ? r.ch : r.f)}" title="${esc(r.s)} ${LC.fmtPct(r.ch)} · 펀딩 ${r.f.toFixed(4)}%">
         ${r.w > 34 && r.h > 18 ? `<b>${esc(r.s.replace(/USDT$/,''))}</b>` : ''}${big ? `<span class="num">${metric === 'ch' ? LC.fmtPct(r.ch) : r.f.toFixed(4) + '%'}</span>` : ''}</div>` }).join('');
+  },
+
+  /* RSI 히트맵: 선물 거래대금 상위 60개의 RSI(14)를 한 판에. 70 이상은 과매수(빨강), 30 이하는 과매도(파랑). 세로 막대는 한 봉 전에서 지금까지 움직인 만큼 */
+  rsiLoad(tf){ const C = this.rsiC = this.rsiC || {}, d = C[tf], ttl = { '15m': 6e4, '1h': 12e4, '4h': 3e5, '1d': 6e5 }[tf] || 12e4;
+    if(d && Date.now() - d.at < ttl) return Promise.resolve(d); if(this.rsiBusy && this.rsiBusy.tf === tf) return this.rsiBusy.p;
+    const p = (async () => { const tk = await getJSON(`${LC.EP.futures.rest}/ticker/24hr`), inf = LC.app.info.futures, out = [];
+      const top = tk.filter(x => x.symbol.endsWith('USDT') && (!inf || inf[x.symbol])).sort((a, b) => b.quoteVolume - a.quoteVolume).slice(0, 60);
+      for(let i = 0; i < top.length; i += 10){
+        out.push(...(await Promise.all(top.slice(i, i + 10).map(async (x, j) => { try{ const k = await getJSON(`${LC.EP.futures.rest}/klines?symbol=${x.symbol}&interval=${tf}&limit=120`), R = rsiOf(k.map(r => +r[4]));
+          return R && { s: x.symbol, r: R.now, r1: R.prev, ch: +x.priceChangePercent, rank: i + j } }catch(e){ return null } }))).filter(Boolean));
+        this.rsiProg = `${Math.min(top.length, i + 10)}/${top.length}`; if(this.tab === 'rsi' && !C[tf]){ const st = this.body.querySelector('.rsi-st'); if(st) st.textContent = `RSI 계산 중 ${this.rsiProg}` } }
+      if(!out.length) throw new Error('봉을 하나도 받지 못했어요');
+      return (C[tf] = { at: Date.now(), list: out }) })().finally(() => { this.rsiBusy = null });
+    this.rsiBusy = { tf, p }; return p },
+  async rsi(){
+    const tf = LC.store.get('rsiTf', '1h');
+    if(!this.body.querySelector('.rsi')){
+      this.body.innerHTML = `<div class="heat-ctl"><div class="seg rsi-tf">${RSI_TF.map(([k, n]) => `<button data-tf="${k}">${n}</button>`).join('')}</div><span class="muted rsi-st">선물 거래대금 상위 60개 · RSI(14) · 지금 봉 포함 · 점을 누르면 차트</span></div><div class="rsi-sum"></div><div class="rsi"></div>`;
+      this.body.querySelector('.rsi-tf').onclick = e => { const b = e.target.closest('[data-tf]'); if(b){ LC.store.set('rsiTf', b.dataset.tf); this.body.querySelector('.rsi').innerHTML = LC.skel(6); this.rsi().catch(() => {}) } };
+      this.body.onclick = e => { const t = e.target.closest('.rsi [data-s], .rsi-sum [data-s]'); if(t) this.goto(t.dataset.s) };
+      this.body.querySelector('.rsi').innerHTML = LC.skel(6);
+    }
+    this.body.querySelectorAll('.rsi-tf button').forEach(b => b.classList.toggle('on', b.dataset.tf === tf));
+    const d = await this.rsiLoad(tf); if(this.tab !== 'rsi' || LC.store.get('rsiTf', '1h') !== tf) return;
+    const L = d.list, box = this.body.querySelector('.rsi'), W = Math.max(300, box.clientWidth || 600), H = Math.round(Math.max(300, Math.min(520, W < 560 ? W * 1.2 : W * 0.52)));
+    const lo = Math.max(0, Math.min(20, Math.floor(Math.min(...L.map(x => Math.min(x.r, x.r1))) / 5) * 5 - 5)), hi = Math.min(100, Math.max(80, Math.ceil(Math.max(...L.map(x => Math.max(x.r, x.r1))) / 5) * 5 + 5));
+    const pl = 30, pr = 8, pt = 8, pb = 8, y = v => pt + (hi - v) / (hi - lo) * (H - pt - pb), x = i => pl + (i + 0.5) * (W - pl - pr) / L.length;
+    const zone = v => v >= 70 ? 'ob' : v >= 60 ? 'st' : v > 40 ? 'nu' : v > 30 ? 'wk' : 'os', avg = L.reduce((a, b) => a + b.r, 0) / L.length, nm = s => s.replace(/^1000/, '').replace(/USDT$/, '');
+    const cnt = { ob: 0, st: 0, nu: 0, wk: 0, os: 0 }; L.forEach(c => cnt[zone(c.r)]++);
+    const ext = (f, srt) => L.filter(f).sort(srt).slice(0, 8).map(c => `<button class="rsi-c ${zone(c.r)}" data-s="${esc(c.s)}">${esc(nm(c.s))} <b>${c.r.toFixed(0)}</b></button>`).join('');
+    this.body.querySelector('.rsi-st').textContent = `선물 거래대금 상위 ${L.length}개 · RSI(14) · ${RSI_TF.find(t => t[0] === tf)[1]}봉 · 지금 봉 포함 · 점을 누르면 차트`;
+    this.body.querySelector('.rsi-sum').innerHTML = `<div class="rsi-cnt"><span class="ob">과매수(70↑) ${cnt.ob}</span><span class="st">강세 ${cnt.st}</span><span class="nu">중립 ${cnt.nu}</span><span class="wk">약세 ${cnt.wk}</span><span class="os">과매도(30↓) ${cnt.os}</span><span class="dim">평균 ${avg.toFixed(1)}</span></div>`
+      + (cnt.ob ? `<div class="rsi-ext"><span class="dim">과매수</span>${ext(c => c.r >= 70, (a, b) => b.r - a.r)}</div>` : '') + (cnt.os ? `<div class="rsi-ext"><span class="dim">과매도</span>${ext(c => c.r <= 30, (a, b) => a.r - b.r)}</div>` : '');
+    const band = (a, b, cls) => { const A = Math.min(hi, Math.max(lo, a)), B = Math.min(hi, Math.max(lo, b)); return B > A ? `<rect class="${cls}" x="${pl}" y="${y(B).toFixed(1)}" width="${W - pl - pr}" height="${(y(A) - y(B)).toFixed(1)}"/>` : '' };
+    const gl = v => v > lo && v < hi ? `<line class="g${v === 50 ? ' mid' : ''}" x1="${pl}" x2="${W - pr}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/><text class="ax" x="${pl - 4}" y="${(y(v) + 3).toFixed(1)}">${v}</text>` : '';
+    /* 이름표: BTC·ETH와 많이 치우친 코인부터 붙이고, 이미 붙은 이름표와 겹치면 건너뛰어요 (점에 손을 대면 이름이 떠요) */
+    const big = c => /^(BTC|ETH)USDT$/.test(c.s), placed = [], lab = new Set();
+    L.map((c, i) => ({ c, i })).filter(({ c }) => c.r >= 60 || c.r <= 40 || big(c)).sort((a, b) => big(b.c) - big(a.c) || Math.abs(b.c.r - 50) - Math.abs(a.c.r - 50)).forEach(({ c, i }) => {
+      const w = nm(c.s).length * 6.2 + 4, cx = x(i), cy = y(c.r) + (c.r >= 50 ? -12 : 8), bx = [cx - w / 2, cy - 6, cx + w / 2, cy + 6];
+      if(!placed.some(b => bx[2] > b[0] && bx[0] < b[2] && bx[3] > b[1] && bx[1] < b[3])){ placed.push(bx); lab.add(c.s) } });
+    const lbl = c => lab.has(c.s);
+    box.innerHTML = `<svg class="rsi-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${band(70, 100, 'zob')}${band(0, 30, 'zos')}${[30, 50, 70].map(gl).join('')}
+      <line class="avg" x1="${pl}" x2="${W - pr}" y1="${y(avg).toFixed(1)}" y2="${y(avg).toFixed(1)}"/><text class="avgt" x="${W - pr - 2}" y="${(y(avg) - 4).toFixed(1)}">평균 ${avg.toFixed(1)}</text>
+      ${L.map((c, i) => { const X = x(i).toFixed(1), Y = y(c.r).toFixed(1), z = zone(c.r);
+        return `<g class="pt ${z}" data-s="${esc(c.s)}"><title>${esc(nm(c.s))} RSI ${c.r.toFixed(1)} (한 봉 전 ${c.r1.toFixed(1)}) · 24시간 ${LC.fmtPct(c.ch)}</title><line class="tail" x1="${X}" x2="${X}" y1="${y(c.r1).toFixed(1)}" y2="${Y}"/><circle cx="${X}" cy="${Y}" r="${W < 480 ? 3.6 : 4.6}"/>${lbl(c) ? `<text x="${X}" y="${(+Y + (c.r >= 50 ? -7 : 13)).toFixed(1)}">${esc(nm(c.s))}</text>` : ''}</g>` }).join('')}</svg>`;
   },
 
   /* 펀딩·OI 흐름: 가격과 미결제약정이 함께 어떻게 움직였는지 */

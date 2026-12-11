@@ -141,7 +141,7 @@ const XF = {
     this.at = Date.now(); this.busy = false; this.render() },
   /* 늦은 사본일 때 위에 띄우는 안내 */
   warn(){ if(this.mode !== 'old') return ''; const newest = this.items.length ? this.items[0].t : 0, S = LC.srv || {};
-    const why = !S.on ? '내 서버(도우미)를 연결하면' : /not found/i.test(this.srvErr) ? '내 서버 코드를 v1.7로 바꿔 붙여넣으면' : `내 서버에서도 못 받았어요(${esc(this.srvErr.slice(0, 60))}). 잠시 뒤 다시 열거나 서버 설정을 확인하면`;
+    const why = !S.on ? '내 서버(도우미)를 연결하면' : /not found/i.test(this.srvErr) ? `내 서버 코드를 v${S.need || '1.8'}로 바꿔 붙여넣으면` : `내 서버에서도 못 받았어요(${esc(this.srvErr.slice(0, 60))}). 잠시 뒤 다시 열거나 서버 설정을 확인하면`;
     return `<div class="x-warn"><b>지금 보이는 글은 늦은 사본이에요.</b> X 글을 주던 공개 미러가 막혀서, 남은 길은 오래된 사본만 돌려줘요${newest ? ` (가장 최근 글 ${ago(newest)})` : ''}. ${why} 최신 글을 받아요. <button class="btn sm" data-srv>서버 설정</button></div>` },
   render(){ if(this.el.hidden) return; const L = this.el.querySelector('.x-list'), sub = this.el.querySelector('.fd-sub');
     if(this.tab === 'set'){ sub.textContent = '글을 모을 X 계정 (아이디만, @ 없이) · 글은 내 서버(v1.7)가 공개 니터 인스턴스에서 받아요';

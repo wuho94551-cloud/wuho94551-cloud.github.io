@@ -10,7 +10,7 @@
 <script>/* 봉 먼저 받기: 나머지 스크립트를 받는 동안 지난번에 보던 종목의 봉 요청을 미리 걸어 둬요 */
 (function(){try{var g=function(k,d){var v=localStorage.getItem("lc_"+k);return v==null?d:JSON.parse(v)};if(new URLSearchParams(location.search).get("s"))return;var V=g("views",null),c=(V&&V[0])||{sym:g("sym","BTCUSDT"),market:g("market","futures"),tf:g("tf","1m")};if(!c||c.market==="hl"||!/^[A-Z0-9]{2,24}$/.test(c.sym||"")||!/^[0-9]{1,2}[mhdwM]$/.test(c.tf||""))return;var u=(c.market==="spot"?"https://api.binance.com/api/v3":"https://fapi.binance.com/fapi/v1")+"/klines?symbol="+c.sym+"&interval="+c.tf+"&limit=1000";var h=c.market==="spot"?"api.binance.com":"fapi.binance.com";if(+(localStorage.getItem("lcx:cool:"+h)||0)>Date.now())return;try{var K="lcx:rl:"+h,n=Math.floor(Date.now()/1e3),L=JSON.parse(localStorage.getItem(K)||"[]").filter(function(x){return n-x[0]<61});L.push([n,c.market==="spot"?2:5]);localStorage.setItem(K,JSON.stringify(L))}catch(e){}window.__early={k:c.sym+"|"+(c.market||"futures")+"|"+c.tf,t:Date.now(),p:fetch(u).then(function(r){return r.ok?r.json():null}).catch(function(){return null})}}catch(e){}})();</script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" media="print" onload="this.media='all'">
 <style>
 :root{--bg:#0b0c0f;--panel:#111317;--panel2:#181a20;--hover:#1e2027;--line:rgba(255,255,255,.07);--line2:rgba(255,255,255,.14);--ink:#e6e8ec;--dim:#8b8f98;--faint:#7d8596;--up:#5b9cf6;--down:#f0616d;--accent:#5b9cf6;--blue:#5b9cf6;--acc-rgb:91,156,246}
 *{box-sizing:border-box;min-width:0}
@@ -335,6 +335,13 @@ aside{grid-row:3/5;grid-column:3;position:relative;background:var(--panel);borde
 .mk-tabs{padding:0 0 12px}
 .heat-ctl{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px}.heat-ctl .muted{margin:0}
 .heat{position:relative;height:min(62vh,560px)}
+.rsi{min-height:260px}.rsi-svg{display:block;max-width:100%}.rsi-svg .zob{fill:rgba(240,97,109,.10)}.rsi-svg .zos{fill:rgba(91,156,246,.10)}.rsi-svg .g{stroke:var(--line2);stroke-dasharray:3 3}.rsi-svg .g.mid{stroke-dasharray:none;opacity:.6}
+.rsi-svg .ax{fill:var(--dim);font-size:10px;text-anchor:end}.rsi-svg .avg{stroke:var(--accent);stroke-dasharray:6 4;opacity:.8}.rsi-svg .avgt{fill:var(--accent);font-size:10px;text-anchor:end}
+.rsi-svg .pt{cursor:pointer}.rsi-svg .pt circle{stroke:var(--bg);stroke-width:1}.rsi-svg .pt text{font-size:10px;text-anchor:middle;fill:var(--ink)}.rsi-svg .pt .tail{stroke-width:2;opacity:.45}
+.rsi-svg .ob circle{fill:#f0616d}.rsi-svg .st circle{fill:#f39aa1}.rsi-svg .nu circle{fill:var(--faint)}.rsi-svg .wk circle{fill:#9cc0f8}.rsi-svg .os circle{fill:#5b9cf6}
+.rsi-svg .ob .tail,.rsi-svg .st .tail{stroke:#f0616d}.rsi-svg .nu .tail{stroke:var(--dim)}.rsi-svg .wk .tail,.rsi-svg .os .tail{stroke:#5b9cf6}.rsi-svg .pt:hover circle{stroke:var(--ink);stroke-width:2}
+.rsi-sum{display:flex;flex-direction:column;gap:6px;margin-bottom:8px;font-size:12px}.rsi-cnt{display:flex;gap:10px;flex-wrap:wrap}.rsi-cnt .ob{color:#f0616d}.rsi-cnt .st{color:#f39aa1}.rsi-cnt .wk{color:#9cc0f8}.rsi-cnt .os{color:#5b9cf6}
+.rsi-ext{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.rsi-c{font:inherit;font-size:12px;padding:2px 8px;border-radius:10px;border:1px solid var(--line2);background:var(--panel2);color:var(--ink);cursor:pointer}.rsi-c.ob,.rsi-c.st{border-color:rgba(240,97,109,.6)}.rsi-c.os,.rsi-c.wk{border-color:rgba(91,156,246,.6)}
 .tile{position:absolute;border-radius:3px;overflow:hidden;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:12px;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.5);line-height:1.2}
 .tile:hover{outline:2px solid #fff;z-index:2}.tile b{font-weight:600}.tile span{font-size:11px}
 .tag{font-size:11px;padding:1px 6px;border-radius:10px;background:var(--line);color:var(--ink);white-space:nowrap}
@@ -800,6 +807,8 @@ header #btnWg,header #btnReplay,header #btnBt{display:none}
 .tb-feed{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 .tb-sum{padding:8px 10px;font-size:12px;background:rgba(91,124,246,.16);display:flex;gap:8px;align-items:center;flex-wrap:wrap}.tb-sum.full{background:rgba(180,50,60,.28)}.tb-sum .tb-st{margin-left:auto;font-size:12px}
 .tb-mk{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 10px;font-size:12px;border-bottom:1px solid var(--line)}
+.tb-act{display:inline-flex;gap:4px;margin-left:8px;vertical-align:middle}.tb-a{font:inherit;font-size:11px;line-height:16px;padding:1px 7px;border-radius:4px;border:1px solid var(--line2);background:var(--panel2);color:var(--ink);cursor:pointer;white-space:nowrap}.tb-a:hover{border-color:var(--accent);background:var(--hover)}
+@media (pointer:coarse){.tb-a{font-size:12px;line-height:20px;padding:2px 9px}}
 .frow.tb{grid-template-columns:70px 78px 1fr;cursor:pointer;padding:6px 10px}.frow.tb:hover{background:var(--panel2)}.frow.tb span:nth-child(2){text-align:left}.frow.tb .tb-2{grid-column:1/-1;margin-top:-2px;font-size:12px}
 .tb-t{font-size:12px;padding:1px 6px;border-radius:4px;font-weight:600}.tb-t.sig{background:#00e676;color:#06210f}.tb-t.hold{background:rgba(38,198,218,.2);color:#4dd0e1}.tb-t.rest,.tb-t.wait{color:var(--dim);font-weight:400;padding-left:0}
 .tb-foot{flex:none;margin:0;padding:8px 10px;font-size:12px;border-top:1px solid var(--line);line-height:1.5}
@@ -1276,6 +1285,7 @@ window.addEventListener("unhandledrejection",function(e){var r=e.reason;show(Str
 <script src="lib/lightweight-charts-5.0.9.js"></script>
 <script>if(!window.LightweightCharts) document.write('<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.9/dist/lightweight-charts.standalone.production.js"><\/script>');</script>
 <script>if(!window.LightweightCharts){var b=document.getElementById("errBar");b.style.display="block";b.textContent="차트 라이브러리를 못 불러왔어요. 인터넷 연결을 확인하고 새로 고침(F5) 해 주세요.";}</script>
+<script>var LC_CL = { u: '__CL_URL__', d: '__CL_D__' }   /* 업데이트 내역은 열 때 불러와요 (빌드가 주소·최신 날짜를 넣어요) */</script>
 <script src="js/util.js"></script>
 <script src="js/style.js"></script>
 <script src="js/chartset.js"></script>
@@ -1325,7 +1335,6 @@ window.addEventListener("unhandledrejection",function(e){var r=e.reason;show(Str
 <script src="js/watch.js"></script>
 <script src="js/norm.js"></script>
 <script src="js/radar.js"></script>
-<script src="js/changelog.js"></script>
 <script src="js/netcheck.js"></script>
 <script src="js/mpage.js"></script>
 <script src="js/app.js"></script>

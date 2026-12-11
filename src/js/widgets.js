@@ -21,6 +21,7 @@ const ITEMS = [
   ['of:info', '코인 정보', '설명 · 시가총액 · FDV · 유통량 · 링크', I('<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.1"/>')],
   '-',
   ['m:heat', '히트맵', '거래대금 크기로 본 코인별 등락·펀딩', I('<rect x="3" y="3" width="10" height="10"/><rect x="15" y="3" width="6" height="6"/><rect x="15" y="11" width="6" height="10"/><rect x="3" y="15" width="10" height="6"/>')],
+  ['m:rsi', 'RSI 히트맵', '거래대금 상위 60개 코인의 RSI 한눈에 · 과매수·과매도', I('<circle cx="6" cy="8" r="1.6"/><circle cx="11" cy="15" r="1.6"/><circle cx="16" cy="6" r="1.6"/><circle cx="19" cy="17" r="1.6"/><path d="M3 4h18M3 20h18" stroke-dasharray="2 2"/>')],
   ['m:flow', '펀딩·OI 흐름', '미결제약정 변화와 롱/숏 비율', I('<path d="M3 17l5-5 4 3 8-8"/>')],
   ['m:kimp', '김치 프리미엄', '업비트·빗썸과 바이낸스 가격 차이', I('<path d="M12 3v18M5 8h14M7 16h10"/>')],
   ['m:temp', '시장 온도·공포 탐욕', '지금 BTC가 평소보다 얼마나 뜨거운지', I('<path d="M12 3v11"/><circle cx="12" cy="17" r="3"/>')],

@@ -59,12 +59,21 @@ const make = ({ id, key, rail, tf, recent, icon, note, lv, perf }) => {
         if(!+this.cfg.topN || +this.cfg.topN > 120) LC.toast && LC.toast('코인이 많으면 처음 한 번은 1~3분쯤 걸려요. 받은 코인부터 바로 보이고, 다음부터는 새 봉만 받아서 빨라요', '', 5000) });
       el.querySelector('.tb-ctl').onchange = e => { if(e.target.dataset.c !== 'alert') return; this.cfg.alert = e.target.checked; this.save();
         if(this.cfg.alert){ LC.toast && LC.toast(`${this.def().label} 타점 알림을 켰어요. 사이트가 열려 있는 동안 ${TFN[tf]}이 마감될 때마다 확인해요`, 'ok'); if(window.Notification && Notification.permission === 'default') try{ Notification.requestPermission() }catch(_){} this.load(false) } };
-      el.querySelector('.tb-feed').onclick = e => { const r = e.target.closest('[data-s]'); if(r) this.open(r.dataset.s) };
+      el.querySelector('.tb-feed').onclick = e => { const a = e.target.closest('[data-a]'), r = e.target.closest('[data-s]'); if(!r) return; if(a){ e.stopPropagation(); return this.act(a.dataset.a, r.dataset.s) } this.open(r.dataset.s) };
       setInterval(() => { const open = this.vis(); if((open || this.cfg.alert) && this.due()) this.load(false); else if(open && !document.hidden && Date.now() - this.at > 6e5) this.load(false) }, 30000);
       if(this.cfg.alert) setTimeout(() => this.load(false), 40000 + Math.random() * 20000);
     },
     vis(){ return !!(this.el && !this.el.hidden && W.el && !W.el.hidden && !this.app.asideHidden) },
     onShow(on){ if(on){ this.render(); if(!this.rows || Date.now() - this.at > 6e5) this.load(false) } },
+    /* 신호 줄의 🔔(손절가·목표가에 알림선) · 📒(진입·손절·목표를 채운 일지) */
+    act(a, s){ const r = (this.rows || []).find(x => x.s === s); if(!r || !r.sig) return;
+      const L = r.sig.d > 0, side = L ? '롱' : '숏', name = this.def().label.replace(/\s*v[\d.]+.*$/, ''), app = this.app, pr = app && app.precOf ? app.precOf(s, 'futures') : null, rd = v => v == null || !isFinite(v) ? undefined : pr != null ? +(+v).toFixed(pr) : +(+v).toPrecision(6);
+      if(a === 'al'){ if(!r.lv || !LC.srv || !LC.srv.addAlert) return;
+        const want = [[r.lv.s, `${name} ${side} 손절가`], ...(isFinite(r.lv.t) ? [[r.lv.t, `${name} ${side} 목표가`]] : [])], n = want.filter(([p, note]) => LC.srv.addAlert(s, 'futures', rd(p), r.close, note)).length;
+        LC.toast && LC.toast(n ? `${nm(s)} 알림선 ${n}개를 걸었어요 (손절 ${LC.fmtPx(r.lv.s)}${want[1] ? ` · 목표 ${LC.fmtPx(r.lv.t)}` : ''}). ${LC.srv.on && (store.get('srvTg', false) || store.get('srvWp', false)) ? '사이트를 닫아도 서버가 알려 줘요' : '사이트가 열려 있을 때 울려요'}` : `${nm(s)} 같은 자리에 알림선이 이미 있어요`, 'ok'); return }
+      if(a === 'jr' && LC.journal){ const e = r.lv ? r.lv.e : r.sig.px;
+        LC.journal.edit(null, { sym: s, m: 'futures', tf, side: L ? 'long' : 'short', entry: rd(e), stop: r.lv ? rd(r.lv.s) : undefined, target: r.lv && isFinite(r.lv.t) ? rd(r.lv.t) : undefined, openAt: Date.now(), status: 'open',
+          inds: [this.def().label], note: `${name} · ${TFN[tf]} ${side} 신호 (${hm(r.sig.t)}, 그 봉 종가 ${LC.fmtPx(r.sig.px)})` }) } },
     open(sym){ const v = this.app.active || this.app.v; if(!v) return; if(v.tf !== tf) v.tf = tf; this.app.openSymbol(sym, 'futures'); this.app.syncHeader && this.app.syncHeader();
       setTimeout(() => { const w = this.app.v; if(w && !w.inds.some(i => i.key === key)) w.addInd(key) }, 900) },
     /* 시간봉이 새로 마감됐으면(마감 20초 뒤) 확인할 차례 */
@@ -116,6 +125,7 @@ const make = ({ id, key, rail, tf, recent, icon, note, lv, perf }) => {
         else if(r.sig){ const x = r.sig, L = x.d > 0; tag = `<b class="tb-t ${L ? 'sig' : 'rest'}">${L ? '▲ 롱' : '▼ 숏'}</b>`; val = `<span class="dim">${x.age}봉 전</span>`; sub = r.lv ? `${hm(x.t)} · 진입 ${LC.fmtPx(r.lv.e)} · <span class="down">손절 ${LC.fmtPx(r.lv.s)}</span>${isFinite(r.lv.t) ? ` · <span class="up">목표 ${LC.fmtPx(r.lv.t)}</span>` : ''} · 지금 ${LC.fmtPx(r.close)}` : `${hm(x.t)} · 그 봉 종가 ${LC.fmtPx(x.px)} · 지금 ${LC.fmtPx(r.close)}` }
         else { tag = '<span class="tb-t wait">없음</span>'; val = ''; sub = `지금 ${LC.fmtPx(r.close)}` }
         if(r.pf) sub += ` · <span class="${r.pf.r > 0 ? 'up' : 'down'}">이 코인 ${r.pf.n}회 ${r.pf.u === 'R' ? (r.pf.r >= 0 ? '+' : '') + r.pf.r.toFixed(1) + 'R' : (r.pf.r / r.pf.n >= 0 ? '+' : '') + (r.pf.r / r.pf.n).toFixed(2) + '%'}</span>`;
+        if(r.sig && !r.err) sub += `<span class="tb-act">${r.lv ? '<button class="tb-a" data-a="al" title="손절가·목표가에 알림선 걸기 (서버를 켜 두면 사이트를 닫아도 와요)">🔔 알림</button>' : ''}<button class="tb-a" data-a="jr" title="진입·손절·목표를 채워서 매매 일지에 적기">📒 일지</button></span>`;
         return `<div class="frow tb" data-s="${esc(r.s)}"><span><b>${esc(nm(r.s))}</b></span><span>${tag}</span><span class="num">${val}</span><small class="dim tb-2">${sub}</small></div>` }).join('');
       this.status();
     }

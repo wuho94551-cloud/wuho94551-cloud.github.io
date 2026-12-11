@@ -12,18 +12,20 @@
  *  8) 박스 스윕 실패 숏                15분봉 주요 20코인, 봉이 마감될 때마다 확인해서 새 숏 신호를 텔레그램으로 (기본 꺼짐, /opt 의 bs)
  *  9) 사이트 스캐너 알림 전달          POST /push/:code (사이트가 열려 있을 때 지표 칸에서 난 타점 알림을 텔레그램으로)
  * 10) X 계정 글                      GET /x?u=WuBlockchain,whale_alert (RSS를 열어 둔 공개 니터 인스턴스에서 받아 JSON으로, 계정마다 5분 보관)
+ * 11) 웹 푸시 (휴대폰·PC 알림)        GET /wp/key · PUT|DELETE /wp/:code · POST /wp/:code/test (텔레그램 없이도 위 알림이 모두 기기로 와요. 서버 키는 처음 쓸 때 저절로 만들어요)
  *     업비트 상장 공지와 ★★★ 뉴스도 텔레그램으로 보내고, 봇 명령어(/btc, /list, /help)에 답해요
  *
  * 필요한 설정 (대시보드 > Settings)
  *  - KV 바인딩 이름: WUHO
- *  - 비밀값(Secret): TG_TOKEN (텔레그램 봇 토큰), ANTHROPIC_API_KEY (번역용, 선택)
+ *  - 비밀값(Secret): TG_TOKEN (텔레그램 봇 토큰, 웹 푸시만 쓰면 없어도 돼요), ANTHROPIC_API_KEY (번역용, 선택)
+ *  - 웹 푸시는 따로 넣을 게 없어요. 서버 키는 처음 켤 때 KV에 저절로 만들어져요
  *  - 바인딩(선택): Workers AI 를 이름 AI 로 넣으면 키 없이도 무료 번역이 켜져요
  *  - 변수(Variable, 선택): ALLOW_ORIGIN·SITE_URL (기본 https://wuho94551-cloud.github.io), MODEL (기본 claude-opus-5-5)
  *  - 변수(Variable, 선택): NITTER (X 글을 받을 니터 주소들, 쉼표로. 비우면 아래 NITTER 목록)
  *  - Cron 트리거: * * * * *  (1분마다)
  */
 
-const VERSION = '1.7';
+const VERSION = '1.8';
 const DEFAULT_ORIGIN = 'https://wuho94551-cloud.github.io';
 const UA = { 'user-agent': 'Mozilla/5.0 (wuho-api)', accept: 'application/json,text/html' };
 
@@ -115,7 +117,61 @@ const fmt = v => { const a = Math.abs(v); return a >= 1000 ? v.toLocaleString('e
 const pct = v => (v >= 0 ? '+' : '') + v.toFixed(2) + '%';
 const hash = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, '0')).join('');
 const rec = async (env, code) => JSON.parse(await env.WUHO.get('al:' + code) || '{}');
-const putRec = (env, code, r) => env.WUHO.put('al:' + code, JSON.stringify(r));
+const putRec = (env, code, r) => env.WUHO.put('al:' + code, JSON.stringify({ ...r, wp: undefined, _wpDirty: undefined }));   /* 웹 푸시 구독은 따로(wp:코드) 둬요 */
+/* ---------- 11) 웹 푸시: 텔레그램 없이 휴대폰·PC로 알림 ----------
+   서버 키(VAPID, P-256)는 사이트가 처음 /wp/key 를 물을 때 만들어 KV 'wp:vapid'에 넣어 둬요. 1분마다 도는 확인은 키를 만들지 않아요.
+   보내는 글은 RFC 8291(aes128gcm)로 그 기기만 풀 수 있게 잠그고, RFC 8292(VAPID) 서명을 붙여 브라우저 회사의 푸시 서버로 보내요.
+   구독은 코드마다 5개(기기 5대)까지 KV 'wp:코드'에 두고, 아래 푸시 서버 주소만 받아요. 404·410(구독 끝남)이 오면 그 구독을 지워요. */
+const WP_HOST = /(^|\.)(googleapis\.com|mozilla\.com|mozaws\.net|push\.apple\.com|notify\.windows\.com)$/;
+const b64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = s => { s = String(s || ''); return Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0)) };
+const cat = (...a) => { const o = new Uint8Array(a.reduce((n, x) => n + x.length, 0)); let i = 0; for(const x of a){ o.set(x, i); i += x.length } return o };
+const te = s => new TextEncoder().encode(s);
+const hkdf = async (salt, ikm, info, n) => new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']), n * 8));
+const WPK = { v: null };
+async function wpKeys(env, make){
+  if(WPK.v) return WPK.v;
+  const raw = await env.WUHO.get('wp:vapid'); if(raw) return (WPK.v = JSON.parse(raw));
+  if(!make) return null;
+  const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const v = { jwk: await crypto.subtle.exportKey('jwk', kp.privateKey), pub: b64u(await crypto.subtle.exportKey('raw', kp.publicKey)) };
+  await env.WUHO.put('wp:vapid', JSON.stringify(v)); return (WPK.v = v);
+}
+/* RFC 8291: 기기 공개키(p256dh)와 auth 로 한 덩어리(rs 4096) aes128gcm 본문을 만들어요. t 는 시험용(고정 키·salt) */
+async function wpEncrypt(sub, text, t = {}){
+  const P = { name: 'ECDH', namedCurve: 'P-256' }, ua = unb64u(sub.keys.p256dh), auth = unb64u(sub.keys.auth);
+  const as = t.as || await crypto.subtle.generateKey(P, true, ['deriveBits']), asPub = new Uint8Array(await crypto.subtle.exportKey('raw', as.publicKey));
+  const ecdh = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: await crypto.subtle.importKey('raw', ua, P, false, []) }, as.privateKey, 256));
+  const ikm = await hkdf(auth, ecdh, cat(te('WebPush: info\0'), ua, asPub), 32), salt = t.salt || crypto.getRandomValues(new Uint8Array(16));
+  const cek = await hkdf(salt, ikm, te('Content-Encoding: aes128gcm\0'), 16), nonce = await hkdf(salt, ikm, te('Content-Encoding: nonce\0'), 12);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, await crypto.subtle.importKey('raw', cek, 'AES-GCM', false, ['encrypt']), cat(te(text), new Uint8Array([2]))));
+  return cat(salt, new Uint8Array([0, 0, 16, 0, 65]), asPub, ct);
+}
+/* RFC 8292: 푸시 서버마다 12시간짜리 서명(sub = 사이트 주소). 한 시간 동안 다시 써요 */
+const vapidAuth = (env, endpoint, v) => { const aud = new URL(endpoint).origin;
+  return memo('vj:' + aud + v.pub, 36e5, async () => { const enc = o => b64u(te(JSON.stringify(o)));
+    const head = enc({ typ: 'JWT', alg: 'ES256' }) + '.' + enc({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: SITE(env) });
+    const key = await crypto.subtle.importKey('jwk', v.jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+    return `vapid t=${head}.${b64u(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, te(head)))}, k=${v.pub}` }) };
+/* 한 기기에 보내기: 푸시 서버의 응답 코드 (0 = 닿지 않음) */
+async function wpSend(env, v, s, msg){
+  try{ const r = await fetch(s.endpoint, { method: 'POST', headers: { TTL: '43200', urgency: 'high', 'content-encoding': 'aes128gcm', 'content-type': 'application/octet-stream', authorization: await vapidAuth(env, s.endpoint, v) }, body: await wpEncrypt(s, JSON.stringify(msg)) });
+    return r.status }catch(e){ return 0 }
+}
+const wpOf = async (env, code) => { try{ const L = JSON.parse(await env.WUHO.get('wp:' + code) || '[]'); return Array.isArray(L) ? L : [] }catch(e){ return [] } };
+const wpSave = (env, code, r) => { delete r._wpDirty; return env.WUHO.put('wp:' + code, JSON.stringify(r.wp || [])) };
+const reach = r => !!(r && (r.chat || (r.wp && r.wp.length)));
+/* 받는 곳 모두에게: 텔레그램(연결했으면) + 웹 푸시(켠 기기). 글의 첫 줄이 알림 제목, 나머지가 본문, 텔레그램 첫 버튼 주소가 누르면 열 곳이에요 */
+async function tell(env, cr, text, extra = {}){
+  const [, r] = cr, jobs = [];
+  if(r.chat && env.TG_TOKEN) jobs.push(say(env, r.chat, text, extra));
+  if(r.wp && r.wp.length) jobs.push((async () => { const v = await wpKeys(env).catch(() => null); if(!v) return;
+    const L = String(text).split('\n'), K = extra.reply_markup && extra.reply_markup.inline_keyboard, url = (K && K[0] && K[0][0] && K[0][0].url) || SITE(env) + '/';
+    const msg = { title: L[0].slice(0, 120), body: L.slice(1).join('\n').slice(0, 600), url }, list = r.wp.filter(s => s.k === v.pub);
+    const st = await Promise.all(list.map(s => wpSend(env, v, s, msg))), dead = list.filter((s, i) => st[i] === 404 || st[i] === 410).map(s => s.endpoint);
+    if(dead.length){ r.wp = r.wp.filter(s => !dead.includes(s.endpoint)); r._wpDirty = true } })());
+  await Promise.all(jobs);
+}
 async function addIndex(env, code){ const idx = JSON.parse(await env.WUHO.get('al:index') || '[]'); if(!idx.includes(code)){ idx.push(code); await env.WUHO.put('al:index', JSON.stringify(idx.slice(-500))) } }
 
 /* 웹훅: 봇 메시지를 바로 받아요 (서버 주소로 첫 요청이 올 때 자동 등록) */
@@ -213,7 +269,7 @@ async function checkAlerts(env, recs){
     for(const [a, info] of fired){
       if(a.kind === 'price') r.done.push(a.id); else r.cool[a.id] = now;
       r.hist.unshift({ id: a.id, sym: a.sym, m: a.m, name: a.name || a.sym, text: describe(a), info, t: now });
-      if(r.chat) await say(env, r.chat, `🔔 ${a.name || a.sym} ${describe(a)}\n${info}${a.note ? '\n' + a.note : ''}`, chartBtn(env, a));
+      await tell(env, [code, r], `🔔 ${a.name || a.sym} ${describe(a)}\n${info}${a.note ? '\n' + a.note : ''}`, chartBtn(env, a));
     }
     r.list = r.list.filter(a => !(a.kind === 'price' && r.done.includes(a.id)));
     r.done = r.done.slice(-300); r.hist = r.hist.slice(0, 40);
@@ -235,21 +291,21 @@ async function rssItems(){
   return out;
 }
 async function pushFeeds(env, recs){
-  const chats = recs.filter(([, r]) => r.chat), minute = Math.floor(Date.now() / 6e4);
+  const chats = recs.filter(([, r]) => reach(r)), minute = Math.floor(Date.now() / 6e4);
   if(!chats.length) return;
   const wantUp = chats.filter(([, r]) => (r.opt || {}).upbit !== false), wantNews = chats.filter(([, r]) => (r.opt || {}).news !== false);
   if(wantUp.length){ try{
     const L = await NOTICE.upbit(), lastRaw = await env.WUHO.get('nt:upbit'), last = +(lastRaw || 0), top = Math.max(0, ...L.map(x => x.id || 0));
     if(top > last){
       if(lastRaw) for(const x of L.filter(x => x.id > last && UPBIT_HOT.test(x.title)).reverse())
-        for(const [, r] of wantUp) await say(env, r.chat, `📢 업비트 공지\n${x.title}`, { reply_markup: { inline_keyboard: [[{ text: '공지 보기', url: x.link }]] } });
+        for(const cr of wantUp) await tell(env, cr, `📢 업비트 공지\n${x.title}`, { reply_markup: { inline_keyboard: [[{ text: '공지 보기', url: x.link }]] } });
       await env.WUHO.put('nt:upbit', String(top));
     } }catch(e){} }
   if(wantNews.length && minute % 3 === 0){ try{
     const items = (await rssItems()).filter(x => x.title && BIG.test(x.title) && Date.now() - x.t < 40 * 6e4);
     const seenRaw = await env.WUHO.get('nw:seen'), seen = JSON.parse(seenRaw || '[]'), fresh = items.filter(x => !seen.includes(x.title.slice(0, 40)));
     if(fresh.length){
-      if(seenRaw) for(const x of fresh.slice(0, 5)) for(const [, r] of wantNews) await say(env, r.chat, `★★★ ${x.src}\n${x.title}`, x.link ? { reply_markup: { inline_keyboard: [[{ text: '기사 보기', url: x.link }]] } } : {});
+      if(seenRaw) for(const x of fresh.slice(0, 5)) for(const cr of wantNews) await tell(env, cr, `★★★ ${x.src}\n${x.title}`, x.link ? { reply_markup: { inline_keyboard: [[{ text: '기사 보기', url: x.link }]] } } : {});
       await env.WUHO.put('nw:seen', JSON.stringify([...fresh.map(x => x.title.slice(0, 40)), ...seen].slice(0, 300)));
     } }catch(e){} }
 }
@@ -285,7 +341,7 @@ async function weekly(env, recs){
   for(const [code, r] of recs){ if((r.opt || {}).weekly === false) continue;
     const key = 'wk:' + code; if(await env.WUHO.get(key) === wk) continue; await env.WUHO.put(key, wk, { expirationTtl: 8 * 864e2 });
     const list = await journalOf(env, code); if(!list.length) continue;
-    await say(env, r.chat, weekText(list), { reply_markup: { inline_keyboard: [[{ text: '📒 일지 열기', url: SITE(env) + '/?panel=journal' }]] } }) }
+    await tell(env, [code, r], weekText(list), { reply_markup: { inline_keyboard: [[{ text: '📒 일지 열기', url: SITE(env) + '/?panel=journal' }]] } }) }
 }
 
 /* ---------- 경제 일정 ---------- */
@@ -305,7 +361,7 @@ async function calAlerts(env, recs){
   await env.WUHO.put('cl:seen', JSON.stringify([...fresh.map(x => x.date + x.title), ...seen].slice(0, 100)));
   const kst = ms => new Date(ms + 9 * 36e5).toISOString().slice(11, 16);
   const txt = '⏰ 30분 뒤 미국 경제 발표\n' + fresh.map(x => `· ${kst(Date.parse(x.date))} ${x.title}${x.forecast ? ` (예상 ${x.forecast}, 이전 ${x.previous || '-'})` : ''}`).join('\n') + '\n변동성이 커질 수 있어요.';
-  for(const [, r] of want) await say(env, r.chat, txt);
+  for(const cr of want) await tell(env, cr, txt);
 }
 
 /* ---------- 봇 메시지 ---------- */
@@ -387,7 +443,7 @@ async function tbAlerts(env, recs){
   if(!found.length) return;
   const seen = JSON.parse(await env.WUHO.get('tb:seen') || '[]'), fresh = found.filter(x => !seen.includes(x.key)); if(!fresh.length) return;
   await env.WUHO.put('tb:seen', JSON.stringify([...fresh.map(x => x.key), ...seen].slice(0, 400)));
-  for(const x of fresh) await Promise.all(want.map(([, r]) => say(env, r.chat, x.text, chartBtn(env, { sym: x.sym, m: 'futures' }))));
+  for(const x of fresh) await Promise.all(want.map(cr => tell(env, cr, x.text, chartBtn(env, { sym: x.sym, m: 'futures' }))));
 }
 
 /* ---------- 8) 박스 스윕 실패 숏 (15분봉) ----------
@@ -423,17 +479,20 @@ async function bsAlerts(env, recs){
   if(!found.length) return;
   const seen = JSON.parse(await env.WUHO.get('bs:seen') || '[]'), fresh = found.filter(x => !seen.includes(x.key)); if(!fresh.length) return;
   await env.WUHO.put('bs:seen', JSON.stringify([...fresh.map(x => x.key), ...seen].slice(0, 400)));
-  for(const x of fresh) await Promise.all(want.map(([, r]) => say(env, r.chat, x.text, chartBtn(env, { sym: x.sym, m: 'futures' }))));
+  for(const x of fresh) await Promise.all(want.map(cr => tell(env, cr, x.text, chartBtn(env, { sym: x.sym, m: 'futures' }))));
 }
 
 async function cron(env){
-  if(!env.TG_TOKEN || !env.WUHO) return;
-  await pollUpdates(env);
+  if(!env.WUHO) return;
+  if(env.TG_TOKEN) await pollUpdates(env);
   const idx = JSON.parse(await env.WUHO.get('al:index') || '[]'); if(!idx.length) return;
-  const recs = (await Promise.all(idx.map(async c => [c, JSON.parse(await env.WUHO.get('al:' + c) || 'null')]))).filter(([, r]) => r && r.chat);
+  /* 텔레그램(chat)이나 웹 푸시 구독(wp:코드)이 있는 코드만 */
+  const recs = (await Promise.all(idx.map(async c => { const [a, w] = await Promise.all([env.WUHO.get('al:' + c), env.WUHO.get('wp:' + c)]);
+    const r = JSON.parse(a || 'null') || {}; try{ r.wp = JSON.parse(w || '[]') }catch(e){ r.wp = [] } return [c, r] }))).filter(([, r]) => reach(r));
   if(!recs.length) return;
   recs.forEach(([, r]) => r.list = r.list || []);
   await Promise.allSettled([checkAlerts(env, recs.filter(([, r]) => r.list.length)), pushFeeds(env, recs), weekly(env, recs), calAlerts(env, recs), tbAlerts(env, recs), bsAlerts(env, recs)]);
+  for(const [code, r] of recs) if(r._wpDirty) await wpSave(env, code, r).catch(() => {});
 }
 
 /* ---------- 10) X 계정 글 ----------
@@ -481,7 +540,7 @@ export default {
         const u = await req.json().catch(() => ({})); ctx.waitUntil(onMessage(env, u.message).catch(() => {})); return new Response('ok');
       }
       if(env.TG_TOKEN && env.WUHO) ctx.waitUntil(ensureWebhook(env, url.origin).catch(() => {}));
-      if(p === '/' || p === '/health') return J({ ok: true, v: VERSION, kv: !!env.WUHO, tg: !!env.TG_TOKEN, ai: !!(env.ANTHROPIC_API_KEY || env.AI), aiKind: env.ANTHROPIC_API_KEY ? 'claude' : env.AI ? 'workers-ai' : '', bot: env.TG_TOKEN ? await memo('bot', 36e5, async () => { const r = await tg(env, 'getMe', {}); return r.ok ? r.result.username : null }) : null });
+      if(p === '/' || p === '/health') return J({ ok: true, v: VERSION, kv: !!env.WUHO, tg: !!env.TG_TOKEN, wp: !!env.WUHO, ai: !!(env.ANTHROPIC_API_KEY || env.AI), aiKind: env.ANTHROPIC_API_KEY ? 'claude' : env.AI ? 'workers-ai' : '', bot: env.TG_TOKEN ? await memo('bot', 36e5, async () => { const r = await tg(env, 'getMe', {}); return r.ok ? r.result.username : null }) : null });
 
       if(p === '/notices'){
         const ex = (url.searchParams.get('ex') || 'upbit,okx').split(',').filter(x => NOTICE[x]);
@@ -527,14 +586,14 @@ export default {
         return J({ linked: !!r.chat, alerts: (r.list || []).length }) }
       m = p.match(/^\/alerts\/([A-Z2-9]{10})$/);
       if(m){ const code = m[1], r = await rec(env, code);
-        if(req.method === 'GET') return J({ linked: !!r.chat, list: r.list || [], done: r.done || [], hist: r.hist || [], opt: r.opt || {} });
+        if(req.method === 'GET') return J({ linked: !!r.chat, wp: (await wpOf(env, code)).length, list: r.list || [], done: r.done || [], hist: r.hist || [], opt: r.opt || {} });
         if(req.method === 'PUT'){ if(!(await env.WUHO.get('sy:' + code))) return J({ error: '없는 코드예요' }, 404);
           const b = await req.json(); const list = (b.list || []).filter(a => a && typeof a.sym === 'string').slice(0, 200).map(clean);
           /* 이미 울린 가격 알림은 다시 올라와도 무시해요. 사이트에서 선을 지우면 기록도 지워져요 */
           const ids = new Set(list.map(a => a.id)); r.done = (r.done || []).filter(x => ids.has(x));
           r.list = list.filter(a => !(a.kind === 'price' && r.done.includes(a.id)));
           r.cool = Object.fromEntries(Object.entries(r.cool || {}).filter(([k]) => ids.has(k)));
-          await putRec(env, code, r); if(r.chat) await addIndex(env, code); return J({ ok: true, n: r.list.length, linked: !!r.chat, done: r.done }) }
+          await putRec(env, code, r); if(r.chat || (await wpOf(env, code)).length) await addIndex(env, code); return J({ ok: true, n: r.list.length, linked: !!r.chat, done: r.done }) }
         if(req.method === 'DELETE'){ await env.WUHO.delete('al:' + code); return J({ ok: true }) }
       }
       if(p === '/calendar' && req.method === 'GET'){ if(!env.WUHO) return J({ error: 'KV 없음' }, 500); return J(await calendar(env)) }
@@ -543,11 +602,34 @@ export default {
       /* 사이트 스캐너 알림 전달: 사이트가 열려 있을 때 지표 칸에서 난 새 타점을 텔레그램으로 */
       m = p.match(/^\/push\/([A-Z2-9]{10})$/);
       if(m && req.method === 'POST'){ if(limited(req, 'push', 60, 6e5)) return J({ error: '잠시 후 다시 해 주세요' }, 429);
-        const r = await rec(env, m[1]); if(!r.chat) return J({ error: '아직 텔레그램이 연결되지 않았어요' }, 409);
+        const r = await rec(env, m[1]); r.wp = await wpOf(env, m[1]); if(!reach(r)) return J({ error: '아직 텔레그램이나 웹 푸시가 연결되지 않았어요' }, 409);
         const b = await req.json().catch(() => ({})), items = (b.items || []).filter(x => x && typeof x.text === 'string').slice(0, 10);
         for(const x of items){ const sym = /^[A-Z0-9]{2,20}USDT$/.test(x.sym || '') ? x.sym : 'BTCUSDT';
-          await say(env, r.chat, '🔔 ' + x.text.slice(0, 400), chartBtn(env, { sym, m: 'futures' })) }
+          await tell(env, [m[1], r], '🔔 ' + x.text.slice(0, 400), chartBtn(env, { sym, m: 'futures' })) }
+        if(r._wpDirty) await wpSave(env, m[1], r);
         return J({ ok: true, n: items.length }) }
+      /* 웹 푸시: 서버 공개키 · 이 기기 구독 넣기/빼기 · 시험 알림 */
+      if(p === '/wp/key'){ if(limited(req, 'wpk', 30, 6e5)) return J({ error: '잠시 후 다시 해 주세요' }, 429); return J({ key: (await wpKeys(env, true)).pub }) }
+      m = p.match(/^\/wp\/([A-Z2-9]{10})(\/test)?$/);
+      if(m){ const code = m[1]; if(!(await env.WUHO.get('sy:' + code))) return J({ error: '없는 코드예요' }, 404);
+        if(!m[2] && req.method === 'PUT'){ if(limited(req, 'wp', 20, 6e5)) return J({ error: '잠시 후 다시 해 주세요' }, 429);
+          const b = await req.json().catch(() => ({})), s = b.sub || {}, k = s.keys || {}; let u = null, ok = false;
+          try{ u = new URL(s.endpoint) }catch(e){}
+          if(!u || u.protocol !== 'https:' || !WP_HOST.test(u.hostname) || String(s.endpoint).length > 1000) return J({ error: '모르는 푸시 서버 주소예요' }, 400);
+          try{ ok = unb64u(k.p256dh).length === 65 && unb64u(k.p256dh)[0] === 4 && unb64u(k.auth).length === 16 }catch(e){}
+          if(!ok) return J({ error: '구독 키가 이상해요' }, 400);
+          const v = await wpKeys(env, true); if(b.key && b.key !== v.pub) return J({ error: '서버 키가 바뀌었어요. 다시 켜 주세요', key: v.pub }, 409);
+          const L = [{ endpoint: s.endpoint, keys: { p256dh: k.p256dh, auth: k.auth }, dev: String(b.dev || '').slice(0, 30), k: v.pub, at: Date.now() }, ...(await wpOf(env, code)).filter(x => x.endpoint !== s.endpoint)].slice(0, 5);
+          await env.WUHO.put('wp:' + code, JSON.stringify(L)); await addIndex(env, code); return J({ ok: true, n: L.length, devs: L.map(x => x.dev) }) }
+        if(!m[2] && req.method === 'DELETE'){ const b = await req.json().catch(() => ({})), L = await wpOf(env, code), keep = b.endpoint ? L.filter(x => x.endpoint !== b.endpoint) : [];
+          if(keep.length !== L.length) await env.WUHO.put('wp:' + code, JSON.stringify(keep)); return J({ ok: true, n: keep.length }) }
+        if(m[2] && req.method === 'POST'){ if(limited(req, 'wpt', 10, 6e5)) return J({ error: '잠시 후 다시 해 주세요' }, 429);
+          const L = await wpOf(env, code), v = await wpKeys(env); if(!L.length || !v) return J({ error: '이 코드로 켠 웹 푸시가 없어요' }, 409);
+          const msg = { title: '우호 차트 시험 알림이에요 🔔', body: '이렇게 와요. 누르면 BTC 차트가 열려요.', url: SITE(env) + '/?s=BTCUSDT&m=futures', tag: 'wuho-test' };
+          const st = await Promise.all(L.map(s => s.k === v.pub ? wpSend(env, v, s, msg) : 403)), keep = L.filter((s, i) => st[i] !== 404 && st[i] !== 410);
+          if(keep.length !== L.length) await env.WUHO.put('wp:' + code, JSON.stringify(keep));
+          const sent = st.filter(x => x >= 200 && x < 300).length; return J({ ok: sent > 0, sent, n: L.length, st, devs: L.map(x => x.dev), ...(sent ? {} : { error: `보내지 못했어요 (푸시 서버 응답 ${st.join(', ')})` }) }, sent ? 200 : 502) }
+      }
       if(p === '/tg/test' && req.method === 'POST'){
         const b = await req.json(); if(!CODE_RE.test(b.code || '')) return J({ error: '코드가 이상해요' }, 400);
         const r = await rec(env, b.code); if(!r.chat) return J({ error: '아직 텔레그램이 연결되지 않았어요' }, 409);

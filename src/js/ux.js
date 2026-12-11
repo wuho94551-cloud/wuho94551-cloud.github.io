@@ -99,11 +99,15 @@ const tip = (() => { let el, timer, cur, lastOff = 0;
   return { hide } })();
 
 /* ── ③ 업데이트 내역 ── */
+/* 업데이트 내역(js/changelog.js)은 첫 화면 묶음에서 빼 두고, 창을 열 때 불러와요. 새 소식 점은 빌드가 넣은 최신 날짜(LC_CL.d)로 띄워요 */
+const loadJS = u => new Promise((ok, no) => { const s = document.createElement('script'); s.src = u; s.onload = ok; s.onerror = () => no(new Error('불러오기 실패')); document.head.appendChild(s) });
+const CL = () => window.LC_CL && /^js\//.test(window.LC_CL.u || '') ? window.LC_CL : null;
 const changelog = {
-  open(){ const L = LC.CHANGELOG || []; store.set('clSeen', L[0] ? L[0].d : '');
+  open(){ if(!LC.CHANGELOG && CL() && !this._ld){ this._ld = true; return loadJS(CL().u).then(() => this.open(), () => { this._ld = false; LC.toast('업데이트 내역을 못 불러왔어요. 인터넷 연결을 확인해 주세요', 'alert') }) }
+    const L = LC.CHANGELOG || []; store.set('clSeen', L[0] ? L[0].d : '');
     const dot = document.querySelector('.cl-dot'); if(dot) dot.remove();
     LC.modal('업데이트 내역', `<div class="cl">${L.map(e => `<section><h4><b>${esc(e.d)}</b>${esc(e.t)}</h4><ul>${e.items.map(i => `<li>${i[0] ? `<em class="cl-${i[0] === '새 기능' ? 'n' : i[0] === '고침' ? 'f' : 'c'}">${esc(i[0])}</em>` : ''}${esc(i[1])}</li>`).join('')}</ul></section>`).join('')}</div>`, null, 'mid') },
-  unseen(){ const L = LC.CHANGELOG || []; return !!L[0] && store.get('clSeen', '') !== L[0].d }
+  unseen(){ const d = LC.CHANGELOG && LC.CHANGELOG[0] ? LC.CHANGELOG[0].d : CL() && /^\d{4}-/.test(CL().d) ? CL().d : ''; return !!d && store.get('clSeen', '') !== d }
 };
 
 /* ── ④ 1R을 금액으로: R은 "손절에 걸렸을 때 잃는 돈"을 1로 본 단위예요 ── */

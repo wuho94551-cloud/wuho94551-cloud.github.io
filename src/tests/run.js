@@ -848,6 +848,64 @@ test('내 스캐너 목록: 휴대폰에서도 칸 안에서 끝까지 내려간
   ok(r.sh > r.h + 100 && r.top > 0 && r.last <= r.fb + 1 && r.fb <= r.nav + 1, JSON.stringify(r));
 }, { viewport:{ width:393, height:760 } });
 
+test('스캐너 신호 줄: 🔔은 손절가·목표가에 알림선을 걸고(서버로도 메모와 함께), 📒은 진입·손절·목표를 채운 일지를 연다', async p => {
+  const r = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), out = {}, q = s => document.querySelector(s);
+    LC.app.asideHidden && LC.app.toggleAside(false); LC.app.showPanel('mysc'); await w(500);
+    const P = LC.sigScan[LC.store.get('myscTab', 'sc_ict').replace('sc_', '')] || LC.sigScan.ict, t = Math.floor(Date.now() / 1000) - 3600;
+    /* 창을 열면 스캐너가 스스로 받아 와서 줄을 바꿔요. 다 받을 때까지 기다린 뒤 더 받지 않게 하고 시험 줄을 넣어요 */
+    for(let i = 0; i < 100 && (P.busy || !P.rows); i++) await w(100); P.load = async () => {};
+    P.rows = [{ s: 'SOLUSDT', close: 150, sig: { d: 1, t, px: 148.5, age: 1 }, lv: { e: 148.5, s: 144.2, t: 160.8 } }, { s: 'XRPUSDT', close: 0.6, sig: { d: -1, t, px: 0.6123, age: 2 } }, { s: 'ETHUSDT', close: 3000 }];
+    P.render(); await w(100);
+    const row = s => [...P.el.querySelectorAll('.frow.tb')].find(r => r.dataset.s === s);
+    out.btns = ['SOLUSDT', 'XRPUSDT', 'ETHUSDT'].map(s => [...row(s).querySelectorAll('[data-a]')].map(b => b.dataset.a).join('+'));
+    const sym0 = LC.app.v.sym; row('SOLUSDT').querySelector('[data-a=al]').click(); await w(200); out.stay = LC.app.v.sym === sym0;
+    out.lines = LC.store.get('dr_SOLUSDT', []).filter(x => x.type === 'alert').map(x => [x.pts[0].p, x.dir, x.note]);
+    out.srv = LC.srv.collectAlerts().filter(a => a.sym === 'SOLUSDT').map(a => [a.lv, a.dir, a.note]);
+    out.toast = [...document.querySelectorAll('.toast')].map(x => x.textContent).join(' | ');
+    row('SOLUSDT').querySelector('[data-a=al]').click(); await w(200); out.again = LC.store.get('dr_SOLUSDT', []).filter(x => x.type === 'alert').length;
+    row('SOLUSDT').querySelector('[data-a=jr]').click(); await w(400);
+    out.jf = { sym: q('#jfSym').value, e: q('#jfE').value, s: q('#jfS').value, t: q('#jfT').value, tf: q('#jfTf').value, note: q('#jfN').value };
+    q('#jfOk').click(); await w(300);
+    const j = LC.store.get('journal', []).find(x => x.sym === 'SOLUSDT'); out.saved = j && { side: j.side, entry: j.entry, stop: j.stop, target: j.target, status: j.status };
+    row('XRPUSDT').querySelector('[data-a=jr]').click(); await w(400);
+    out.jf2 = { e: q('#jfE').value, s: q('#jfS').value, t: q('#jfT').value }; q('#jfCancel').click();
+    out.tf = P.tf_;
+    return out });
+  eq(r.btns, ['al+jr', 'jr', ''], '신호 줄에만 버튼 (손절·목표가 없으면 일지만)');
+  ok(r.stay, '버튼을 눌러도 차트 종목은 그대로');
+  ok(r.lines.length === 2 && r.lines[0][0] === 144.2 && r.lines[0][1] === 'dn' && /롱 손절가$/.test(r.lines[0][2]) && r.lines[1][0] === 160.8 && r.lines[1][1] === 'up' && /롱 목표가$/.test(r.lines[1][2]), '알림선 ' + JSON.stringify(r.lines));
+  eq(r.srv.map(a => a[2]), r.lines.map(a => a[2]), '서버로 보낼 알림에 메모가 같이 가요');
+  ok(/알림선 2개를 걸었어요/.test(r.toast), '알림 ' + r.toast); eq(r.again, 2, '다시 눌러도 같은 자리에 두 번 걸지 않아요');
+  ok(r.jf.sym === 'SOLUSDT' && +r.jf.e === 148.5 && +r.jf.s === 144.2 && +r.jf.t === 160.8 && r.jf.tf === r.tf, '일지 칸 ' + JSON.stringify(r.jf) + ' 시간봉 ' + r.tf);
+  ok(/롱 신호/.test(r.jf.note), '일지 메모 ' + r.jf.note);
+  eq(r.saved, { side: 'long', entry: 148.5, stop: 144.2, target: 160.8, status: 'open' }, '저장된 일지');
+  ok(+r.jf2.e === 0.6123 && r.jf2.s === '' && r.jf2.t === '', '손절·목표가 없는 신호는 진입가만 ' + JSON.stringify(r.jf2));
+});
+
+test('RSI 히트맵: 시장 자료 창에서 코인마다 RSI(14)를 점으로 찍고, 값이 따로 계산한 RSI와 같고, 점을 누르면 그 차트가 열린다', async p => {
+  const r = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), out = {};
+    LC.store.set('rsiTf', '1h'); LC.market.open('rsi'); for(let i = 0; i < 50 && !document.querySelector('.rsi svg'); i++) await w(100);
+    const pts = [...document.querySelectorAll('.rsi svg .pt')]; out.n = pts.length; out.tabOn = document.querySelector('.mk-tabs .on').textContent;
+    out.vals = Object.fromEntries(LC.market.rsiC['1h'].list.map(c => [c.s, +c.r.toFixed(6)]));
+    out.closes = {}; for(const s of Object.keys(out.vals)) out.closes[s] = (await LC.getJSON(`${LC.EP.futures.rest}/klines?symbol=${s}&interval=1h&limit=120`)).map(k => +k[4]);
+    out.cnt = document.querySelector('.rsi-cnt').textContent;
+    const tgt = pts.find(g => g.dataset.s !== LC.app.v.sym); out.pick = tgt.dataset.s; tgt.querySelector('circle').dispatchEvent(new MouseEvent('click', { bubbles: true })); await w(300);
+    out.sym = LC.app.v.sym; out.closed = !document.querySelector('.rsi');
+    LC.market.open('rsi'); for(let i = 0; i < 30 && !document.querySelector('.rsi svg'); i++) await w(100);
+    document.querySelector('.rsi-tf [data-tf="4h"]').click(); for(let i = 0; i < 50 && !(LC.market.rsiC && LC.market.rsiC['4h']); i++) await w(100); await w(200);
+    out.tf4 = { on: document.querySelector('.rsi-tf .on').dataset.tf, st: document.querySelector('.rsi-st').textContent, n: document.querySelectorAll('.rsi svg .pt').length, saved: LC.store.get('rsiTf') };
+    document.querySelector('.modal-bg .x') && document.querySelector('.modal-bg .x').click(); return out });
+  /* 따로 계산: 처음 14봉 평균으로 시작하는 와일더 RSI (트레이딩뷰 ta.rsi와 같은 방식) */
+  const rsi = c => { const g = [], l = []; for(let i = 1; i < c.length; i++){ g.push(Math.max(c[i] - c[i - 1], 0)); l.push(Math.max(c[i - 1] - c[i], 0)) }
+    let ag = g.slice(0, 14).reduce((a, b) => a + b, 0) / 14, al = l.slice(0, 14).reduce((a, b) => a + b, 0) / 14;
+    for(let i = 14; i < g.length; i++){ ag = (ag * 13 + g[i]) / 14; al = (al * 13 + l[i]) / 14 } return al === 0 ? 100 : 100 - 100 / (1 + ag / al) };
+  ok(r.n >= 3 && r.n === Object.keys(r.vals).length && r.tabOn === 'RSI 히트맵', '점 ' + r.n + ' ' + r.tabOn);
+  for(const s in r.vals) ok(Math.abs(r.vals[s] - rsi(r.closes[s])) < 1e-6, `${s} RSI ${r.vals[s]} ≠ ${rsi(r.closes[s])}`);
+  ok(/과매수\(70↑\) \d+/.test(r.cnt) && /평균 \d+\.\d/.test(r.cnt), '요약 ' + r.cnt);
+  ok(r.sym === r.pick && r.closed, '점을 누르면 그 차트 ' + JSON.stringify([r.pick, r.sym, r.closed]));
+  ok(r.tf4.on === '4h' && /4시간봉/.test(r.tf4.st) && r.tf4.n === r.n && r.tf4.saved === '4h', '4시간으로 ' + JSON.stringify(r.tf4));
+});
+
 test('X 피드: 내 서버(v1.7)에서 최신 글을 받고, 서버가 없거나 옛 버전이면 늦은 사본이라고 알린다 · 서버는 니터 RSS를 JSON으로 바꾼다', async p => {
   /* 서버 코드: 가짜 니터 응답으로 /x 확인 (첫 인스턴스가 막혀도 다음 곳에서, 없는 계정은 실패 목록에) */
   const fs = require('fs'), os = require('os'), tmp = path.join(os.tmpdir(), 'wuho-api-test-' + process.pid + '.mjs');
@@ -877,8 +935,111 @@ test('X 피드: 내 서버(v1.7)에서 최신 글을 받고, 서버가 없거나
     return out });
   ok(/^\/x\?u=/.test(r.path) && /whale_alert/.test(decodeURIComponent(r.path)), '서버 요청 ' + r.path);
   ok(r.srv.rows === 2 && !r.srv.warn && /내 서버 경유/.test(r.srv.sub) && /못 받은 계정 1개/.test(r.srv.sub) && r.srv.first === '방금 글' && /리포스트 @someone/.test(r.srv.rt), '서버 글 ' + JSON.stringify(r.srv));
-  ok(r.old.mode === 'old' && /늦은 사본/.test(r.old.warn) && /v1\.7/.test(r.old.warn), '옛 서버 ' + JSON.stringify(r.old));
+  ok(r.old.mode === 'old' && /늦은 사본/.test(r.old.warn) && /v1\.8/.test(r.old.warn), '옛 서버 ' + JSON.stringify(r.old));
   ok(/늦은 사본/.test(r.none) && /연결하면/.test(r.none), '서버 없음 ' + r.none);
+});
+
+test('웹 푸시: 서버(v1.8)가 표준대로 잠가 보내고, 텔레그램 없이도 1분 확인 알림이 오며, 사이트에서 켜고 끄고, 서비스 워커가 알림을 띄운다', async p => {
+  const fs = require('fs'), os = require('os'), http = require('http'), tmp = path.join(os.tmpdir(), 'wuho-api-wp-' + process.pid + '.mjs'), S = globalThis.crypto.subtle;
+  /* 서버 코드를 읽고, 시험용으로만 안쪽 함수를 꺼내요 */
+  fs.writeFileSync(tmp, fs.readFileSync(path.join(__dirname, '..', 'worker', 'wuho-api.js'), 'utf8') + '\nexport const __t = { wpEncrypt, b64u, unb64u };\n');
+  const M = await import('file://' + tmp + '?' + Date.now()); try{ fs.unlinkSync(tmp) }catch(e){}
+  const W = M.default, { wpEncrypt, b64u, unb64u } = M.__t, te = s => new TextEncoder().encode(s);
+  /* 1) RFC 8291 부록 A 예시와 똑같이 잠그는지 */
+  { const asPub = unb64u('BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8'), C = { name: 'ECDH', namedCurve: 'P-256' };
+    const as = { privateKey: await S.importKey('jwk', { kty: 'EC', crv: 'P-256', d: 'yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw', x: b64u(asPub.slice(1, 33)), y: b64u(asPub.slice(33)), ext: true }, C, true, ['deriveBits']), publicKey: await S.importKey('raw', asPub, C, true, []) };
+    const body = await wpEncrypt({ keys: { p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' } }, 'When I grow up, I want to be a watermelon', { as, salt: unb64u('DGv6ra1nlYgDCS1FRnbzlw') });
+    eq(b64u(body), 'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN', 'RFC 8291 예시') }
+  /* 기기 쪽 키(진짜 P-256)와 가짜 KV · 가짜 푸시 서버 */
+  const ua = await S.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']), uaPub = new Uint8Array(await S.exportKey('raw', ua.publicKey)), auth = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  const hk = async (salt, ikm, info, n) => new Uint8Array(await S.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, await S.importKey('raw', ikm, 'HKDF', false, ['deriveBits']), n * 8));
+  const cat = (...a) => { const o = new Uint8Array(a.reduce((n, x) => n + x.length, 0)); let i = 0; for(const x of a){ o.set(x, i); i += x.length } return o };
+  const open = async b => { b = new Uint8Array(b); const salt = b.slice(0, 16), asPub = b.slice(21, 21 + b[20]), ct = b.slice(21 + b[20]);
+    const ecdh = new Uint8Array(await S.deriveBits({ name: 'ECDH', public: await S.importKey('raw', asPub, { name: 'ECDH', namedCurve: 'P-256' }, false, []) }, ua.privateKey, 256));
+    const ikm = await hk(auth, ecdh, cat(te('WebPush: info\0'), uaPub, asPub), 32);
+    const pt = new Uint8Array(await S.decrypt({ name: 'AES-GCM', iv: await hk(salt, ikm, te('Content-Encoding: nonce\0'), 12) }, await S.importKey('raw', await hk(salt, ikm, te('Content-Encoding: aes128gcm\0'), 16), 'AES-GCM', false, ['decrypt']), ct));
+    eq([new DataView(b.buffer, b.byteOffset + 16, 4).getUint32(0), b[20], pt[pt.length - 1]], [4096, 65, 2], '본문 머리(rs·키 길이·끝 표시)'); return JSON.parse(new TextDecoder().decode(pt.slice(0, -1))) };
+  const kv = new Map(), env = { WUHO: { get: async k => kv.has(k) ? kv.get(k) : null, put: async (k, v) => { kv.set(k, v) }, delete: async k => { kv.delete(k) } } };
+  const ctx = { waitUntil(){} }, H = { origin: 'https://wuho94551-cloud.github.io', 'cf-connecting-ip': '7.7.7.7', 'content-type': 'application/json' };
+  const call = async (pth, method = 'GET', body) => { const r = await W.fetch(new Request('https://w.test' + pth, { method, headers: H, body: body == null ? undefined : typeof body === 'string' ? body : JSON.stringify(body) }), env, ctx); return { status: r.status, json: await r.json().catch(() => ({})) } };
+  const keepFetch = globalThis.fetch, sent = []; let reply = 201;
+  globalThis.fetch = async (u, o = {}) => { u = String(u); if(/^https:\/\/fcm\.googleapis\.com\//.test(u)){ sent.push({ u, h: o.headers, body: o.body }); return new Response('', { status: reply }) }
+    if(/fapi\.binance\.com\/fapi\/v2\/ticker\/price/.test(u)) return new Response(JSON.stringify([{ symbol: 'BTCUSDT', price: '60000' }]), { status: 200 });
+    return new Response('{}', { status: 404 }) };
+  try{
+    /* 2) 서버만: 키, 구독 넣기(이상한 주소·키는 거절), 시험 알림의 서명과 본문 */
+    const h = (await call('/health')).json; ok(h.v === '1.8' && h.wp === true, '/health ' + JSON.stringify(h));
+    const code = (await call('/sync/new', 'POST')).json.code, key = (await call('/wp/key')).json.key; eq((await call('/wp/key')).json.key, key, '서버 키는 한 번 만들면 그대로'); eq(unb64u(key).length, 65, '서버 공개키 길이');
+    const sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/node1', keys: { p256dh: b64u(uaPub), auth: b64u(auth) } };
+    eq([(await call('/wp/' + code, 'PUT', { sub: { ...sub, endpoint: 'https://evil.example/x' } })).status, (await call('/wp/' + code, 'PUT', { sub: { ...sub, keys: { p256dh: 'AAAA', auth: 'BB' } } })).status,
+      (await call('/wp/' + code, 'PUT', { sub, key: 'Bxx' })).status, (await call('/wp/ZZZZZZZZZZ', 'PUT', { sub })).status], [400, 400, 409, 404], '모르는 푸시 서버 · 이상한 키 · 바뀐 서버 키 · 없는 코드는 거절');
+    eq((await call('/wp/' + code, 'PUT', { sub, dev: 'iPhone Safari', key })).json.n, 1, '구독 넣기'); eq((await call('/wp/' + code, 'PUT', { sub, dev: 'iPhone Safari', key })).json.n, 1, '같은 기기는 하나로');
+    ok(JSON.parse(kv.get('al:index')).includes(code), '1분 확인 목록에 들어감');
+    const t = await call('/wp/' + code + '/test', 'POST'); ok(t.status === 200 && t.json.sent === 1, '시험 알림 ' + JSON.stringify(t));
+    const A = sent[0].h.authorization.match(/^vapid t=([^.]+)\.([^.]+)\.([^,]+), k=(.+)$/), pay = JSON.parse(Buffer.from(A[2], 'base64url').toString());
+    const vk = await S.importKey('raw', unb64u(A[4]), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+    ok(await S.verify({ name: 'ECDSA', hash: 'SHA-256' }, vk, unb64u(A[3]), te(A[1] + '.' + A[2])), 'VAPID 서명이 맞아요');
+    ok(A[4] === key && pay.aud === 'https://fcm.googleapis.com' && pay.sub === 'https://wuho94551-cloud.github.io' && pay.exp * 1000 - Date.now() < 864e5 && pay.exp * 1000 > Date.now(), 'VAPID 내용 ' + JSON.stringify(pay));
+    eq([sent[0].h['content-encoding'], sent[0].h.TTL], ['aes128gcm', '43200'], '푸시 머리');
+    eq((await open(sent[0].body)).title, '우호 차트 시험 알림이에요 🔔', '시험 알림 글');
+    /* 사이트 스캐너 알림 전달(/push)과 1분 확인(cron)도 텔레그램 토큰 없이 웹 푸시로, 끝난 구독(410)은 지워요 */
+    sent.length = 0; await call('/push/' + code, 'POST', { items: [{ text: 'BTC 롱 타점\n진입 60000', sym: 'BTCUSDT' }] });
+    eq(await open(sent[0].body), { title: '🔔 BTC 롱 타점', body: '진입 60000', url: 'https://wuho94551-cloud.github.io/?s=BTCUSDT&m=futures' }, '스캐너 알림 전달');
+    await call('/alerts/' + code, 'PUT', { list: [{ id: 'a1', sym: 'BTCUSDT', m: 'futures', kind: 'price', lv: 59000, dir: 'up', name: 'BTC' }] });
+    const cron = async () => { const ws = []; await W.scheduled({}, env, { waitUntil: q => ws.push(q) }); await Promise.all(ws) };
+    sent.length = 0; await cron(); eq(sent.length ? (await open(sent[0].body)).title : null, '🔔 BTC 59,000 위로 돌파', '1분 확인 가격 알림');
+    const al = JSON.parse(kv.get('al:' + code)); ok(al.done.includes('a1') && !al.list.length && !('wp' in al), '울린 알림 기록 · 구독은 알림 기록과 따로 ' + JSON.stringify(al).slice(0, 200));
+    await call('/alerts/' + code, 'PUT', { list: [{ id: 'a2', sym: 'BTCUSDT', m: 'futures', kind: 'price', lv: 59500, dir: 'up', name: 'BTC' }] });
+    reply = 410; sent.length = 0; await cron(); reply = 201; ok(sent.length === 1 && JSON.parse(kv.get('wp:' + code)).length === 0, '끝난 구독은 지워요');
+    /* 3) 사이트: 이 기기로 알림 받기 → 서버에 구독이 들어가고, 시험 푸시가 이 기기 키로 잠겨 가요. 끄면 빠져요 */
+    await p.exposeFunction('__wk', (pth, method, body) => call(pth, method, body));
+    sent.length = 0;
+    const r = await p.evaluate(async ({ P256, AUTH }) => { const S = LC.srv, out = {}, w = ms => new Promise(r => setTimeout(r, ms)), $ = s => document.querySelector(s);
+      S.api = async (pth, opt = {}) => { const r = await window.__wk(pth, opt.method || 'GET', opt.body == null ? null : typeof opt.body === 'string' ? opt.body : JSON.stringify(opt.body)); if(r.status >= 400) throw new Error(r.json.error || ('서버 응답 ' + r.status)); return r.json };
+      LC.store.set('srvUrl', 'https://w.test'); LC.store.set('srvCode', ''); LC.store.set('srvTg', false); S.info = null;
+      Object.defineProperty(S, 'wpOk', { get: () => true, configurable: true }); Notification.requestPermission = async () => 'granted';
+      let cur = null; const calls = { sub: 0, unsub: 0 };
+      const mk = k => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/site1', options: { applicationServerKey: k }, toJSON(){ return { endpoint: this.endpoint, expirationTime: null, keys: { p256dh: P256, auth: AUTH } } }, unsubscribe: async () => { calls.unsub++; cur = null; return true } });
+      S.swReady = async () => ({ pushManager: { getSubscription: async () => cur, subscribe: async o => { calls.sub++; calls.uvo = o.userVisibleOnly; calls.keyLen = o.applicationServerKey.length; cur = mk(o.applicationServerKey.buffer.slice(0)); return cur } } });
+      out.on = await S.wpOn(); out.code = S.code; out.st = { wp: LC.store.get('srvWp', false), tg: LC.store.get('srvTg', false) };
+      await S.wpSub(); out.calls = { ...calls };
+      S.open(); for(let i = 0; i < 30 && !/기기 1대/.test(($('#sv-wpst') || {}).textContent || ''); i++) await w(100);
+      out.ui = { btn: $('#sv-wp').textContent, st: $('#sv-wpst').textContent, test: !$('#sv-wpt').disabled, srv: $('#sv-st').textContent };
+      $('#sv-wpt').click(); for(let i = 0; i < 30 && !/보냈어요/.test($('#sv-wpst').textContent); i++) await w(100); out.ui.sent = $('#sv-wpst').textContent;
+      out.hasSW = !!navigator.serviceWorker;
+      if(navigator.serviceWorker){ navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'open', url: 'https://wuho94551-cloud.github.io/?s=ETHUSDT&m=futures' } })); await w(300); out.opened = LC.app.v.sym }
+      $('#sv-wp').click(); for(let i = 0; i < 30 && !/껐어요/.test($('#sv-wpst').textContent); i++) await w(100);
+      out.off = { st: $('#sv-wpst').textContent, btn: $('#sv-wp').textContent, wp: LC.store.get('srvWp', false), unsub: calls.unsub };
+      Object.defineProperty(S, 'wpOk', { get: () => false, configurable: true }); Object.defineProperty(S, 'iosHome', { get: () => true, configurable: true });
+      try{ await S.wpOn(); out.ios = '오류 없음' }catch(e){ out.ios = e.message }
+      return out }, { P256: b64u(uaPub), AUTH: b64u(auth) });
+    ok(/^[A-Z2-9]{10}$/.test(r.code) && r.on.n === 1 && r.st.wp && r.st.tg, '켜기: 코드를 만들고 알림선 보내기도 켜요 ' + JSON.stringify(r));
+    eq(r.calls, { sub: 1, unsub: 0, uvo: true, keyLen: 65 }, '서버 키로 한 번만 구독 (다시 켜도 그대로)');
+    ok(r.ui.btn === '이 기기 알림 끄기' && /켜짐 · 이 코드로 받는 기기 1대/.test(r.ui.st) && r.ui.test && /웹 푸시 ✓/.test(r.ui.srv), '설정 창 ' + JSON.stringify(r.ui));
+    ok(/보냈어요 \(기기 1\/1대\)/.test(r.ui.sent) && sent.length === 1 && sent[0].u === 'https://fcm.googleapis.com/fcm/send/site1', '시험 푸시 ' + r.ui.sent);
+    eq((await open(sent[0].body)).url, 'https://wuho94551-cloud.github.io/?s=BTCUSDT&m=futures', '사이트에서 켠 구독으로 잠긴 글을 풀 수 있어요');
+    eq([r.hasSW, r.opened], [true, 'ETHUSDT'], '알림을 누르면 열린 창에서 그 종목');
+    ok(/껐어요/.test(r.off.st) && r.off.btn === '📱 이 기기로 알림 받기' && !r.off.wp && r.off.unsub === 1 && JSON.parse(kv.get('wp:' + r.code) || '[]').length === 0, '끄기 ' + JSON.stringify(r.off));
+    ok(/홈 화면에 추가/.test(r.ios), '아이폰 Safari 탭에서는 홈 화면 앱 안내 ' + r.ios);
+  }finally{ globalThis.fetch = keepFetch }
+  /* 4) 서비스 워커: 푸시가 오면 알림을 띄우고, 누르면 열린 창으로 주소를 보내요 (알림 권한이 되는 새 헤드리스 크로미움, 내 컴퓨터 안 서버) */
+  const D = path.join(__dirname, '..', 'dist'), srv = http.createServer((q, s) => { const u = decodeURIComponent(q.url.split('?')[0]);
+    if(u === '/t.html'){ s.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return s.end('<!doctype html><title>t</title><script>navigator.serviceWorker.addEventListener("message", e => { window.__got = e.data })</script>') }
+    const f = path.join(D, u.replace(/^\/+/, '')); if(!f.startsWith(D) || !fs.existsSync(f) || fs.statSync(f).isDirectory()){ s.writeHead(404); return s.end() }
+    s.writeHead(200, { 'content-type': f.endsWith('.js') ? 'text/javascript' : f.endsWith('.png') ? 'image/png' : 'application/octet-stream' }); fs.createReadStream(f).pipe(s) });
+  await new Promise(res => srv.listen(0, '127.0.0.1', res)); const origin = `http://localhost:${srv.address().port}`;
+  const b = await pw.chromium.launch({ args: ['--no-sandbox', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost'], channel: 'chromium' });
+  try{ const c2 = await b.newContext(); await c2.grantPermissions(['notifications'], { origin }); const q = await c2.newPage(), cdp = await c2.newCDPSession(q); let rid = null;
+    cdp.on('ServiceWorker.workerRegistrationUpdated', e => { for(const x of e.registrations) if(!x.isDeleted && x.scopeURL.startsWith(origin)) rid = x.registrationId }); await cdp.send('ServiceWorker.enable');
+    await q.goto(origin + '/t.html'); eq(await q.evaluate(async () => { await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; return Notification.permission }), 'granted', '알림 권한');
+    for(let i = 0; i < 30 && !rid; i++) await q.waitForTimeout(100);
+    await cdp.send('ServiceWorker.deliverPushMessage', { origin, registrationId: rid, data: JSON.stringify({ title: '🔔 BTC 59,000 위로 돌파', body: '지금 60,000', url: origin + '/?s=SOLUSDT&m=futures' }) });
+    let ns = []; for(let i = 0; i < 40 && !ns.length; i++){ await q.waitForTimeout(100); ns = await q.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map(n => ({ title: n.title, body: n.body, url: n.data && n.data.url, icon: /icon-192\.png$/.test(n.icon) }))) }
+    eq(ns, [{ title: '🔔 BTC 59,000 위로 돌파', body: '지금 60,000', url: origin + '/?s=SOLUSDT&m=futures', icon: true }], '푸시가 오면 알림');
+    const sw = c2.serviceWorkers()[0] || await c2.waitForEvent('serviceworker');
+    await sw.evaluate(u => noteOpen(u).catch(() => 0), origin + '/?s=SOLUSDT&m=futures'); await q.waitForTimeout(300);
+    eq(await q.evaluate(() => window.__got), { type: 'open', url: origin + '/?s=SOLUSDT&m=futures' }, '누르면 열린 창으로 주소를 보내요');
+  }finally{ await b.close(); srv.close() }
 });
 
 /* 호가 웹소켓 가짜: 바이낸스 depth20 · 바이비트 orderbook.50 (바이비트는 3틱 위). 열린 바이낸스 호가 연결 수를 종목별로 세요. 페이지를 열기 전(pre)에 걸어야 해요 */

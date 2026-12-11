@@ -34,7 +34,10 @@ function tombTrack(k, v){ if(!Array.isArray(v)) return; const old = store.get(k,
   now.forEach(id => { if(T[id]){ delete T[id]; ch = true } });
   if(ch) try{ localStorage.setItem('lc_tomb', JSON.stringify(tombPrune(T))) }catch(e){} }
 /* 사이트가 기대하는 서버 버전. 이보다 낮으면 새 서버 코드를 붙여넣으라고 알려요 */
-const NEED_V = '1.7', oldV = i => !!(i && i.ok !== false && (parseFloat(i.v) || 0) < parseFloat(NEED_V));
+/* 웹 푸시 키를 주고받는 base64url */
+const b64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+const NEED_V = '1.8', oldV = i => !!(i && i.ok !== false && (parseFloat(i.v) || 0) < parseFloat(NEED_V));
 const S = LC.srv = {
   need: NEED_V,
   get url(){ return (store.get('srvUrl', '') || '').replace(/\/+$/, '') },
@@ -49,6 +52,35 @@ const S = LC.srv = {
   /* 내 지표 스캐너 알림을 텔레그램으로 (사이트가 열려 있을 때) */
   pushSig(items){ if(!this.on || !this.code || !store.get('srvPush', false) || !items.length) return; this.api('/push/' + this.code, { method: 'POST', body: { items: items.slice(0, 10) } }).catch(() => {}) },
   async check(){ const d = await this.api('/health'); this.info = d; store.set('srvInfo', d); return d },
+
+  /* 웹 푸시 (서버 v1.8): 텔레그램 없이 이 기기로 알림. 아이폰·아이패드는 홈 화면에 추가한 앱(iOS 16.4 이상)에서만 돼요 */
+  get wpOk(){ return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext !== false },
+  get iosHome(){ return /iP(hone|ad|od)/.test(navigator.userAgent) && !navigator.standalone && !matchMedia('(display-mode: standalone)').matches },
+  devName(){ const u = navigator.userAgent, os = /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'Android' : /Mac/.test(u) ? 'Mac' : /Windows/.test(u) ? 'Windows' : 'PC';
+    return os + ' ' + (/Edg\//.test(u) ? 'Edge' : /SamsungBrowser/.test(u) ? '삼성 인터넷' : /Firefox|FxiOS/.test(u) ? 'Firefox' : /CriOS|Chrome/.test(u) ? 'Chrome' : /Safari/.test(u) ? 'Safari' : '') },
+  swReady(){ return Promise.race([navigator.serviceWorker.ready, new Promise((_, no) => setTimeout(() => no(new Error('알림 도우미(서비스 워커)가 아직 준비되지 않았어요. 새로 고친 뒤 다시 눌러 주세요')), 8000))]) },
+  /* 서버 공개키로 구독하고(키가 바뀌었으면 다시) 서버에 올려요 */
+  async wpSub(){ const { key } = await this.api('/wp/key'), reg = await this.swReady();
+    let sub = await reg.pushManager.getSubscription();
+    if(sub && sub.options && sub.options.applicationServerKey && b64u(sub.options.applicationServerKey) !== key){ await sub.unsubscribe().catch(() => {}); sub = null }
+    if(!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64u(key) });
+    const j = sub.toJSON(), d = await this.api('/wp/' + this.code, { method: 'PUT', body: { sub: { endpoint: j.endpoint, keys: j.keys }, dev: this.devName(), key } });
+    store.set('srvWpAt', Date.now()); return d },
+  async wpOn(){
+    if(!this.wpOk) throw new Error(this.iosHome ? '아이폰·아이패드는 Safari 공유 버튼 → "홈 화면에 추가"로 연 앱에서 켤 수 있어요 (iOS 16.4 이상)' : '이 브라우저는 웹 푸시를 받지 못해요');
+    if(!this.on) throw new Error('먼저 서버 주소를 넣고 연결 확인을 눌러 주세요');
+    const perm = await Notification.requestPermission();   /* 누른 바로 그때 물어야 아이폰에서도 떠요 */
+    if(perm !== 'granted') throw new Error(perm === 'denied' ? '알림이 막혀 있어요. 브라우저의 사이트 설정에서 알림을 허용한 뒤 다시 눌러 주세요' : '알림 허용을 눌러 주세요');
+    let i = this.info; if(!i || !i.wp) i = await this.check();
+    if(!i.wp) throw new Error(`서버 코드가 옛 버전(v${i.v || '?'})이에요. GitHub의 worker/wuho-api.js(v${NEED_V})를 Cloudflare에 붙여넣으면 켤 수 있어요`);
+    if(!this.code) await this.newCode();
+    const d = await this.wpSub(); store.set('srvWp', true); store.set('srvTg', true); this.pushAlerts(); return d },
+  async wpOff(){ store.set('srvWp', false); let ep = null;
+    try{ const reg = await this.swReady(), sub = await reg.pushManager.getSubscription(); if(sub){ ep = sub.endpoint; await sub.unsubscribe() } }catch(e){}
+    if(this.on && this.code && ep) await this.api('/wp/' + this.code, { method: 'DELETE', body: { endpoint: ep } }).catch(() => {}) },
+  /* 켜 둔 기기는 하루에 한 번 구독을 다시 올려요 (브라우저가 구독 주소를 바꿔도 이어지게) */
+  wpKeep(){ if(!store.get('srvWp', false) || !this.wpOk || !this.on || !this.code || Notification.permission !== 'granted' || Date.now() - store.get('srvWpAt', 0) < 864e5) return;
+    this.wpSub().catch(e => console.warn('웹 푸시 다시 올리기 실패', e)) },
 
   /* 번역: 브라우저에 600개까지 기억해 두고, 새 제목만 서버에 물어봐요 */
   tr: store.get('trCache', {}),
@@ -90,9 +122,14 @@ const S = LC.srv = {
       let items = [], dirty = false; try{ items = JSON.parse(localStorage.getItem(k)) || [] }catch(e){}
       const px = ((T[m] || {})[sym] || (T.spot || {})[sym] || {}).c;
       items.forEach(it => { if(it.type !== 'alert' || !it.pts || !it.pts[0]) return; if(!it.id){ it.id = this.newId(); dirty = true }
-        const lv = +it.pts[0].p; out.push({ id: it.id, sym, m, kind: 'price', lv, fired: !!it.fired, dir: it.dir || (px ? (px < lv ? 'up' : 'dn') : null), name: LC.assets ? LC.assets.base(sym) : sym, alt: this.altOf(sym, m), line: true }) });
+        const lv = +it.pts[0].p; out.push({ id: it.id, sym, m, kind: 'price', lv, fired: !!it.fired, dir: it.dir || (px ? (px < lv ? 'up' : 'dn') : null), name: LC.assets ? LC.assets.base(sym) : sym, alt: this.altOf(sym, m), line: true, ...(it.note ? { note: String(it.note).slice(0, 80) } : {}) }) });
       if(dirty) localStorage.setItem(k, JSON.stringify(items)) }
     return out },
+  /* 다른 창(스캐너 등)에서 알림선 걸기: 그 종목 차트에 가로 알림선을 넣고 서버로 올려요. 같은 자리에 이미 있으면 false */
+  addAlert(sym, m, lv, px, note){ if(!(lv > 0)) return false; const k = 'dr_' + sym, items = store.get(k, []), app = LC.app;
+    if(items.some(x => x.type === 'alert' && !x.fired && x.pts && x.pts[0] && Math.abs(x.pts[0].p - lv) <= lv * 1e-6)) return false;
+    items.push({ type: 'alert', id: this.newId(), ...(px > 0 ? { dir: px < lv ? 'up' : 'dn' } : {}), pts: [{ t: Math.floor(Date.now() / 1000), p: lv }], color: '#ff9f1c', ...(note ? { note } : {}) });
+    store.set(k, items); app && app.views && app.views.forEach(o => o.sym === sym && o.drawings && o.drawings.load()); this.pushAlerts(); return true },
   get conds(){ return store.get('condAlerts', []) },
   set conds(v){ store.set('condAlerts', v); this.pushAlerts() },
   /* 매매 일지에서 진행 중인 기록의 손절가·목표가도 서버 알림으로 */
@@ -102,7 +139,7 @@ const S = LC.srv = {
       if(r.target) o.push({ id:'j' + r.id + 't', sym:r.sym, m, kind:'price', lv:r.target, dir: long ? 'up' : 'dn', name:nm, alt:this.altOf(r.sym, m), note:`📒 일지 ${long ? '롱' : '숏'} 목표가 도달 (진입 ${r.entry})` });
       return o }) },
   collectAlerts(){ return [...this.lineAlerts().filter(a => !a.fired && a.dir), ...this.conds.filter(c => c.on !== false), ...this.journalAlerts()].map(({ fired, line, on, ...a }) => a) },
-  pushAlerts(){ if(!this.on || !this.code || !store.get('srvTg', false)) return; clearTimeout(this._at);
+  pushAlerts(){ if(!this.on || !this.code || !(store.get('srvTg', false) || store.get('srvWp', false))) return; clearTimeout(this._at);
     this._at = setTimeout(() => this.api('/alerts/' + this.code, { method: 'PUT', body: { list: this.collectAlerts() } }).then(d => d.done && this.markFired(d.done)).catch(e => console.warn('알림 올리기 실패', e)), 1500) },
   /* 서버에서 울린 가격 알림을 차트의 선에도 반영해요 */
   markFired(ids){ if(!ids || !ids.length) return; const set = new Set(ids), syms = [];
@@ -130,11 +167,11 @@ const S = LC.srv = {
           : k === 'move' ? `<select id="al-w"><option>5</option><option selected>15</option><option>60</option><option>240</option></select>분 동안 <select id="al-d"><option value="both">위아래</option><option value="up">상승</option><option value="dn">하락</option></select> <input id="al-p" type="number" step="0.1" value="3" style="width:64px">% 이상`
           : k === 'fund' ? `<select id="al-d"><option value="both">절댓값</option><option value="up">플러스</option><option value="dn">마이너스</option></select> <input id="al-p" type="number" step="0.01" value="0.1" style="width:72px">% 이상 <span class="dim">(8시간 기준)</span>`
           : `최근 1시간 평균보다 <input id="al-p" type="number" step="0.5" value="3" style="width:60px">배 이상`;
-        const needSrv = k !== 'price' && !(this.on && this.code && store.get('srvTg', false));
-        $('#al-go').disabled = needSrv; say(needSrv ? '이 알림은 서버가 1분마다 확인해요. 더보기 → 내 서버에서 텔레그램을 먼저 연결해 주세요' : k === 'price' ? '차트에 알림선으로 그려지고, 서버가 연결돼 있으면 텔레그램으로도 와요' : '') };
+        const needSrv = k !== 'price' && !(this.on && this.code && (store.get('srvTg', false) || store.get('srvWp', false)));
+        $('#al-go').disabled = needSrv; say(needSrv ? '이 알림은 서버가 1분마다 확인해요. 더보기 → 내 서버에서 텔레그램이나 휴대폰·PC 알림(웹 푸시)을 먼저 켜 주세요' : k === 'price' ? '차트에 알림선으로 그려지고, 서버가 연결돼 있으면 텔레그램·웹 푸시로도 와요' : '') };
       const render = () => {
         const rows = [...this.lineAlerts(), ...this.conds.map(c => ({ ...c, cond: true }))], srv = this.remote, onSrv = new Set(((srv && srv.list) || []).map(a => a.id));
-        $('#al-srv').textContent = !this.on ? '서버 없음: 사이트가 열려 있을 때만 울려요' : !store.get('srvTg', false) ? '텔레그램 보내기가 꺼져 있어요' : srv && srv.linked ? `텔레그램 연결됨 · 서버 ${onSrv.size}개` : '텔레그램 미연결';
+        $('#al-srv').textContent = !this.on ? '서버 없음: 사이트가 열려 있을 때만 울려요' : !(store.get('srvTg', false) || store.get('srvWp', false)) ? '서버로 보내기가 꺼져 있어요' : srv && (srv.linked || srv.wp) ? `${[srv.linked ? '텔레그램' : '', srv.wp ? `웹 푸시 ${srv.wp}대` : ''].filter(Boolean).join(' · ')} 연결됨 · 서버 ${onSrv.size}개` : '텔레그램·웹 푸시 미연결';
         $('#al-list').innerHTML = rows.length ? rows.map(a => `<div class="al-r ${a.fired ? 'fired' : ''} ${a.on === false ? 'off' : ''}" data-id="${esc(a.id)}" data-s="${esc(a.sym)}" data-m="${a.m}">
             ${A.icon(a.sym, a.m, 20)}<b>${esc(A.base(a.sym))}</b><span class="kd">${KIND[a.kind]}</span><span class="ds">${esc(desc(a))}</span>
             <span class="sv">${a.fired ? '울림' : a.on === false ? '꺼짐' : onSrv.has(a.id) ? '📨 서버' : a.line ? '화면' : '대기'}</span>
@@ -181,7 +218,7 @@ const S = LC.srv = {
 
   /* 설정 창 */
   open(){
-    LC.modal('내 서버 · 텔레그램 알림 · 동기화', `<div class="srv">
+    LC.modal('내 서버 · 알림 · 동기화', `<div class="srv">
       <section><h4>서버 주소</h4><p class="dim">Cloudflare에 올린 도우미 서버 주소예요. 예: https://wuho-api.이름.workers.dev</p>
         <div class="row"><input id="sv-url" placeholder="https://…workers.dev" value="${esc(this.url)}"><button class="btn" id="sv-chk">연결 확인</button></div><div id="sv-st" class="st"></div></section>
       <section><h4>설정 동기화</h4><p class="dim">이 코드를 다른 기기에 넣으면 즐겨찾기·지표·그림·레이아웃이 그대로 옮겨져요. 코드는 비밀번호처럼 남에게 보이지 마세요.</p>
@@ -191,10 +228,12 @@ const S = LC.srv = {
       <section><h4>파일로 백업</h4><p class="dim">서버 없이 이 기기의 즐겨찾기·지표·지표 묶음·그림·알림선·레이아웃·일지를 파일 하나로 내려받아요. 다른 브라우저에서 불러오면 그대로 옮겨져요.</p>
         <div class="row"><button class="btn" id="bk-out">파일로 내보내기</button><label><input type="checkbox" id="bk-img" checked> 일지 차트 그림도 넣기</label></div>
         <div class="row"><button class="btn" id="bk-in">파일에서 불러오기…</button><input type="file" id="bk-file" accept=".json,application/json" hidden><span id="bk-st" class="st"></span></div></section>
-      <section><h4>텔레그램 가격 알림</h4><p class="dim">차트에 그은 가격 알림선(Alt+A)이 서버로 올라가서, 사이트를 꺼 둬도 1분마다 확인하고 텔레그램으로 알려 줘요.</p>
-        <div class="row"><label><input type="checkbox" id="sv-tg" ${store.get('srvTg', false) ? 'checked' : ''}> 알림선을 서버로 보내기</label><label title="내 지표 스캐너에서 '새 타점 알림'을 켠 탭의 알림을 텔레그램으로도 보내요. 스캐너 계산은 사이트에서 하니까 사이트가 열려 있어야 해요. 서버 v1.6부터"><input type="checkbox" id="sv-push" ${store.get('srvPush', false) ? 'checked' : ''}> 내 지표 스캐너 알림도 텔레그램으로</label></div>
+      <section><h4>서버 알림 · 텔레그램 · 휴대폰·PC 알림</h4><p class="dim">차트에 그은 가격 알림선(Alt+A)이 서버로 올라가서, 사이트를 꺼 둬도 1분마다 확인하고 텔레그램이나 이 기기 알림(웹 푸시)으로 알려 줘요.</p>
+        <div class="row"><label><input type="checkbox" id="sv-tg" ${store.get('srvTg', false) ? 'checked' : ''}> 알림선을 서버로 보내기</label><label title="내 지표 스캐너에서 '새 타점 알림'을 켠 탭의 알림을 텔레그램으로도 보내요. 스캐너 계산은 사이트에서 하니까 사이트가 열려 있어야 해요. 서버 v1.6부터"><input type="checkbox" id="sv-push" ${store.get('srvPush', false) ? 'checked' : ''}> 내 지표 스캐너 알림도 텔레그램·웹 푸시로</label></div>
         <div class="row"><label><input type="checkbox" id="sv-up1"> 업비트 상장·유의 공지</label><label><input type="checkbox" id="sv-nw"> ★★★ 중요 뉴스</label><label title="매주 월요일 오전 9시, 지난 7일 매매 일지 요약"><input type="checkbox" id="sv-wk"> 주간 복기</label><label title="FOMC·CPI 같은 큰 발표 30분 전"><input type="checkbox" id="sv-cal"> 경제 발표 30분 전</label><label title="사이트를 닫아도 와요. 일봉 34코인에 추세 돌파 v4 규칙(기본값)을 돌려 매수 확정·1차 익절·손절·청산을 알려요. 서버 v1.4부터"><input type="checkbox" id="sv-tb"> 추세 돌파 신호 (일봉 34코인)</label><label title="사이트를 닫아도 와요. 15분봉 주요 20코인에 박스 스윕 실패 숏 기본값을 돌려, 봉이 마감될 때마다 새 숏 신호(진입·손절·목표)를 알려요. 서버 v1.6부터"><input type="checkbox" id="sv-bs"> 박스 스윕 실패 숏 (15분봉 20코인)</label><button class="btn" id="sv-al">알림 목록 열기</button></div>
-        <div class="row"><a class="btn" id="sv-link" target="_blank" rel="noopener">텔레그램 연결하기 ↗</a><button class="btn" id="sv-test">시험 알림</button><span id="sv-tgst" class="st"></span></div></section>
+        <div class="row"><a class="btn" id="sv-link" target="_blank" rel="noopener">텔레그램 연결하기 ↗</a><button class="btn" id="sv-test">시험 알림</button><span id="sv-tgst" class="st"></span></div>
+        <div class="row"><button class="btn" id="sv-wp">📱 이 기기로 알림 받기</button><button class="btn" id="sv-wpt">시험 푸시</button><span id="sv-wpst" class="st"></span></div>
+        <p class="dim">📱 텔레그램 없이 이 기기 알림으로 와요 (서버 v1.8부터). 위에서 고른 공지·뉴스·신호도 같이 오고, 누르면 그 차트가 열려요. 아이폰은 Safari 공유 → "홈 화면에 추가"로 연 앱에서 켜요 (iOS 16.4 이상).</p></section>
       <section><h4>뉴스 번역</h4><div class="row"><label><input type="checkbox" id="sv-tr" ${store.get('srvTr', true) ? 'checked' : ''}> 영어 뉴스 제목을 한국어로 보기</label><span id="sv-trst" class="st"></span></div></section>
     </div>`, (mb) => {
       const $ = s => mb.querySelector(s), say = (id, t, bad) => { const e = $(id); e.textContent = t; e.classList.toggle('bad', !!bad) };
@@ -215,8 +254,8 @@ const S = LC.srv = {
           say('#bk-st', '불러왔어요. 새로 고칠게요'); setTimeout(() => location.reload(), 800) }
         catch(err){ say('#bk-st', /quota/i.test(err.message) ? '저장 공간이 모자라요' : err.message, true) } };
       const paint = () => { const i = this.info; $('#sv-code').textContent = this.code || '아직 없음';
-        say('#sv-st', !this.on ? '주소를 넣고 연결 확인을 눌러 주세요' : !i ? '확인 전' : `연결됨 · 서버 v${esc(String(i.v || '?'))} · 텔레그램 ${i.tg ? '✓' : '✗ (TG_TOKEN 없음)'} · 번역 ${i.ai ? '✓' : '✗ (번역 연결 없음)'} · 저장소 ${i.kv ? '✓' : '✗'}`
-          + (oldV(i) ? ` · ⚠ 서버 코드가 옛 버전이에요. GitHub의 worker/wuho-api.js(v${NEED_V})를 Cloudflare에 붙여넣으면 X 피드 최신 글·경제 일정·주간 복기·무료 번역·추세 돌파 텔레그램 알림이 켜져요` : ''), this.on && i && (!(i.kv && i.tg) || oldV(i)));
+        say('#sv-st', !this.on ? '주소를 넣고 연결 확인을 눌러 주세요' : !i ? '확인 전' : `연결됨 · 서버 v${esc(String(i.v || '?'))} · 텔레그램 ${i.tg ? '✓' : '✗ (TG_TOKEN 없음)'} · 웹 푸시 ${i.wp ? '✓' : `✗ (v${NEED_V} 필요)`} · 번역 ${i.ai ? '✓' : '✗ (번역 연결 없음)'} · 저장소 ${i.kv ? '✓' : '✗'}`
+          + (oldV(i) ? ` · ⚠ 서버 코드가 옛 버전이에요. GitHub의 worker/wuho-api.js(v${NEED_V})를 Cloudflare에 붙여넣으면 휴대폰·PC 알림(웹 푸시)·X 피드 최신 글·경제 일정·주간 복기·무료 번역·추세 돌파 알림이 켜져요` : ''), this.on && i && (!(i.kv && i.tg) || oldV(i)));
         say('#sv-trst', this.info && !this.info.ai ? '서버에 번역이 아직 꺼져 있어요. Cloudflare 워커 설정 → 바인딩에서 Workers AI 를 이름 AI 로 넣으면 키 없이 무료로 켜져요' : this.info && this.info.aiKind === 'workers-ai' ? 'Cloudflare 무료 번역 모델을 쓰는 중이에요' : '');
         const a = $('#sv-link'); if(i && i.bot && this.code){ a.href = `https://t.me/${i.bot}?start=${this.code}`; a.classList.remove('off') } else { a.removeAttribute('href'); a.classList.add('off') } };
       const tgStatus = async () => { if(!this.on || !this.code) return say('#sv-tgst', '먼저 동기화 코드를 만들어 주세요(“이 기기 설정 올리기”)');
@@ -233,9 +272,16 @@ const S = LC.srv = {
       const opt = () => this.code && this.api('/opt/' + this.code, { method: 'PUT', body: { upbit: $('#sv-up1').checked, news: $('#sv-nw').checked, weekly: $('#sv-wk').checked, cal: $('#sv-cal').checked, tb: $('#sv-tb').checked, bs: $('#sv-bs').checked } }).catch(e => say('#sv-tgst', e.message, true));
       $('#sv-up1').onchange = $('#sv-nw').onchange = $('#sv-wk').onchange = $('#sv-cal').onchange = $('#sv-tb').onchange = opt; $('#sv-bs').onchange = () => { store.set('srvBs', $('#sv-bs').checked); opt() };
       $('#sv-push').onchange = e => store.set('srvPush', e.target.checked);
-      if(this.on && this.code) this.pull().then(d => { const o = (d && d.opt) || {}; $('#sv-up1').checked = o.upbit !== false; $('#sv-nw').checked = o.news !== false; $('#sv-wk').checked = o.weekly !== false; $('#sv-cal').checked = o.cal !== false; $('#sv-tb').checked = o.tb === true; $('#sv-bs').checked = o.bs === true; store.set('srvBs', o.bs === true) });
+      if(this.on && this.code) this.pull().then(d => { wpPaint(); const o = (d && d.opt) || {}; $('#sv-up1').checked = o.upbit !== false; $('#sv-nw').checked = o.news !== false; $('#sv-wk').checked = o.weekly !== false; $('#sv-cal').checked = o.cal !== false; $('#sv-tb').checked = o.tb === true; $('#sv-bs').checked = o.bs === true; store.set('srvBs', o.bs === true) });
       else { $('#sv-up1').checked = $('#sv-nw').checked = $('#sv-wk').checked = $('#sv-cal').checked = true }
       $('#sv-test').onclick = run('#sv-tgst', async () => { await this.api('/tg/test', { method: 'POST', body: { code: this.code } }); return '보냈어요. 텔레그램을 확인해 보세요' });
+      const wpPaint = () => { const on = store.get('srvWp', false), n = this.remote && this.remote.wp;
+        $('#sv-wp').textContent = on ? '이 기기 알림 끄기' : '📱 이 기기로 알림 받기'; $('#sv-wpt').disabled = !on;
+        say('#sv-wpst', !this.wpOk ? (this.iosHome ? '아이폰은 홈 화면에 추가한 앱에서 켤 수 있어요' : '이 브라우저는 웹 푸시를 못 받아요') : on ? `켜짐${n ? ` · 이 코드로 받는 기기 ${n}대` : ''}` : '') };
+      $('#sv-wp').onclick = run('#sv-wpst', async () => { if(store.get('srvWp', false)){ await this.wpOff(); wpPaint(); return '이 기기 알림을 껐어요' }
+        const d = await this.wpOn(); $('#sv-tg').checked = true; if(this.remote) this.remote.wp = d.n; wpPaint(); return `켰어요 · 받는 기기 ${d.n}대. 시험 푸시로 확인해 보세요` });
+      $('#sv-wpt').onclick = run('#sv-wpst', async () => { const d = await this.api('/wp/' + this.code + '/test', { method: 'POST' }); return `보냈어요 (기기 ${d.sent}/${d.n}대). 안 오면 기기의 알림 설정을 확인해 주세요` });
+      wpPaint();
       $('#sv-tr').onchange = e => { store.set('srvTr', e.target.checked); LC.news && LC.news.items.length && (e.target.checked ? this.translate(LC.news.items, () => LC.bus && LC.bus.emit && LC.bus.emit('newsTr')) : (LC.news.items.forEach(x => delete x.ko), LC.bus && LC.bus.emit && LC.bus.emit('newsTr'))) };
       paint(); if(this.on) this.check().then(paint, () => say('#sv-st', '서버에 닿지 않아요. 주소를 확인해 주세요', true)).then(tgStatus);
     }, 'mid');
@@ -245,5 +291,10 @@ if(LC.Drawings){ const o = LC.Drawings.prototype.save; LC.Drawings.prototype.sav
 { const set0 = store.set.bind(store); store.set = (k, v) => { if(k === 'journal' || k.startsWith('dr_')) tombTrack(k, v); const ok = set0(k, v); if(!/^(srv|newsSeen|cgMeta|trCache)/.test(k)) S.autoQueue(k); return ok } }
 S._merge = { mergeArr, applyRemote, tombTrack };
 if(S.on){ S.check().then(i => { if(oldV(i) && Date.now() - store.get('srvOldWarn', 0) > 864e5){ store.set('srvOldWarn', Date.now());
-    setTimeout(() => LC.toast(`내 서버가 옛 버전(v${i.v || '?'})이에요. 새 서버 코드(v${NEED_V})를 Cloudflare에 붙여넣으면 X 피드가 다시 최신 글을 받고, 박스 스윕 실패 숏 서버 알림과 내 지표 스캐너 텔레그램 알림도 켜져요.`, 'alert', 12000), 3000) } }).catch(() => {}); S.autoPull(); if(LC.Drawings){ setTimeout(() => S.pull(), 4000); setInterval(() => S.pull(), 60000) } } else S.ready = true;
+    setTimeout(() => LC.toast(`내 서버가 옛 버전(v${i.v || '?'})이에요. 새 서버 코드(v${NEED_V})를 Cloudflare에 붙여넣으면 텔레그램 없이 휴대폰·PC로 알림(웹 푸시)을 받고, X 피드도 최신 글을 받아요.`, 'alert', 12000), 3000) } }).catch(() => {}); S.autoPull(); setTimeout(() => S.wpKeep(), 8000); if(LC.Drawings){ setTimeout(() => S.pull(), 4000); setInterval(() => S.pull(), 60000) } } else S.ready = true;
+/* 웹 푸시 알림을 누르면 서비스 워커가 열려 있는 창으로 주소를 보내요: 그 종목 차트(?s=)나 패널(?panel=)을 열어요 */
+if('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { const d = e.data || {}, A = LC.app; if(d.type !== 'open' || !d.url || !A) return;
+  try{ const u = new URL(d.url, location.href), q = u.searchParams, s = q.get('s'), pn = q.get('panel');
+    if(s && /^[A-Za-z0-9]{1,12}:?[A-Za-z0-9]{1,24}$/.test(s)) A.openSymbol(s, ['futures', 'spot', 'hl'].includes(q.get('m')) ? q.get('m') : s.includes(':') ? 'hl' : 'futures');
+    else if(pn && A.panels && A.panels.some(p => p.id === pn)){ if(A.isPhone) A.mPanel(pn); else { A.asideHidden && A.toggleAside && A.toggleAside(false); A.showPanel(pn) } } }catch(x){} });
 })();

@@ -1,11 +1,27 @@
 #!/usr/bin/env python3
 """우호 빌드: *.src.html → dist/. 스크립트와 스타일을 파일로 나누고, 내용이 바뀔 때만 주소(?v=해시)가 바뀌게 해요.
    쓰는 법: python3 tools/build.py   (live-chart 폴더 어디서 돌려도 돼요)"""
-import re, os, hashlib, shutil, sys
+import re, os, hashlib, shutil, sys, subprocess
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIST = os.path.join(ROOT, 'dist')
 os.chdir(ROOT)
 h = lambda b: hashlib.sha1(b).hexdigest()[:10]
+# 압축: esbuild가 있으면 주석·빈칸을 빼고 문법만 줄여요(이름은 그대로라 오류 기록이 읽혀요). 없으면 그대로 내보내요.
+#  찾는 곳: 환경 변수 ESBUILD, live-chart/node_modules, 한 단계 위 node_modules, PATH. NO_MINIFY=1 이면 끄기
+def find_esbuild():
+    for p in (os.environ.get('ESBUILD'), os.path.join(ROOT, 'node_modules', '.bin', 'esbuild'), os.path.join(ROOT, '..', 'node_modules', '.bin', 'esbuild'), shutil.which('esbuild')):
+        if p and os.path.isfile(p) and os.access(p, os.X_OK): return p
+ESB = None if os.environ.get('NO_MINIFY') else find_esbuild()
+mini_used = [0, 0]
+def mini(data, loader):
+    if not ESB: return data
+    args = [ESB, '--loader=' + loader, '--charset=utf8', '--log-level=error'] + (['--minify'] if loader == 'css' else ['--minify-whitespace', '--minify-syntax'])
+    try:
+        r = subprocess.run(args, input=data, capture_output=True, timeout=180)
+        if r.returncode == 0 and r.stdout: mini_used[0] += len(data); mini_used[1] += len(r.stdout); return r.stdout
+        print('압축 건너뜀:', r.stderr.decode('utf-8', 'replace')[:300])
+    except Exception as e: print('압축 건너뜀:', e)
+    return data
 shutil.rmtree(DIST, ignore_errors=True)
 for d in ('js', 'css', 'lib'): os.makedirs(os.path.join(DIST, d))
 assets = []
@@ -14,20 +30,24 @@ def put(rel, data):
 def build(src, out):
     s = open(src, encoding='utf-8').read(); name = out.split('.')[0]
     def js(m):
-        p = m.group(1); c = open(p, 'rb').read(); return f'<script src="{put(p, c)}"></script>'
+        p = m.group(1); c = mini(open(p, 'rb').read(), 'js'); return f'<script src="{put(p, c)}"></script>'
     # 나란히 붙어 있는 js 여러 개는 한 파일로 묶어요 (요청 수가 줄어 첫 화면이 빨라져요). 파일마다 줄을 바꿔 ;로 끊어 붙여요
     def bundle(m):
         files = re.findall(r'<script src="(js/[A-Za-z0-9_\-]+\.js)"></script>', m.group(0))
         if len(files) < 3: return m.group(0)
-        code = '\n;\n'.join('/* ' + f + ' */\n' + open(f, encoding='utf-8').read() for f in files).encode('utf-8')
+        code = mini('\n;\n'.join('/* ' + f + ' */\n' + open(f, encoding='utf-8').read() for f in files).encode('utf-8'), 'js')
         return f'<script src="{put("js/" + name + ".bundle.js", code)}"></script>'
+    # 업데이트 내역은 따로 두고 주소(?v=해시)와 최신 날짜만 넣어요 (창을 열 때 불러와요)
+    if '__CL_URL__' in s:
+        cl = open('js/changelog.js', 'rb').read(); d = re.search(rb"d:'(\d{4}-\d{2}-\d{2})'", cl)
+        s = s.replace('__CL_URL__', put('js/changelog.js', mini(cl, 'js'))).replace('__CL_D__', d.group(1).decode() if d else '')
     s = re.sub(r'(?:<script src="js/[A-Za-z0-9_\-]+\.js"></script>\s*){3,}', bundle, s)
     s = re.sub(r'<script src="(js/[A-Za-z0-9_\-]+\.js)"></script>', js, s)
     left = re.findall(r'<script src="(js/[^"?]+)"></script>', s)
     if left: sys.exit('빌드 실패: 처리 못 한 스크립트 ' + ', '.join(left))
     blocks = re.findall(r'<style>(.*?)</style>', s, flags=re.S)
     if blocks:
-        css = '\n'.join(blocks).encode('utf-8'); first = [True]
+        css = mini('\n'.join(blocks).encode('utf-8'), 'css'); first = [True]
         def st(m):
             if first[0]: first[0] = False; return f'<link rel="stylesheet" href="{put("css/" + name + ".css", css)}">'
             return ''
@@ -42,4 +62,5 @@ for f in os.listdir('.'):
 if os.path.isdir('worker'): shutil.copytree('worker', os.path.join(DIST, 'worker'))
 sw = open('sw.src.js', encoding='utf-8').read().replace('__VER__', h('|'.join(sorted(set(assets))).encode()))
 open(os.path.join(DIST, 'sw.js'), 'w', encoding='utf-8').write(sw)
+print('압축:', f'esbuild ({mini_used[0]//1024}KB → {mini_used[1]//1024}KB)' if ESB and mini_used[0] else '없음 (esbuild를 찾지 못했어요)')
 print('files:', len(set(assets)), 'total', sum(os.path.getsize(os.path.join(dp, f)) for dp, _, fs in os.walk(DIST) for f in fs)//1024, 'KB')
