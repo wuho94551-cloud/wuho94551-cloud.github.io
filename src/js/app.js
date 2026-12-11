@@ -9,11 +9,16 @@ const TOOLS = [
   ['hline','수평선 (Alt+H)','<path d="M2 12h20"/><circle cx="12" cy="12" r="1.6"/>'],
   ['hray','수평 반직선','<path d="M8 12h14"/><circle cx="8" cy="12" r="1.6"/>'],
   ['vline','수직선 (Alt+V)','<path d="M12 2v20"/>'],
+  ['avwap','고정 VWAP (봉 하나를 누르면 그 봉부터 거래량 가중 평균가)','<path d="M3 18c4-2 6-9 10-9s5 4 8 3"/><path d="M5 21V12"/><circle cx="5" cy="12" r="1.6"/>'],
   ['arrow','화살표','<path d="M4 20L19 5"/><path d="M11 5h8v8"/>'],
   ['channel','평행 채널 (점 두 개로 선, 세 번째로 폭)','<path d="M3 14L15 4M9 20L21 10"/><circle cx="3" cy="14" r="1.4"/><circle cx="21" cy="10" r="1.4"/>'],
   ['xabcd','XABCD 패턴 (다섯 점을 차례로)','<path d="M3 18l5-11 4 7 5-10 4 12"/>'],
+  ['pfork','피치포크 (시작점 → 위 → 아래 세 점)','<path d="M3 13l18-6M7 6.5l14-0.5M7 19.5l14-4"/><circle cx="3" cy="13" r="1.4"/><path d="M7 6.5L7 19.5" stroke-dasharray="2 2"/>'],
+  ['ew5','엘리어트 충격파 (0 → 1 → 2 → 3 → 4 → 5 여섯 점을 차례로)','<path d="M2 19l4-7 3 3 5-11 3 5 5-6"/><circle cx="14" cy="4" r="1.3"/>'],
+  ['ewabc','엘리어트 조정파 (0 → A → B → C 네 점을 차례로)','<path d="M3 5l6 10 5-5 7 10"/><circle cx="9" cy="15" r="1.3"/><circle cx="14" cy="10" r="1.3"/>'],
   ['prange','가격 범위','<path d="M12 5v14M8.5 8.5L12 5l3.5 3.5M8.5 15.5L12 19l3.5-3.5M5 4h14M5 20h14"/>'],
   ['ellipse','원','<ellipse cx="12" cy="12" rx="8.5" ry="6.5"/>'],
+  ['brush','붓 (누른 채 끌어서 자유롭게)','<path d="M3 17c3-1 4-6 7-6s3 5 6 5 4-4 5-6"/>'],
   ['zoom','확대 (끌어서 고른 구간을 크게)','<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M10.5 7.5v6M7.5 10.5h6"/>'],
   ['rect','사각형','<rect x="4" y="6" width="16" height="12" rx="1"/>'],
   ['fib','피보나치 되돌림 (Alt+F)','<path d="M3 5h18M3 9.5h18M3 14h18M3 19h18"/>'],
@@ -298,8 +303,8 @@ const app = LC.app = {
   /* 작도 도구 막대: 트레이딩뷰처럼 묶음별로, 오른쪽 작은 화살표를 누르면 묶음 안 도구가 펼쳐져요 */
   buildTools(){
     const svg = p => `<svg viewBox="0 0 24 24">${p}</svg>`, T = Object.fromEntries(TOOLS.map(t => [t[0], t]));
-    const GROUPS = [['cross',['cross']], ['line',['trend','ray','ext','arrow','hline','hray','vline']], ['chan',['channel','fib','fibext','xabcd','prange']],
-      ['shape',['rect','ellipse']], ['text',['text']], ['pos',['pos']], ['measure',['measure','zoom']], ['zoomOut',[]], ['alert',['alert']]];
+    const GROUPS = [['cross',['cross']], ['line',['trend','ray','ext','arrow','hline','hray','vline','avwap']], ['chan',['channel','pfork','fib','fibext','prange']], ['wave',['ew5','ewabc','xabcd']],
+      ['shape',['rect','ellipse','brush']], ['text',['text']], ['pos',['pos']], ['measure',['measure','zoom']], ['zoomOut',[]], ['alert',['alert']]];
     this.groupPick = store.get('toolPick', {});
     const btn = ([g, list]) => { if(g === 'zoomOut') return `<button data-act="zoomOut" title="축소 (확대 전 화면으로)" aria-label="축소">${svg('<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.5 10.5h6"/>')}</button>`; const k = this.groupPick[g] && list.includes(this.groupPick[g]) ? this.groupPick[g] : list[0], t = T[k];
       return `<div class="tg" data-g="${g}"><button data-tool="${k}" title="${t[1]}" aria-label="${t[1]}">${svg(t[2])}</button>${list.length > 1 ? `<button class="fly" data-fly="${g}" title="더 보기" aria-label="${t[1]} 묶음 펼치기"><svg viewBox="0 0 8 8"><path d="M2 1l3 3-3 3"/></svg></button>` : ''}</div>` };
@@ -338,7 +343,7 @@ const app = LC.app = {
   buildMobileDraw(){
     const main = document.querySelector('.main'); if(!main || $('mDraw')) return;
     const svg = p => `<svg viewBox="0 0 24 24">${p}</svg>`, T = Object.fromEntries(TOOLS.map(t => [t[0], t]));
-    const LIST = ['trend','ray','hline','vline','channel','fib','fibext','rect','ellipse','pos','measure','prange','text','alert','arrow'];
+    const LIST = ['trend','ray','hline','vline','channel','fib','fibext','rect','ellipse','pos','measure','prange','text','alert','arrow','pfork','ew5','ewabc','brush','avwap'];
     const b = document.createElement('button'); b.id = 'mDraw'; b.setAttribute('aria-label', '그리기 도구'); main.appendChild(b);
     this.mDrawSync = () => { const on = this.tool && this.tool !== 'cross'; b.classList.toggle('on', on); if(!on && this._mOn) this.hint(''); this._mOn = on;
       b.innerHTML = on ? `${svg(T[this.tool] ? T[this.tool][2] : '')}<span>끝내기</span>` : `${svg('<path d="M4 20l1.2-4.6L16 4.6 19.4 8 8.6 18.8z"/><path d="M14 6.6l3.4 3.4"/>')}<span>그리기</span>` };
@@ -378,9 +383,9 @@ const app = LC.app = {
       ['알림선은 남기고 지우기', () => { D.snapshot(); D.items = D.items.filter(i => i.type === 'alert'); D.sel = null; D.msel = null; D.save(); D.updateBar() }],
       ['되돌리기  Ctrl+Z', () => D.undo()]]) },
   setTool(t){
-    const G = {trend:'line',ray:'line',ext:'line',arrow:'line',hline:'line',hray:'line',vline:'line',channel:'chan',fib:'chan',fibext:'chan',rect:'shape',ellipse:'shape'};
+    const G = {trend:'line',ray:'line',ext:'line',arrow:'line',hline:'line',hray:'line',vline:'line',avwap:'line',channel:'chan',pfork:'chan',fib:'chan',fibext:'chan',prange:'chan',ew5:'wave',ewabc:'wave',xabcd:'wave',rect:'shape',ellipse:'shape',brush:'shape'};
     if(G[t] && this.groupPick && this.groupPick[G[t]] !== t && document.querySelector(`#tools .tg[data-g="${G[t]}"]`)){ this.groupPick[G[t]] = t; store.set('toolPick', this.groupPick); this.buildTools() }
-    this.tool = t; this.views.forEach(v => { v.drawings.draft = null; v.box.classList.toggle('tool-on', t !== 'cross') }); this.syncTools() },
+    this.tool = t; this.views.forEach(v => { v.drawings.draft = null; v.drawings._brush = null; v.box.classList.toggle('tool-on', t !== 'cross') }); this.syncTools(); if(LC.mpage && LC.mpage.touch) LC.mpage.touch() },
 
   onKey(e){
     const tag = (e.target.tagName || '').toLowerCase(); if(tag === 'input' || tag === 'textarea' || tag === 'select') return;

@@ -16,6 +16,10 @@ const GEAR = '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.34 1
 const QI = [['MA', ['MAS', 'MA']], ['EMA', ['RIBBON']], ['BOLL', ['BB']], ['SAR', ['PSAR']], ['SUPER', ['ST']], ['VWAP', ['VWAP']], ['일목', ['ICHI']], null, ['VOL', ['VOL']], ['RSI', ['RSI']], ['MACD', ['MACD']], ['StochRSI', ['STOCHRSI']]];
 /* 기간별 등락: UTC 0시(한국 오전 9시)에 시작하는 일봉 시가 기준 */
 const RET = [['오늘', 0], ['7일', 7], ['30일', 30], ['90일', 90], ['180일', 180], ['1년', 365]];
+/* 체결 금액 거르기 · 데이터 탭 기간 (바이낸스 선물 통계가 주는 기간) */
+const TRMIN = [[0, '전체'], [1e3, '$1K+'], [1e4, '$10K+'], [5e4, '$50K+'], [1e5, '$100K+']];
+const DPER = [['5m', '5분'], ['15m', '15분'], ['1h', '1시간'], ['4h', '4시간'], ['1d', '1일']];
+const usdT = x => x >= 1e3 ? LC.fmtBig(x) : x.toFixed(0);
 const hms = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return [s / 3600, s / 60 % 60, s % 60].map(x => String(Math.floor(x)).padStart(2, '0')).join(':') };
 const pct = v => v == null || !isFinite(v) ? '-' : (v > 0 ? '+' : '') + v.toFixed(2) + '%';
 const cls = v => v == null || !isFinite(v) ? '' : v >= 0 ? 'up' : 'down';
@@ -25,6 +29,7 @@ const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).
 
 const MP = {
   on: false, tab: store.get('mTab', 'book'), gi: 0, ob: null, tr: null, mk: null, obIn: false,
+  unit: store.get('mUnit', 'coin'), cum: !!store.get('mCum', false), trMin: +store.get('mTrMin', 0) || 0, dPer: store.get('mDataPer', '1h'),
   init(app){ if(this.app) return; this.app = app; const root = document.querySelector('.app'), main = document.querySelector('.main'); if(!root || !main) return;
     const top = this.top = document.createElement('div'); top.id = 'mtop';
     top.innerHTML = `<div class="mt-row"><button class="mt-sym" id="mtSym" title="눌러서 종목 찾기 · 위아래로 밀면 내 목록의 다음/앞 종목"><b></b><span class="mt-tag"></span><i class="mt-caret">▾</i><small class="mt-name"></small></button>
@@ -35,12 +40,14 @@ const MP = {
     const below = this.below = document.createElement('div'); below.id = 'mbelow';
     below.innerHTML = `<div class="mq" role="toolbar" aria-label="지표 빠르게 켜기">${QI.map((q, i) => q ? `<button data-q="${i}">${esc(q[0])}</button>` : '<i></i>').join('')}<button class="mq-set" data-q="set" aria-label="지표 더 고르기">${SVG(GEAR)}</button></div>
       <div class="mr" title="UTC 0시(한국 오전 9시)에 시작하는 일봉 시가와 지금 가격을 비교해요">${RET.map(([n], i) => `<div><span>${n}</span><b data-r="${i}">-</b></div>`).join('')}</div>
-      <div class="mo"><div class="mo-tabs"><button data-t="book">호가</button><button data-t="depth">깊이</button><button data-t="trades">체결</button><span class="mo-src dim"></span></div>
+      <div class="mo"><div class="mo-tabs"><button data-t="book">호가</button><button data-t="depth">깊이</button><button data-t="trades">체결</button><button data-t="data">데이터</button><span class="mo-src dim"></span></div>
         <div class="mo-ratio num"><span class="up">-</span><i><b></b><s></s></i><span class="down">-</span></div>
-        <div class="mo-ctl"><span class="seg" data-c="ex"><button data-v="Binance">Binance</button><button data-v="Bybit">Bybit</button></span><label class="mo-g">묶음 <select aria-label="호가 묶음"></select></label></div>
+        <div class="mo-str num" hidden title="체결강도 = 매수 체결량 ÷ 매도 체결량 × 100. 100보다 크면 사는 쪽이 더 많이 체결됐어요"></div>
+        <div class="mo-ctl"><span class="seg" data-c="ex"><button data-v="Binance">Binance</button><button data-v="Bybit">Bybit</button></span><span class="seg" data-c="unit" title="수량을 코인 개수로 볼지, USDT 금액으로 볼지"><button data-v="coin">코인</button><button data-v="usdt">USDT</button></span><button class="mo-cum" data-c="cum" aria-pressed="false" title="가까운 호가부터 쌓은 합계로 보기">누적</button><label class="mo-g">묶음 <select aria-label="호가 묶음"></select></label><label class="mo-f">금액 <select aria-label="체결 금액 거르기">${TRMIN.map(([m, n]) => `<option value="${m}">${n}</option>`).join('')}</select></label></div>
         <div class="mo-body" data-b="book"><div class="mo-h"><span><i>수량</i><i>매수 가격</i></span><span><i>매도 가격</i><i>수량</i></span></div><div class="mo-rows"></div></div>
         <div class="mo-body" data-b="depth"><canvas class="mo-cv"></canvas></div>
-        <div class="mo-body" data-b="trades"><div class="mo-th"><span>시간</span><span>가격</span><span>수량</span></div><div class="mo-tl"></div></div></div>`;
+        <div class="mo-body" data-b="trades"><div class="mo-th"><span>시간</span><span>가격</span><span>수량</span></div><div class="mo-tl"></div></div>
+        <div class="mo-body" data-b="data"><div class="md-top"><span class="seg" data-c="per">${DPER.map(([k, n]) => `<button data-v="${k}">${n}</button>`).join('')}</span><span class="md-at dim"></span></div><div class="md-cards"></div></div></div>`;
     main.after(below);
     /* 지표 상태판 카드 자리 (지표 빠르게 켜기 줄 바로 밑). 휴대폰 세로 화면에서는 상태판을 차트 위가 아니라 여기에 보여요 */
     const bd = this.bd = document.createElement('div'); bd.className = 'mbd'; bd.hidden = true; below.querySelector('.mq').after(bd);
@@ -61,6 +68,10 @@ const MP = {
     below.querySelector('.mo-tabs').onclick = e => { const b = e.target.closest('[data-t]'); if(!b) return; this.tab = b.dataset.t; store.set('mTab', this.tab); this.layoutOb(); this.sync(); this.drawOb() };
     below.querySelector('[data-c=ex]').onclick = e => { const b = e.target.closest('[data-v]'), B = kit().book; if(!b) return; B.ex = b.dataset.v; store.set('bookEx', B.ex); this.sync(); this.layoutOb() };
     below.querySelector('.mo-g select').onchange = e => { this.gi = Math.max(0, e.target.selectedIndex); this.drawOb() };
+    below.querySelector('[data-c=unit]').onclick = e => { const b = e.target.closest('[data-v]'); if(!b) return; this.unit = b.dataset.v; store.set('mUnit', this.unit); this.layoutOb(); this.drawOb() };
+    below.querySelector('[data-c=cum]').onclick = () => { this.cum = !this.cum; store.set('mCum', this.cum); this.layoutOb(); this.drawOb() };
+    below.querySelector('.mo-f select').onchange = e => { this.trMin = +e.target.value || 0; store.set('mTrMin', this.trMin); this.drawOb() };
+    below.querySelector('[data-c=per]').onclick = e => { const b = e.target.closest('[data-v]'); if(!b) return; this.dPer = b.dataset.v; store.set('mDataPer', this.dPer); this.layoutOb(); this.drawOb() };
     /* 호가 줄을 누르면 그 가격이 들어간 가격 알림 창 */
     below.querySelector('.mo-rows').onclick = e => { const r = e.target.closest('[data-p]'); if(r && LC.srv && LC.srv.alerts) LC.srv.alerts(+r.dataset.p) };
     if('IntersectionObserver' in window) new IntersectionObserver(es => { this.obIn = es.some(x => x.isIntersecting); this.sync() }, { root: root, rootMargin: '150px 0px' }).observe(below.querySelector('.mo'));
@@ -73,9 +84,9 @@ const MP = {
   apply(){ const A = this.app; if(!A || !this.top) return; const on = !!A.isPhone && innerWidth <= 760 && innerHeight >= innerWidth;
     /* 차트는 크기가 바뀌면 저절로 맞춰져요(autoSize) */
     if(on !== this.on){ this.on = on; document.querySelector('.app').classList.toggle('m-page', on); if(!on){ this.closeAll(); this.setBig(false) } else this.drawTop(true) }
-    this.fitBig(); this.touch(); this.miniSync(); this.tick() },
+    this.dSig = null; this.fitBig(); this.touch(); this.miniSync(); this.tick() },
   /* 차트 위 손가락: 보통은 위아래로 밀면 화면이 내려가고(옆으로 밀면 차트가 움직여요), 크게 보기와 넓은 화면에서는 차트가 위아래도 받아요 */
-  touch(){ const A = this.app; if(!A || !A.views) return; const want = !(this.on && !this.big);
+  touch(){ const A = this.app; if(!A || !A.views) return; const want = !(this.on && !this.big) || (!!A.tool && A.tool !== 'cross');   /* 그리는 중에는 차트가 손가락을 다 받아요 */
     A.views.forEach(v => { if(!v.chart || v._vtd === want) return; try{ v.chart.applyOptions({ handleScroll: { vertTouchDrag: want } }); v._vtd = want }catch(e){} }) },
   setBig(on){ on = !!on && this.on; if(on === !!this.big) return; this.big = on; const root = document.querySelector('.app'); root.classList.toggle('m-big', on);
     const b = document.querySelector('#mbar .mb-big'); if(b){ const t = on ? '차트 원래 크기로' : '차트 크게 보기'; b.innerHTML = SVG(on ? SHR : EXP); b.classList.toggle('on', on); b.setAttribute('aria-label', t); b.title = t }
@@ -111,14 +122,17 @@ const MP = {
       else if(c){ c.off = c.off || now; if(now - c.off > 20000){ c.close(); this[name] = null } } };
     keep('mk', vis && v.market === 'futures' ? 'mk|' + v.sym : '', key => this.openMark(key, v.sym));
     const ex = v && v.market === 'hl' ? 'HL' : kit().book.ex;
-    keep('ob', vis && this.obIn && this.tab !== 'trades' ? `${ex}|${v.market}|${v.sym}` : '', key => this.openOb(key, v));
+    keep('ob', vis && this.obIn && (this.tab === 'book' || this.tab === 'depth') ? `${ex}|${v.market}|${v.sym}` : '', key => this.openOb(key, v));
     keep('tr', vis && this.obIn && this.tab === 'trades' ? `tr|${v.market}|${v.sym}` : '', key => this.openTr(key, v)) },
   closeAll(){ ['mk', 'ob', 'tr'].forEach(k => { if(this[k]){ this[k].close(); this[k] = null } }) },
   openMark(key, sym){ const o = { key, close(){ this.ws && this.ws.close() } };
     o.ws = LC.openWS(`${LC.EP.futures.ws}/${sym.toLowerCase()}@markPrice@1s`, d => { if(d.e === 'markPriceUpdate' && d.s === sym){ o.mark = +d.p; o.rate = +d.r; o.next = +d.T } }); return o },
   openOb(key, v){ const o = { key, sym: v.sym, market: v.market, ex: key.split('|')[0], bids: new Map(), asks: new Map(), close(){ this.ws && this.ws.close() } }; o.ws = kit().openBook(o);
     this.setupGroups(v); return o },
-  openTr(key, v){ const o = { key, list: [], close(){ this.ws && this.ws.close() } }, s = v.sym, push = x => { o.list.unshift(x); if(o.list.length > 40) o.list.length = 40 };
+  /* 체결: 최근 40건 + 금액 기준마다 따로 40건 (큰 체결은 드물어서 따로 모아 둬요) + 체결강도 */
+  openTr(key, v){ const o = { key, list: [], big: {}, str: LC.tStr(), close(){ this.ws && this.ws.close() } }, s = v.sym;
+    const push = x => { o.list.unshift(x); if(o.list.length > 40) o.list.length = 40; const usd = x.p * x.q; o.str.add(x.t, x.q, x.buy);
+      TRMIN.forEach(([m]) => { if(m && usd >= m){ const L = o.big[m] = o.big[m] || []; L.unshift(x); if(L.length > 40) L.length = 40 } }) };
     if(v.market === 'hl'){ o.ws = LC.openWS('wss://api.hyperliquid.xyz/ws', d => { if(d.channel === 'trades' && Array.isArray(d.data)) d.data.forEach(x => { if(x.coin === s) push({ p: +x.px, q: +x.sz, t: +x.time, buy: x.side === 'B' }) }) }, null,
         w => w.send(JSON.stringify({ method:'subscribe', subscription:{ type:'trades', coin:s } }))); o.ws.keepAlive({ method:'ping' }, 45000); o.src = 'Hyperliquid 체결' }
     else { o.ws = LC.openWS(`${LC.EP[v.market].ws}/${s.toLowerCase()}@aggTrade`, d => { if(d.e === 'aggTrade' && d.s === s) push({ p: +d.p, q: +d.q, t: +d.T, buy: !d.m }) }); o.src = 'Binance 체결' }
@@ -171,18 +185,30 @@ const MP = {
     const k = rc && rc.key === key ? rc.k : [], t = (A.tickers[v.market] || {})[v.sym] || {}, last = v.last && v.loadedSym === v.sym ? v.last.close : +t.c || 0;
     RET.forEach(([, d], i) => { const b = this.below.querySelector(`[data-r="${i}"]`), c = k.length > d ? k[k.length - 1 - d] : null, r = c && last && c[1] ? (last / c[1] - 1) * 100 : null;
       setT(b, pct(r)); b.className = cls(r) }) },
-  layoutOb(){ const b = this.below; if(!b) return; const hl = this.app && this.app.v && this.app.v.market === 'hl';
-    b.querySelectorAll('.mo-tabs [data-t]').forEach(x => x.classList.toggle('on', x.dataset.t === this.tab));
-    b.querySelectorAll('.mo-body').forEach(x => { x.hidden = x.dataset.b !== this.tab });
-    b.querySelector('[data-c=ex]').hidden = hl || this.tab === 'trades'; b.querySelector('.mo-g').hidden = this.tab !== 'book';
-    b.querySelectorAll('[data-c=ex] button').forEach(x => x.classList.toggle('on', x.dataset.v === kit().book.ex)) },
+  layoutOb(){ const b = this.below; if(!b) return; const hl = this.app && this.app.v && this.app.v.market === 'hl', t = this.tab, U = this.unit === 'usdt';
+    b.querySelectorAll('.mo-tabs [data-t]').forEach(x => x.classList.toggle('on', x.dataset.t === t));
+    b.querySelectorAll('.mo-body').forEach(x => { x.hidden = x.dataset.b !== t });
+    b.querySelector('[data-c=ex]').hidden = hl || t === 'trades' || t === 'data'; b.querySelector('.mo-g').hidden = t !== 'book';
+    b.querySelector('[data-c=unit]').hidden = t !== 'book' && t !== 'trades'; b.querySelector('[data-c=cum]').hidden = t !== 'book'; b.querySelector('.mo-f').hidden = t !== 'trades';
+    b.querySelector('.mo-ratio').hidden = t === 'data'; b.querySelector('.mo-str').hidden = t !== 'trades';
+    b.querySelectorAll('[data-c=ex] button').forEach(x => x.classList.toggle('on', x.dataset.v === kit().book.ex));
+    b.querySelectorAll('[data-c=unit] button').forEach(x => x.classList.toggle('on', x.dataset.v === (U ? 'usdt' : 'coin')));
+    b.querySelectorAll('[data-c=per] button').forEach(x => x.classList.toggle('on', x.dataset.v === this.dPer));
+    const cb = b.querySelector('[data-c=cum]'); cb.classList.toggle('on', this.cum); cb.setAttribute('aria-pressed', String(this.cum));
+    const f = b.querySelector('.mo-f select'); if(+f.value !== this.trMin) f.value = String(this.trMin);
+    const ql = (this.cum ? '누적 ' : '') + (U ? 'USDT' : '수량'), H = b.querySelectorAll('.mo-h i'); setT(H[0], ql); setT(H[3], ql); setT(b.querySelectorAll('.mo-th span')[2], U ? '금액(USDT)' : '수량') },
   /* 호가 / 깊이 / 체결 */
   drawOb(){ const v = this.app.v, b = this.below; if(!v || !b) return; this.layoutOb(); const pr = Math.max(0, v.prec != null ? v.prec : 2), K = kit();
     const src = b.querySelector('.mo-src'), ratio = b.querySelector('.mo-ratio');
-    if(this.tab === 'trades'){ const o = this.tr; setT(src, o ? o.src : '');
-      const L = o ? o.list.slice(0, 30) : [], tl = b.querySelector('.mo-tl');
-      setH(tl, L.length ? L.map(x => { const d = new Date(x.t); return `<div class="mo-t"><span class="dim">${LC.pad(d.getHours())}:${LC.pad(d.getMinutes())}:${LC.pad(d.getSeconds())}</span><span class="${x.buy ? 'up' : 'down'}">${LC.fmtN(x.p, pr)}</span><span>${K.qtyTxt(x.q)}</span></div>` }).join('') : '<div class="mo-empty dim">체결 기다리는 중</div>');
-      const bq = L.reduce((s, x) => s + (x.buy ? x.p * x.q : 0), 0), aq = L.reduce((s, x) => s + (x.buy ? 0 : x.p * x.q), 0); this.drawRatio(ratio, bq, aq, '최근 체결'); return }
+    if(this.tab === 'data'){ setT(src, v.market === 'futures' ? '바이낸스 선물 통계' : ''); this.dataSync(v); return }
+    if(this.tab === 'trades'){ const o = this.tr, U = this.unit === 'usdt', min = this.trMin || 0; setT(src, o ? o.src : '');
+      const L = o ? (min ? o.big[min] || [] : o.list).slice(0, 30) : [], tl = b.querySelector('.mo-tl');
+      setH(tl, L.length ? L.map(x => { const d = new Date(x.t), usd = x.p * x.q; return `<div class="mo-t${usd >= 1e5 ? ' big' : ''}"><span class="dim">${LC.pad(d.getHours())}:${LC.pad(d.getMinutes())}:${LC.pad(d.getSeconds())}</span><span class="${x.buy ? 'up' : 'down'}">${LC.fmtN(x.p, pr)}</span><span>${U ? usdT(usd) : K.qtyTxt(x.q)}</span></div>` }).join('')
+        : `<div class="mo-empty dim">${min ? (TRMIN.find(m => m[0] === min) || [, ''])[1] + ' 체결을 기다리는 중' : '체결 기다리는 중'}</div>`);
+      const bq = L.reduce((s, x) => s + (x.buy ? x.p * x.q : 0), 0), aq = L.reduce((s, x) => s + (x.buy ? 0 : x.p * x.q), 0); this.drawRatio(ratio, bq, aq, min ? '큰 체결' : '최근 체결');
+      /* 체결강도: 연 지 5분이 안 됐으면 연 뒤부터 센 값이에요 */
+      const S = o && o.str, age = S ? (Date.now() - S.at) / 1000 : 0, s1 = S ? S.get(60) : null, s5 = S ? S.get(300) : null, c = x => x == null ? '' : x >= 100 ? 'up' : 'down';
+      setH(b.querySelector('.mo-str'), `<span>체결강도</span><b class="${c(s1)}">${LC.tStrTxt(s1)}</b><small>${age < 60 ? Math.round(age) + '초' : '1분'}</small><b class="${c(s5)}">${LC.tStrTxt(s5)}</b><small>${age < 300 ? (age < 60 ? Math.round(age) + '초' : Math.floor(age / 60) + '분 ' + Math.round(age % 60) + '초') : '5분'}</small>`); return }
     const o = this.ob; setT(src, o ? (o.ex === 'HL' ? 'Hyperliquid' : o.ex) + ' 호가' : '');
     if(!o){ this.drawRatio(ratio, 0, 0); return } this.setupGroups(v);
     const n = 20, g = this.tab === 'book' ? +((1 / 10 ** pr) * K.MULT[this.gi || 0]).toFixed(10) : 0, bids = K.aggOf(o.bids, 'bid', g, n), asks = K.aggOf(o.asks, 'ask', g, n);
@@ -190,14 +216,52 @@ const MP = {
     if(this.tab === 'depth') return this.drawDepth(this.deepOf(v, o), pr);
     const rows = b.querySelector('.mo-rows');
     if(!bids.length || !asks.length){ setH(rows, '<div class="mo-empty dim">호가 기다리는 중</div>'); return }
-    const maxQ = Math.max(...bids.map(x => x[1]), ...asks.map(x => x[1]), 1e-12), w = q => Math.min(100, q / maxQ * 100).toFixed(1) + '%';
+    /* 코인 개수 / USDT 금액, 한 줄씩 / 가까운 호가부터 쌓은 누적 */
+    const U = this.unit === 'usdt', cum = this.cum, val = L => { let c = 0; return L.map(([p, q]) => { const x = U ? p * q : q; c += x; return [p, cum ? c : x] }) };
+    const bv = val(bids), av = val(asks), maxQ = Math.max(...bv.map(x => x[1]), ...av.map(x => x[1]), 1e-12), w = q => Math.min(100, q / maxQ * 100).toFixed(1) + '%', qt = q => U ? usdT(q) : K.qtyTxt(q);
     /* 줄은 한 번 만들고 글자·막대만 바꿔요. 매번 새로 만들면 누르는 사이에 줄이 바뀌어 눌림이 빠질 수 있어요 */
     if(rows.children.length !== n || !rows.firstElementChild.classList.contains('mo-r'))
       rows.innerHTML = Array.from({ length: n }, () => '<div class="mo-r"><div class="mo-b"><i></i><span></span><span class="up"></span></div><div class="mo-a"><i></i><span class="down"></span><span></span></div></div>').join('');
     const put = (c, L, side) => { if(!L){ if(c.dataset.p){ delete c.dataset.p; c.style.visibility = 'hidden' } return } const px = String(L[0]); if(c.dataset.p !== px) c.dataset.p = px; c.style.visibility = '';
-      const bar = c.children[0], ww = w(L[1]); if(bar.style.width !== ww) bar.style.width = ww; const q = K.qtyTxt(L[1]), pt = LC.fmtN(L[0], pr);
+      const bar = c.children[0], ww = w(L[1]); if(bar.style.width !== ww) bar.style.width = ww; const q = qt(L[1]), pt = LC.fmtN(L[0], pr);
       if(side === 'b'){ setT(c.children[1], q); setT(c.children[2], pt) } else { setT(c.children[1], pt); setT(c.children[2], q) } };
-    for(let i = 0; i < n; i++){ const r = rows.children[i]; put(r.children[0], bids[i], 'b'); put(r.children[1], asks[i], 'a') } },
+    for(let i = 0; i < n; i++){ const r = rows.children[i]; put(r.children[0], bv[i], 'b'); put(r.children[1], av[i], 'a') } },
+  /* 데이터 탭: 바이낸스 선물 통계(미결제약정 · 롱/숏 비율 · 상위 트레이더 · 테이커 매수/매도 · 펀딩비 기록)를 1분마다 받아 작은 그래프로 */
+  dataSync(v, force){ const el = this.below.querySelector('.md-cards'), at = this.below.querySelector('.md-at');
+    if(v.market !== 'futures'){ this.dd = null; setT(at, ''); setH(el, '<div class="mo-empty dim">데이터 탭은 바이낸스 선물(USDT 무기한) 종목에서 보여요</div>'); return }
+    const key = v.sym + '|' + this.dPer, d = this.dd;
+    if(d && d.key === key){ if(this.dSig !== d.at + '|' + key) this.drawData() } else if(!d || d.key !== key){ if(this.dKey !== key){ this.dKey = key; setH(el, '<div class="mo-empty dim">데이터 받는 중</div>') } }
+    if(this.dBusy || (!force && d && d.key === key && Date.now() - d.at < 6e4)) return; this.dBusy = true;
+    const F = LC.EP.futures, s = v.sym, per = this.dPer, g = u => LC.getJSON(u).catch(() => null), q = `symbol=${s}&period=${per}&limit=30`;
+    Promise.all([g(`${F.data}/openInterestHist?${q}`), g(`${F.data}/globalLongShortAccountRatio?${q}`), g(`${F.data}/topLongShortPositionRatio?${q}`), g(`${F.data}/takerlongshortRatio?${q}`), g(`${F.rest}/fundingRate?symbol=${s}&limit=30`)])
+      .then(([oi, ls, top, tk, fr]) => { const A = x => Array.isArray(x) ? x.slice().sort((a, b) => (+a.timestamp || +a.fundingTime) - (+b.timestamp || +b.fundingTime)) : [];
+        this.dd = { key, at: Date.now(), oi: A(oi), ls: A(ls), top: A(top), tk: A(tk), fr: A(fr) }; if(this.tab === 'data') this.drawData() })
+      .finally(() => { this.dBusy = false }) },
+  drawData(){ const d = this.dd, el = this.below.querySelector('.md-cards'); if(!d || !el) return; this.dSig = d.at + '|' + d.key;
+    const nm = (DPER.find(x => x[0] === d.key.split('|')[1]) || [, ''])[1], last = a => a[a.length - 1], pc = (a, b) => b ? (a / b - 1) * 100 : null;
+    const C = [];
+    if(d.oi.length){ const L = last(d.oi), F = d.oi[0], vv = +L.sumOpenInterestValue, ch = pc(vv, +F.sumOpenInterestValue);
+      C.push(['oi', '미결제약정', '$' + LC.fmtBig(vv), `${LC.fmtBig(+L.sumOpenInterest)} ${kit().nmOf(this.app.v.sym, 'futures')} · ${nm} ${d.oi.length - 1}개 전보다 <b class="${cls(ch)}">${pct(ch)}</b>`, d.oi.map(x => +x.sumOpenInterestValue), 'line']) }
+    if(d.ls.length){ const L = last(d.ls); C.push(['ls', '롱/숏 계정 비율', (+L.longShortRatio).toFixed(2), `롱 <b class="up">${(+L.longAccount * 100).toFixed(1)}%</b> · 숏 <b class="down">${(+L.shortAccount * 100).toFixed(1)}%</b> (모든 계정)`, d.ls.map(x => +x.longShortRatio), 'line', 1]) }
+    if(d.top.length){ const L = last(d.top); C.push(['top', '상위 트레이더 롱/숏', (+L.longShortRatio).toFixed(2), `롱 <b class="up">${(+L.longAccount * 100).toFixed(1)}%</b> · 숏 <b class="down">${(+L.shortAccount * 100).toFixed(1)}%</b> (포지션 기준)`, d.top.map(x => +x.longShortRatio), 'line', 1]) }
+    if(d.tk.length){ const L = last(d.tk), r = +L.buySellRatio; C.push(['tk', '테이커 매수/매도', r.toFixed(2), `시장가 매수 ${LC.fmtBig(+L.buyVol)} · 매도 ${LC.fmtBig(+L.sellVol)} (${nm} 한 칸)`, d.tk.map(x => +x.buySellRatio - 1), 'bar']) }
+    if(d.fr.length){ const L = last(d.fr), f = +L.fundingRate * 100, avg = d.fr.reduce((s, x) => s + +x.fundingRate, 0) / d.fr.length * 100, pos = d.fr.filter(x => +x.fundingRate > 0).length;
+      C.push(['fr', '펀딩비 기록', (f >= 0 ? '+' : '') + f.toFixed(4) + '%', `최근 ${d.fr.length}번 평균 ${(avg >= 0 ? '+' : '') + avg.toFixed(4)}% · 양수 ${pos}번`, d.fr.map(x => +x.fundingRate), 'bar']) }
+    if(!C.length){ setH(el, '<div class="mo-empty dim">데이터를 받지 못했어요. 잠시 뒤 다시 해 볼게요</div>'); return }
+    const t = new Date(d.at); setT(this.below.querySelector('.md-at'), `${LC.pad(t.getHours())}:${LC.pad(t.getMinutes())} 받음 · 1분마다`);
+    setH(el, C.map(([k, ti, vv, sub]) => `<div class="md-c" data-k="${k}"><div class="md-h"><b>${ti}</b><span class="md-v num">${vv}</span></div><div class="md-s num">${sub}</div><canvas class="md-cv"></canvas></div>`).join(''));
+    C.forEach(([k, , , , vals, kind, ref]) => this.spark(el.querySelector(`[data-k="${k}"] canvas`), vals, kind, ref)) },
+  /* 작은 그래프: 선(기준선이 있으면 점선) 또는 0을 가운데로 한 막대 */
+  spark(cv, vals, kind, ref){ if(!cv || !vals.length) return; const W = cv.clientWidth, H = cv.clientHeight; if(!W || !H) return; const dpr = devicePixelRatio || 1;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+    const up = css('--up') || '#5b9cf6', dn = css('--down') || '#f0616d', dim = css('--dim') || '#8b8f98', pad = 4;
+    if(kind === 'bar'){ const m = Math.max(...vals.map(Math.abs), 1e-12), bw = W / vals.length, mid = H / 2;
+      vals.forEach((x, i) => { const h = Math.abs(x) / m * (mid - pad); c.fillStyle = x >= 0 ? up : dn; c.fillRect(i * bw + 1, x >= 0 ? mid - h : mid, Math.max(1, bw - 2), Math.max(1, h)) });
+      c.fillStyle = dim; c.globalAlpha = .4; c.fillRect(0, mid, W, 1); c.globalAlpha = 1; return }
+    const all = ref != null ? vals.concat(ref) : vals, lo = Math.min(...all), hi = Math.max(...all), rg = hi - lo || 1, X = i => vals.length > 1 ? i / (vals.length - 1) * (W - 2) + 1 : W / 2, Y = x => H - pad - (x - lo) / rg * (H - pad * 2);
+    if(ref != null){ c.strokeStyle = dim; c.globalAlpha = .6; c.setLineDash([3, 3]); c.beginPath(); c.moveTo(0, Y(ref)); c.lineTo(W, Y(ref)); c.stroke(); c.setLineDash([]); c.globalAlpha = 1 }
+    const col = vals[vals.length - 1] >= vals[0] ? up : dn; c.strokeStyle = col; c.lineWidth = 1.6; c.beginPath(); vals.forEach((x, i) => i ? c.lineTo(X(i), Y(x)) : c.moveTo(X(i), Y(x))); c.stroke();
+    c.lineTo(X(vals.length - 1), H); c.lineTo(X(0), H); c.closePath(); c.globalAlpha = .12; c.fillStyle = col; c.fill(); c.globalAlpha = 1 },
   /* 깊이: 바이낸스 실시간 호가는 20단계뿐이라, 깊이 탭이 보이는 동안 8초마다 더 깊은 호가(선물 1000 · 현물 500단계)를 한 번 받아 실시간 20단계 바깥에 이어 붙여요 */
   deepOf(v, o){ if(o.ex !== 'Binance' || v.market === 'hl' || !o.bids.size || !o.asks.size) return o; const key = v.market + '|' + v.sym, d = this.dp;
     if(!this.dpBusy && (!d || d.key !== key || Date.now() - d.at > 8000)){ this.dpBusy = true;

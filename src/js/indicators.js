@@ -35,6 +35,19 @@ const D = a => { const S = LC.chartStyle ? LC.chartStyle.get() : null; return S 
 const VWT_PRE = { '빠르게':[50, 1.2], '기본':[100, 1.5], '느리게':[200, 2] };
 const vwtCols = (p, st) => p.theme === '클래식' ? ['#26a69a', '#ef5350'] : p.theme === '차트색' ? [U(1), D(1)]
   : p.theme === '직접' ? [(st && st.opts && st.opts.bull) || '#00ffbb', (st && st.opts && st.opts.bear) || '#ff1744'] : ['#00ffbb', '#ff1744'];
+/* 매물대 계산: 봉마다 거래량을 그 봉이 걸친 가격 줄에 폭만큼 나눠 담아요. 가장 많은 줄이 POC, POC에서 양옆으로 넓혀 거래량 va%를 담는 구간이 가치 영역 */
+const vpCalc = (s, rows, va) => { const R = Math.max(5, Math.min(200, Math.round(+rows) || 28)); if(!s || !s.length) return null;
+  let hi = -Infinity, lo = Infinity; s.forEach(b => { if(b.high > hi) hi = b.high; if(b.low < lo) lo = b.low }); if(!(hi > lo)) return null;
+  const h = (hi - lo)/R, up = new Array(R).fill(0), dn = new Array(R).fill(0);
+  s.forEach(b => { const A = b.close >= b.open ? up : dn, rg = b.high - b.low, vo = b.volume || 0;
+    if(!(rg > 0)){ A[Math.max(0, Math.min(R-1, Math.floor((b.close - lo)/h)))] += vo; return }
+    const r0 = Math.max(0, Math.floor((b.low - lo)/h)), r1 = Math.min(R-1, Math.floor((b.high - lo)/h));
+    for(let r = r0; r <= r1; r++){ const ov = Math.min(b.high, lo + (r+1)*h) - Math.max(b.low, lo + r*h); if(ov > 0) A[r] += vo*ov/rg } });
+  const tot = up.map((u, i) => u + dn[i]), all = tot.reduce((a, b) => a + b, 0); let poc = 0; tot.forEach((v, i) => { if(v > tot[poc]) poc = i });
+  let a = poc, z = poc, sum = tot[poc]; const need = all*Math.min(100, Math.max(1, +va || 60))/100;
+  while(sum < need && (a > 0 || z < R-1)){ const da = a > 0 ? tot[a-1] : -1, dz = z < R-1 ? tot[z+1] : -1; if(dz >= da){ z++; sum += tot[z] } else { a--; sum += tot[a] } }
+  return { t0: s[0].time, t1: s[s.length-1].time, lo, hi, h, R, up, dn, tot, poc, pp: lo + (poc + .5)*h, a, z, vaLo: lo + a*h, vaHi: lo + (z+1)*h } };
+LC.vpCalc = vpCalc;
 const DEFS = {
   VOL:{ label:'거래량', overlay:true, params:{}, series:[{key:'v', type:'hist', scale:'vol'}],
     calc:c => ({ v: c.map(b => ({time:b.time, value:b.volume, color: b.close>=b.open ? U(.45) : D(.45)})) }) },
@@ -140,20 +153,16 @@ const DEFS = {
           {k:'lbl',t:'bool',label:'POC 이름표',v:true},{k:'box',t:'bool',label:'범위 상자',v:true},{k:'vaL',t:'bool',label:'가치 영역 위·아래 선',v:true},{k:'right',t:'bool',label:'막대를 범위 오른쪽에 붙이기',v:false},{k:'wid',t:'num',label:'막대 최대 길이 (범위의 %)',v:40}],
     fill:{kind:'vp', key:'_vp', hideUi:true}, title:p=>`매물대 ${p.bars} ${p.rows} ${p.va}%`,
     /* 최근 N개 봉의 거래량을 가격 줄마다 나눠 쌓아요. 봉이 걸친 가격 폭만큼 나눠 담고, 가장 많은 줄이 POC, POC에서 양옆으로 넓혀 거래량 va%를 담는 구간이 가치 영역이에요 */
-    calc:(c,p) => { const N = Math.min(c.length, Math.max(10, Math.round(+p.bars) || 180)), R = Math.max(5, Math.min(200, Math.round(+p.rows) || 28)), s = c.slice(-N);
-      let hi = -Infinity, lo = Infinity; s.forEach(b => { if(b.high > hi) hi = b.high; if(b.low < lo) lo = b.low });
-      if(!s.length || !(hi > lo)) return { poc:[], _vp:null };
-      const h = (hi - lo)/R, up = new Array(R).fill(0), dn = new Array(R).fill(0);
-      s.forEach(b => { const A = b.close >= b.open ? up : dn, rg = b.high - b.low;
-        if(!(rg > 0)){ A[Math.min(R-1, Math.floor((b.close - lo)/h))] += b.volume; return }
-        const r0 = Math.max(0, Math.floor((b.low - lo)/h)), r1 = Math.min(R-1, Math.floor((b.high - lo)/h));
-        for(let r = r0; r <= r1; r++){ const ov = Math.min(b.high, lo + (r+1)*h) - Math.max(b.low, lo + r*h); if(ov > 0) A[r] += b.volume*ov/rg } });
-      const tot = up.map((u, i) => u + dn[i]), all = tot.reduce((a, b) => a + b, 0); let poc = 0; tot.forEach((v, i) => { if(v > tot[poc]) poc = i });
-      let a = poc, z = poc, sum = tot[poc]; const need = all*Math.min(100, Math.max(1, +p.va || 60))/100;
-      while(sum < need && (a > 0 || z < R-1)){ const da = a > 0 ? tot[a-1] : -1, dz = z < R-1 ? tot[z+1] : -1; if(dz >= da){ z++; sum += tot[z] } else { a--; sum += tot[a] } }
-      const pp = lo + (poc + .5)*h, t0 = s[0].time, t1 = s[s.length-1].time;
-      return { poc: t1 > t0 ? [{time:t0, value:pp}, {time:t1, value:pp}] : [{time:t1, value:pp}],
-        _vp:{ t0, t1, lo, hi, h, R, up, dn, tot, poc, pp, a, z, vaLo: lo + a*h, vaHi: lo + (z+1)*h } } } },
+    calc:(c,p) => { const N = Math.min(c.length, Math.max(10, Math.round(+p.bars) || 180)), s = c.slice(-N), P = vpCalc(s, p.rows, p.va || 60); if(!P) return { poc:[], _vp:null };
+      return { poc: P.t1 > P.t0 ? [{time:P.t0, value:P.pp}, {time:P.t1, value:P.pp}] : [{time:P.t1, value:P.pp}], _vp:P } } },
+  /* 보이는 구간 매물대: 화면에 보이는 봉만으로 그때그때 다시 쌓아요 (차트를 옮기거나 확대하면 바뀌어요). 막대는 오른쪽 끝에 붙어요 */
+  VPVR:{ label:'매물대 (보이는 구간)', overlay:true, params:{rows:32, va:70}, colors:['#ffd400'], width:1,
+    series:[{key:'poc',type:'line',name:'POC 선'}],
+    opts:[{k:'vaUp',t:'color',label:'가치 영역 상승',v:'rgba(0,200,160,0.45)'},{k:'vaDn',t:'color',label:'가치 영역 하락',v:'rgba(255,82,82,0.45)'},
+          {k:'up',t:'color',label:'상승 거래량 (가치 영역 밖)',v:'rgba(0,200,160,0.18)'},{k:'dn',t:'color',label:'하락 거래량 (가치 영역 밖)',v:'rgba(255,82,82,0.18)'},
+          {k:'lbl',t:'bool',label:'POC 이름표',v:true},{k:'pocL',t:'bool',label:'POC 가로선',v:true},{k:'vaL',t:'bool',label:'가치 영역 위·아래 선',v:false},{k:'wid',t:'num',label:'막대 최대 길이 (화면 폭의 %)',v:28}],
+    fill:{kind:'vp', key:'_vp', vis:true, hideUi:true}, title:p=>`매물대 보이는 구간 ${p.rows} ${p.va}%`,
+    calc:() => ({ poc:[], _vp:null }) },
   EW:{ label:'엘리어트 파동', overlay:true, params:{len:5, fib:1}, colors:['rgba(140,150,165,0.55)'], series:[{key:'zz',type:'line',name:'지그재그'}], width:1,
     fill:{kind:'ew', key:'_ew', color:U(1), color2:D(1)}, title:p=>`엘리어트 파동 ${p.len}`,
     /* 고점·저점(앞뒤 len봉 중 가장 높고 낮은 봉)을 이어 지그재그를 만들고, 그 안에서 규칙에 맞는 5파(1~5)와 뒤따르는 조정파(a·b·c)를 찾아요.
@@ -248,22 +257,22 @@ const DEFS = {
         cv.push({time:b.time, value:cum}); dv.push({time:b.time, value:d, color: d >= 0 ? U(.5) : D(.5)}) });
       return { c:cv, d:dv } } },
   OI:{ label:'미결제약정 (선물)', overlay:false, async:true, futuresOnly:true, params:{}, colors:['#f0b90b'], series:[{key:'o',type:'area'}], title:()=>'Open Interest',
-    fetch: async (ctx) => { const per = {'1m':'5m','3m':'5m'}[ctx.tf] || (['5m','15m','30m','1h','2h','4h','12h','1d'].includes(ctx.tf) ? ctx.tf : '1d');
+    fetch: async (ctx) => { const per = {'1m':'5m','3m':'5m'}[ctx.tf] || (['5m','15m','30m','1h','2h','4h','6h','12h','1d'].includes(ctx.tf) ? ctx.tf : '1d');
       const rows = await LC.getJSON(`${LC.EP.futures.data}/openInterestHist?symbol=${ctx.sym}&period=${per}&limit=500`);
       return { o: rows.map(r => ({time: Math.floor(r.timestamp/1000), value: +r.sumOpenInterestValue})) } } },
   FUND:{ label:'펀딩비 (%)', overlay:false, async:true, futuresOnly:true, params:{}, colors:['#f0b90b'], series:[{key:'f',type:'hist'}], levels:[0.01], title:()=>'Funding %',
     fetch: async (ctx) => { const rows = await LC.getJSON(`${LC.EP.futures.rest}/fundingRate?symbol=${ctx.sym}&limit=1000`);
       return { f: rows.map(r => { const v = +r.fundingRate*100; return {time: Math.floor(r.fundingTime/1000/60)*60, value:v, color: v >= 0 ? U(.7) : D(.7)} }) } } },
   TAKER:{ label:'테이커 매수/매도 비율 (선물)', overlay:false, async:true, futuresOnly:true, params:{}, colors:['#2ec4b6'], series:[{key:'r',type:'line'}], levels:[1], title:()=>'Taker Buy/Sell',
-    fetch: async (ctx) => { const per = {'1m':'5m','3m':'5m'}[ctx.tf] || (['5m','15m','30m','1h','2h','4h','12h','1d'].includes(ctx.tf) ? ctx.tf : '1d');
+    fetch: async (ctx) => { const per = {'1m':'5m','3m':'5m'}[ctx.tf] || (['5m','15m','30m','1h','2h','4h','6h','12h','1d'].includes(ctx.tf) ? ctx.tf : '1d');
       const rows = await LC.getJSON(`${LC.EP.futures.data}/takerlongshortRatio?symbol=${ctx.sym}&period=${per}&limit=500`);
       return { r: rows.map(r => ({time: Math.floor(r.timestamp/1000), value: +r.buySellRatio})) } } },
   TOPLSR:{ label:'상위 트레이더 롱/숏 (포지션)', overlay:false, async:true, futuresOnly:true, params:{}, colors:['#b38cff'], series:[{key:'r',type:'line'}], levels:[1], title:()=>'Top Trader L/S',
-    fetch: async (ctx) => { const per = {'1m':'5m','3m':'5m'}[ctx.tf] || (['5m','15m','30m','1h','2h','4h','12h','1d'].includes(ctx.tf) ? ctx.tf : '1d');
+    fetch: async (ctx) => { const per = {'1m':'5m','3m':'5m'}[ctx.tf] || (['5m','15m','30m','1h','2h','4h','6h','12h','1d'].includes(ctx.tf) ? ctx.tf : '1d');
       const rows = await LC.getJSON(`${LC.EP.futures.data}/topLongShortPositionRatio?symbol=${ctx.sym}&period=${per}&limit=500`);
       return { r: rows.map(r => ({time: Math.floor(r.timestamp/1000), value: +r.longShortRatio})) } } },
   LSR:{ label:'롱/숏 비율 (선물)', overlay:false, async:true, futuresOnly:true, params:{}, colors:[U(1)], series:[{key:'r',type:'line'}], levels:[1], title:()=>'Long/Short 계정 비율',
-    fetch: async (ctx) => { const per = {'1m':'5m','3m':'5m'}[ctx.tf] || (['5m','15m','30m','1h','2h','4h','12h','1d'].includes(ctx.tf) ? ctx.tf : '1d');
+    fetch: async (ctx) => { const per = {'1m':'5m','3m':'5m'}[ctx.tf] || (['5m','15m','30m','1h','2h','4h','6h','12h','1d'].includes(ctx.tf) ? ctx.tf : '1d');
       const rows = await LC.getJSON(`${LC.EP.futures.data}/globalLongShortAccountRatio?symbol=${ctx.sym}&period=${per}&limit=500`);
       return { r: rows.map(r => ({time: Math.floor(r.timestamp/1000), value: +r.longShortRatio})) } } }
 };
@@ -271,7 +280,7 @@ const PARAM_LABEL = {t1:'1번 종류',p1:'1번 기간 (0=끔)',t2:'2번 종류',
 /* 분류와 한 줄 설명 (지표 찾기 창) */
 const META = {
   VOL:['거래량','봉마다 거래량'], VOLMA:['거래량','거래량과 그 평균'], VWAP:['거래량','하루 동안의 거래량 가중 평균가'], OBV:['거래량','오르면 더하고 내리면 빼는 누적 거래량'], CMF:['거래량','매집·분산 강도'], MFI:['거래량','거래량을 넣은 RSI'],
-  MAS:['추세','이동평균선 여러 개를 한 줄로 (최대 8개)'], MA:['추세','SMA·EMA·WMA·HMA·RMA'], RIBBON:['추세','EMA 20·50·100·200 한 번에'], ST:['추세','ATR 기반 추세 따라가기'], VWT:['추세','거래량 가중 이동평균 + ATR 띠, 네온 빛·리본·캔들 색칠'], VP:['거래량','최근 N개 봉의 가격대별 거래량, POC·가치 영역'], ICHI:['추세','전환·기준선과 구름'], EW:['추세','고점·저점으로 1~5파와 a·b·c 조정파 자동 표시'], PSAR:['추세','추세 반전 점'], ADX:['추세','추세 세기와 방향'], AROON:['추세','최근 고점·저점이 얼마나 가까운지'], PIVOT:['추세','전날 고저종으로 만든 지지·저항'],
+  MAS:['추세','이동평균선 여러 개를 한 줄로 (최대 8개)'], MA:['추세','SMA·EMA·WMA·HMA·RMA'], RIBBON:['추세','EMA 20·50·100·200 한 번에'], ST:['추세','ATR 기반 추세 따라가기'], VWT:['추세','거래량 가중 이동평균 + ATR 띠, 네온 빛·리본·캔들 색칠'], VP:['거래량','최근 N개 봉의 가격대별 거래량, POC·가치 영역'], VPVR:['거래량','화면에 보이는 봉만으로 그때그때 쌓는 가격대별 거래량 (VPVR)'], ICHI:['추세','전환·기준선과 구름'], EW:['추세','고점·저점으로 1~5파와 a·b·c 조정파 자동 표시'], PSAR:['추세','추세 반전 점'], ADX:['추세','추세 세기와 방향'], AROON:['추세','최근 고점·저점이 얼마나 가까운지'], PIVOT:['추세','전날 고저종으로 만든 지지·저항'],
   RSI:['모멘텀','과매수·과매도 (이동평균 포함)'], STOCH:['모멘텀','기간 내 종가 위치'], STOCHRSI:['모멘텀','RSI의 스토캐스틱'], MACD:['모멘텀','두 EMA 차이와 시그널'], CCI:['모멘텀','평균에서 얼마나 벗어났는지'], WR:['모멘텀','기간 고가 대비 종가 위치'], ROC:['모멘텀','N봉 전 대비 변화율'], MOM:['모멘텀','N봉 전 대비 가격 차'], AO:['모멘텀','5·34 중간값 이동평균 차'], TRIX:['모멘텀','3중 EMA 변화율'],
   BB:['변동성','평균 ± 표준편차 띠'], KC:['변동성','EMA ± ATR 띠'], DC:['변동성','기간 최고·최저 띠'], ENV:['변동성','이동평균 ± 고정 %'], ATR:['변동성','평균 실제 변동폭'], BBW:['변동성','볼린저 밴드 폭 %'], BBP:['변동성','밴드 안 가격 위치'], HV:['변동성','연율로 본 변동성'], CHOP:['변동성','추세장인지 횡보장인지'],
   CVD:['우호 전용','체결 기반 누적 매수−매도'], DELTA:['우호 전용','봉별 체결 매수−매도'],

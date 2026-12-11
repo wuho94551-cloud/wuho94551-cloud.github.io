@@ -5,15 +5,16 @@ const FIB_COL = ['#8a94a6','#f0616d','#f0a33b','#5b9cf6','#2ec4b6','#5b9cf6','#8
 /* 피보나치 확장 (추세 기반): A→B 길이를 C에서 다시 재요 */
 const FIBX = [0, 0.382, 0.618, 1, 1.272, 1.618, 2, 2.618], FIBX_COL = ['#8a94a6','#f0a33b','#2ec4b6','#5b9cf6','#b38cff','#e05bd6','#f0616d','#f0b90b'];
 const COLORS = ['#f0b90b','#5b9cf6','#26c6a0','#f0616d','#e05bd6','#ffffff'];
-const TWO = ['trend','ray','ext','arrow','rect','ellipse','fib','fibext','pos','measure','prange','channel','xabcd','zoom'];
-const ONE = ['hline','hray','vline','text','alert'];
+const TWO = ['trend','ray','ext','arrow','rect','ellipse','fib','fibext','pos','measure','prange','channel','xabcd','zoom','pfork','ew5','ewabc'];
+const ONE = ['hline','hray','vline','text','alert','avwap'];
 const ALARM = ['trend','ray','ext','hline','hray','channel'];   /* 알림을 걸 수 있는 선 */
-const NEED = { channel:3, fibext:3, xabcd:5 };                       /* 몇 번 눌러야 완성되는지 (나머지는 2번) */
+const NEED = { channel:3, fibext:3, xabcd:5, pfork:3, ew5:6, ewabc:4 };                       /* 몇 번 눌러야 완성되는지 (나머지는 2번) */
 const NAMES = { trend:'추세선', ray:'반직선', ext:'연장선', arrow:'화살표', hline:'수평선', hray:'수평 반직선', vline:'수직선', rect:'사각형', ellipse:'원',
-  fib:'피보나치 되돌림', fibext:'피보나치 확장', pos:'포지션', measure:'재기', prange:'가격 범위', channel:'평행 채널', xabcd:'XABCD 패턴', text:'글자', alert:'가격 알림선' };
-const DEFAULT_COLOR = {alert:'#ff9f1c', pos:'#5b9cf6', text:'#e6e8ec', prange:'#5b9cf6'};
+  fib:'피보나치 되돌림', fibext:'피보나치 확장', pos:'포지션', measure:'재기', prange:'가격 범위', channel:'평행 채널', xabcd:'XABCD 패턴', text:'글자', alert:'가격 알림선',
+  pfork:'피치포크', ew5:'엘리어트 충격파 (1~5)', ewabc:'엘리어트 조정파 (A·B·C)', brush:'붓', avwap:'고정 VWAP' };
+const DEFAULT_COLOR = {alert:'#ff9f1c', pos:'#5b9cf6', text:'#e6e8ec', prange:'#5b9cf6', ew5:'#5b9cf6', ewabc:'#f0a33b', avwap:'#e05bd6', pfork:'#26c6a0'};
 const WIDTHS = [1, 1.5, 2, 3, 4], DASHES = [[], [1.5, 3], [5, 4], [10, 6]], DASH_N = ['실선', '점선', '파선', '긴 파선'], SIZES = [11, 13, 16, 20, 24, 32];
-const FILLED = ['rect','ellipse','channel','prange','xabcd'];
+const FILLED = ['rect','ellipse','channel','prange','xabcd','pfork'];
 /* 모양 항목: 설정창 "함께 바꾸기"에서 써요. 종류에 맞는 항목만 옮겨요 (글자 크기는 글자에만, 채우기는 도형에만) */
 const STY = ['color','width','dash','fill','size','noBg','noLabel'];
 const styFits = (k, x) => k === 'color' || ((k === 'width' || k === 'dash') && x.type !== 'text') || (k === 'fill' && FILLED.includes(x.type)) || ((k === 'size' || k === 'noBg') && x.type === 'text') || (k === 'noLabel' && ['hline','hray'].includes(x.type));
@@ -44,15 +45,16 @@ class Drawings {
     /* 손가락: 끌어서 그리기·옮기기 */
     /* 마우스: pointerdown을 막으면 브라우저가 mousemove·mouseup을 안 보내요. 그래서 끌기·지우개는 pointer로도 받아요 */
     const W = this._win = [], on = (t, f) => { window.addEventListener(t, f); W.push([t, f]) };
-    on('pointermove', e => { if(e.pointerType === 'mouse'){ if(this.drag || this._erase) this.onMove(e); return }
+    on('pointermove', e => { if(this._brush){ this.brushMove(e); return } if(e.pointerType === 'mouse'){ if(this.drag || this._erase) this.onMove(e); return }
       if(this.draft){ const {x, y} = this.pos(e), pt = this.ptAt(x, y); if(pt) this.draft.pts[this.draft.pts.length-1] = pt; if(this._tDraft && Math.hypot(e.clientX - this._tDraft.x, e.clientY - this._tDraft.y) > 12) this._tDraft.moved = true }
       else this.onMove(e) });
-    on('pointerup', e => { if(e.pointerType === 'mouse'){ this.onUp(e); return }
+    on('pointerup', e => { if(this._brush){ this.brushEnd(); this._tDraft = null; return } if(e.pointerType === 'mouse'){ this.onUp(e); return }
       if(this.draft && this._tDraft && this._tDraft.moved){ const d = this.draft; if(d.pts.length >= (NEED[d.type] || 2)) this.finishDraft(); else d.pts.push({...d.pts[d.pts.length-1]}) }
       this._tDraft = null; this.onUp() });
     view.box.addEventListener('mousemove', e => this.onHover(e));
     on('mousemove', e => this.onMove(e));
     on('mouseup', e => this.onUp(e));
+    on('pointercancel', () => { if(this._brush) this.brushEnd() });
     view.box.addEventListener('dblclick', e => this.onDbl(e), cap);
     const loop = () => { if(this.dead) return; try{ this.render() }catch(e){ console.error(e) } requestAnimationFrame(loop) };
     requestAnimationFrame(loop);
@@ -124,6 +126,25 @@ class Drawings {
     const t = ts.coordinateToTime(x); if(t == null) return null;
     let lo = 0, hi = n-1; while(hi - lo > 1){ const m = (lo+hi) >> 1; if(c[m].time <= t) lo = m; else hi = m }
     return Math.abs(c[hi].time - t) < Math.abs(t - c[lo].time) ? c[hi].time : c[lo].time }
+  /* 붓: 봉 사이도 그대로 (봉 시각에 붙이지 않아요) */
+  xToTf(x){ const c = this.bars(); if(!c.length) return null; const ts = this.v.chart.timeScale(), n = c.length, sec = this.tfSec(), sp = this.spacing(), X = i => ts.timeToCoordinate(c[i].time);
+    const x0 = X(0), xl = X(n - 1); if(x0 == null || xl == null) return this.xToT(x);
+    if(x >= xl) return c[n-1].time + (x - xl) / sp * sec; if(x <= x0) return c[0].time + (x - x0) / sp * sec;
+    let lo = 0, hi = n - 1; while(hi - lo > 1){ const m = (lo + hi) >> 1, xm = X(m); if(xm == null) return this.xToT(x); if(xm <= x) lo = m; else hi = m }
+    const a = X(lo), b = X(hi); return c[lo].time + (b > a ? (x - a) / (b - a) : 0) * (c[hi].time - c[lo].time) }
+  ptAtF(x, y){ const t = this.xToTf(x), p = this.yToP(y); return t == null || p == null ? null : { t, p } }
+  brushMove(e){ const d = this.draft; if(!d || d.type !== 'brush'){ this._brush = null; return } if(e.pointerType === 'mouse' && !e.buttons) return this.brushEnd();
+    const { x, y } = this.pos(e), B = this._brush; if(Math.hypot(x - B.x, y - B.y) < 3) return; const pt = this.ptAtF(x, y); if(!pt) return; B.x = x; B.y = y; d.pts.push(pt); if(d.pts.length >= 800) this.brushEnd() }
+  brushEnd(){ const d = this.draft; this._brush = null; if(!d || d.type !== 'brush') return; this.draft = null; if(d.pts.length >= 2) this.add(d) }
+  /* 고정 VWAP: 기준 봉(그 시각이 든 봉)부터 (고가+저가+종가)/3 × 거래량을 쌓아 거래량으로 나눠요 */
+  avIdx(t){ const c = this.bars(); if(!c.length || t < c[0].time) return -1; let lo = 0, hi = c.length - 1; while(lo < hi){ const m = (lo + hi + 1) >> 1; if(c[m].time <= t) lo = m; else hi = m - 1 } return lo }
+  avFix(it){ const c = this.bars(), k = this.avIdx(it.pts[0].t); if(k < 0 || !c[k]) return; const q = c[k]; it.pts[0] = { t: q.time, p: (q.high + q.low + q.close) / 3 } }
+  avAt(it, upto){ const c = this.bars(), k = this.avIdx(it.pts[0].t); if(k < 0) return null; let pv = 0, vv = 0, w = null;
+    for(let i = k; i <= Math.min(upto, c.length - 1); i++){ const q = c[i], tp = (q.high + q.low + q.close) / 3, vo = q.volume || 0; pv += tp * vo; vv += vo; w = vv > 0 ? pv / vv : tp } return w }
+  /* 피치포크: 시작점에서 위·아래 두 점의 가운데로 가는 중심선, 위·아래 점에서 중심선과 나란한 두 갈래. 오른쪽 끝까지 이어요 */
+  pforkLines(a, b, c, A){ const mx = (b.x + c.x) / 2, my = (b.y + c.y) / 2, dx = mx - a.x, dy = my - a.y;
+    const ext = (x0, y0) => { if(Math.abs(dx) < 1e-6) return [x0, dy > 0 ? A.h : 0]; const ex = dx > 0 ? A.w : 0; return [ex, y0 + dy / dx * (ex - x0)] };
+    const e = ext(a.x, a.y), eb = ext(b.x, b.y), ec = ext(c.x, c.y); return [[a.x, a.y, e[0], e[1]], [b.x, b.y, eb[0], eb[1]], [c.x, c.y, ec[0], ec[1]]] }
   pToY(p){ return this.v.series.priceToCoordinate(p) }
   yToP(y){ return this.v.series.coordinateToPrice(y) }
   area(){ const ch = this.v.chart; return { w: ch.timeScale().width(), h: ch.panes()[0].getHeight() } }
@@ -151,6 +172,7 @@ class Drawings {
     const stop = () => { e.stopPropagation(); e.preventDefault(); if(e.type === 'pointerdown') this._handled = true; if(touch) this._tStop = true };
     /* 지우개: 누른 작도를 지우고, 누른 채 끌면 지나가는 작도도 지워요 */
     if(tool === 'eraser'){ const h = this.hitTest(x, y); if(h) this.remove(h.item); this._erase = true; stop(); return }
+    if(tool === 'brush'){ const pt = this.ptAtF(x, y); if(!pt){ stop(); return } this.draft = { id:uid(), type:'brush', width:2, ...defOf('brush'), pts:[pt] }; this._brush = { x, y }; stop(); return }
     if(tool !== 'cross'){
       const pt = this.ptAt(x, y); if(!pt){ stop(); return }
       if(this.draft){ const d = this.draft; d.pts[d.pts.length-1] = pt; if(d.pts.length >= (NEED[d.type] || 2)) this.finishDraft(); else { d.pts.push({...pt}); if(touch) this._tDraft = { x:e.clientX, y:e.clientY, moved:false } } stop(); return }
@@ -177,7 +199,7 @@ class Drawings {
   }
   onHover(e){
     const {x, y} = this.pos(e);
-    if(this.draft){ const pt = this.ptAt(x, y); if(pt) this.draft.pts[this.draft.pts.length-1] = pt; return }
+    if(this.draft){ if(this.draft.type === 'brush') return; const pt = this.ptAt(x, y); if(pt) this.draft.pts[this.draft.pts.length-1] = pt; return }
     if(this.drag) return;
     const tool = this.app ? this.app.tool : 'cross';
     const er = tool === 'eraser', hit = (tool === 'cross' && !(this.app && this.app.drawLocked)) || er ? this.hitTest(x, y) : null;
@@ -196,11 +218,12 @@ class Drawings {
       const dt = pt.t - d.start.t, dp = pt.p - d.start.p;
       it.pts = d.orig.map(o => ({ t: ['hline','alert'].includes(it.type) ? o.t : o.t + dt, p: it.type === 'vline' ? o.p : o.p + dp }));
       if(it.type === 'alert'){ it.fired = false; it.id = null; delete it.dir }
+      if(it.type === 'avwap') this.avFix(it)
     } else if(it.type === 'pos' && d.handle > 0){
       it.pts[d.handle] = { t: it.pts[d.handle].t, p: pt.p };
       if(d.handle === 1) it.pts[1].t = pt.t;
     } else {
-      it.pts[d.handle] = pt;
+      it.pts[d.handle] = pt; if(it.type === 'avwap') this.avFix(it);
       if(it.type === 'pos' && d.handle === 0){ const dp = pt.p - d.orig[0].p; it.pts[1].p = d.orig[1].p + dp; it.pts[2].p = d.orig[2].p + dp }
     }
   }
@@ -217,7 +240,7 @@ class Drawings {
     this.add(d);
   }
   add(it){
-    this.snapshot(); it.id = it.id || uid(); Object.assign(it, { ...defOf(it.type), ...it });
+    this.snapshot(); it.id = it.id || uid(); Object.assign(it, { ...defOf(it.type), ...it }); if(it.type === 'avwap') this.avFix(it);
     this.items.push(it); this.sel = it; this.msel = null; this.save(); this.updateBar();
     if(this.app && !this.app.keepTool) this.app.setTool('cross');
   }
@@ -294,9 +317,9 @@ class Drawings {
     const SC = LC.store.get('dsScope', {}) || {}; let scope = many ? 'sel' : SC[it.type] === 'sym' && same.length > 1 ? 'sym' : 'one';
     const scOpts = [['one', '이것만'], ...(many ? [['sel', `고른 ${L.length}개`]] : []), ...(same.length > 1 ? [['sym', `이 종목 ${nm} ${same.length}개`]] : []), ...(nAll > same.length ? [['all', `모든 종목 ${nm} ${nAll}개`]] : [])];
     const hook = {};
-    const PN = it.type === 'pos' ? ['진입','손절','목표'] : it.type === 'xabcd' ? ['X','A','B','C','D'] : it.type === 'channel' ? ['점 1','점 2','폭'] : it.type === 'fibext' ? ['A (시작)','B (끝)','C (되돌림)'] : it.pts.length > 1 ? ['시작','끝'] : ['가격'];
+    const PN = it.type === 'pos' ? ['진입','손절','목표'] : it.type === 'xabcd' ? ['X','A','B','C','D'] : it.type === 'ew5' ? ['0','1','2','3','4','5'] : it.type === 'ewabc' ? ['0','A','B','C'] : it.type === 'pfork' ? ['시작점','위 점','아래 점'] : it.type === 'avwap' ? ['기준 봉'] : it.type === 'channel' ? ['점 1','점 2','폭'] : it.type === 'fibext' ? ['A (시작)','B (끝)','C (되돌림)'] : it.pts.length > 1 ? ['시작','끝'] : ['가격'];
     const tstr = t => new Date(t * 1000).toLocaleString('ko-KR', { timeZone:'Asia/Seoul', hour12:false, month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' });
-    const html = `<div class="sub-tabs st-tabs"><button data-t="0" class="on">모양</button>${it.type === 'vline' ? '' : '<button data-t="1">좌표</button>'}</div>
+    const html = `<div class="sub-tabs st-tabs"><button data-t="0" class="on">모양</button>${it.type === 'vline' || it.type === 'brush' ? '' : '<button data-t="1">좌표</button>'}</div>
       <div class="st-pane ds" data-t="0">
         ${scOpts.length > 1 ? `<h6>함께 바꾸기</h6><div class="seg" id="dsScope" role="radiogroup">${scOpts.map(([k, t]) => `<button type="button" role="radio" data-s="${k}" class="${k === scope ? 'on' : ''}" aria-checked="${k === scope}">${LC.esc(t)}</button>`).join('')}</div><p class="ds-note" id="dsNote" hidden></p>` : ''}
         <h6>${txt ? '글자' : '선'}</h6>
@@ -386,7 +409,7 @@ class Drawings {
       const P = it.pts.map(p => ({x: this.tToX(p.t), y: this.pToY(p.p)}));
       if(P.some(p => p.x == null || p.y == null)) continue;
       const TOL = Math.max(6, (it.width || 1.5) / 2 + 4);
-      if(S.includes(it)) for(let i=0;i<P.length;i++) if(Math.hypot(P[i].x-x, P[i].y-y) < 8) return {item:it, handle:i};
+      if(S.includes(it) && it.type !== 'brush') for(let i=0;i<P.length;i++) if(Math.hypot(P[i].x-x, P[i].y-y) < 8) return {item:it, handle:i};
       const [a, b] = P; let hit = false;
       switch(it.type){
         case 'trend': case 'measure': case 'arrow': hit = segD(x,y,a.x,a.y,b.x,b.y) < TOL; break;
@@ -394,7 +417,9 @@ class Drawings {
         case 'prange': { const l = Math.min(a.x,b.x), r = Math.max(a.x,b.x, l+30); hit = x>=l-TOL && x<=r+TOL && y>=Math.min(a.y,b.y)-TOL && y<=Math.max(a.y,b.y)+TOL; break }
         case 'channel': { const c = P[2] || b, k = (b.y-a.y)/((b.x-a.x)||1e-9), dy = c.y - (a.y + k*(c.x-a.x));
           hit = segD(x,y,a.x,a.y,b.x,b.y) < TOL || segD(x,y,a.x,a.y+dy,b.x,b.y+dy) < TOL || segD(x,y,a.x,a.y+dy/2,b.x,b.y+dy/2) < TOL; break }
-        case 'xabcd': for(let i = 1; i < P.length; i++) if(segD(x,y,P[i-1].x,P[i-1].y,P[i].x,P[i].y) < TOL) hit = true; break;
+        case 'xabcd': case 'ew5': case 'ewabc': case 'brush': for(let i = 1; i < P.length; i++) if(segD(x,y,P[i-1].x,P[i-1].y,P[i].x,P[i].y) < TOL){ hit = true; break } break;
+        case 'pfork': { const c = P[2]; hit = segD(x,y,a.x,a.y,b.x,b.y) < TOL; if(!c || hit) break; hit = this.pforkLines(a, b, c, A).some(L => segD(x,y,L[0],L[1],L[2],L[3]) < TOL) || segD(x,y,b.x,b.y,c.x,c.y) < TOL; break }
+        case 'avwap': { if(x < a.x - TOL) break; const t = this.xToT(x); if(t == null) break; const k = this.avIdx(t), w = k < 0 ? null : this.avAt(it, k), yy = w == null ? null : this.pToY(w); hit = yy != null && Math.abs(y - yy) < TOL; break }
         case 'ray': { const k = (b.y-a.y)/((b.x-a.x)||1e-9); const ex = b.x >= a.x ? A.w : 0; hit = segD(x,y,a.x,a.y,ex,a.y+k*(ex-a.x)) < TOL; break }
         case 'ext': { const k = (b.y-a.y)/((b.x-a.x)||1e-9); hit = segD(x,y,0,a.y-k*a.x,A.w,a.y+k*(A.w-a.x)) < TOL; break }
         case 'hline': case 'alert': hit = Math.abs(y-a.y) < TOL; break;
@@ -433,7 +458,7 @@ class Drawings {
     this._nr = [];   /* 이번 화면에 놓인 메모 자리 (서로 겹치면 위아래로 비켜요) */
     for(const it of list) this.drawItem(ctx, it, A);
     ctx.restore();
-    (hidden ? [] : this.sels()).forEach(s => { const col = LC.color.parseColor(s.color).hex, r = s === this.sel ? 5 : 4;
+    (hidden ? [] : this.sels()).filter(s => s.type !== 'brush').forEach(s => { const col = LC.color.parseColor(s.color).hex, r = s === this.sel ? 5 : 4;
       s.pts.forEach(q => { const px = this.tToX(q.t), py = this.pToY(q.p); if(px == null || py == null) return; ctx.setLineDash([]); ctx.beginPath(); ctx.arc(px, py, r, 0, 7); ctx.fillStyle = '#0b0c0f'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = col; ctx.stroke() }) });
     (LC.overlaysTop || []).forEach(o => { try{ o.draw(ctx, this, A) }catch(e){} });
   }
@@ -474,6 +499,31 @@ class Drawings {
         ratio(1, 2, 0, 1); ratio(2, 3, 1, 2); ratio(3, 4, 2, 3);
         P.forEach((p, i) => { const nb = P[i+1] || P[i-1], top = !nb || p.y <= nb.y; this.label(ctx, L[i], p.x, p.y + (top ? -14 : 14), col, '#0b0c0f', 'center') }); break }
       case 'ray': { const k = (b.y-a.y)/((b.x-a.x)||1e-9); const ex = b.x >= a.x ? A.w : 0; line(a.x,a.y,ex,a.y+k*(ex-a.x)); break }
+      case 'brush': { if(P.length < 2) break; ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.beginPath(); P.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke(); ctx.restore(); break }
+      case 'pfork': { const c = P[2]; if(!c || !b){ if(b) line(a.x,a.y,b.x,b.y); break } const [m, u, d] = this.pforkLines(a, b, c, A);
+        ctx.globalAlpha = fa; ctx.beginPath(); ctx.moveTo(u[0],u[1]); ctx.lineTo(u[2],u[3]); ctx.lineTo(d[2],d[3]); ctx.lineTo(d[0],d[1]); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1;
+        line(m[0],m[1],m[2],m[3]); line(u[0],u[1],u[2],u[3]); line(d[0],d[1],d[2],d[3]);
+        ctx.save(); ctx.globalAlpha = .6; ctx.setLineDash([4,4]); ctx.lineWidth = 1; line(b.x,b.y,c.x,c.y); ctx.restore(); break }
+      case 'ew5': case 'ewabc': { const L = it.type === 'ew5' ? '012345' : '0ABC', v = it.pts.map(q => q.p), n = P.length, done = this.draft !== it, sel = done && this.sels().includes(it);
+        ctx.beginPath(); P.forEach((p, i) => i ? ctx.lineTo(p.x,p.y) : ctx.moveTo(p.x,p.y)); ctx.stroke(); ctx.setLineDash([]);
+        const len = (i, j) => Math.abs(v[j] - v[i]), rt = (x, y) => (len(x[0], x[1]) / (len(y[0], y[1]) || 1e-9)).toFixed(2);
+        /* 고르면 비율도 보여요: 되돌림 = 이번 파동 ÷ 앞 파동, 3·5파·C = 1파(A) 대비 */
+        const R = !sel ? {} : it.type === 'ew5' ? { 2: rt([1,2],[0,1]), 3: rt([2,3],[0,1]) + '×', 4: rt([3,4],[2,3]), 5: rt([4,5],[0,1]) + '×' } : { 2: rt([1,2],[0,1]), 3: rt([2,3],[0,1]) + '×' };
+        P.forEach((p, i) => { const nb = P[i+1] || P[i-1], top = !nb || p.y <= nb.y, cy = p.y + (top ? -13 : 13);
+          ctx.beginPath(); ctx.arc(p.x, cy, 8, 0, 7); ctx.fillStyle = i ? col : 'rgba(19,25,34,.9)'; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = col; ctx.stroke();
+          ctx.font = '600 11px "Noto Sans KR", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = i ? '#0b0c0f' : col; ctx.fillText(L[i], p.x, cy + .5);
+          if(R[i] && i < n){ ctx.font = '10px "Noto Sans KR", sans-serif'; ctx.fillStyle = col; ctx.fillText(R[i], p.x, cy + (top ? -15 : 15)) } });
+        ctx.textAlign = 'left'; ctx.strokeStyle = col; ctx.lineWidth = lw;
+        /* 충격파 규칙 확인 (고르면): 2파가 시작점을 넘지 않음 · 3파가 1·3·5파 중 가장 짧지 않음 · 4파가 1파 끝과 겹치지 않음 */
+        if(sel && it.type === 'ew5' && n === 6){ const sg = v[1] > v[0] ? 1 : -1, bad = [];
+          if(!v.every((q, i) => !i || (q - v[i-1]) * sg * (i % 2 ? 1 : -1) > 0)) bad.push('오르내림이 번갈아 가지 않아요');
+          if((v[2] - v[0]) * sg <= 0) bad.push('2파가 시작점을 넘었어요'); if(len(2,3) < len(0,1) && len(2,3) < len(4,5)) bad.push('3파가 가장 짧아요'); if((v[4] - v[1]) * sg <= 0) bad.push('4파가 1파와 겹쳐요');
+          const p5 = P[5], nb = P[4], top = p5.y <= nb.y; this.label(ctx, bad.length ? '⚠ ' + bad.join(' · ') : '✓ 충격파 규칙에 맞아요', p5.x, p5.y + (top ? -44 : 44), bad.length ? '#f0a33b' : 'rgba(19,25,34,.9)', bad.length ? '#0b0c0f' : '#e6e8ec', 'center') }
+        break }
+      case 'avwap': { const cs = this.bars(), k = this.avIdx(it.pts[0].t); if(k < 0) break; const ts = this.v.chart.timeScale(); let pv = 0, vv = 0, w = null, on = false, lx = null, ly = null;
+        ctx.beginPath(); for(let i = k; i < cs.length; i++){ const q = cs[i], tp = (q.high + q.low + q.close) / 3, vo = q.volume || 0; pv += tp * vo; vv += vo; w = vv > 0 ? pv / vv : tp;
+          const x = ts.timeToCoordinate(q.time); if(x == null || x < -40) continue; const y = this.pToY(w); if(y == null) continue; if(on) ctx.lineTo(x, y); else { ctx.moveTo(x, y); on = true } lx = x; ly = y; if(x > A.w + 40) break }
+        if(on) ctx.stroke(); if(lx != null && w != null && !it.noLabel) this.label(ctx, 'VWAP ' + LC.fmtN(w, prec), Math.min(lx + 6, A.w - 2), ly, col, '#0b0c0f', lx + 90 > A.w ? 'right' : 'left'); break }
       case 'ext': { const k = (b.y-a.y)/((b.x-a.x)||1e-9); line(0,a.y-k*a.x,A.w,a.y+k*(A.w-a.x)); break }
       case 'hline': line(0,a.y,A.w,a.y); lab(LC.fmtN(it.pts[0].p, prec), A.w-2, a.y, 'right'); break;
       case 'hray': line(a.x,a.y,A.w,a.y); lab(LC.fmtN(it.pts[0].p, prec), A.w-2, a.y, 'right'); break;

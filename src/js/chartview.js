@@ -120,7 +120,7 @@ class ChartView {
       if(!since) this._bk = false; return rows.map(k => ({time:Math.floor(k[0]/1000), open:+k[1], high:+k[2], low:+k[3], close:+k[4], volume:+k[5], tbv:+k[9]})) }
     catch(e){ /* 바이낸스가 막혔거나 응답이 없으면 바이비트에서 같은 종목 봉을 받아 보여 줘요 (실시간 시세도 바이비트 예비가 있어요) */
       const alt = await this.fetchBybit(since).catch(() => null); if(!alt || !alt.length) throw e; if(!since) this._bk = true; return alt } }
-  async fetchBybit(since){ const I = { '1m':'1', '3m':'3', '5m':'5', '15m':'15', '30m':'30', '1h':'60', '2h':'120', '4h':'240', '12h':'720', '1d':'D', '1w':'W' }[this.tf]; if(!I) return null;
+  async fetchBybit(since){ const I = { '1m':'1', '3m':'3', '5m':'5', '15m':'15', '30m':'30', '1h':'60', '2h':'120', '4h':'240', '6h':'360', '12h':'720', '1d':'D', '1w':'W', '1M':'M' }[this.tf]; if(!I) return null;
     const d = await LC.getJSON(`https://api.bybit.com/v5/market/kline?category=${this.market === 'spot' ? 'spot' : 'linear'}&symbol=${this.sym}&interval=${I}&limit=1000${since ? '&start=' + since * 1000 : ''}`, 9000);
     const L = (d && d.result && d.result.list) || []; return L.map(k => ({ time: Math.floor(+k[0] / 1000), open:+k[1], high:+k[2], low:+k[3], close:+k[4], volume:+k[5] })).reverse() }
   /* 연결이 끊겼다 다시 붙거나 잠자기에서 깨면, 끊긴 동안의 봉을 받아 채워요. 마지막 봉도 다시 받아서 덜 반영된 값을 고쳐요 */
@@ -146,6 +146,8 @@ class ChartView {
       LC.getJSON(`${LC.EP[m].rest}/klines?symbol=${sym}&interval=${tf}&limit=1000`).then(rows => { if(!KC.has(ck) && rows && rows.length){ KC.set(ck, { t: Date.now(), c: rows.map(k => ({time:Math.floor(k[0]/1000), open:+k[1], high:+k[2], low:+k[3], close:+k[4], volume:+k[5], tbv:+k[9]})), noMore: false }); while(KC.size > 14) KC.delete(KC.keys().next().value) } }).catch(() => {}).finally(() => { this._pfT = setTimeout(next, 600) }) };
     this._pfT = setTimeout(next, 2500) }
   async load(){
+    /* 그 거래소에 없는 분봉이면(하이퍼리퀴드 6시간봉) 가까운 4시간봉으로 열어요 */
+    if(!LC.tfOk(this.market, this.tf)){ this.tf = '4h'; LC.toast('하이퍼리퀴드에는 6시간봉이 없어서 4시간봉으로 열었어요'); setTimeout(() => { if(this.app){ this.app.syncHeader && this.app.syncHeader(); this.app.save() } }, 0) }
     /* 떠나는 봉 묶음은 잠깐 기억해 둬요 (분봉을 오갈 때 바로 보이게) */
     if(this.loadedSym && this._ck && this.candles && this.candles.length && !this.replay && !this._bk){ KC.delete(this._ck); KC.set(this._ck, { t: Date.now(), c: this.candles, noMore: this.noMore }); while(KC.size > 14) KC.delete(KC.keys().next().value); this.saveDisk() }
     const tok = this.tok = Math.random(), ck = `${this.sym}|${this.market}|${this.tf}`; let hit = KC.get(ck), fresh = hit && Date.now() - hit.t < 30 * 6e4;
@@ -204,7 +206,7 @@ class ChartView {
   closeStreams(){ this.kws && this.kws.close(); this.kws = null; this.tws && this.tws.close(); this.tws = null; if(this._pend) this._pend.clear(); clearInterval(this.asyncTimer); clearTimeout(this.bkT); this.bkT = null; this.stopBackup() }
   /* 예비 실시간 시세: 바이낸스 봉 스트림이 8초 넘게 끊기면 바이비트 봉으로 잠시 이어 그려요 */
   startBackup(tok){
-    const iv = {'1m':'1','3m':'3','5m':'5','15m':'15','30m':'30','1h':'60','2h':'120','4h':'240','6h':'360','12h':'720','1d':'D','1w':'W'}[this.tf];
+    const iv = {'1m':'1','3m':'3','5m':'5','15m':'15','30m':'30','1h':'60','2h':'120','4h':'240','6h':'360','12h':'720','1d':'D','1w':'W','1M':'M'}[this.tf];
     if(this.bkws || tok !== this.tok || !iv || this.market === 'hl') return;
     const topic = `kline.${iv}.${this.sym}`;
     this.bkws = LC.openWS(`wss://stream.bybit.com/v5/public/${this.market === 'spot' ? 'spot' : 'linear'}`, m => {
@@ -251,7 +253,8 @@ class ChartView {
     if(pend && pend.size){ const k = Math.max(...pend.keys()); if(k >= cur.time) cur = pend.get(k) }
     const ms = LC.TFMS[this.tf], t0 = cur.time * 1000; if(!ms || T < t0) return;
     let b;
-    if(T >= t0 + ms){ if(this.tf === '1w') return; b = { time: Math.floor(T / ms) * ms / 1000, open:p, high:p, low:p, close:p, volume:q, tbv: sellTaker ? 0 : q } }
+    /* 주·3일·달봉은 시작 시각이 단순 나눗셈으로 안 맞아서, 새 봉은 거래소 봉 스트림이 열어 줄 때까지 기다려요 */
+    if(T >= LC.tfEnd(this.tf, cur.time)){ if(/^(1w|3d|1M)$/.test(this.tf)) return; b = { time: Math.floor(T / ms) * ms / 1000, open:p, high:p, low:p, close:p, volume:q, tbv: sellTaker ? 0 : q } }
     else b = { ...cur, close:p, high:Math.max(cur.high, p), low:Math.min(cur.low, p), volume:(cur.volume || 0) + q, tbv:(cur.tbv || 0) + (sellTaker ? 0 : q) };
     this.queueBar(b);
   }
@@ -567,7 +570,7 @@ class ChartView {
   tick(){ /* 1초마다 */
     this.showLat();
     const ms = LC.TFMS[this.tf], now = Date.now(); const b = this.last;
-    const left = this.tf === '1w' && b ? b.time*1000 + ms - now : ms - (now % ms);
+    const left = b && /^(1w|3d|1M)$/.test(this.tf) ? LC.tfEnd(this.tf, b.time) - now : ms - (now % ms);
     const el = this.q('.cv-cd'); el.textContent = this.replay ? '' : cdFmt(left); this.placeCd();
   }
   /* 데이터 상태 표시: 초록 = 실시간 (지연 초), 노랑 = 예비 거래소, 회색 = 체결이 뜸함, 빨강 = 끊김 */

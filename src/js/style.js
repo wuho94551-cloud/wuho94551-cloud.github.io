@@ -92,10 +92,15 @@ class IndFill {
     this.topView = { zOrder(){ return 'top' }, renderer(){ return { draw(t){ try{ self.drawTop(t) }catch(e){} } } } } }
   attached(p){ this.p = p } detached(){ this.p = null }
   updateAllViews(){} paneViews(){ const k = this.ind.def.fill && this.ind.def.fill.kind; return k === 'vwt' || k === 'vp' ? [this.view, this.topView] : [this.view] }
+  /* 보이는 구간 매물대: 지금 보이는 봉(시각으로 찾아요)만 모아 계산하고, 보이는 범위·마지막 봉이 그대로면 지난 계산을 다시 써요 */
+  vpVis(ind){ const v = this.v, c = v.shown || [], n = c.length; if(n < 3 || !LC.vpCalc) return null; let r = null; try{ r = v.chart.timeScale().getVisibleRange() }catch(e){} if(!r) return null;
+    const lb = x => { let lo = 0, hi = n; while(lo < hi){ const m = (lo + hi) >> 1; if(c[m].time < x) lo = m + 1; else hi = m } return lo }, i0 = lb(+r.from), i1 = Math.min(n - 1, lb(+r.to + 1e-6) - 1);
+    if(i1 - i0 < 2) return null; const p = ind.params, L = c[n - 1], key = [i0, i1, n, c[i0].time, L.close, L.volume, p.rows, p.va].join('|');
+    if(this._vk !== key){ this._vk = key; this._vp = LC.vpCalc(c.slice(i0, i1 + 1), p.rows, p.va); ind.data._vp = this._vp } return this._vp }
   /* 맨 위 층: VWT 캔들 색칠, 매물대 POC 이름표 */
   drawTop(target){
     const ind = this.ind, F = ind.def.fill, st = ind.style, o = st.opts || {}; if(!F || ind.hidden || ind.tfOff || !this.p) return;
-    const se = this.p.series, ts = this.v.chart.timeScale();
+    const se = F.vis ? this.v.series : this.p.series, ts = this.v.chart.timeScale();
     target.useBitmapCoordinateSpace(sc => {
       const ctx = sc.context, hr = sc.horizontalPixelRatio, vr = sc.verticalPixelRatio, W = sc.bitmapSize.width;
       const X = t => { const x = ts.timeToCoordinate(t); return x == null ? null : x * hr }, Y = p => { const y = se.priceToCoordinate(p); return y == null ? null : y * vr };
@@ -105,16 +110,17 @@ class IndFill {
           const yo = Y(b.open), yc = Y(b.close), yh = Y(b.high), yl = Y(b.low); if(yo == null || yh == null) continue; const col = t > 0 ? cols[0] : cols[1];
           ctx.fillStyle = col; ctx.fillRect(Math.round(x - hr/2), yh, Math.max(1, Math.round(hr)), yl - yh);
           ctx.fillRect(Math.round(x - bw/2), Math.min(yo, yc), Math.round(bw), Math.max(Math.round(hr), Math.abs(yc - yo))) } }
-      if(F.kind === 'vp' && o.lbl){ const P = ind.data._vp, pl = st.plots[0]; if(!P || !pl.visible) return; const y = Y(P.pp), x = X(P.t1); if(y == null || x == null) return;
+      if(F.kind === 'vp' && o.lbl){ const P = ind.data._vp, pl = st.plots[0]; if(!P || !pl.visible) return; const y = Y(P.pp), x = F.vis ? 0 : X(P.t1); if(y == null || x == null) return;
         const fs = Math.round(11 * vr), txt = 'POC ' + (LC.fmtN ? LC.fmtN(P.pp, this.v.prec) : P.pp.toFixed(2)); ctx.font = `600 ${fs}px ${LC.FONT}`;
-        const tw = ctx.measureText(txt).width, pd = 4 * hr, bx = Math.min(x + 6 * hr, W - tw - pd*2 - 2), bh = fs + 6 * vr;
+        /* 보이는 구간 매물대는 막대가 오른쪽 끝에 붙어서, 이름표는 막대 왼쪽에 둬요 */
+        const tw = ctx.measureText(txt).width, pd = 4 * hr, bx = F.vis ? Math.max(2, W - W * Math.max(5, Math.min(60, +o.wid || 28)) / 100 - tw - pd*2 - 6 * hr) : Math.min(x + 6 * hr, W - tw - pd*2 - 2), bh = fs + 6 * vr;
         ctx.fillStyle = pl.color; ctx.globalAlpha = .9; ctx.fillRect(bx, y - bh/2, tw + pd*2, bh); ctx.globalAlpha = 1;
         ctx.fillStyle = '#111'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.fillText(txt, bx + pd, y + vr) }
     });
   }
   draw(target){
     const ind = this.ind, F = ind.def.fill, st = ind.style.fill, o = ind.style.opts || {}; if(!F || !st || !st.show || ind.hidden || ind.tfOff || !this.p) return;
-    const se = this.p.series, ts = this.v.chart.timeScale();
+    const se = F.vis ? this.v.series : this.p.series, ts = this.v.chart.timeScale();
     target.useBitmapCoordinateSpace(sc => {
       const ctx = sc.context, hr = sc.horizontalPixelRatio, vr = sc.verticalPixelRatio, W = sc.bitmapSize.width;
       const X = t => { const x = ts.timeToCoordinate(t); return x == null ? null : x * hr }, Y = p => { const y = se.priceToCoordinate(p); return y == null ? null : y * vr };
@@ -222,6 +228,16 @@ class IndFill {
           if(o.rib && alpha > 0){ const a = Math.min(.6, alpha * 2.4);   /* 투명도 90 → 리본 가장자리 약 8%, 선 가까이 약 45% */ [[1, .35], [.72, .5], [.45, .7], [.22, .9]].forEach(([f, k]) => band(s, e, f, mkColor(hex, a * k))) }
           if(o.glow && ind.style.plots[0].visible){ line(s, e, mkColor(hex, .05), 16); line(s, e, mkColor(hex, .09), 10); line(s, e, mkColor(hex, .18), 5) } };
         for(let i = 1; i <= pts.length; i++) if(i === pts.length || pts[i].t !== pts[i0].t){ run(i0, Math.min(i, pts.length - 1)); i0 = i }
+        return;
+      }
+      if(F.kind === 'vp' && F.vis){
+        /* 보이는 구간 매물대: 화면 오른쪽 끝에 붙여 그려요 */
+        const P = this.vpVis(ind); if(!P) return; const wmax = W * Math.max(5, Math.min(60, +o.wid || 28)) / 100, mx = Math.max(...P.tot) || 1, xr = W - 2 * hr;
+        for(let r = 0; r < P.R; r++){ const ya = Y(P.lo + (r+1)*P.h), yb = Y(P.lo + r*P.h); if(ya == null || yb == null) continue; const inVA = r >= P.a && r <= P.z;
+          const h = Math.max(1, yb - ya - Math.max(1, vr)), wu = P.up[r]/mx * wmax, wd = P.dn[r]/mx * wmax;
+          ctx.fillStyle = inVA ? o.vaUp : o.up; ctx.fillRect(xr - wu, ya, wu, h); ctx.fillStyle = inVA ? o.vaDn : o.dn; ctx.fillRect(xr - wu - wd, ya, wd, h) }
+        const pl = ind.style.plots[0]; if(o.pocL && pl && pl.visible){ const y = Y(P.pp); if(y != null){ ctx.strokeStyle = pl.color; ctx.lineWidth = Math.max(1, (+pl.width || 1) * hr); ctx.setLineDash([6*hr, 4*hr]); ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); ctx.setLineDash([]) } }
+        if(o.vaL){ ctx.setLineDash([4*hr, 3*hr]); ctx.strokeStyle = 'rgba(160,170,185,0.7)'; ctx.lineWidth = hr; [P.vaHi, P.vaLo].forEach(v => { const y = Y(v); if(y == null) return; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke() }); ctx.setLineDash([]) }
         return;
       }
       if(F.kind === 'vp'){

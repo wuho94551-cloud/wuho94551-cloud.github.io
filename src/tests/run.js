@@ -770,7 +770,13 @@ test('내 목록 구역: 만들고, 오른쪽 클릭으로 옮기고, 끌어서 
   { let w = ''; for(let k = 0; k < 10; k++){ await p.waitForTimeout(100); w = await view(); if(w.includes('ETH*')) break } eq(w, 'SOL,XRP,BNB,[메이저],ETH*,BTC*,[밈],DOGE', '접으면 숨어요') }
   await p.evaluate(() => { const id = Object.keys(LC.listP.secs()).pop(); LC.listP.secMove(id, -1) }); await p.waitForTimeout(150);
   eq(await view(), 'SOL,XRP,BNB,[밈],DOGE,[메이저],ETH*,BTC*', '구역째 위로');
-  await p.reload(); await p.waitForTimeout(3000); await p.evaluate(() => { LC.app.showPanel('list'); LC.listP.top = 'fav'; LC.listP.render() }); await p.waitForTimeout(300);
+  /* 시험 브라우저(file://)가 새로 고칠 때 저장값을 잃는 일이 있어서, 저장된 값을 확인한 뒤 빠진 값만 다시 채워요 (내 목록 순서 시험과 같은 방법) */
+  await p.waitForTimeout(400);
+  const keep = await p.evaluate(() => Object.fromEntries(Object.keys(localStorage).filter(k => k.startsWith('lc_')).map(k => [k, localStorage.getItem(k)])));
+  ok(Object.keys(keep).some(k => /^lc_lsSec/.test(k)) || Object.values(keep).some(v => /메이저/.test(v)), '구역이 저장됨 ' + Object.keys(keep).join(','));
+  await p.addInitScript(S => { try{ for(const k in S) if(localStorage.getItem(k) === null) localStorage.setItem(k, S[k]) }catch(e){} }, keep);
+  await p.evaluate(() => { window.__rl = 1 }); await p.reload(); await p.waitForTimeout(3000);
+  eq(await p.evaluate(() => window.__rl === undefined), true, '페이지가 정말 새로 열림'); await p.evaluate(() => { LC.app.showPanel('list'); LC.listP.top = 'fav'; LC.listP.render() }); await p.waitForTimeout(300);
   eq(await view(), 'SOL,XRP,BNB,[밈],DOGE,[메이저],ETH*,BTC*', '새로 고침 뒤에도 그대로');
   eq(await p.evaluate(() => { const v = LC.app.v; LC.app.openSymbol('BNBUSDT', 'futures'); LC.app.mSymStep(1); return LC.app.v.sym }), 'DOGEUSDT', '종목 넘기기도 구역 순서를 따라요');
   await p.evaluate(() => { Object.keys(LC.listP.secs()).forEach(id => LC.listP.secDel(id)); localStorage.removeItem('lc_lsFavOrd_futures'); localStorage.removeItem('lc_lsSecCol') }) });
@@ -1105,6 +1111,79 @@ test('새 버전 알림 · 넓은 표 · 오른쪽 줄 이름: 스크립트 주�
     const t = [...document.querySelectorAll('.modal .tbl th')].map(x => x.textContent); document.querySelectorAll('.modal-bg').forEach(m => m.remove()); return t });
   eq(th.slice(0, 3), ['종목', '해석', '가격'], '펀딩·OI 흐름 표 머리');
 }, {});
+
+test('새 시간봉: 6시간 · 8시간 · 3일 · 1달 봉을 받고, 1달봉 끝 시각은 달력으로, 하이퍼리퀴드 6시간봉은 막고, 주·3일·달봉은 체결로 새 봉을 만들지 않는다', async p => {
+  const ivs = []; p.on('request', q => { const m = q.url().match(/\/klines\?.*interval=(\w+)/); if(m) ivs.push(m[1]) });
+  const r = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), v = LC.app.v, out = { tf: LC.TF.map(x => x[0]).filter(k => ['6h', '8h', '3d', '1M'].includes(k)) };
+    for(const tf of ['6h', '8h', '3d', '1M']){ v.setTf(tf); await w(150); for(let i = 0; i < 50 && !(v.loadedSym && v.tf === tf && v.candles.length > 50); i++) await w(100); const c = v.candles; out[tf] = [v.tf, c[c.length - 1].time - c[c.length - 2].time] }
+    v.tick(); out.cd = document.querySelector('.cv-cd') ? document.querySelector('.cv-cd').textContent : '';
+    const last = v.candles[v.candles.length - 1], n0 = v._pend ? v._pend.size : 0; v.onTrade(last.close, 1, LC.tfEnd('1M', last.time) + 5000, false); out.pend = (v._pend ? v._pend.size : 0) - n0;
+    out.end = [LC.tfEnd('1M', Date.UTC(2026, 1, 1) / 1000) === Date.UTC(2026, 2, 1), LC.tfEnd('1M', Date.UTC(2026, 11, 15) / 1000) === Date.UTC(2027, 0, 1), LC.tfEnd('3d', 1e9) === 1e12 + 3 * 864e5, LC.tfEnd('1h', 1e9) === 1e12 + 36e5];
+    out.ok = [LC.tfOk('hl', '6h'), LC.tfOk('hl', '8h'), LC.tfOk('futures', '6h'), LC.tfOk('spot', '1M')];
+    v.setTf('1m'); await w(800); return out });
+  eq(r.tf, ['6h', '8h', '3d', '1M'], '시간 단위 목록');
+  eq([r['6h'], r['8h'], r['3d'], r['1M']], [['6h', 21600], ['8h', 28800], ['3d', 259200], ['1M', 2592000]], '봉 간격');
+  ok(['6h', '8h', '3d', '1M'].every(k => ivs.includes(k)), '거래소에 그 분봉으로 요청 ' + ivs.join(','));
+  ok(/^(\d+일 \d+시간|\d+:\d\d:\d\d|\d\d:\d\d)$/.test(r.cd), '마감 시계 ' + r.cd); eq(r.pend, 0, '달봉은 체결로 새 봉을 만들지 않아요');
+  eq(r.end, [true, true, true, true], '봉 끝 시각'); eq(r.ok, [false, true, true, true], '거래소마다 되는 분봉');
+});
+test('그리기 도구: 피치포크 · 엘리어트 충격파/조정파 · 붓 · 고정 VWAP을 그리고, 고르고, 저장한다', async p => {
+  const box = await p.evaluate(() => { const r = LC.app.v.box.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height } }), P = (fx, fy) => [box.x + box.w * fx, box.y + box.h * fy];
+  const clicks = async (tool, pts) => { await p.evaluate(t => LC.app.setTool(t), tool); for(const [fx, fy] of pts){ const [x, y] = P(fx, fy); await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.up(); await p.waitForTimeout(60) } await p.waitForTimeout(150) };
+  await clicks('pfork', [[.2, .5], [.35, .3], [.35, .6]]);
+  await clicks('ew5', [[.4, .7], [.45, .5], [.5, .6], [.58, .25], [.63, .4], [.7, .15]]);
+  await clicks('ewabc', [[.72, .2], [.76, .45], [.8, .32], [.85, .55]]);
+  await clicks('avwap', [[.3, .5]]);
+  await p.evaluate(() => LC.app.setTool('brush')); { const [x, y] = P(.1, .2); await p.mouse.move(x, y); await p.mouse.down(); for(let i = 1; i <= 30; i++) await p.mouse.move(x + i * 7, y + Math.sin(i / 4) * 30); await p.mouse.up() } await p.waitForTimeout(250);
+  const r = await p.evaluate(() => { const D = LC.app.v.drawings, cs = D.bars(), by = t => D.items.find(i => i.type === t), times = new Set(cs.map(q => q.time));
+    const a = by('avwap'), k = D.avIdx(a.pts[0].t); let pv = 0, vv = 0; for(let i = k; i < cs.length; i++){ const q = cs[i], tp = (q.high + q.low + q.close) / 3; pv += tp * q.volume; vv += q.volume }
+    const f = by('pfork'), [A, B, C] = f.pts.map(q => ({ x: D.tToX(q.t), y: D.pToY(q.p) })), mx = (B.x + C.x) / 2, my = (B.y + C.y) / 2; D.setSel([f]); const h = D.hitTest(A.x + (mx - A.x) * 1.5, A.y + (my - A.y) * 1.5); D.setSel([]);
+    const e = by('ew5'), ev = e.pts.map(q => q.p), alt = ev.every((q, i) => !i || (q - ev[i - 1]) * (i % 2 ? 1 : -1) > 0), br = by('brush');
+    const out = { types: D.items.map(i => i.type), n: D.items.map(i => i.pts.length), tool: LC.app.tool, av: Math.abs(D.avAt(a, cs.length - 1) - pv / vv) < 1e-6, anchor: times.has(a.pts[0].t), anchorP: Math.abs(a.pts[0].p - (cs[k].high + cs[k].low + cs[k].close) / 3) < 1e-9,
+      hit: h && h.item.type, alt, brushFrac: br.pts.some(q => !times.has(q.t)), saved: JSON.parse(localStorage.getItem('lc_dr_' + LC.app.v.sym) || '[]').map(i => i.type), wave: !!document.querySelector('#tools .tg[data-g=wave]') };
+    D.undo(); out.undo = D.items.map(i => i.type); return out });
+  eq(r.types, ['pfork', 'ew5', 'ewabc', 'avwap', 'brush'], '그린 것'); eq(r.n.slice(0, 4), [3, 6, 4, 1], '점 개수'); ok(r.n[4] >= 10 && r.n[4] <= 31, '붓 점 ' + r.n[4]); eq(r.tool, 'cross', '다 그리면 십자선으로');
+  ok(r.av && r.anchor && r.anchorP, '고정 VWAP 값 · 기준 봉 ' + JSON.stringify(r)); eq(r.hit, 'pfork', '피치포크 가운데 선을 누르면 골라져요'); ok(r.alt, '엘리어트 점이 오르내림 순서로 찍힘');
+  ok(r.brushFrac, '붓은 봉 사이에도 점이 찍혀요'); eq(r.saved, r.types, '저장'); ok(r.wave, '파동 묶음 단추'); eq(r.undo, ['pfork', 'ew5', 'ewabc', 'avwap'], '되돌리기');
+});
+test('보이는 구간 매물대: 화면에 보이는 봉만 쌓고, 옮기면 다시 쌓는다', async p => {
+  const r = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), v = LC.app.v, ind = v.addInd('VPVR'); await w(700);
+    const vis = () => { const R = v.chart.timeScale().getVisibleRange(); return v.shown.filter(c => c.time >= R.from && c.time <= R.to) };
+    const a = ind.data._vp, va = vis(), sumA = a ? a.tot.reduce((s, x) => s + x, 0) : 0, volA = va.reduce((s, c) => s + c.volume, 0);
+    const ts = v.chart.timeScale(), lr = ts.getVisibleLogicalRange(); ts.setVisibleLogicalRange({ from: lr.from - 300, to: lr.to - 300 }); await w(600);
+    const b = ind.data._vp, vb = vis(); return { has: !!a, R: a && a.R, span: a && [a.t0 === va[0].time, a.t1 === va[va.length - 1].time], vol: volA > 0 && Math.abs(sumA - volA) / volA < 1e-6,
+      poc: !!a && a.pp >= a.lo && a.pp <= a.hi && a.a <= a.poc && a.poc <= a.z, moved: !!b && b.t0 === vb[0].time && b.t0 !== a.t0, series: ind.data.poc.length } });
+  ok(r.has && r.R === 32, '계산 ' + JSON.stringify(r)); eq(r.span, [true, true], '보이는 첫 봉 ~ 끝 봉'); ok(r.vol, '거래량 합 = 보이는 봉 거래량 합'); ok(r.poc, 'POC · 가치 영역'); ok(r.moved, '옮기면 다시 쌓아요'); eq(r.series, 0, '선 자료 없이 그림으로만');
+});
+test('휴대폰 아래 탭: 데이터 탭 · 호가 USDT/누적 · 체결 금액 거르기 · 체결강도, 넓은 화면 체결강도', async p => {
+  const S = p._bk;
+  try{
+    await p.evaluate(() => document.querySelector('.mo').scrollIntoView()); await p.click('.mo-tabs [data-t=data]'); await p.waitForTimeout(1500);
+    const d = await p.evaluate(() => ({ cards: [...document.querySelectorAll('.md-c')].map(c => c.dataset.k), oi: (document.querySelector('[data-k=oi] .md-v') || {}).textContent, fr: (document.querySelector('[data-k=fr] .md-v') || {}).textContent,
+      cv: [...document.querySelectorAll('.md-cv')].every(c => c.width > 0), ctl: [...document.querySelectorAll('.mo-ctl > *')].filter(e => !e.hidden).length, ratio: document.querySelector('.mo-ratio').hidden }));
+    eq(d.cards, ['oi', 'ls', 'top', 'tk', 'fr'], '데이터 카드'); ok(/^\$[\d.]+[KMB]$/.test(d.oi) && /^[+-]\d\.\d{4}%$/.test(d.fr) && d.cv && d.ctl === 0 && d.ratio, '카드 값 · 그래프 ' + JSON.stringify(d));
+    await p.click('[data-c=per] [data-v="4h"]'); await p.waitForTimeout(1200); ok(p._dh.some(u => /period=4h/.test(u)), '기간 바꾸기 4시간');
+    await p.click('.mo-tabs [data-t=book]'); await p.waitForTimeout(900); await p.click('[data-c=unit] [data-v=usdt]'); await p.click('[data-c=cum]'); await p.waitForTimeout(700);
+    const b = await p.evaluate(() => { const num = t => { const m = /^([\d.]+)([KMB]?)$/.exec(t.trim()); return m ? +m[1] * ({ K: 1e3, M: 1e6, B: 1e9 }[m[2]] || 1) : NaN }, R = [...document.querySelectorAll('.mo-r')];
+      const bid = R.map(r => num(r.children[0].children[1].textContent)), ask = R.map(r => num(r.children[1].children[2].textContent)), o = LC.mpage.ob, b0 = [...o.bids].sort((x, y) => y[0] - x[0])[0];
+      return { h: [...document.querySelectorAll('.mo-h i')].map(i => i.textContent), up: bid.every((x, i) => !i || x >= bid[i - 1] * .999) && ask.every((x, i) => !i || x >= ask[i - 1] * .999), first: Math.abs(bid[0] - b0[0] * b0[1]) <= Math.max(1, b0[0] * b0[1] * .01), saved: [localStorage.getItem('lc_mUnit'), localStorage.getItem('lc_mCum')] } });
+    eq(b.h, ['누적 USDT', '매수 가격', '매도 가격', '누적 USDT'], '호가 머리'); ok(b.up && b.first, '누적 USDT 값 ' + JSON.stringify(b)); eq(b.saved, ['"usdt"', 'true'], '기억');
+    await p.click('.mo-tabs [data-t=trades]'); await p.waitForTimeout(300); await p.selectOption('.mo-f select', '1000'); await p.waitForTimeout(2600);
+    const t = await p.evaluate(() => { const o = LC.mpage.tr, L = (o && o.big[1000]) || []; return { th: document.querySelectorAll('.mo-th span')[2].textContent, rows: document.querySelectorAll('.mo-tl .mo-t').length, all: L.length > 0 && L.every(x => x.p * x.q >= 1000),
+      s1: o ? o.str.get(60) : null, txt: document.querySelector('.mo-str').innerText.replace(/\s+/g, ' '), hid: document.querySelector('.mo-str').hidden } });
+    ok(t.th === '금액(USDT)' && t.rows > 0 && t.all, '큰 체결만 ' + JSON.stringify(t)); ok(t.s1 > 150 && t.s1 < 250 && /^체결강도 \d+\.\d% \d+초 \d+\.\d% \d+초$/.test(t.txt) && !t.hid, '체결강도 ' + JSON.stringify(t));
+    await p.setViewportSize({ width:1400, height:850 }); await p.waitForTimeout(800);
+    const fl = await p.evaluate(async () => { LC.app.asideHidden && LC.app.toggleAside(false); LC.app.showPanel('flow'); await new Promise(r => setTimeout(r, 1300)); const e = document.querySelector('.flow-str'); return { txt: e ? e.innerText.replace(/\s+/g, ' ') : '', hid: !e || e.hidden } });
+    ok(!fl.hid && /^체결강도 \d+\.\d% /.test(fl.txt), '넓은 화면 체결·청산 창 ' + JSON.stringify(fl));
+  } finally { S.timers.forEach(clearInterval) }
+}, { viewport:{ width:393, height:760 }, pre: async p => { p._bk = await bookWS(p, { trades: true }); p._dh = [];
+  const j = (r, b) => r.fulfill({ contentType:'application/json', headers:{ 'access-control-allow-origin':'*' }, body: JSON.stringify(b) });
+  await p.route(/futures\/data\/(openInterestHist|globalLongShortAccountRatio|topLongShortPositionRatio|takerlongshortRatio)\?/, r => { const u = r.request().url(), k = u.match(/data\/(\w+)\?/)[1], st = 36e5, n = 30, now = Math.floor(Date.now() / st) * st; p._dh.push(u);
+    j(r, Array.from({ length: n }, (_, i) => { const t = now - (n - 1 - i) * st, w = Math.sin(i / 4);
+      if(k === 'openInterestHist') return { symbol:'BTCUSDT', sumOpenInterest: String(80000 + i * 120), sumOpenInterestValue: String((80000 + i * 120) * 58000), timestamp: t };
+      if(k === 'takerlongshortRatio') return { buySellRatio: String(1 + w * .18), buyVol: String(500 + w * 90), sellVol: String(500 - w * 90), timestamp: t };
+      const l = .52 + w * .06; return { symbol:'BTCUSDT', longShortRatio: String(l / (1 - l)), longAccount: String(l), shortAccount: String(1 - l), timestamp: t } })) });
+  await p.route(/fapi\/v1\/fundingRate\?/, r => { const st = 288e5, now = Math.floor(Date.now() / st) * st; j(r, Array.from({ length: 30 }, (_, i) => ({ symbol:'BTCUSDT', fundingTime: now - (29 - i) * st, fundingRate: String((Math.sin(i / 3) * 0.0002 + 0.0001).toFixed(8)), markPrice:'58000' }))) }) } });
 
 (async () => {
   /* 바깥 주소는 모두 못 찾게 막아요. 깃허브 자동 테스트 컴퓨터는 인터넷이 열려 있어서, 가짜로 막지 않은 실시간 연결(시세·봉)로 진짜 가격이 섞여 들어와 결과가 흔들렸어요 */

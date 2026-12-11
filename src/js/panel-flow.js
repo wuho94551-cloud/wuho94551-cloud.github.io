@@ -38,6 +38,7 @@ const FLOW = {
         <label>버블 <select data-c="bubbleMin">${opt(this.cfg.bubbleMin)}</select></label>
         <label class="chk"><input type="checkbox" data-c="sound" ${this.cfg.sound?'checked':''}>소리</label>
       </div>
+      <div class="flow-str num" title="체결강도 = 매수 체결량 ÷ 매도 체결량 × 100 (모든 체결, 금액 거르기와 상관없어요). 100보다 크면 사는 쪽이 더 많이 체결됐어요"></div>
       <div class="liq-chart"><canvas></canvas><div class="liq-sum num"></div></div>
       <div class="feed-head"><span>가격</span><span>금액</span><span>시각</span></div>
       <div class="feed"></div>`;
@@ -48,14 +49,14 @@ const FLOW = {
       this.cfg[k] = e.target.type === 'checkbox' ? e.target.checked : +e.target.value; store.set('flowCfg', this.cfg); this.renderFeed() };
     this.feed.onclick = e => { const r = e.target.closest('[data-s]'); if(r && r.dataset.s !== (app.v && app.v.sym)) app.openSymbol(r.dataset.s, 'futures') };
     this.startLiq();
-    setInterval(() => { if(document.hidden) return; this.drawLiqChart(); if(this.dirty && !this.el.hidden){ this.dirty = false; this.renderFeed() } }, 500);
+    setInterval(() => { if(document.hidden) return; this.drawLiqChart(); this.drawStr(); if(this.dirty && !this.el.hidden){ this.dirty = false; this.renderFeed() } }, 500);
   },
   onSymbol(v){
     if(this.sym === v.sym && this.market === v.market) return;
-    this.sym = v.sym; this.market = v.market; this.trades = []; this.ws && this.ws.close(); this.bybit && this.bybit.close();
+    this.sym = v.sym; this.market = v.market; this.trades = []; this.str = LC.tStr(); this.ws && this.ws.close(); this.bybit && this.bybit.close();
     this.app.views.forEach(x => { x.bubbles = x.bubbles || new Bubbles() });
     const s = v.sym.toLowerCase(), sym = v.sym, mkt = v.market;
-    const onTrade = (T, p, q, buy) => { if(sym !== this.sym) return; const usd = p*q;
+    const onTrade = (T, p, q, buy) => { if(sym !== this.sym) return; const usd = p*q; this.str && this.str.add(T, q, buy);
       if(usd >= this.cfg.bubbleMin) this.app.views.forEach(x => { if(x.sym === sym && x.market === mkt) x.bubbles.add({t:Math.floor(T/1000), p, usd, buy}) });
       if(usd < this.cfg.tradeMin) return;
       this.trades.unshift({T, p, usd, buy, s:sym}); if(this.trades.length > 300) this.trades.pop();
@@ -66,7 +67,7 @@ const FLOW = {
         m.data.forEach(t => { if(t.coin === sym) onTrade(+t.time, +t.px, +t.sz, t.side === 'B') }) }, null,
       ws => ws.send(JSON.stringify({ method:'subscribe', subscription:{ type:'trades', coin:sym } }))); this.ws.keepAlive({ method:'ping' }, 45000); return }
     this.ws = LC.tradeHub(mkt, s, m => {
-      if(sym !== this.sym) return; const p = +m.p, q = +m.q, usd = p*q, buy = !m.m;
+      if(sym !== this.sym) return; const p = +m.p, q = +m.q, usd = p*q, buy = !m.m; this.str && this.str.add(+m.T, q, buy);
       if(usd >= this.cfg.bubbleMin) this.app.views.forEach(x => { if(x.sym === sym && x.market === mkt) x.bubbles.add({t:Math.floor(m.T/1000), p, usd, buy}) });
       if(usd < this.cfg.tradeMin) return;
       this.trades.unshift({T:m.T, p, usd, buy, s:sym}); if(this.trades.length > 300) this.trades.pop();
@@ -109,6 +110,11 @@ const FLOW = {
     }
     this.feed.innerHTML = rows.length ? rows.join('') : '<div class="empty">조건에 맞는 내역을 기다리는 중이에요</div>';
   },
+  /* 체결강도 (큰 체결 탭에서만) */
+  drawStr(){ const el = this.el && this.el.querySelector('.flow-str'); if(!el) return; const on = !this.el.hidden && this.tab === 'trades' && !!this.str; el.hidden = !on; if(!on) return;
+    const S = this.str, age = (Date.now() - S.at) / 1000, a = S.get(60), b = S.get(300), c = x => x == null ? '' : x >= 100 ? 'up' : 'down';
+    const h = `체결강도 <b class="${c(a)}">${LC.tStrTxt(a)}</b> <small class="dim">${age < 60 ? Math.round(age) + '초' : '1분'}</small> · <b class="${c(b)}">${LC.tStrTxt(b)}</b> <small class="dim">${age < 300 ? Math.floor(age / 60) + '분 ' + Math.round(age % 60) + '초' : '5분'}</small>`;
+    if(el.innerHTML !== h) el.innerHTML = h },
   drawLiqChart(){
     if(this.el.hidden) return;
     const cv = this.cv, box = cv.parentElement, W = Math.max(40, box.clientWidth - 20), H = 70, dpr = window.devicePixelRatio || 1;
