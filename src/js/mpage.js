@@ -9,6 +9,7 @@ const { esc, store } = LC;
 const kit = () => LC.bookKit;
 const SVG = p => `<svg viewBox="0 0 24 24">${p}</svg>`;
 const STAR = '<path d="M12 3.6l2.55 5.2 5.75.83-4.15 4.05.98 5.7L12 16.7l-5.13 2.68.98-5.7L3.7 9.63l5.75-.83z"/>';
+const EXP = '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', SHR = '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>';
 const BELL = '<path d="M6 16v-5a6 6 0 0112 0v5l2 2H4z"/><path d="M10 20.5a2 2 0 004 0"/>';
 const GEAR = '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.34 1.87l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.7 1.7 0 00-1.87-.34 1.7 1.7 0 00-1 1.55V21a2 2 0 11-4 0v-.09a1.7 1.7 0 00-1.1-1.55 1.7 1.7 0 00-1.87.34l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.7 1.7 0 00.34-1.87 1.7 1.7 0 00-1.55-1H3a2 2 0 110-4h.09a1.7 1.7 0 001.55-1.1 1.7 1.7 0 00-.34-1.87l-.06-.06a2 2 0 112.83-2.83l.06.06a1.7 1.7 0 001.87.34H9a1.7 1.7 0 001-1.55V3a2 2 0 114 0v.09a1.7 1.7 0 001 1.55 1.7 1.7 0 001.87-.34l.06-.06a2 2 0 112.83 2.83l-.06.06a1.7 1.7 0 00-.34 1.87V9a1.7 1.7 0 001.55 1H21a2 2 0 110 4h-.09a1.7 1.7 0 00-1.55 1z"/>';
 /* 지표 빠르게 켜기: [이름, 지표 키들]. 앞쪽은 차트 위에 겹치는 것, null 뒤는 아래 칸 지표 */
@@ -41,10 +42,22 @@ const MP = {
         <div class="mo-body" data-b="depth"><canvas class="mo-cv"></canvas></div>
         <div class="mo-body" data-b="trades"><div class="mo-th"><span>시간</span><span>가격</span><span>수량</span></div><div class="mo-tl"></div></div></div>`;
     main.after(below);
+    /* 지표 상태판 카드 자리 (지표 빠르게 켜기 줄 바로 밑). 휴대폰 세로 화면에서는 상태판을 차트 위가 아니라 여기에 보여요 */
+    const bd = this.bd = document.createElement('div'); bd.className = 'mbd'; bd.hidden = true; below.querySelector('.mq').after(bd);
+    bd.onclick = e => { const b = e.target.closest('[data-bd]'), c = b && b.closest('.mbd-c'), v = app.v; if(!c || !v) return; const ind = v.inds.find(i => String(i.id) === c.dataset.id); if(!ind) return;
+      if(b.dataset.bd === 'fold'){ const f = store.get('mbdFold', []), k = ind.key, on = !f.includes(k); store.set('mbdFold', on ? [...f, k] : f.filter(x => x !== k)); this.bdSig = null; this.boards() }
+      else if(b.dataset.bd === 'chip' && ind.def.chip){ ind.def.chip(b.dataset.c, ind, v); this.bdSig = null; setTimeout(() => this.boards(), 300) } };
+    /* 아래로 내려가면 맨 위에 종목 · 현재가 한 줄이 남아요. 누르면 차트로 올라가요 */
+    const mini = this.mini = document.createElement('div'); mini.id = 'mmini'; mini.hidden = true;
+    mini.innerHTML = `<button class="mm-s" data-mm="top"><b></b><span class="mm-p num"></span><span class="mm-c num"></span></button><button class="mm-up" data-mm="top" aria-label="차트로 올라가기">${SVG('<path d="M6 15l6-6 6 6"/>')}</button>`;
+    root.appendChild(mini); mini.onclick = e => { if(e.target.closest('[data-mm]')) root.scrollTo({ top: 0, behavior: 'smooth' }) };
+    root.addEventListener('scroll', () => this.miniSync(), { passive: true });
+    /* 차트 크게 보기: 차트가 화면을 다 쓰고, 위아래로 밀면 가격이 움직여요. 보통 때는 차트 위에서 위아래로 밀면 화면이 내려가요 */
+    const mb = document.getElementById('mbar'); if(mb && !mb.querySelector('.mb-big')){ mb.insertAdjacentHTML('beforeend', `<button class="mb-b mb-big" data-mb="big" aria-label="차트 크게 보기" title="차트 크게 보기">${SVG(EXP)}</button>`); mb.querySelector('.mb-big').onclick = () => this.setBig(!this.big) }
     app.bindSymSwipe && app.bindSymSwipe(top.querySelector('#mtSym'));
     top.querySelector('.mt-act').onclick = e => { const b = e.target.closest('[data-a]'), v = app.v; if(!b || !v) return;
       if(b.dataset.a === 'fav'){ app.favToggle(v.sym, v.market); this.drawTop(true) } else if(LC.srv && LC.srv.alerts) LC.srv.alerts() };
-    below.querySelector('.mq').onclick = e => { const b = e.target.closest('[data-q]'); if(!b) return; if(b.dataset.q === 'set') return app.indModal(); this.qToggle(+b.dataset.q) };
+    below.querySelector('.mq').onclick = e => { const b = e.target.closest('[data-q],[data-f]'); if(!b) return; if(b.dataset.f) return this.fToggle(b.dataset.f); if(b.dataset.q === 'set') return app.indModal(); this.qToggle(+b.dataset.q) };
     below.querySelector('.mo-tabs').onclick = e => { const b = e.target.closest('[data-t]'); if(!b) return; this.tab = b.dataset.t; store.set('mTab', this.tab); this.layoutOb(); this.sync(); this.drawOb() };
     below.querySelector('[data-c=ex]').onclick = e => { const b = e.target.closest('[data-v]'), B = kit().book; if(!b) return; B.ex = b.dataset.v; store.set('bookEx', B.ex); this.sync(); this.layoutOb() };
     below.querySelector('.mo-g select').onchange = e => { this.gi = Math.max(0, e.target.selectedIndex); this.drawOb() };
@@ -59,11 +72,38 @@ const MP = {
   /* 휴대폰이고 세로일 때만 이 배치 */
   apply(){ const A = this.app; if(!A || !this.top) return; const on = !!A.isPhone && innerWidth <= 760 && innerHeight >= innerWidth;
     /* 차트는 크기가 바뀌면 저절로 맞춰져요(autoSize) */
-    if(on !== this.on){ this.on = on; document.querySelector('.app').classList.toggle('m-page', on); if(!on) this.closeAll(); else this.drawTop(true) }
-    this.tick() },
+    if(on !== this.on){ this.on = on; document.querySelector('.app').classList.toggle('m-page', on); if(!on){ this.closeAll(); this.setBig(false) } else this.drawTop(true) }
+    this.fitBig(); this.touch(); this.miniSync(); this.tick() },
+  /* 차트 위 손가락: 보통은 위아래로 밀면 화면이 내려가고(옆으로 밀면 차트가 움직여요), 크게 보기와 넓은 화면에서는 차트가 위아래도 받아요 */
+  touch(){ const A = this.app; if(!A || !A.views) return; const want = !(this.on && !this.big);
+    A.views.forEach(v => { if(!v.chart || v._vtd === want) return; try{ v.chart.applyOptions({ handleScroll: { vertTouchDrag: want } }); v._vtd = want }catch(e){} }) },
+  setBig(on){ on = !!on && this.on; if(on === !!this.big) return; this.big = on; const root = document.querySelector('.app'); root.classList.toggle('m-big', on);
+    const b = document.querySelector('#mbar .mb-big'); if(b){ const t = on ? '차트 원래 크기로' : '차트 크게 보기'; b.innerHTML = SVG(on ? SHR : EXP); b.classList.toggle('on', on); b.setAttribute('aria-label', t); b.title = t }
+    if(on) root.scrollTop = 0; this.fitBig(); this.touch(); this.miniSync(); this.sync();
+    if(this.on && LC.toast) LC.toast(on ? '차트를 크게 봐요. 위아래로 밀면 가격이 움직여요' : '원래대로예요. 차트 위에서 위아래로 밀면 화면이 내려가요', '', 1800) },
+  fitBig(){ const root = document.querySelector('.app'); if(!root) return; if(!this.big){ root.style.removeProperty('--m-big'); return }
+    const bar = document.getElementById('mbar'), nav = document.getElementById('mnav'); root.style.setProperty('--m-big', Math.max(300, innerHeight - (bar ? bar.offsetHeight : 46) - (nav ? nav.offsetHeight : 56)) + 'px') },
+  /* 위 가격 줄: 차트가 거의 다 위로 지나가면 보여요 */
+  miniSync(){ const m = this.mini; if(!m) return; const root = document.querySelector('.app'), main = document.querySelector('.main');
+    const show = !!(this.on && !this.big && this.app && !this.app.mPn && main && root.scrollTop > (this.top ? this.top.offsetHeight : 0) + main.offsetHeight * .6);
+    if(m.hidden === show){ m.hidden = !show; if(show) this.drawMini() } },
+  drawMini(){ const A = this.app, v = A && A.v, m = this.mini; if(!v || !m || m.hidden) return; const t = (A.tickers[v.market] || {})[v.sym] || {}, P = t.P != null ? +t.P : null, pr = Math.max(0, v.prec != null ? v.prec : 2);
+    const last = v.last && v.loadedSym === v.sym ? v.last.close : +t.c || 0; setT(m.querySelector('b'), kit().nmOf(v.sym, v.market)); const p = m.querySelector('.mm-p'); setT(p, last ? LC.fmtN(last, pr) : '-'); p.className = 'mm-p num ' + cls(P);
+    const c = m.querySelector('.mm-c'); setT(c, pct(P)); c.className = 'mm-c num ' + cls(P) },
+  /* 아래 칸 지표(RSI · MACD 등)가 있으면 그만큼 차트를 늘려서 캔들이 납작해지지 않게 해요 */
+  subH(){ const v = this.app.v, root = document.querySelector('.app'); let n = 0; try{ n = Math.max(0, v.chart.panes().length - 1) }catch(e){} if(n === this.nSub) return; this.nSub = n; root.style.setProperty('--m-sub', (n * 120) + 'px') },
+  /* 지표 상태판 카드: 지표마다 한 장. 이름을 누르면 첫 줄만 남기고 접혀요 */
+  boards(){ const A = this.app, v = A && A.v, el = this.bd; if(!v || !el) return; const lt = document.documentElement.dataset.theme === 'light', fold = store.get('mbdFold', []);
+    const list = v.inds.filter(i => { const F = i.def.fill, st = i.style.fill; if(!F || F.kind !== 'shapes' || !st || !st.show || i.hidden || i.tfOff) return false; const S = i.data[F.key]; return !!(S && S.panel && S.panel.length) });
+    const pc = (c, i) => { const st = i.style.fill || {}, x = c === 'u' ? st.color : c === 'd' ? (st.color2 || st.color) : c === 'n' ? '#8d95a5' : c === 'w' ? '' : c; return x ? (LC.color && LC.color.readable ? LC.color.readable(x, lt) : x) : '' };
+    const card = i => { const rows = i.data[i.def.fill.key].panel.filter(r => r[0] || (r[1] !== '' && r[1] !== '-')), f = fold.includes(i.key), title = i.def.title ? i.def.title(i.params) : i.def.label;
+      const chips = i.def.chips ? (i.def.chips(i, v) || []).filter(c => c.k !== 'mini') : [];
+      return `<div class="mbd-c${f ? ' fold' : ''}" data-id="${esc(String(i.id))}"><div class="mbd-h"><button class="mbd-t" data-bd="fold" aria-expanded="${!f}"><b>${esc(title)}</b><i>${f ? '펼치기 ▾' : '접기 ▴'}</i></button>${chips.map(c => `<button class="mbd-chip${c.hot ? ' hot' : ''}" data-bd="chip" data-c="${esc(c.k)}">${esc(c.label)}</button>`).join('')}</div>`
+        + `<div class="mbd-g">${rows.map(r => { const c = pc(r[2], i); return `<span>${esc(String(r[0]))}</span><b${c ? ` style="color:${c}"` : ''}>${esc(String(r[1]))}</b>` }).join('')}</div></div>` };
+    const h = list.map(card).join(''); if(h === this.bdSig) return; this.bdSig = h; el.innerHTML = h; el.hidden = !h },
   vis(){ const A = this.app; return this.on && !!A && !A.mPn && !document.hidden },
   tick(){ if(!this.on) return; this.sync(); if(!this.vis()) return; const v = this.app.v; if(!v) return;
-    this.n = (this.n || 0) + 1; this.drawTop(); this.drawQuick(); if(this.n % 3 === 1) this.drawRet(); if(this.obIn) this.drawOb() },
+    this.n = (this.n || 0) + 1; this.touch(); this.subH(); this.drawTop(); this.drawQuick(); this.boards(); this.drawMini(); if(this.n % 3 === 1) this.drawRet(); if(this.obIn) this.drawOb() },
   /* 연결 맞추기: 표시 가격(선물) · 호가 · 체결 */
   sync(){ const A = this.app, v = A && A.v, vis = this.vis() && !!v, now = Date.now();
     const keep = (name, want, open) => { const c = this[name];
@@ -103,8 +143,19 @@ const MP = {
     const fav = el.querySelector('[data-a=fav]'), on = A.favOf ? A.favOf(v.market).includes(v.sym) : false;
     if(fav.classList.contains('on') !== on){ fav.classList.toggle('on', on); fav.setAttribute('aria-label', on ? '관심 항목에서 빼기' : '관심 항목에 넣기') } },
   /* 지표 빠르게 켜기: 켜져 있으면 끄고, 꺼져 있으면 켜요 */
-  drawQuick(){ const v = this.app.v; if(!v) return; const sig = v.inds.map(i => i.key).join(','); if(sig === this.qs) return; this.qs = sig;
-    this.below.querySelectorAll('.mq [data-q]').forEach(b => { const q = QI[+b.dataset.q]; if(q) b.classList.toggle('on', v.inds.some(i => q[1].includes(i.key))) }) },
+  drawQuick(){ const v = this.app.v; if(!v) return; const D = (LC.IND && LC.IND.DEFS) || {};
+    /* ★ 즐겨찾기한 지표를 맨 앞에 (기본 단추에 있는 건 빼고, 12개까지) */
+    const fav = (store.get('indFav', []) || []).filter(k => D[k] && !D[k].noPick && !QI.some(q => q && q[1].includes(k))).slice(0, 12), fs = fav.join(',');
+    if(fs !== this.fs){ this.fs = fs; this.qs = null; const mq = this.below.querySelector('.mq'); mq.querySelectorAll('.mq-f,.mq-fs').forEach(x => x.remove());
+      /* 단추 글자는 범례 이름에서 숫자 설정값을 뺀 짧은 이름 (예: 추세 돌파 20/10 → 추세 돌파) */
+      const nm = k => { const d = D[k]; let t = ''; try{ t = d.title ? d.title({ ...(d.params || {}) }) : '' }catch(e){} t = String(t || d.label).replace(/^[①-⑳]\s*/, '').replace(/\s*\([^)]*\)/g, '').replace(/(\s+[\d./]+)+$/, '').trim(); return t || d.label };
+      mq.insertAdjacentHTML('afterbegin', fav.map(k => `<button class="mq-f" data-f="${esc(k)}" title="${esc(D[k].label)}">★ ${esc(nm(k))}</button>`).join('') + (fav.length ? '<i class="mq-fs"></i>' : '')) }
+    const sig = v.inds.map(i => i.key).join(','); if(sig === this.qs) return; this.qs = sig;
+    this.below.querySelectorAll('.mq [data-q]').forEach(b => { const q = QI[+b.dataset.q]; if(q) b.classList.toggle('on', v.inds.some(i => q[1].includes(i.key))) });
+    this.below.querySelectorAll('.mq [data-f]').forEach(b => b.classList.toggle('on', v.inds.some(i => i.key === b.dataset.f))) },
+  fToggle(k){ const v = this.app.v, d = LC.IND && LC.IND.DEFS[k]; if(!v || !d) return; const have = v.inds.filter(x => x.key === k);
+    if(have.length) have.forEach(x => v.removeInd(x)); else { if(d.futuresOnly && v.market !== 'futures') return LC.toast && LC.toast('선물 차트에서만 쓸 수 있는 지표예요'); v.addInd(k) }
+    LC.toast && LC.toast(`${d.label} ${have.length ? '껐어요' : '켰어요'}`, '', 1200); this.qs = null; this.drawQuick() },
   qToggle(i){ const v = this.app.v, q = QI[i]; if(!v || !q) return; const have = v.inds.filter(x => q[1].includes(x.key));
     if(have.length) have.forEach(x => v.removeInd(x)); else v.addInd(q[1][0]);
     LC.toast && LC.toast(`${q[0]} ${have.length ? '껐어요' : '켰어요'}`, '', 1200); this.qs = null; this.drawQuick() },

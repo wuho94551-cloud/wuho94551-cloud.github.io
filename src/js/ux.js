@@ -305,4 +305,16 @@ document.addEventListener('click', e => { const mb = e.target.closest && e.targe
   if(window.ResizeObserver){ const ro = new ResizeObserver(run); setTimeout(() => ['header', '#bbar'].forEach(q => { const e = document.querySelector(q); if(e) ro.observe(e) }), 800) }
   if(window.MutationObserver) setTimeout(() => ['#tfs', '#ranges'].forEach(q => { const e = document.querySelector(q); if(e) new MutationObserver(run).observe(e, { childList: true }) }), 800);
   setInterval(() => { if(!document.hidden) LC.fitBars() }, 3000); setTimeout(LC.fitBars, 2500) }
+/* 새 버전 알림: 열어 둔 탭은 예전 코드가 계속 돌아요. 15분마다(그리고 다시 볼 때, 5분에 한 번까지) 사이트 첫 파일을 새로 받아
+   스크립트 주소(?v=해시)가 바뀌었으면 아래에 "새로 고침" 띠를 띄워요 */
+LC.ver = { at: Date.now(),
+  mine(){ return [...document.scripts].map(x => x.getAttribute('src') || '').find(x => /^js\/[\w.-]+\.js\?v=[0-9a-f]+$/.test(x)) || null },
+  newer(html){ const m = this.mine(); if(!m) return false; const f = m.split('?')[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), r = String(html || '').match(new RegExp('src="(' + f + '\\?v=[0-9a-f]+)"')); return !!(r && r[1] !== m) },
+  async check(force){ if(this.shown || (!force && location.protocol !== 'https:')) return; const now = Date.now(); if(!force && now - this.at < 5 * 60e3) return; this.at = now;
+    try{ const r = await fetch(location.pathname + '?vc=' + now, { cache: 'no-store' }); if(r.ok && this.newer(await r.text())) this.show() }catch(e){} },
+  show(){ if(this.shown) return; this.shown = true; const b = document.createElement('div'); b.id = 'verBar'; b.setAttribute('role', 'status');
+    b.innerHTML = '<span>새 버전이 올라왔어요. 새로 고치면 바뀐 기능이 들어와요.</span><button class="btn pri sm" data-v="go">새로 고침</button><button class="vb-x" data-v="x" aria-label="닫기">✕</button>';
+    b.onclick = e => { const t = e.target.closest('[data-v]'); if(!t) return; if(t.dataset.v === 'go') location.reload(); else b.remove() }; document.body.appendChild(b) } };
+setInterval(() => { if(!document.hidden) LC.ver.check() }, 15 * 60e3);
+document.addEventListener('visibilitychange', () => { if(!document.hidden) LC.ver.check() });
 })();

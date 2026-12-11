@@ -407,7 +407,13 @@ test('내 목록 순서: 꾹 눌러 끌면 옮겨지고 저장되며, 짧게 누
   a = await box(0); b = await box(1); await p.mouse.move(a.x, a.y); await p.mouse.down(); await p.waitForTimeout(500); await p.mouse.move(b.x, b.y + b.h * .3, { steps: 6 }); await p.mouse.up(); await p.waitForTimeout(300);
   const o3 = await order(), sv = os.split(','); ok(o3.startsWith(sv[1] + ',' + sv[0]) && (await p.evaluate(() => LC.panels.find(x => x.id === 'list').favKey)) === '', '정렬 중 옮기기 ' + os + ' → ' + o3);
   /* 새로 고침해도 그대로, 짧게 누르면 차트가 열려요 */
-  await p.reload(); await p.waitForTimeout(3500); eq(await order(), o3, '새로 고침 뒤에도 그대로');
+  /* 저장은 사이트가 하고, 새로 연 페이지에 저장값을 넘겨주는 건 브라우저 몫이에요. 테스트 브라우저(파일 주소)는 다섯 번에 한 번꼴로 테스트 중에 쓴 값을 통째로 빠뜨린 채 새 페이지를 열었어요
+     (사이트 코드는 이 값들을 지우지 않고, 지금 사이트에서도 똑같이 흔들렸어요). 그래서 저장된 값을 먼저 확인하고, 새로 열 때 빠진 값만 그대로 채워 넣어 사이트가 그 값으로 순서를 되살리는지 봐요 */
+  const keep = await p.evaluate(() => Object.fromEntries(Object.keys(localStorage).filter(k => k.startsWith('lc_')).map(k => [k, localStorage.getItem(k)])));
+  eq(JSON.parse(keep.lc_lsFavOrd_futures || '[]').map(k => k.split('|')[1].replace('USDT', '')).join(','), o3, '옮긴 순서 저장');
+  await p.addInitScript(S => { try{ for(const k in S) if(localStorage.getItem(k) === null) localStorage.setItem(k, S[k]) }catch(e){} }, keep);
+  await p.evaluate(() => { window.__rl = 1 }); await p.reload(); await p.waitForTimeout(3500);
+  eq(await p.evaluate(() => window.__rl === undefined), true, '페이지가 정말 새로 열림'); eq(await order(), o3, '새로 고침 뒤에도 그대로');
   a = await box(2); await p.mouse.click(a.x, a.y); await p.waitForTimeout(600);
   eq(await p.evaluate(() => LC.app.v.sym.replace('USDT', '')), o3.split(',')[2], '짧게 누르면 그 종목 차트');
 });
@@ -1019,6 +1025,86 @@ test('내 지표 스캐너: 변동성 상위는 24시간 고가·저가 폭이 �
   { symbol:'CCCUSDT', quoteVolume:'300000000', highPrice:'2', lowPrice:'1', lastPrice:'1.5', priceChangePercent:'-20' },
   { symbol:'DDDUSDT', quoteVolume:'10000000', highPrice:'150', lowPrice:'100', lastPrice:'140', priceChangePercent:'40' },
   { symbol:'EEEUSDT', quoteVolume:'1000000', highPrice:'300', lowPrice:'100', lastPrice:'200', priceChangePercent:'100' } ]) })) });
+
+test('휴대폰 세로 화면 v2: 차트 위에서 위아래로 밀면 화면이 내려가고, 크게 보기에서는 차트가 받는다 · 상태판은 차트 아래 카드 · 아래 칸 지표만큼 차트가 늘고 · ★ 지표 줄 · 위 가격 줄', async p => {
+  const cdp = await p.context().newCDPSession(p); await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  const st = () => p.evaluate(() => document.querySelector('.app').scrollTop);
+  const drag = async (x, y0, y1) => { const pt = y => [{ x, y, id: 1 }]; await cdp.send('Input.dispatchTouchEvent', { type:'touchStart', touchPoints: pt(y0) });
+    for(let i = 1; i <= 20; i++) { await cdp.send('Input.dispatchTouchEvent', { type:'touchMove', touchPoints: pt(y0 + (y1 - y0) * i / 20) }); await p.waitForTimeout(16) }
+    await cdp.send('Input.dispatchTouchEvent', { type:'touchEnd', touchPoints: [] }); await p.waitForTimeout(600) };
+  const r0 = await p.evaluate(() => { const m = document.querySelector('.main').getBoundingClientRect(); return { on: LC.mpage.on, vtd: LC.app.v.chart.options().handleScroll.vertTouchDrag, mid: Math.round(m.top + m.height * .55) } });
+  ok(r0.on && r0.vtd === false, '보통 때는 차트가 위아래 밀기를 안 받아요 ' + JSON.stringify(r0));
+  await drag(150, r0.mid, r0.mid - 260); const s1 = await st(); ok(s1 > 120, '차트 위에서 위로 밀면 화면이 내려가요 ' + s1);
+  await p.evaluate(() => { document.querySelector('.app').scrollTop = 0 }); await p.waitForTimeout(200);
+  /* 크게 보기 */
+  const r1 = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)); document.querySelector('#mbar .mb-big').click(); await w(700);
+    const m = document.querySelector('.main').getBoundingClientRect(), n = document.getElementById('mnav').getBoundingClientRect();
+    return { big: LC.mpage.big, cls: document.querySelector('.app').classList.contains('m-big'), vtd: LC.app.v.chart.options().handleScroll.vertTouchDrag, top: getComputedStyle(document.getElementById('mtop')).display, below: getComputedStyle(document.getElementById('mbelow')).display, mainH: Math.round(m.height), gap: Math.round(n.top - m.bottom), ih: innerHeight } });
+  ok(r1.big && r1.cls && r1.vtd === true && r1.top === 'none' && r1.below === 'none' && r1.mainH > r1.ih * .75 && Math.abs(r1.gap) <= 2, '크게 보기 ' + JSON.stringify(r1));
+  await drag(150, 400, 150); eq(await st(), 0, '크게 보기에서는 화면이 안 내려가요');
+  const r2 = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)); document.querySelector('#mbar .mb-big').click(); await w(500); return { big: LC.mpage.big, vtd: LC.app.v.chart.options().handleScroll.vertTouchDrag } });
+  eq(r2, { big: false, vtd: false }, '원래대로');
+  /* 상태판 카드 · 접기 · 차트 위에는 안 그림 */
+  const r3 = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), v = LC.app.v; v.addInd('ICT3'); v.addInd('EFADE'); await w(2200);
+    const cards = [...document.querySelectorAll('.mbd-c')], c0 = cards[0], n0 = c0 ? c0.querySelectorAll('.mbd-g b').length : 0;
+    c0.querySelector('[data-bd=fold]').click(); await w(300); const c0b = document.querySelector('.mbd-c'), vis = [...c0b.querySelectorAll('.mbd-g b')].filter(b => b.offsetParent).length, fold = c0b.classList.contains('fold');
+    c0b.querySelector('[data-bd=fold]').click(); await w(300);
+    const order = (() => { const m = document.querySelector('.main').getBoundingClientRect(), b = document.querySelector('.mbd').getBoundingClientRect(), q = document.querySelector('.mq').getBoundingClientRect(); return m.bottom <= q.top + 1 && q.bottom <= b.top + 1 })();
+    return { n: cards.length, titles: cards.map(c => c.querySelector('.mbd-t b').textContent), n0, vis, fold, order, saved: LC.store.get('mbdFold', []) } });
+  ok(r3.n === 2 && r3.n0 >= 10 && r3.fold && r3.vis === 1 && r3.order, '상태판 카드 ' + JSON.stringify(r3)); eq(r3.saved, [], '다시 펴면 접힘 기록이 빠져요');
+  /* 아래 칸 지표만큼 차트가 늘어나요 */
+  const r4 = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), v = LC.app.v, h0 = document.querySelector('.main').getBoundingClientRect().height; v.addInd('RSI'); v.addInd('MACD'); await w(1200);
+    const h1 = document.querySelector('.main').getBoundingClientRect().height; let p0 = 0; try{ p0 = v.chart.panes()[0].getHeight() }catch(e){} return { h0: Math.round(h0), h1: Math.round(h1), p0 } });
+  ok(r4.h1 - r4.h0 >= 200 && r4.p0 >= r4.h0 * .8, '아래 칸 지표 2개면 차트가 240px 늘고 캔들 칸은 거의 그대로 ' + JSON.stringify(r4));
+  /* ★ 즐겨찾기 지표 줄 · 위 가격 줄 */
+  const r5 = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), v = LC.app.v; LC.store.set('indFav', ['TBREAK', 'RSI']); await w(900);
+    const f = [...document.querySelectorAll('.mq .mq-f')].map(b => b.textContent.trim()); const b = document.querySelector('.mq [data-f=TBREAK]'); const had = v.inds.some(i => i.key === 'TBREAK'); b.click(); await w(600);
+    const now = v.inds.some(i => i.key === 'TBREAK'), on = b.classList.contains('on'); const a = document.querySelector('.app'); a.scrollTop = a.scrollHeight; await w(500);
+    const mini = document.getElementById('mmini'), miniTxt = mini.hidden ? '' : mini.innerText.replace(/\s+/g, ' '); a.scrollTop = 0; await w(400);
+    return { f, had, now, on, mini: miniTxt, hid: document.getElementById('mmini').hidden } });
+  eq(r5.f, ['★ 추세 돌파'], '★ 지표는 짧은 이름으로 맨 앞에 (기본 단추에 있는 RSI는 빼요)'); ok(!r5.had && r5.now && r5.on, '눌러서 켜기');
+  ok(/^BTC 5\d,\d{3}\.\d -?\d+\.\d\d%/.test(r5.mini) && r5.hid, '아래로 내리면 위에 가격 줄, 올라오면 사라짐 ' + JSON.stringify(r5));
+  /* 넓은 화면으로 바꾸면 차트가 다시 위아래 밀기를 받아요 */
+  await p.setViewportSize({ width:1200, height:800 }); await p.waitForTimeout(800);
+  eq(await p.evaluate(() => [LC.mpage.on, LC.app.v.chart.options().handleScroll.vertTouchDrag]), [false, true], '넓은 화면');
+}, { viewport:{ width:393, height:760 } });
+
+test('휴대폰 창들: 지표 창은 설명을 접어 목록을 길게, 설정 창 탭은 겹치지 않고, 메뉴에 자주 쓰는 것이 생기고, 첫 안내에 차트 아래 설명', async p => {
+  const r = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), out = {};
+    LC.app.indModal(); await w(500); const L = document.getElementById('ixL').getBoundingClientRect(); out.rc = document.querySelector('.ixn').classList.contains('rc');
+    out.rows = [...document.querySelectorAll('.ixn-row')].filter(e => { const b = e.getBoundingClientRect(); return b.top >= L.top - 1 && b.bottom <= L.bottom + 1 }).length;
+    out.sets = document.querySelectorAll('#ixL .ixn-row.set').length; document.querySelector('[data-x=rc]').click(); await w(200); out.open = !document.querySelector('.ixn').classList.contains('rc') && !!document.querySelector('.ixp-cv').offsetParent;
+    document.querySelector('[data-x=rc]').click(); await w(100); document.querySelector('.modal .x').click(); await w(300);
+    LC.chartStyle.modal(); await w(600); const bs = [...document.querySelectorAll('.cs-nav button')].map(b => { const r = b.getBoundingClientRect(); return [r.left, r.right, b.scrollWidth <= b.clientWidth + 1] });
+    out.tabs = bs.length > 5 && bs.every((x, i) => x[2] && (!i || x[0] >= bs[i - 1][1] - 0.5)); document.querySelectorAll('.modal-bg').forEach(m => m.remove()); await w(200);
+    for(let i = 0; i < 2; i++){ document.querySelector('#mnav [data-n=menu]').click(); await w(300); document.querySelector('.msheet [data-p=journal]').click(); await w(400); LC.app.mPanel(false); await w(200) }
+    document.querySelector('#mnav [data-n=menu]').click(); await w(300); const sh = document.querySelector('.msheet'); out.top = sh.querySelector('h6').textContent; out.topBtn = [...sh.querySelectorAll('.ms-top button')].map(b => b.dataset.p); sh.remove();
+    LC.app.tour(true); await w(300); document.querySelector('.tour-next').click(); await w(300); out.tour = document.querySelector('.tour-box b').textContent; document.querySelector('.tour-skip').click();
+    return out });
+  ok(r.rc && r.rows >= 9 && r.sets === 0 && r.open, '지표 창 ' + JSON.stringify(r)); ok(r.tabs, '설정 창 탭이 겹쳐요');
+  eq([r.top, r.topBtn], ['자주 쓰는 것', ['journal']], '메뉴 자주 쓰는 것'); eq(r.tour, '차트 아래', '첫 안내 2번째');
+}, { viewport:{ width:393, height:760 } });
+
+test('태블릿 세로(820×1180) · 좁은 창: 그리기 도구 줄이 보이고, 목록 종목 줄과 코인 정보가 나란히 보인다', async p => {
+  const r = await p.evaluate(() => { const g = q => document.querySelector(q).getBoundingClientRect(), L = g('.pn[data-p=list] .list'), D = g('.pn[data-p=list] .detail'), A = g('aside'), T = g('#tools'), M = g('.main');
+    const rows = [...document.querySelectorAll('.pn[data-p=list] .wrow')].filter(e => { const b = e.getBoundingClientRect(); return b.height > 10 && b.top >= L.top - 1 && b.bottom <= Math.min(L.bottom, A.bottom) + 1 }).length;
+    return { tools: getComputedStyle(document.getElementById('tools')).display, tw: Math.round(T.width), tRight: T.right <= M.left + 1, listH: Math.round(L.height), rows, side: D.left >= L.right - 1 && D.top < L.bottom, page: document.documentElement.scrollHeight - innerHeight } });
+  ok(r.tools === 'flex' && r.tw >= 40 && r.tRight, '그리기 도구 줄 ' + JSON.stringify(r)); ok(r.listH >= 200 && r.rows >= 4 && r.side, '목록 ' + JSON.stringify(r)); eq(r.page, 0, '화면 밀림');
+  await p.setViewportSize({ width:900, height:700 }); await p.waitForTimeout(600);
+  const r2 = await p.evaluate(() => ({ tools: getComputedStyle(document.getElementById('tools')).display, list: Math.round(document.querySelector('.pn[data-p=list] .list').getBoundingClientRect().height) }));
+  ok(r2.tools === 'flex' && r2.list >= 90, '900×700 ' + JSON.stringify(r2));
+}, { viewport:{ width:820, height:1180 } });
+
+test('새 버전 알림 · 넓은 표 · 오른쪽 줄 이름: 스크립트 주소가 바뀌면 띠가 뜨고, 펀딩·OI 흐름은 해석이 둘째 칸', async p => {
+  const r = await p.evaluate(() => { const V = LC.ver, m = V.mine(), f = m.split('?')[0]; return { m: /^js\/index\.bundle\.js\?v=[0-9a-f]+$/.test(m), same: V.newer(`<script src="${m}"></script>`), diff: V.newer(`<script src="${f}?v=0000000000"></script>`), none: V.newer('<p>x</p>'),
+    rail: document.querySelector('#rail [data-p=mysc] span').textContent, railTip: document.querySelector('#rail [data-p=mysc]').title } });
+  eq(r, { m: true, same: false, diff: true, none: false, rail: '스캐너', railTip: r.railTip }, '버전 비교 · 오른쪽 줄'); ok(/스캐너/.test(r.railTip), '마우스 설명은 전체 이름');
+  await p.evaluate(() => LC.ver.show()); await p.waitForTimeout(200); ok(await p.evaluate(() => /새 버전/.test(document.getElementById('verBar').innerText)), '새 버전 띠');
+  await p.click('#verBar .vb-x'); ok(!(await p.$('#verBar')), '닫기');
+  const th = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)); LC.market.open('flow'); for(let i = 0; i < 40 && !document.querySelector('.modal .tbl th'); i++) await w(150);
+    const t = [...document.querySelectorAll('.modal .tbl th')].map(x => x.textContent); document.querySelectorAll('.modal-bg').forEach(m => m.remove()); return t });
+  eq(th.slice(0, 3), ['종목', '해석', '가격'], '펀딩·OI 흐름 표 머리');
+}, {});
 
 (async () => {
   /* 바깥 주소는 모두 못 찾게 막아요. 깃허브 자동 테스트 컴퓨터는 인터넷이 열려 있어서, 가짜로 막지 않은 실시간 연결(시세·봉)로 진짜 가격이 섞여 들어와 결과가 흔들렸어요 */

@@ -13,6 +13,8 @@ const parseColor = c => {
   return { hex:'#888888', a:1 };
 };
 const mkColor = (hex, a) => { if(a >= 0.999) return hex; const n = parseInt(hex.slice(1), 16); return `rgba(${n>>16&255},${n>>8&255},${n&255},${(+a).toFixed(2)})` };
+/* 밝은 배경 위 글자: 너무 밝은 색(노랑 등)은 진하게 바꿔서 읽히게 해요 */
+const readable = (c, light) => { const h = parseColor(c).hex; if(!light) return h; const n = parseInt(h.slice(1), 16), r = n >> 16 & 255, g = n >> 8 & 255, b = n & 255, l = (r * .299 + g * .587 + b * .114) / 255; if(l <= .55) return h; const k = .55 / l * .75; return '#' + [r, g, b].map(x => Math.round(x * k).toString(16).padStart(2, '0')).join('') };
 /* 색 고르기: 네모 버튼을 누르면 팔레트 + 불투명도 창이 떠요 */
 const colorField = (key, val) => `<button type="button" class="swatch" data-ck="${esc(key)}" data-v="${esc(val || '#888888')}"><i style="background:${esc(val || '#888888')}"></i></button>`;
 const readColor = el => el.dataset.v;
@@ -79,7 +81,7 @@ const pick = (anchor, val, onInput) => {
 };
 const openPicker = sw => pick(sw, sw.dataset.v, v => { sw.dataset.v = v; sw.querySelector('i').style.background = v; sw.dispatchEvent(new Event('input', { bubbles:true })) });
 document.addEventListener('click', e => { const sw = e.target.closest('.swatch'); if(sw){ e.preventDefault(); document.querySelector('.cpop') && document.querySelector('.cpop').dataset.for === sw.dataset.ck ? document.querySelector('.cpop').remove() : (openPicker(sw), document.querySelector('.cpop').dataset.for = sw.dataset.ck) } });
-LC.color = { parseColor, mkColor, colorField, readColor, pick };
+LC.color = { parseColor, mkColor, colorField, readColor, pick, readable };
 const DASH = [['0','실선'],['1','점선'],['2','파선'],['3','긴 파선']];
 LC.DASH = DASH;
 
@@ -166,12 +168,17 @@ class IndFill {
           const f1 = t.sz ? Math.round(t.sz * vr) : t.big ? Math.round(13 * vr) : fs; ctx.font = `600 ${f1}px ${LC.FONT}`;
           if(t.bg || t.bgc){ const w = ctx.measureText(t.text).width + 8 * hr, h = f1 + 4 * vr; ctx.fillStyle = t.bgc ? col(t.bgc, t.bga ?? 1) : t.bg; ctx.fillRect(x - w / 2, t.mid ? y - h / 2 : t.up ? y - h + 1 * vr : y - 1 * vr, w, h) }
           const hasBg = !!(t.bg || t.bgc) && !t.mid; ctx.fillStyle = col(t.col, t.a ?? 1); ctx.fillText(t.text, x, t.up ? y - (hasBg ? 1 * vr : 0) : y + (hasBg ? 1 * vr : 0)) });
-        /* 상태판: 지금 할 일과 가격을 왼쪽 위(지표 이름 줄 아래) 카드로. 오른쪽은 가격표가 쓰니까 비워 둬요. 좁은 화면(휴대폰)에서도 모든 줄을 보여 주되, 글자와 줄 간격을 줄이고 긴 값은 잘라요 */
-        if(S.panel && S.panel.length){ const cssW = W / hr, small = cssW < 560, f2 = Math.round((small ? 10 : 11) * vr), lh = f2 + (small ? 5 : 7) * vr, pad = (small ? 6 : 8) * hr, rows = S.panel; ctx.font = `600 ${f2}px ${LC.FONT}`; ctx.textBaseline = 'middle';
+        /* 상태판: 지금 할 일과 가격을 왼쪽 위(지표 이름 줄 아래) 카드로. 오른쪽은 가격표가 쓰니까 비워 둬요. 좁은 화면에서도 모든 줄을 보여 주되, 글자와 줄 간격을 줄이고 긴 값은 잘라요.
+           상태판 지표가 여럿이면 겹치지 않게 아래로 차례로 쌓아요. 휴대폰 세로 화면에서는 차트 아래 칸에 카드로 보여 주고 여기서는 안 그려요 (크게 보기에서는 앞 두 줄만) */
+        const MPg = LC.mpage, mpOn = !!(MPg && MPg.on && LC.app && this.v === LC.app.v);
+        if(S.panel && S.panel.length && !(mpOn && !MPg.big)){ const cssW = W / hr, small = cssW < 560, f2 = Math.round((small ? 10 : 11) * vr), lh = f2 + (small ? 5 : 7) * vr, pad = (small ? 6 : 8) * hr, cut = mpOn ? 2 : 0, rows = cut ? S.panel.slice(0, cut) : S.panel; ctx.font = `600 ${f2}px ${LC.FONT}`; ctx.textBaseline = 'middle';
           const maxW = Math.min(W * (small ? .88 : .5), 430 * hr), kw = Math.max(...rows.map(r => ctx.measureText(r[0]).width)), fit = (s, w) => { if(ctx.measureText(s).width <= w) return s; let t = s; while(t.length > 1 && ctx.measureText(t + '…').width > w) t = t.slice(0, -1); return t + '…' };
           const vwMax = maxW - kw - pad * 3, vals = rows.map(r => fit(String(r[1]), vwMax)), vw = Math.max(...vals.map(s => ctx.measureText(s).width)), bw = kw + vw + pad * 3, bh = rows.length * lh + pad, x0 = 8 * hr; let y0 = 34 * vr; { try{ const lg = this.v.box.querySelector('.lg'), ch = this.v.box.querySelector('.cv-chart'); if(lg && ch) y0 = Math.max(y0, (lg.getBoundingClientRect().bottom - ch.getBoundingClientRect().top + 4) * vr) }catch(e){} }
-          ctx.fillStyle = 'rgba(16,19,26,.86)'; ctx.fillRect(x0, y0, bw, bh); ctx.strokeStyle = 'rgba(255,255,255,.14)'; ctx.lineWidth = hr; ctx.strokeRect(x0 + hr / 2, y0 + hr / 2, bw - hr, bh - hr);
-          rows.forEach((r, i) => { const y = y0 + pad / 2 + lh * (i + .5); ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(200,206,218,.75)'; ctx.fillText(r[0], x0 + pad, y); ctx.fillStyle = col(r[2] || '#e9ecf2', 1); ctx.fillText(vals[i], x0 + pad * 2 + kw, y) }) }
+          /* 앞 지표의 상태판 높이만큼 내려요 (같은 칸에 있는 것만) */
+          for(const o2 of this.v.inds){ if(o2 === ind) break; const F2 = o2.def.fill, s2 = o2.style.fill; if(!F2 || F2.kind !== 'shapes' || !s2 || !s2.show || o2.hidden || o2.tfOff || !!o2.def.overlay !== !!ind.def.overlay) continue;
+            const P2 = (o2.data[F2.key] || {}).panel; if(P2 && P2.length) y0 += (cut ? Math.min(cut, P2.length) : P2.length) * lh + pad + 6 * vr }
+          const lt = isLight(); ctx.fillStyle = lt ? 'rgba(255,255,255,.93)' : 'rgba(16,19,26,.86)'; ctx.fillRect(x0, y0, bw, bh); ctx.strokeStyle = lt ? 'rgba(0,0,0,.14)' : 'rgba(255,255,255,.14)'; ctx.lineWidth = hr; ctx.strokeRect(x0 + hr / 2, y0 + hr / 2, bw - hr, bh - hr);
+          rows.forEach((r, i) => { const y = y0 + pad / 2 + lh * (i + .5); ctx.textAlign = 'left'; ctx.fillStyle = lt ? 'rgba(70,76,88,.85)' : 'rgba(200,206,218,.75)'; ctx.fillText(r[0], x0 + pad, y); ctx.fillStyle = readable(col(r[2] || (lt ? '#1f2329' : '#e9ecf2'), 1), lt); ctx.fillText(vals[i], x0 + pad * 2 + kw, y) }) }
         return;
       }
       if(F.kind === 'between'){

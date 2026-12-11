@@ -109,6 +109,10 @@ function open(app){
     <div class="ixn-foot"><span class="dim">↑↓로 고르고 Enter로 넣어요 · 범례에서 이름을 두 번 누르면 설정</span><span id="ixU"></span></div>`;
   LC.modal('지표', html, (mb) => {
     const q = mb.querySelector('#ixQ'), L = mb.querySelector('#ixL'), R = mb.querySelector('#ixR'), T = mb.querySelector('#ixT'), U = mb.querySelector('#ixU');
+    /* 휴대폰: 아래 설명 칸은 접어 두고(자세히를 누르면 펴져요) 목록을 길게 보여요. 전체 탭 맨 위 묶음도 한 줄로 줄여요 */
+    const narrow = matchMedia('(max-width:700px)').matches, X = mb.querySelector('.ixn'); let rc = narrow && store.get('ixRc', true); X.classList.toggle('rc', rc);
+    const tg = () => narrow ? `<button class="ixr-tg" data-x="rc">${rc ? '자세히 ▴' : '접기 ▾'}</button>` : '';
+    R.addEventListener('click', e => { if(!e.target.closest('[data-x=rc]')) return; rc = !rc; store.set('ixRc', rc); X.classList.toggle('rc', rc); detail() });
     const snap = () => v.inds.map(i => ({ key:i.key, params:{...i.params}, color:i.color, hidden:!!i.hidden, style:JSON.parse(JSON.stringify(i.style)) }));
     const apply = (s, replace) => { if(replace){ [...v.inds].forEach(i => i.series.forEach(se => v.chart.removeSeries(se))); v.inds = [] }
       s.inds.forEach(x => { const d = D[x.key]; if(!d) return; if(d.futuresOnly && v.market !== 'futures') return; v.addInd(x.key, x.params, x.color, x.hidden, true, x.style) });
@@ -151,9 +155,9 @@ function open(app){
         const mine = S.filter(s => !s.builtin); h += sec('내 묶음', mine.length + '개');
         h += mine.length ? mine.map(s => { const r = setRow(s, rows.length); rows.push({ set:s }); return r }).join('') : '<div class="empty sm">지표를 켠 뒤 위에서 이름을 붙여 저장하세요</div>';
       } else {
-        const show = showAllSets ? S : S.slice(0, 4);
-        h += sec('묶음', '한 번에 켜기'); show.forEach(s => { h += setRow(s, rows.length); rows.push({ set:s }) });
-        if(S.length > 4 && !showAllSets) h += `<button class="ixn-more" data-x="sets">묶음 ${S.length}개 모두 보기 ›</button>`;
+        const show = showAllSets ? S : S.slice(0, narrow ? 0 : 4);
+        if(show.length) h += sec('묶음', '한 번에 켜기'); show.forEach(s => { h += setRow(s, rows.length); rows.push({ set:s }) });
+        if(S.length > show.length && !showAllSets) h += `<button class="ixn-more" data-x="sets">묶음 ${S.length}개 ${narrow ? '보기' : '모두 보기'} ›</button>`;
         ORDER.forEach(cat => { const ks = Object.keys(D).filter(k => D[k].cat === cat && !D[k].noPick); if(!ks.length) return; h += sec(cat, ks.length);
           ks.forEach(k => { h += row(k, rows.length); rows.push({ k }) }) });
       }
@@ -167,7 +171,7 @@ function open(app){
     const detail = () => {
       const S = sets(), s = selSet != null ? S.find(x => x.name === selSet) : null;
       if(s){ const ks = s.inds.map(x => x.key).filter(k => D[k]), pn = ks.filter(k => !D[k].overlay).length, off = v.inds.filter(i => !ks.includes(i.key)), fut = ks.filter(k => D[k].futuresOnly);
-        R.innerHTML = `<div class="ixp-cv"><canvas></canvas><span>켜면 이렇게 보여요</span></div>
+        R.innerHTML = `${tg()}<div class="ixp-cv"><canvas></canvas><span>켜면 이렇게 보여요</span></div>
           <h3>${esc(s.name)}</h3><div class="ixp-meta">${ICON.set} 지표 ${ks.length}개${pn ? ` · 아래 칸 ${pn}개` : ''}${s.builtin ? '' : ' · 내 묶음'}</div>
           ${s.desc ? `<p class="ixp-desc">${esc(s.desc)}</p>` : ''}
           <div class="ixp-lbl">들어가는 지표 · 밝은 건 이미 켜져 있어요</div>
@@ -179,7 +183,7 @@ function open(app){
           ${s.builtin ? '' : `<button class="btn" data-sa="over" title="지금 켠 지표로 이 묶음을 덮어써요">덮어쓰기</button><button class="btn" data-sa="del" title="묶음 지우기">✕</button>`}</div>`;
         preview(R.querySelector('canvas'), v, ks); return }
       const k = selKey && D[selKey] ? selKey : 'RSI', d = D[k], n = count(k), ps = Object.entries(d.params || {}).filter(([, x]) => typeof x !== 'object').slice(0, 5);
-      R.innerHTML = `<div class="ixp-cv"><canvas></canvas><span>${d.async ? '실시간 자료라 켜면 바로 받아와요' : '켜면 이렇게 보여요'}</span></div>
+      R.innerHTML = `${tg()}<div class="ixp-cv"><canvas></canvas><span>${d.async ? '실시간 자료라 켜면 바로 받아와요' : '켜면 이렇게 보여요'}</span></div>
         <h3>${esc(d.label)}</h3><div class="ixp-meta">${d.overlay ? ICON.over + ' 차트 위' : ICON.pane + ' 아래 칸'} · ${esc(d.cat || '')}${d.futuresOnly ? ' · 선물 전용' : ''}${d.alert ? ' · 🔔 알림 지원' : ''}</div>
         <p class="ixp-desc">${esc(d.desc || '')}</p>${HELP[k] || (LC.IND.GUIDE[k] || {}).sig ? `<div class="ixp-help"><b>보는 법</b>${esc(HELP[k] || LC.IND.GUIDE[k].sig)}</div>` : ''}${(LC.IND.GUIDE[k] || {}).tf ? `<div class="ixp-guide"><b>맞는 분봉</b>${esc(LC.IND.GUIDE[k].tf)}</div>` : ''}<div class="ixp-how"><button class="btn" data-ia="how">색 뜻과 신호 자세히 보기</button></div>
         ${ps.length ? `<div class="ixp-lbl">기본값 · 넣은 뒤 ⚙에서 바꿔요</div><div class="ixp-par">${ps.map(([p, x]) => `<span>${esc((d.labels && d.labels[p]) || LC.IND.PARAM_LABEL[p] || p)} <b>${esc(String(x))}</b></span>`).join('')}</div>` : ''}
@@ -198,7 +202,7 @@ function open(app){
       else if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !q.value && app.indUndo()) e.preventDefault() };
     mb.addEventListener('keydown', e => { if(e.target !== q && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && app.indUndo()) e.preventDefault() });
     L.onclick = e => {
-      const x = e.target.closest('[data-x]'); if(x){ if(x.dataset.x === 'sets'){ showAllSets = true; draw() } else if(x.dataset.x === 'clear'){ remember(); apply({ inds:[] }, true); LC.toast('지표를 모두 껐어요 · Ctrl+Z로 되돌려요'); draw() } return }
+      const x = e.target.closest('[data-x]'); if(x){ if(x.dataset.x === 'sets'){ if(narrow){ tab = '묶음'; store.set('indTab', tab); sel = 0; selKey = selSet = null } else showAllSets = true; draw() } else if(x.dataset.x === 'clear'){ remember(); apply({ inds:[] }, true); LC.toast('지표를 모두 껐어요 · Ctrl+Z로 되돌려요'); draw() } return }
       if(e.target.id === 'ixsSave'){ const nm = (L.querySelector('#ixsName').value || '').trim() || `묶음 ${store.get('indSets', []).length + 1}`, ss = store.get('indSets', []);
         if(PRESETS.some(p => p.name === nm)) return LC.toast('기본 묶음과 같은 이름은 쓸 수 없어요');
         const i = ss.findIndex(s => s.name === nm), item = { name:nm, inds:snap(), t:Date.now() }; if(i >= 0) ss[i] = item; else ss.push(item); store.set('indSets', ss); LC.toast(`"${nm}" 저장했어요`, 'ok'); selSet = nm; selKey = null; draw(); return }

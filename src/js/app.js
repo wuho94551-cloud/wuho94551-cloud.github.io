@@ -52,7 +52,7 @@ const RAIL = {
   tb:['돌파', null],
   fs:['페이드', null],
   ews:['타점', null],
-  mysc:['내 스캐너', null],
+  mysc:['스캐너', null],   /* 오른쪽 줄은 폭이 좁아서 '내 스캐너'가 잘렸어요. 마우스를 올리면 전체 이름이 나와요 */
   arb:['차익','<path d="M7 7h11l-3-3M17 17H6l3 3"/>'],
   news:['뉴스','<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/>'],
   x:['X','<path d="M5 4l14 16M19 4L5 20"/>']
@@ -415,6 +415,8 @@ const app = LC.app = {
     const S = [['#tfs', '시간 단위', this.isPhone ? '자주 쓰는 시간 단위가 차트 바로 아래 줄에 있어요. 옆으로 밀면 더 있고, ▾를 누르면 즐겨찾기를 바꿔요. 지표는 맨 아래 지표 탭에서 넣어요.' : '자주 쓰는 시간 단위가 여기 있어요. ▾를 누르면 다른 단위를 고르고 즐겨찾기를 바꿀 수 있어요. 지표는 옆의 지표 버튼에서 넣어요.'],
       this.isPhone ? ['#mnav [data-n=list]', '종목 목록', '아래 목록 탭에서 종목을 눌러 차트를 바꿔요. ☆을 누르면 내 목록에 담겨요. 차트 탭을 누르면 다시 차트로 와요.'] : ['aside', '종목 목록', '오른쪽 목록에서 종목을 눌러 차트를 바꿔요. ☆을 누르면 내 목록에 담겨요. 키보드 / 를 눌러도 찾을 수 있어요.'],
       [this.isPhone ? '#mnav [data-n=al]' : '#btnAl', '알림', '가격선, 급등락, 펀딩비, 거래대금 알림을 한곳에서 관리해요. 텔레그램을 이어 두면 창을 닫아도 휴대폰으로 받아요.']];
+    /* 휴대폰 세로 화면: 차트 아래로 내려가면 무엇이 있는지 */
+    if(this.isPhone && LC.mpage && LC.mpage.on) S.splice(1, 0, ['#mbelow .mq', '차트 아래', '차트 위에서 위아래로 밀면 화면이 내려가요. 아래에 지표 빠르게 켜기, 지표 상태판, 기간별 등락, 호가 · 깊이 · 체결이 있어요. 옆으로 밀면 차트가 움직이고, 위 줄 오른쪽 끝 단추를 누르면 차트만 크게 봐요.']);
     let i = 0; const ov = document.createElement('div'); ov.className = 'tour'; document.body.appendChild(ov);
     const end = () => { ov.remove(); store.set('tourDone', true); removeEventListener('resize', show) };
     const show = () => { const [sel, t, d] = S[i], el = document.querySelector(sel), r = el && el.offsetParent ? el.getBoundingClientRect() : null;
@@ -580,8 +582,15 @@ const app = LC.app = {
       ['inst', '앱으로 설치', '<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M12 8v7M9 12l3 3 3-3"/>'],
       ['tour', '처음 안내', '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 114 2c-.9.6-1.5 1.1-1.5 2.2M12 17.2v.1"/>']];
     const pct = $('btnPct').classList.contains('on');
+    /* 자주 쓰는 것: 메뉴에서 누른 횟수를 세어 두 번 넘게 쓴 것 8개를 맨 위에 모아요 */
+    const use = store.get('msUse', {}), btnOf = k => { const [t, id] = [k.slice(0, 1), k.slice(2)];
+      if(t === 'p'){ const p = PN.find(x => x.id === id); return p ? `<button data-p="${p.id}">${svg(pIc(p))}<span>${esc(NM[p.id] || p.label)}</span></button>` : '' }
+      if(t === 't'){ const x = T.find(y => y[0] === id); return x ? `<button data-t="${x[0]}">${svg(x[2])}<span>${esc(x[1])}</span></button>` : '' }
+      if(t === 'w'){ const x = WI.find(y => y[0] === id); return x ? `<button data-w="${esc(x[0])}">${x[3]}<span>${esc(x[1])}</span></button>` : '' } return '' };
+    const top = Object.entries(use).filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).map(([k]) => btnOf(k)).filter(Boolean).slice(0, 8);
     const sh = document.createElement('div'); sh.className = 'msheet';
     sh.innerHTML = `<div class="ms-in mm"><div class="ms-h"><b>메뉴</b><small class="dim">${esc(v ? v.sym + ' · ' + (LC.TF.find(t => t[0] === v.tf) || [0, v.tf])[1] : '')}</small></div>
+      ${top.length ? `<h6>자주 쓰는 것</h6><div class="ms-g ms-top">${top.join('')}</div>` : ''}
       <h6>창</h6><div class="ms-g">${PN.map(p => `<button data-p="${p.id}" class="${this.mPn && this.panelId === p.id ? 'on' : ''}">${svg(pIc(p))}<span>${esc(NM[p.id] || p.label)}</span></button>`).join('')}</div>
       <h6>차트</h6>
       <div class="mm-row"><button data-mk="futures" class="${v && v.market === 'futures' ? 'on' : ''}">선물</button><button data-mk="spot" class="${v && v.market === 'spot' ? 'on' : ''}">현물</button>
@@ -596,6 +605,7 @@ const app = LC.app = {
     sh.onchange = e => { if(e.target.dataset.a === 'type' && this.v){ this.v.setType(e.target.value); $('typeSel').value = e.target.value } };
     sh.onclick = e => { if(e.target === sh) return sh.remove(); const b = e.target.closest('button'); if(!b) return; const d = b.dataset;
       if(d.a === 'close') return sh.remove();
+      const uk = d.p ? 'p:' + d.p : d.t ? 't:' + d.t : d.w ? 'w:' + d.w : ''; if(uk){ const u = store.get('msUse', {}); u[uk] = (u[uk] || 0) + 1; store.set('msUse', u) }
       if(d.p) return go(() => this.mPanel(d.p));
       if(d.mk){ const t = $('mkt').querySelector(`[data-m="${d.mk}"]`); return go(() => t && t.click()) }
       if(d.a === 'pct'){ $('btnPct').click(); b.classList.toggle('on', $('btnPct').classList.contains('on')); sh.querySelector('[data-a=logs]').classList.toggle('on', !!(this.v && this.v.log)); return }
