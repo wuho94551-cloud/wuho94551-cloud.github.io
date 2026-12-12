@@ -822,7 +822,9 @@ test('내 스캐너 목록·새로고침: 칸 안에서 끝까지 내려가고, 
       const scroll = { h: f.clientHeight, sh: f.scrollHeight, top: f.scrollTop, lastIn: last.bottom <= fb + 1 && fb <= pn.bottom + 1 };
       P.rows = rows0; P.render();
       /* 같은 봉 안에서 새로고침: 계산을 건너뛰고 알려 줘요 */
-      calls = 0; P.el.querySelector('[data-a=reload]').click(); await wait(); const same = { calls, toast: toasts.pop() || '' };
+      calls = 0; P.el.querySelector('[data-a=reload]').click(); await wait(); let same = { calls, toast: toasts.pop() || '' };
+      /* 마침 봉이 바뀌는 순간(정각 등)에 걸리면 새 봉이라 다시 계산하는 게 맞아요. 그때는 한 번 더 눌러서 같은 봉인지 봐요 (자동 테스트가 21:00:00에 걸려 흔들렸어요) */
+      if(same.calls){ calls = 0; P.el.querySelector('[data-a=reload]').click(); await wait(); same = { calls, toast: toasts.pop() || '' } }
       /* 받는 중에 누르면: 단추가 "받는 중…", 알림, 다 받은 뒤 한 번 더 */
       P.memo.clear(); calls = 0; P.load(true); await new Promise(r => setTimeout(r, 5)); const btn = P.el.querySelector('[data-a=reload]').textContent;
       P.el.querySelector('[data-a=reload]').click(); const busyToast = toasts[toasts.length - 1] || '';
