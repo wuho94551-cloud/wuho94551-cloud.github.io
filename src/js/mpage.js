@@ -27,6 +27,15 @@ const setH = (el, h) => { if(el && el.innerHTML !== h) el.innerHTML = h };
 const setT = (el, t) => { if(el && el.textContent !== t) el.textContent = t };
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
+/* 지표 상태판 카드 HTML (지표마다 한 장, 이름을 누르면 첫 줄만 남기고 접혀요). 휴대폰 아래 칸과 넓은 화면 차트 아래 칸이 같이 써요 */
+LC.bdHTML = v => { if(!v) return ''; const lt = document.documentElement.dataset.theme === 'light', fold = store.get('mbdFold', []);
+    const list = v.inds.filter(i => { const F = i.def.fill, st = i.style.fill; if(!F || F.kind !== 'shapes' || !st || !st.show || i.hidden || i.tfOff) return false; const S = i.data[F.key]; return !!(S && S.panel && S.panel.length) });
+    const pc = (c, i) => { const st = i.style.fill || {}, x = c === 'u' ? st.color : c === 'd' ? (st.color2 || st.color) : c === 'n' ? '#8d95a5' : c === 'w' ? '' : c; return x ? (LC.color && LC.color.readable ? LC.color.readable(x, lt) : x) : '' };
+    const card = i => { const rows = i.data[i.def.fill.key].panel.filter(r => r[0] || (r[1] !== '' && r[1] !== '-')), f = fold.includes(i.key), title = i.def.title ? i.def.title(i.params) : i.def.label;
+      const chips = i.def.chips ? (i.def.chips(i, v) || []).filter(c => c.k !== 'mini') : [];
+      return `<div class="mbd-c${f ? ' fold' : ''}" data-id="${esc(String(i.id))}"><div class="mbd-h"><button class="mbd-t" data-bd="fold" aria-expanded="${!f}"><b>${esc(title)}</b><i>${f ? '펼치기 ▾' : '접기 ▴'}</i></button>${chips.map(c => `<button class="mbd-chip${c.hot ? ' hot' : ''}" data-bd="chip" data-c="${esc(c.k)}">${esc(c.label)}</button>`).join('')}</div>`
+        + `<div class="mbd-g">${rows.map(r => { const c = pc(r[2], i); return `<span>${esc(String(r[0]))}</span><b${c ? ` style="color:${c}"` : ''}>${esc(String(r[1]))}</b>` }).join('')}</div></div>` };
+  return list.map(card).join('') };
 const MP = {
   on: false, tab: store.get('mTab', 'book'), gi: 0, ob: null, tr: null, mk: null, obIn: false,
   unit: store.get('mUnit', 'coin'), cum: !!store.get('mCum', false), trMin: +store.get('mTrMin', 0) || 0, dPer: store.get('mDataPer', '1h'),
@@ -104,14 +113,7 @@ const MP = {
   /* 아래 칸 지표(RSI · MACD 등)가 있으면 그만큼 차트를 늘려서 캔들이 납작해지지 않게 해요 */
   subH(){ const v = this.app.v, root = document.querySelector('.app'); let n = 0; try{ n = Math.max(0, v.chart.panes().length - 1) }catch(e){} if(n === this.nSub) return; this.nSub = n; root.style.setProperty('--m-sub', (n * 120) + 'px') },
   /* 지표 상태판 카드: 지표마다 한 장. 이름을 누르면 첫 줄만 남기고 접혀요 */
-  boards(){ const A = this.app, v = A && A.v, el = this.bd; if(!v || !el) return; const lt = document.documentElement.dataset.theme === 'light', fold = store.get('mbdFold', []);
-    const list = v.inds.filter(i => { const F = i.def.fill, st = i.style.fill; if(!F || F.kind !== 'shapes' || !st || !st.show || i.hidden || i.tfOff) return false; const S = i.data[F.key]; return !!(S && S.panel && S.panel.length) });
-    const pc = (c, i) => { const st = i.style.fill || {}, x = c === 'u' ? st.color : c === 'd' ? (st.color2 || st.color) : c === 'n' ? '#8d95a5' : c === 'w' ? '' : c; return x ? (LC.color && LC.color.readable ? LC.color.readable(x, lt) : x) : '' };
-    const card = i => { const rows = i.data[i.def.fill.key].panel.filter(r => r[0] || (r[1] !== '' && r[1] !== '-')), f = fold.includes(i.key), title = i.def.title ? i.def.title(i.params) : i.def.label;
-      const chips = i.def.chips ? (i.def.chips(i, v) || []).filter(c => c.k !== 'mini') : [];
-      return `<div class="mbd-c${f ? ' fold' : ''}" data-id="${esc(String(i.id))}"><div class="mbd-h"><button class="mbd-t" data-bd="fold" aria-expanded="${!f}"><b>${esc(title)}</b><i>${f ? '펼치기 ▾' : '접기 ▴'}</i></button>${chips.map(c => `<button class="mbd-chip${c.hot ? ' hot' : ''}" data-bd="chip" data-c="${esc(c.k)}">${esc(c.label)}</button>`).join('')}</div>`
-        + `<div class="mbd-g">${rows.map(r => { const c = pc(r[2], i); return `<span>${esc(String(r[0]))}</span><b${c ? ` style="color:${c}"` : ''}>${esc(String(r[1]))}</b>` }).join('')}</div></div>` };
-    const h = list.map(card).join(''); if(h === this.bdSig) return; this.bdSig = h; el.innerHTML = h; el.hidden = !h },
+  boards(){ const A = this.app, v = A && A.v, el = this.bd; if(!v || !el) return; const h = LC.bdHTML(v); if(h === this.bdSig) return; this.bdSig = h; el.innerHTML = h; el.hidden = !h },
   vis(){ const A = this.app; return this.on && !!A && !A.mPn && !document.hidden },
   tick(){ if(!this.on) return; this.sync(); if(!this.vis()) return; const v = this.app.v; if(!v) return;
     this.n = (this.n || 0) + 1; this.touch(); this.subH(); this.drawTop(); this.drawQuick(); this.boards(); this.drawMini(); if(this.n % 3 === 1) this.drawRet(); if(this.obIn) this.drawOb() },

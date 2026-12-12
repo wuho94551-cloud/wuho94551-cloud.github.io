@@ -33,7 +33,7 @@ const X = LC.chartx = {
   layout(v){ if(!v._mm) return; const on = this.mmOn(); v.box.classList.toggle('mm-on', on); v._mm.hidden = !on; this.sync(v); setTimeout(() => { this.sync(v); this.drawMM(v) }, 60) },
   /* 구석 단추 자리와 켜짐 표시를 눈금 크기에 맞춰요 */
   sync(v){ const cn = v._cn; if(!cn) return; let pw = 60, th = 26; try{ pw = v.chart.priceScale('right').width() || 60; th = v.chart.timeScale().height() || 26 }catch(e){}
-    const bottom = this.mmOn() ? MMH : 0; cn.style.cssText = `width:${pw}px;height:${th}px;bottom:${bottom}px`; cn.classList.toggle('narrow', pw < 64 || phone());
+    const bottom = this.mmOn() ? MMH : 0; cn.style.cssText = `width:${pw}px;height:${th}px;bottom:calc(${bottom}px + var(--bdh, 0px))`; cn.classList.toggle('narrow', pw < 64 || phone());
     let auto = true; try{ auto = v.chart.priceScale('right').options().autoScale !== false }catch(e){}
     const B = k => cn.querySelector(`[data-c="${k}"]`); B('auto').classList.toggle('on', !auto); B('log').classList.toggle('on', !!v.log); B('hilo').classList.toggle('on', this.hiloOn()); B('mm').classList.toggle('on', this.mmOn());
     if(v._mm && !v._mm.hidden){ const w = `calc(100% - ${pw}px)`; if(v._mm.style.width !== w) v._mm.style.width = w } },

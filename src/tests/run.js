@@ -906,6 +906,21 @@ test('RSI 히트맵: 시장 자료 창에서 코인마다 RSI(14)를 점으로 �
   ok(r.tf4.on === '4h' && /4시간봉/.test(r.tf4.st) && r.tf4.n === r.n && r.tf4.saved === '4h', '4시간으로 ' + JSON.stringify(r.tf4));
 });
 
+test('넓은 화면 상태판: 차트 위에 겹치지 않고 차트 아래 칸에 카드로 나란히, 그만큼 차트가 줄고, 접기와 지표 끄기가 맞게 된다', async p => {
+  const r = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), v = LC.app.v, out = {};
+    v.tf = '1h'; LC.app.openSymbol('BTCUSDT', 'futures'); await w(2000); v.addInd('EFADE'); v.addInd('EWS'); await w(2600);
+    const d = v.box.querySelector('.cbd'), ch = v.box.querySelector('.cv-chart').getBoundingClientRect(), db = d.getBoundingClientRect(), cn = v.box.querySelector('.cv-corner');
+    out.on = { shown: !d.hidden, cards: d.querySelectorAll('.mbd-c').length, gap: Math.round(db.top - ch.bottom), dockBottom: Math.round(v.box.getBoundingClientRect().bottom - db.bottom), cornerAbove: !cn || cn.getBoundingClientRect().bottom <= db.top + 1, h: Math.round(db.height) };
+    const c0 = d.querySelector('.mbd-c'), n0 = c0.querySelectorAll('.mbd-g b').length; c0.querySelector('[data-bd=fold]').click(); await w(300);
+    const c1 = v.box.querySelector('.cbd .mbd-c'); out.fold = { was: n0, cls: c1.classList.contains('fold'), vis: [...c1.querySelectorAll('.mbd-g b')].filter(b => b.offsetParent).length, h2: Math.round(v.box.querySelector('.cbd').getBoundingClientRect().height) };
+    v.inds.filter(i => /^(EFADE|EWS)$/.test(i.key)).forEach(i => v.removeInd(i)); await w(1500);
+    out.off = { shown: !v.box.querySelector('.cbd').hidden, bdh: v.box.style.getPropertyValue('--bdh'), chartBottom: Math.round(v.box.getBoundingClientRect().bottom - v.box.querySelector('.cv-chart').getBoundingClientRect().bottom) };
+    return out });
+  ok(r.on.shown && r.on.cards === 2 && r.on.gap >= -1 && r.on.gap <= 25 && r.on.dockBottom <= 25 && r.on.cornerAbove && r.on.h > 40, '카드 칸 ' + JSON.stringify(r.on));
+  ok(r.fold.cls && r.fold.was > 1 && r.fold.vis === 1 && r.fold.h2 <= r.on.h, '접기 ' + JSON.stringify(r.fold));
+  ok(!r.off.shown && r.off.bdh === '0px' && r.off.chartBottom <= 25, '끄면 칸이 사라지고 차트가 원래대로 ' + JSON.stringify(r.off));
+});
+
 test('X 피드: 내 서버(v1.7)에서 최신 글을 받고, 서버가 없거나 옛 버전이면 늦은 사본이라고 알린다 · 서버는 니터 RSS를 JSON으로 바꾼다', async p => {
   /* 서버 코드: 가짜 니터 응답으로 /x 확인 (첫 인스턴스가 막혀도 다음 곳에서, 없는 계정은 실패 목록에) */
   const fs = require('fs'), os = require('os'), tmp = path.join(os.tmpdir(), 'wuho-api-test-' + process.pid + '.mjs');

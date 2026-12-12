@@ -567,8 +567,17 @@ class ChartView {
     if(!silent){ this.shown = this.candles; this.renderAll(); this.chart.timeScale().scrollToRealTime() }
   }
 
+  /* 지표 상태판: 넓은 화면에서는 차트 위에 겹쳐 그리지 않고 차트 아래 칸에 카드로 나란히 둬요. 칸 높이만큼 차트가 줄어서 캔들을 가리지 않아요 (휴대폰은 아래 탭 위 카드) */
+  dockSync(){ const M = LC.mpage, h = M && M.on ? '' : LC.bdHTML ? LC.bdHTML(this) : ''; let d = this._bd; if(!h && !d) return;
+    if(!d){ d = this._bd = document.createElement('div'); d.className = 'cbd'; d.hidden = true; this.box.appendChild(d);
+      const fit = () => this.box.style.setProperty('--bdh', d.hidden ? '0px' : d.offsetHeight + 'px'); this._bdFit = fit; try{ new ResizeObserver(fit).observe(d) }catch(e){}
+      d.onclick = e => { const b = e.target.closest('[data-bd]'), c = b && b.closest('.mbd-c'); if(!c) return; const ind = this.inds.find(i => String(i.id) === c.dataset.id); if(!ind) return;
+        if(b.dataset.bd === 'fold'){ const f = LC.store.get('mbdFold', []), k = ind.key; LC.store.set('mbdFold', f.includes(k) ? f.filter(x => x !== k) : [...f, k]) }
+        else if(b.dataset.bd === 'chip' && ind.def.chip) ind.def.chip(b.dataset.c, ind, this);
+        this._bdSig = null; this.dockSync(); setTimeout(() => { this._bdSig = null; this.dockSync() }, 300) } }
+    if(h === this._bdSig) return; this._bdSig = h; d.innerHTML = h; d.hidden = !h; this._bdFit() }
   tick(){ /* 1초마다 */
-    this.showLat();
+    this.showLat(); this.dockSync();
     const ms = LC.TFMS[this.tf], now = Date.now(); const b = this.last;
     const left = b && /^(1w|3d|1M)$/.test(this.tf) ? LC.tfEnd(this.tf, b.time) - now : ms - (now % ms);
     const el = this.q('.cv-cd'); el.textContent = this.replay ? '' : cdFmt(left); this.placeCd();
