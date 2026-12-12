@@ -101,6 +101,7 @@ const tip = (() => { let el, timer, cur, lastOff = 0;
 /* ── ③ 업데이트 내역 ── */
 /* 업데이트 내역(js/changelog.js)은 첫 화면 묶음에서 빼 두고, 창을 열 때 불러와요. 새 소식 점은 빌드가 넣은 최신 날짜(LC_CL.d)로 띄워요 */
 const loadJS = u => new Promise((ok, no) => { const s = document.createElement('script'); s.src = u; s.onload = ok; s.onerror = () => no(new Error('불러오기 실패')); document.head.appendChild(s) });
+LC.loadJS = loadJS;
 const CL = () => window.LC_CL && /^js\//.test(window.LC_CL.u || '') ? window.LC_CL : null;
 const changelog = {
   open(){ if(!LC.CHANGELOG && CL() && !this._ld){ this._ld = true; return loadJS(CL().u).then(() => this.open(), () => { this._ld = false; LC.toast('업데이트 내역을 못 불러왔어요. 인터넷 연결을 확인해 주세요', 'alert') }) }

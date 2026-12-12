@@ -906,6 +906,50 @@ test('RSI 히트맵: 시장 자료 창에서 코인마다 RSI(14)를 점으로 �
   ok(r.tf4.on === '4h' && /4시간봉/.test(r.tf4.st) && r.tf4.n === r.n && r.tf4.saved === '4h', '4시간으로 ' + JSON.stringify(r.tf4));
 });
 
+test('휴대폰 연결: PC에서 QR(링크)을 만들고 휴대폰에서 열면 묻고 설정·알림선을 가져와서, 새로 고친 뒤 알림 켜기 단추를 보여 주고 켜면 같은 코드로 받아요', async p => {
+  const fs = require('fs'), tmp = path.join(require('os').tmpdir(), 'wuho-api-link-' + process.pid + '.mjs'); fs.writeFileSync(tmp, fs.readFileSync(path.join(__dirname, '..', 'worker', 'wuho-api.js'), 'utf8'));
+  const W = (await import('file://' + tmp + '?' + Date.now())).default; try{ fs.unlinkSync(tmp) }catch(e){}
+  const kv = new Map(), env = { WUHO: { get: async k => kv.has(k) ? kv.get(k) : null, put: async (k, v) => { kv.set(k, v) }, delete: async k => { kv.delete(k) } } };
+  const keep = globalThis.fetch; globalThis.fetch = async u => new Response(/fapi/.test(String(u)) ? '[]' : '', { status: /fcm/.test(String(u)) ? 201 : 200 });
+  const route = (q, ip) => q.route('https://w.test/**', async r => { const rq = r.request(); if(rq.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': '*', 'access-control-allow-headers': '*' } });
+    const res = await W.fetch(new Request(rq.url(), { method: rq.method(), headers: { origin: 'https://wuho94551-cloud.github.io', 'content-type': 'application/json', 'cf-connecting-ip': ip }, body: rq.postData() || undefined }), env, { waitUntil(){} });
+    r.fulfill({ status: res.status, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: await res.text() }) });
+  const ctx = await p.context().browser().newContext({ viewport: { width: 393, height: 760 }, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36' });
+  try{
+    await route(p, '7.7.7.1');
+    const pc = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), $ = s => document.querySelector(s);
+      LC.app.v.addInd('RSI'); LC.srv.addAlert('BTCUSDT', 'futures', 70000, 60000);
+      LC.srv.open(); $('#sv-url').value = 'https://w.test'; $('#sv-chk').click(); for(let i = 0; i < 30 && !/연결됨/.test($('#sv-st').textContent); i++) await w(100);
+      $('#sv-qr').click(); for(let i = 0; i < 40 && !$('#sv-qrbox svg'); i++) await w(100);
+      return { code: LC.srv.code, svg: !!$('#sv-qrbox svg'), link: $('#sv-lcp').dataset.link, st: $('#sv-lkst').textContent, copy: !$('#sv-lcp').hidden, tg: LC.store.get('srvTg', false) } });
+    ok(/^[A-Z2-9]{10}$/.test(pc.code) && pc.svg && pc.copy && pc.link.endsWith('#link=' + pc.code + '@w.test') && /카메라/.test(pc.st) && pc.tg, 'PC QR ' + JSON.stringify(pc));
+    eq(await p.evaluate(l => LC.srv.parseLink(l), pc.link), { c: pc.code, u: "https://w.test" }, "링크 읽기");
+    const q = await ctx.newPage(); await mock(q); await route(q, '7.7.7.2');
+    await q.addInitScript(() => { try{ localStorage.setItem('lc_tourDone', 'true'); localStorage.setItem('lc_ncCard', 'false'); localStorage.setItem('lc_briefDay', JSON.stringify(new Date(Date.now() + 9*36e5).toISOString().slice(0, 10))) }catch(e){} });
+    await q.goto(DIST + 'index.html' + pc.link.slice(pc.link.indexOf('#'))); await q.waitForTimeout(3000);
+    const ask = await q.evaluate(() => ({ hash: location.hash, modal: (document.querySelector('.modal[aria-label="PC와 연결"]') || {}).innerText || '', url: LC.store.get('srvUrl', '') }));
+    ok(ask.hash === '' && /가져오기/.test(ask.modal) && !ask.modal.includes(pc.code) && ask.url === '', '묻기 전엔 아무것도 안 바꾸고 주소창에서 코드를 지워요 ' + JSON.stringify(ask));
+    /* 새로 고칠 때 file:// 저장값이 가끔 사라지는 테스트 브라우저 문제가 있어서(다른 새로 고침 테스트와 같이) 가져온 값을 다시 채워 둬요 */
+    const ld = q.waitForEvent('load', { timeout: 8000 }); await q.tap('#lk-go');
+    const keepLS = await q.evaluate(async () => { for(let i = 0; i < 80 && !localStorage.getItem('lc_srvCode'); i++) await new Promise(r => setTimeout(r, 50)); const o = {}; for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); o[k] = localStorage.getItem(k) } return o });
+    await q.addInitScript(S => { try{ for(const k in S) if(localStorage.getItem(k) === null) localStorage.setItem(k, S[k]) }catch(e){} }, keepLS); await ld; await q.waitForTimeout(3500);
+    const ph = await q.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), $ = s => document.querySelector(s); for(let i = 0; i < 30 && !$('#sv-wp'); i++) await w(100);
+      return { url: LC.store.get('srvUrl', ''), code: LC.store.get('srvCode', ''), inds: LC.app.v.inds.map(i => i.key), dr: LC.store.get('dr_BTCUSDT', []).length, open: !!$('#sv-wp'), pulse: $('#sv-wp') && $('#sv-wp').classList.contains('pulse'), st: ($('#sv-wpst') || {}).textContent } });
+    ok(ph.url === 'https://w.test' && ph.code === pc.code && ph.inds.includes('RSI') && ph.dr === 1 && ph.open && ph.pulse && /PC 설정 \d+개를 가져왔어요/.test(ph.st), '휴대폰 ' + JSON.stringify(ph));
+    /* 위 단추로 켜면 같은 코드에 휴대폰 구독이 붙고, PC 알림선이 서버에 올라가 있어요 */
+    const on = await q.evaluate(async () => { const S = LC.srv; Object.defineProperty(S, 'wpOk', { get: () => true, configurable: true }); Notification.requestPermission = async () => 'granted';
+      const sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/phone1', options: {}, toJSON(){ return { endpoint: this.endpoint, keys: { p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' } } } };
+      S.swReady = async () => ({ pushManager: { getSubscription: async () => null, subscribe: async () => sub } });
+      document.querySelector('#sv-wp').click(); for(let i = 0; i < 40 && !/켰어요/.test(document.querySelector('#sv-wpst').textContent); i++) await new Promise(r => setTimeout(r, 100));
+      return document.querySelector('#sv-wpst').textContent });
+    for(let i = 0; i < 40 && !(JSON.parse(kv.get('al:' + pc.code) || '{}').list || []).length; i++) await p.waitForTimeout(100);
+    const wp = JSON.parse(kv.get('wp:' + pc.code) || '[]'), al = JSON.parse(kv.get('al:' + pc.code) || '{}');
+    ok(/켰어요 · 받는 기기 1대/.test(on) && wp.length === 1 && /Android/.test(wp[0].dev) && (al.list || []).some(a => a.lv === 70000), '휴대폰 알림 켜기 ' + on + ' ' + JSON.stringify({ wp: wp.length, al: (al.list || []).length }));
+    /* 코드 칸에 링크를 붙여넣어도 돼요 (아이폰 홈 화면 앱) */
+    const r3 = await q.evaluate(() => LC.srv.parseLink(' https://x.io/#link=abcdefgh23@w.test ')); eq(r3, { c: 'ABCDEFGH23', u: 'https://w.test' }, '붙여넣은 링크');
+  } finally { globalThis.fetch = keep; await ctx.close() }
+});
+
 test('넓은 화면 상태판: 차트 위에 겹치지 않고 차트 아래 칸에 카드로 나란히, 그만큼 차트가 줄고, 접기와 지표 끄기가 맞게 된다', async p => {
   const r = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), v = LC.app.v, out = {};
     v.tf = '1h'; LC.app.openSymbol('BTCUSDT', 'futures'); await w(2000); v.addInd('EFADE'); v.addInd('EWS'); await w(2600);

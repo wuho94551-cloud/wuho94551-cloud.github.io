@@ -43,6 +43,10 @@ const S = LC.srv = {
   get url(){ return (store.get('srvUrl', '') || '').replace(/\/+$/, '') },
   get code(){ return store.get('srvCode', '') },
   get on(){ return !!this.url },
+  /* 휴대폰 연결 링크: 사이트 주소#link=코드@서버 주소. #뒤라 어느 서버에도 보내지지 않아요. 코드처럼 비밀이에요 */
+  linkOf(){ return location.origin + location.pathname.replace(/[^/]*$/, '') + '#link=' + this.code + '@' + this.url.replace(/^https:\/\//, '') },
+  parseLink(t){ const m = String(t || '').trim().match(/(?:#link=|^)([A-Za-z2-9]{10})@([A-Za-z0-9.-]+\.[A-Za-z]{2,}(?::\d+)?(?:\/[\w./-]*)?)\s*$/); return m ? { c: m[1].toUpperCase(), u: 'https://' + m[2].replace(/\/+$/, '') } : null },
+  async linkUse(L){ store.set('srvUrl', L.u); this.info = null; await this.check(); const n = await this.download(L.c); sessionStorage.srvLinked = n; return n },
   info: store.get('srvInfo', null),
   async api(path, opt = {}){
     if(!this.on) throw new Error('서버 주소가 없어요');
@@ -223,8 +227,10 @@ const S = LC.srv = {
         <div class="row"><input id="sv-url" placeholder="https://…workers.dev" value="${esc(this.url)}"><button class="btn" id="sv-chk">연결 확인</button></div><div id="sv-st" class="st"></div></section>
       <section><h4>설정 동기화</h4><p class="dim">이 코드를 다른 기기에 넣으면 즐겨찾기·지표·그림·레이아웃이 그대로 옮겨져요. 코드는 비밀번호처럼 남에게 보이지 마세요.</p>
         <div class="row"><b class="num" id="sv-code">${esc(this.code || '아직 없음')}</b><button class="btn" id="sv-up">이 기기 설정 올리기</button><button class="btn" id="sv-dn">서버에서 가져오기</button></div>
-        <div class="row"><input id="sv-in" placeholder="다른 기기의 코드 10자리" maxlength="10"><button class="btn" id="sv-use">이 코드로 가져오기</button></div>
+        <div class="row"><input id="sv-in" placeholder="다른 기기의 코드 10자리나 연결 링크"><button class="btn" id="sv-use">이 코드로 가져오기</button></div>
         <div class="row"><label><input type="checkbox" id="sv-auto" ${store.get('srvAuto', true) ? 'checked' : ''}> 자동 동기화 (바꾸면 1분 안에 올리고, 열 때 다른 기기 설정을 받아요)</label></div><div id="sv-sy" class="st"></div></section>
+      <section><h4>휴대폰 연결</h4><p class="dim">PC에서 QR을 만들고 휴대폰 카메라로 찍으면, 서버 주소와 코드를 따로 넣지 않아도 설정·알림선을 가져오고 바로 알림을 켤 수 있어요. 아이폰은 홈 화면 앱에서 내 서버 → 위 칸에 이 링크를 붙여넣어요.</p>
+        <div class="row"><button class="btn" id="sv-qr">📱 휴대폰 연결 QR 만들기</button><button class="btn" id="sv-lcp" hidden>링크 복사</button></div><div id="sv-qrbox" class="sv-qr" hidden></div><div id="sv-lkst" class="st"></div></section>
       <section><h4>파일로 백업</h4><p class="dim">서버 없이 이 기기의 즐겨찾기·지표·지표 묶음·그림·알림선·레이아웃·일지를 파일 하나로 내려받아요. 다른 브라우저에서 불러오면 그대로 옮겨져요.</p>
         <div class="row"><button class="btn" id="bk-out">파일로 내보내기</button><label><input type="checkbox" id="bk-img" checked> 일지 차트 그림도 넣기</label></div>
         <div class="row"><button class="btn" id="bk-in">파일에서 불러오기…</button><input type="file" id="bk-file" accept=".json,application/json" hidden><span id="bk-st" class="st"></span></div></section>
@@ -264,7 +270,16 @@ const S = LC.srv = {
       $('#sv-chk').onclick = run('#sv-st', async () => { let u = $('#sv-url').value.trim(); if(u && !/^https:\/\//.test(u)) u = 'https://' + u; store.set('srvUrl', u); if(!u){ this.info = null; return '서버 연결을 껐어요' } await this.check(); setTimeout(tgStatus, 100); return '연결됐어요' });
       $('#sv-up').onclick = run('#sv-sy', async () => { const n = await this.upload(); setTimeout(tgStatus, 50); this.pushAlerts(); return `설정 ${n}개를 올렸어요` });
       $('#sv-dn').onclick = run('#sv-sy', async () => { if(!this.code) throw new Error('아직 코드가 없어요'); const n = await this.download(); setTimeout(() => location.reload(), 900); return `설정 ${n}개를 가져왔어요. 새로 고칠게요` });
-      $('#sv-use').onclick = run('#sv-sy', async () => { const c = $('#sv-in').value.trim().toUpperCase(); if(!/^[A-Z2-9]{10}$/.test(c)) throw new Error('코드는 10자리예요'); const n = await this.download(c); setTimeout(() => location.reload(), 900); return `설정 ${n}개를 가져왔어요. 새로 고칠게요` });
+      $('#sv-use').onclick = run('#sv-sy', async () => { const L = this.parseLink($('#sv-in').value); if(L){ const n = await this.linkUse(L); setTimeout(() => location.reload(), 900); return `설정 ${n}개를 가져왔어요. 새로 고칠게요` }
+        const c = $('#sv-in').value.trim().toUpperCase(); if(!/^[A-Z2-9]{10}$/.test(c)) throw new Error('코드는 10자리예요'); const n = await this.download(c); setTimeout(() => location.reload(), 900); return `설정 ${n}개를 가져왔어요. 새로 고칠게요` });
+      const showLink = async () => { if(!this.on) throw new Error('먼저 서버 주소를 넣고 연결 확인을 눌러 주세요'); await this.upload(); store.set('srvTg', true); $('#sv-tg').checked = true; this.pushAlerts();   /* PC에서 그은 알림선도 서버가 지켜보다 휴대폰으로 보내게 */
+        const link = this.linkOf(), box = $('#sv-qrbox'); $('#sv-lcp').hidden = false; $('#sv-lcp').dataset.link = link;
+        try{ if(!window.qrcode) await LC.loadJS('lib/qrcode-2.0.4.js'); const q = qrcode(0, 'M'); q.addData(link); q.make(); box.innerHTML = q.createSvgTag({ cellSize: 4, margin: 3, scalable: true }) + `<code>${esc(link)}</code>` }
+        catch(e){ box.innerHTML = `<code>${esc(link)}</code>` }
+        box.hidden = false; return '휴대폰 카메라로 찍거나, 링크를 휴대폰으로 보내 열어 주세요. 코드처럼 남에게 보이지 마세요' };
+      $('#sv-qr').onclick = run('#sv-lkst', showLink);
+      $('#sv-lcp').onclick = async () => { try{ await navigator.clipboard.writeText($('#sv-lcp').dataset.link); say('#sv-lkst', '복사했어요') }catch(e){ say('#sv-lkst', '복사가 막혀 있어요. 아래 글자를 길게 눌러 복사해 주세요', true) } };
+      if(sessionStorage.srvLinked){ const n = sessionStorage.srvLinked; delete sessionStorage.srvLinked; setTimeout(() => { say('#sv-wpst', this.wpOk ? `PC 설정 ${n}개를 가져왔어요. 이제 위 버튼을 누르면 이 휴대폰으로도 알림이 와요` : this.iosHome ? `PC 설정 ${n}개를 가져왔어요. 아이폰은 Safari 공유 → "홈 화면에 추가"로 앱을 만들고, 그 앱의 내 서버에서 코드 칸에 연결 링크를 붙여넣은 뒤 알림을 켜 주세요` : `PC 설정 ${n}개를 가져왔어요`); const b = $('#sv-wp'); b.classList.add('pulse'); b.scrollIntoView({ block: 'center' }) }, 50) }
       $('#sv-tg').onchange = e => { store.set('srvTg', e.target.checked); if(e.target.checked) this.pushAlerts() };
       $('#sv-link').onclick = e => { if(!$('#sv-link').href){ e.preventDefault(); say('#sv-tgst', !this.code ? '먼저 “이 기기 설정 올리기”로 코드를 만들어 주세요' : '먼저 연결 확인을 눌러 주세요', true) } else { store.set('srvTg', true); $('#sv-tg').checked = true; this.pushAlerts(); let n = 0; const t = setInterval(async () => { if(!document.body.contains(mb) || ++n > 20) return clearInterval(t); await tgStatus(); if(/^연결됨/.test($('#sv-tgst').textContent)) clearInterval(t) }, 4000) } };
       $('#sv-auto').onchange = e => store.set('srvAuto', e.target.checked);
@@ -290,6 +305,12 @@ const S = LC.srv = {
 if(LC.Drawings){ const o = LC.Drawings.prototype.save; LC.Drawings.prototype.save = function(){ this.items.forEach(x => { if(x.type === 'alert' && !x.id) x.id = S.newId() }); o.call(this); if(this.items.some(x => x.type === 'alert') || this._hadAlert) S.pushAlerts(); this._hadAlert = this.items.some(x => x.type === 'alert') } }
 { const set0 = store.set.bind(store); store.set = (k, v) => { if(k === 'journal' || k.startsWith('dr_')) tombTrack(k, v); const ok = set0(k, v); if(!/^(srv|newsSeen|cgMeta|trCache)/.test(k)) S.autoQueue(k); return ok } }
 S._merge = { mergeArr, applyRemote, tombTrack };
+/* 휴대폰 연결 링크로 열었을 때: 묻고 가져온 뒤 새로 고치고, 내 서버 창을 열어 알림 켜기 단추를 보여 줘요 */
+{ const L = /^#link=/.test(location.hash) && S.parseLink(location.hash); if(L || /^#link=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+  if(L) setTimeout(() => LC.modal('PC와 연결', `<div class="srv"><p>PC의 설정·지표·알림선을 이 기기로 가져오고, 같은 코드로 알림을 받아요.</p><p class="dim">서버 ${esc(L.u.replace(/^https:\/\//, ''))} · 코드 ${esc(L.c.slice(0, 3))}•••••••</p><div class="row"><button class="btn pri" id="lk-go">가져오기</button><span id="lk-st" class="st"></span></div></div>`, (mb, close) => {
+    mb.querySelector('#lk-go').onclick = async e => { const st = mb.querySelector('#lk-st'); e.target.disabled = true; st.textContent = '가져오는 중…';
+      try{ const n = await S.linkUse(L); st.textContent = `설정 ${n}개를 가져왔어요. 새로 고칠게요`; setTimeout(() => location.reload(), 700) }catch(x){ st.textContent = x.message; st.classList.add('bad'); e.target.disabled = false } } }, 'mid'), 1200);
+  else if(sessionStorage.srvLinked) setTimeout(() => S.open(), 1500) }
 if(S.on){ S.check().then(i => { if(oldV(i) && Date.now() - store.get('srvOldWarn', 0) > 864e5){ store.set('srvOldWarn', Date.now());
     setTimeout(() => LC.toast(`내 서버가 옛 버전(v${i.v || '?'})이에요. 새 서버 코드(v${NEED_V})를 Cloudflare에 붙여넣으면 텔레그램 없이 휴대폰·PC로 알림(웹 푸시)을 받고, X 피드도 최신 글을 받아요.`, 'alert', 12000), 3000) } }).catch(() => {}); S.autoPull(); setTimeout(() => S.wpKeep(), 8000); if(LC.Drawings){ setTimeout(() => S.pull(), 4000); setInterval(() => S.pull(), 60000) } } else S.ready = true;
 /* 웹 푸시 알림을 누르면 서비스 워커가 열려 있는 창으로 주소를 보내요: 그 종목 차트(?s=)나 패널(?panel=)을 열어요 */
