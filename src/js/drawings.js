@@ -159,7 +159,7 @@ class Drawings {
 
   /* 마우스 */
   onDown(e){
-    if(this.bar.contains(e.target)) return;
+    if(this.bar.contains(e.target) || (e.target.closest && e.target.closest('.cbd'))) return;   /* 차트 위 상태판 카드를 누를 땐 작도하지 않아요 */
     if(e.type === 'touchstart'){ if(this._tStop){ this._tStop = false; e.stopPropagation(); if(e.cancelable) e.preventDefault() } return }
     if(e.type === 'pointerdown') this._handled = false;
     if(e.button > 0) return;

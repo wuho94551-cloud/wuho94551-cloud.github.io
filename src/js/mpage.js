@@ -27,15 +27,18 @@ const setH = (el, h) => { if(el && el.innerHTML !== h) el.innerHTML = h };
 const setT = (el, t) => { if(el && el.textContent !== t) el.textContent = t };
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
-/* 지표 상태판 카드 HTML (지표마다 한 장, 이름을 누르면 첫 줄만 남기고 접혀요). 휴대폰 아래 칸과 넓은 화면 차트 아래 칸이 같이 써요 */
-LC.bdHTML = v => { if(!v) return ''; const lt = document.documentElement.dataset.theme === 'light', fold = store.get('mbdFold', []);
-    const list = v.inds.filter(i => { const F = i.def.fill, st = i.style.fill; if(!F || F.kind !== 'shapes' || !st || !st.show || i.hidden || i.tfOff) return false; const S = i.data[F.key]; return !!(S && S.panel && S.panel.length) });
-    const pc = (c, i) => { const st = i.style.fill || {}, x = c === 'u' ? st.color : c === 'd' ? (st.color2 || st.color) : c === 'n' ? '#8d95a5' : c === 'w' ? '' : c; return x ? (LC.color && LC.color.readable ? LC.color.readable(x, lt) : x) : '' };
-    const card = i => { const rows = i.data[i.def.fill.key].panel.filter(r => r[0] || (r[1] !== '' && r[1] !== '-')), f = fold.includes(i.key), title = i.def.title ? i.def.title(i.params) : i.def.label;
-      const chips = i.def.chips ? (i.def.chips(i, v) || []).filter(c => c.k !== 'mini') : [];
-      return `<div class="mbd-c${f ? ' fold' : ''}" data-id="${esc(String(i.id))}"><div class="mbd-h"><button class="mbd-t" data-bd="fold" aria-expanded="${!f}"><b>${esc(title)}</b><i>${f ? '펼치기 ▾' : '접기 ▴'}</i></button>${chips.map(c => `<button class="mbd-chip${c.hot ? ' hot' : ''}" data-bd="chip" data-c="${esc(c.k)}">${esc(c.label)}</button>`).join('')}</div>`
-        + `<div class="mbd-g">${rows.map(r => { const c = pc(r[2], i); return `<span>${esc(String(r[0]))}</span><b${c ? ` style="color:${c}"` : ''}>${esc(String(r[1]))}</b>` }).join('')}</div></div>` };
-  return list.map(card).join('') };
+/* 지표 상태판 카드 HTML (지표마다 한 장, 이름을 누르면 첫 줄만 남기고 접혀요). 휴대폰 아래 칸에서 써요 */
+/* 상태판 자료: 지표마다 제목 · 줄([이름, 값, 색]) · 작은 버튼. 휴대폰 카드(bdHTML)와 넓은 화면 차트 위 카드(chartview dockSync)가 같이 써요 */
+LC.bdData = v => { if(!v) return []; const lt = document.documentElement.dataset.theme === 'light';
+  const list = v.inds.filter(i => { const F = i.def.fill, st = i.style.fill; if(!F || F.kind !== 'shapes' || !st || !st.show || i.hidden || i.tfOff) return false; const S = i.data[F.key]; return !!(S && S.panel && S.panel.length) });
+  const pc = (c, i) => { const st = i.style.fill || {}, x = c === 'u' ? st.color : c === 'd' ? (st.color2 || st.color) : c === 'n' ? '#8d95a5' : c === 'w' ? '' : c; return x ? (LC.color && LC.color.readable ? LC.color.readable(x, lt) : x) : '' };
+  return list.map(i => ({ ind: i, id: String(i.id), key: i.key, title: i.def.title ? i.def.title(i.params) : i.def.label,
+    rows: i.data[i.def.fill.key].panel.filter(r => r[0] || (r[1] !== '' && r[1] !== '-')).map(r => [String(r[0]), String(r[1]), pc(r[2], i)]),
+    chips: i.def.chips ? (i.def.chips(i, v) || []).filter(c => c.k !== 'mini') : [] })) };
+LC.bdHTML = v => { const fold = store.get('mbdFold', []);
+  return LC.bdData(v).map(d => { const f = fold.includes(d.key);
+    return `<div class="mbd-c${f ? ' fold' : ''}" data-id="${esc(d.id)}"><div class="mbd-h"><button class="mbd-t" data-bd="fold" aria-expanded="${!f}"><b>${esc(d.title)}</b><i>${f ? '펼치기 ▾' : '접기 ▴'}</i></button>${d.chips.map(c => `<button class="mbd-chip${c.hot ? ' hot' : ''}" data-bd="chip" data-c="${esc(c.k)}">${esc(c.label)}</button>`).join('')}</div>`
+      + `<div class="mbd-g">${d.rows.map(r => `<span>${esc(r[0])}</span><b${r[2] ? ` style="color:${r[2]}"` : ''}>${esc(r[1])}</b>`).join('')}</div></div>` }).join('') };
 const MP = {
   on: false, tab: store.get('mTab', 'book'), gi: 0, ob: null, tr: null, mk: null, obIn: false,
   unit: store.get('mUnit', 'coin'), cum: !!store.get('mCum', false), trMin: +store.get('mTrMin', 0) || 0, dPer: store.get('mDataPer', '1h'),

@@ -950,19 +950,35 @@ test('휴대폰 연결: PC에서 QR(링크)을 만들고 휴대폰에서 열면 
   } finally { globalThis.fetch = keep; await ctx.close() }
 });
 
-test('넓은 화면 상태판: 차트 위에 겹치지 않고 차트 아래 칸에 카드로 나란히, 그만큼 차트가 줄고, 접기와 지표 끄기가 맞게 된다', async p => {
-  const r = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), v = LC.app.v, out = {};
-    v.tf = '1h'; LC.app.openSymbol('BTCUSDT', 'futures'); await w(2000); v.addInd('EFADE'); v.addInd('EWS'); await w(2600);
-    const d = v.box.querySelector('.cbd'), ch = v.box.querySelector('.cv-chart').getBoundingClientRect(), db = d.getBoundingClientRect(), cn = v.box.querySelector('.cv-corner');
-    out.on = { shown: !d.hidden, cards: d.querySelectorAll('.mbd-c').length, gap: Math.round(db.top - ch.bottom), dockBottom: Math.round(v.box.getBoundingClientRect().bottom - db.bottom), cornerAbove: !cn || cn.getBoundingClientRect().bottom <= db.top + 1, h: Math.round(db.height) };
-    const c0 = d.querySelector('.mbd-c'), n0 = c0.querySelectorAll('.mbd-g b').length; c0.querySelector('[data-bd=fold]').click(); await w(300);
-    const c1 = v.box.querySelector('.cbd .mbd-c'); out.fold = { was: n0, cls: c1.classList.contains('fold'), vis: [...c1.querySelectorAll('.mbd-g b')].filter(b => b.offsetParent).length, h2: Math.round(v.box.querySelector('.cbd').getBoundingClientRect().height) };
-    v.inds.filter(i => /^(EFADE|EWS)$/.test(i.key)).forEach(i => v.removeInd(i)); await w(1500);
-    out.off = { shown: !v.box.querySelector('.cbd').hidden, bdh: v.box.style.getPropertyValue('--bdh'), chartBottom: Math.round(v.box.getBoundingClientRect().bottom - v.box.querySelector('.cv-chart').getBoundingClientRect().bottom) };
-    return out });
-  ok(r.on.shown && r.on.cards === 2 && r.on.gap >= -1 && r.on.gap <= 25 && r.on.dockBottom <= 25 && r.on.cornerAbove && r.on.h > 40, '카드 칸 ' + JSON.stringify(r.on));
-  ok(r.fold.cls && r.fold.was > 1 && r.fold.vis === 1 && r.fold.h2 <= r.on.h, '접기 ' + JSON.stringify(r.fold));
-  ok(!r.off.shown && r.off.bdh === '0px' && r.off.chartBottom <= 25, '끄면 칸이 사라지고 차트가 원래대로 ' + JSON.stringify(r.off));
+test('넓은 화면 상태판: 차트 위 지표 이름 줄 아래에 카드로 이어 쌓고, 이름 줄을 누르면 한 줄로 접히고 다시 누르면 그 아래로 이어서 펼쳐져요 (값이 바뀌는 중에도, 작도 도구가 켜져 있어도)', async p => {
+  await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), v = LC.app.v; v.tf = '1h'; LC.app.openSymbol('BTCUSDT', 'futures'); await w(2000); v.addInd('EFADE'); v.addInd('EWS'); await w(2600) });
+  const geo = () => p.evaluate(() => { const v = LC.app.v, d = v.box.querySelector('.lg .cbd'), R = e => e.getBoundingClientRect(), bx = R(v.box), cs = [...d.querySelectorAll('.mbd-c')];
+    return { shown: !d.hidden, n: cs.length, left: Math.round(R(d).left - bx.left), top: Math.round(R(d).top), lgBottom: Math.round(R(v.box.querySelector('.lg-i')).bottom), chartBottom: getComputedStyle(v.box.querySelector('.cv-chart')).bottom,
+      cards: cs.map(c => { const t = c.querySelector('.mbd-t'), r = R(t); return { fold: c.classList.contains('fold'), x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), top: Math.round(R(c).top), bottom: Math.round(R(c).bottom), h: Math.round(R(c).height),
+        rows: c.querySelector('.mbd-g').offsetHeight, sum: t.querySelector('em').textContent, exp: t.getAttribute('aria-expanded') } }), saved: LC.store.get('cbdFold', []) } });
+  const a = await geo();
+  ok(a.shown && a.n === 2 && a.left <= 12 && a.top >= a.lgBottom - 1 && /^(0px|24px)$/.test(a.chartBottom) && a.cards.every(c => !c.fold && c.rows > 30 && c.exp === 'true' && !c.sum), '처음엔 차트 위에 펴진 카드 두 장, 차트는 그대로 ' + JSON.stringify(a));
+  ok(Math.abs(a.cards[1].top - a.cards[0].bottom) <= 1, '카드가 붙어서 이어져요 ' + JSON.stringify(a.cards));
+  /* 첫 카드 이름 줄을 마우스로 누르면 한 줄로 접히고, 아래 카드가 바로 따라 올라와요 */
+  await p.mouse.click(a.cards[0].x, a.cards[0].y); await p.waitForTimeout(150);
+  const b = await geo();
+  ok(b.cards[0].fold && b.cards[0].rows === 0 && b.cards[0].h <= 28 && b.cards[0].sum.length > 1 && b.cards[0].exp === 'false' && b.saved.includes('EFADE') && Math.abs(b.cards[1].top - b.cards[0].bottom) <= 1 && b.cards[1].top < a.cards[1].top - 30, '접기 ' + JSON.stringify(b));
+  /* 누르는 사이에 값이 바뀌어 다시 그려져도 펴져요 */
+  await p.mouse.move(b.cards[0].x, b.cards[0].y); await p.mouse.down();
+  await p.evaluate(() => { const v = LC.app.v, i = v.inds.find(x => x.key === 'EFADE'), P = i.data[i.def.fill.key].panel; P[0] = [P[0][0], '바뀐 값 ' + Date.now(), P[0][2]]; v.dockSync() });
+  await p.mouse.up(); await p.waitForTimeout(150);
+  const c = await geo(); ok(!c.cards[0].fold && c.cards[0].rows > 30 && !c.saved.includes('EFADE') && Math.abs(c.cards[1].top - c.cards[0].bottom) <= 1, '다시 펴기 ' + JSON.stringify(c));
+  /* 추세선 도구가 켜져 있어도 카드를 누르면 작도하지 않고 접기만 해요 */
+  const n0 = await p.evaluate(() => { LC.app.setTool('trend'); return LC.app.v.drawings.items.length });
+  await p.mouse.click(c.cards[1].x, c.cards[1].y); await p.waitForTimeout(150); await p.mouse.click(c.cards[1].x, c.cards[1].y);   /* 두 번 눌러도 추세선이 안 생기고, 접었다 다시 펴져요 */ await p.waitForTimeout(150);
+  const d = await geo(), n1 = await p.evaluate(() => { const n = LC.app.v.drawings.items.length, dr = !!LC.app.v.drawings.draft; LC.app.setTool('cross'); return { n, dr } });
+  ok(!d.cards[1].fold && n1.n === n0 && !n1.dr, '작도 도구가 켜져 있어도 작도 안 함 ' + JSON.stringify({ n0, n1, d: d.cards[1] }));
+  /* 키보드로도 접고 펴요 */
+  await p.evaluate(() => LC.app.v.box.querySelector('.cbd .mbd-c:nth-child(2) .mbd-t').focus()); await p.keyboard.press('Enter'); await p.waitForTimeout(150);
+  const e = await geo(); ok(e.cards[1].fold && e.saved.includes('EWS'), '키보드 ' + JSON.stringify(e.cards[1]));
+  /* 지표를 끄면 카드도 사라져요 */
+  const off = await p.evaluate(async () => { const v = LC.app.v; v.inds.filter(i => /^(EFADE|EWS)$/.test(i.key)).forEach(i => v.removeInd(i)); await new Promise(r => setTimeout(r, 1500)); const d = v.box.querySelector('.cbd'); return { hidden: d.hidden, n: d.querySelectorAll('.mbd-c').length } });
+  ok(off.hidden && off.n === 0, '끄면 사라져요 ' + JSON.stringify(off));
 });
 
 test('X 피드: 내 서버(v1.7)에서 최신 글을 받고, 서버가 없거나 옛 버전이면 늦은 사본이라고 알린다 · 서버는 니터 RSS를 JSON으로 바꾼다', async p => {

@@ -94,7 +94,7 @@ class Peek {
   destroy(){ window.removeEventListener('pointermove', this._mv); window.removeEventListener('pointerup', this._up); window.removeEventListener('pointercancel', this._up); this.cancel() }
   pane(){ const ch = this.v.chart; try{ return { w: ch.timeScale().width(), h: ch.panes()[0].getHeight() } }catch(e){ return null } }
   down(e){
-    this.cancel(); if(e.pointerType !== 'mouse' || e.button !== 0 || e.defaultPrevented || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+    this.cancel(); if(e.pointerType !== 'mouse' || e.button !== 0 || (e.target.closest && e.target.closest('.cbd')) || e.defaultPrevented || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
     if(LC.store.get('peekOn', true) === false) return;
     const app = this.v.app; if(app && app.tool && app.tool !== 'cross') return; if(this.v.replayPick || !this.v.loadedSym && !this.v.replay) return;
     const r = this.v.box.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, A = this.pane(); if(!A || x < 0 || y < 0 || x > A.w || y > A.h) return;

@@ -567,15 +567,32 @@ class ChartView {
     if(!silent){ this.shown = this.candles; this.renderAll(); this.chart.timeScale().scrollToRealTime() }
   }
 
-  /* 지표 상태판: 넓은 화면에서는 차트 위에 겹쳐 그리지 않고 차트 아래 칸에 카드로 나란히 둬요. 칸 높이만큼 차트가 줄어서 캔들을 가리지 않아요 (휴대폰은 아래 탭 위 카드) */
-  dockSync(){ const M = LC.mpage, h = M && M.on ? '' : LC.bdHTML ? LC.bdHTML(this) : ''; let d = this._bd; if(!h && !d) return;
-    if(!d){ d = this._bd = document.createElement('div'); d.className = 'cbd'; d.hidden = true; this.box.appendChild(d);
-      const fit = () => this.box.style.setProperty('--bdh', d.hidden ? '0px' : d.offsetHeight + 'px'); this._bdFit = fit; try{ new ResizeObserver(fit).observe(d) }catch(e){}
-      d.onclick = e => { const b = e.target.closest('[data-bd]'), c = b && b.closest('.mbd-c'); if(!c) return; const ind = this.inds.find(i => String(i.id) === c.dataset.id); if(!ind) return;
-        if(b.dataset.bd === 'fold'){ const f = LC.store.get('mbdFold', []), k = ind.key; LC.store.set('mbdFold', f.includes(k) ? f.filter(x => x !== k) : [...f, k]) }
+  /* 지표 상태판: 넓은 화면에서는 차트 위 왼쪽, 지표 이름 줄 바로 아래에 카드로 이어 쌓아요 (휴대폰 세로 화면은 아래 탭 위 카드, mpage).
+     카드 이름 줄을 누르면 한 줄(이름 + 지금 할 일)로 접히고, 다시 누르면 그 아래로 내용이 이어서 펼쳐져요. 접은 지표는 기억해요(cbdFold).
+     값이 1초마다 바뀌어도 누른 단추가 사라지지 않게 카드는 그대로 두고 바뀐 글자만 고쳐요. 누름은 pointerup으로 받아요 (누르는 사이 다시 그려져도 놓치지 않게) */
+  dockSync(){ const M = LC.mpage, L = (M && M.on) || !LC.bdData ? [] : LC.bdData(this); let d = this._bd; if(!L.length && !d) return;
+    if(!d){ d = this._bd = document.createElement('div'); d.className = 'cbd'; d.hidden = true; (this.q('.lg') || this.box).appendChild(d); this._bdC = new Map(); let p0 = null;
+      const act = b => { const c = b.closest('.mbd-c'), ind = c && this.inds.find(i => String(i.id) === c.dataset.id); if(!ind) return;
+        if(b.dataset.bd === 'fold'){ const f = LC.store.get('cbdFold', []), k = ind.key; LC.store.set('cbdFold', f.includes(k) ? f.filter(x => x !== k) : [...f, k]) }
         else if(b.dataset.bd === 'chip' && ind.def.chip) ind.def.chip(b.dataset.c, ind, this);
-        this._bdSig = null; this.dockSync(); setTimeout(() => { this._bdSig = null; this.dockSync() }, 300) } }
-    if(h === this._bdSig) return; this._bdSig = h; d.innerHTML = h; d.hidden = !h; this._bdFit() }
+        this.dockSync(); setTimeout(() => this.dockSync(), 300) };
+      d.addEventListener('pointerdown', e => { p0 = e.button === 0 && e.target.closest('[data-bd]') ? [e.clientX, e.clientY] : null });
+      d.addEventListener('pointerup', e => { const b = p0 && Math.hypot(e.clientX - p0[0], e.clientY - p0[1]) < 10 && e.target.closest('[data-bd]'); p0 = null; if(b) act(b) });
+      d.addEventListener('click', e => { const b = e.detail === 0 && e.target.closest('[data-bd]'); if(b) act(b) });   /* 키보드 Enter·Space */
+      d.addEventListener('wheel', e => { if(d.scrollHeight <= d.clientHeight + 1) return; e.stopPropagation() }, { passive: true }) }
+    const fold = LC.store.get('cbdFold', []), C = this._bdC, seen = new Set();
+    L.forEach((b, n) => { let c = C.get(b.id); const f = fold.includes(b.key), s = b.rows[0];
+      if(!c){ c = document.createElement('div'); c.className = 'mbd-c'; c.dataset.id = b.id; C.set(b.id, c);
+        c.innerHTML = '<button type="button" class="mbd-t" data-bd="fold"><i class="cv"></i><b></b><em></em></button><div class="mbd-g"></div><div class="mbd-x"></div>' }
+      if(d.children[n] !== c) d.insertBefore(c, d.children[n] || null); seen.add(b.id);
+      const sig = JSON.stringify([b.title, f ? (s || []) : b.rows, f ? 0 : b.chips.map(x => [x.k, x.label, !!x.hot]), f]); if(c._sig === sig) return; c._sig = sig;
+      const [t, g, x] = c.children; c.classList.toggle('fold', f); t.setAttribute('aria-expanded', String(!f)); t.title = f ? '눌러서 펴기' : '눌러서 접기';
+      t.children[1].textContent = b.title; t.children[2].textContent = f && s ? s[1] : ''; t.children[2].style.color = f && s && s[2] ? s[2] : '';
+      g.innerHTML = f ? '' : b.rows.map(r => `<span>${LC.esc(r[0])}</span><b${r[2] ? ` style="color:${r[2]}"` : ''}>${LC.esc(r[1])}</b>`).join('');
+      const xs = f ? '' : b.chips.map(c2 => `<button type="button" class="mbd-chip${c2.hot ? ' hot' : ''}" data-bd="chip" data-c="${LC.esc(c2.k)}"${c2.tip ? ` title="${LC.esc(c2.tip)}"` : ''}>${LC.esc(c2.label)}</button>`).join('');
+      if(x._s !== xs){ x._s = xs; x.innerHTML = xs } x.hidden = !xs });
+    C.forEach((c, id) => { if(!seen.has(id)){ c.remove(); C.delete(id) } });
+    d.hidden = !L.length; if(L.length){ const top = d.getBoundingClientRect().top - this.box.getBoundingClientRect().top; d.style.maxHeight = Math.max(72, this.box.clientHeight - top - 40) + 'px' } }
   tick(){ /* 1초마다 */
     this.showLat(); this.dockSync();
     const ms = LC.TFMS[this.tf], now = Date.now(); const b = this.last;
