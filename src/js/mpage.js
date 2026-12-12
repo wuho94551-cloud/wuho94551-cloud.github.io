@@ -90,6 +90,7 @@ const MP = {
     else this.obIn = true;
     addEventListener('resize', () => this.apply());
     document.addEventListener('visibilitychange', () => this.tick());
+    document.addEventListener('touchstart', e => this.axisTouch(e), { capture: true, passive: true });
     setInterval(() => this.tick(), 400);
     LC.mpage = this; this.layoutOb() },
   /* 휴대폰이고 세로일 때만 이 배치 */
@@ -98,8 +99,19 @@ const MP = {
     if(on !== this.on){ this.on = on; document.querySelector('.app').classList.toggle('m-page', on); if(!on){ this.closeAll(); this.setBig(false) } else this.drawTop(true) }
     this.dSig = null; this.fitBig(); this.touch(); this.miniSync(); this.tick() },
   /* 차트 위 손가락: 보통은 위아래로 밀면 화면이 내려가고(옆으로 밀면 차트가 움직여요), 크게 보기와 넓은 화면에서는 차트가 위아래도 받아요 */
-  touch(){ const A = this.app; if(!A || !A.views) return; const want = !(this.on && !this.big) || (!!A.tool && A.tool !== 'cross');   /* 그리는 중에는 차트가 손가락을 다 받아요 */
+  touch(){ const A = this.app; if(!A || !A.views) return; const want = !!this.axOn || !(this.on && !this.big) || (!!A.tool && A.tool !== 'cross');   /* 그리는 중이나 가격 칸을 끄는 중에는 차트가 손가락을 다 받아요 */
     A.views.forEach(v => { if(!v.chart || v._vtd === want) return; try{ v.chart.applyOptions({ handleScroll: { vertTouchDrag: want } }); v._vtd = want }catch(e){} }) },
+  /* 오른쪽 가격 칸을 손가락으로 위아래로 끌면 세로로 늘이고 줄여요 (트레이딩뷰처럼, 두 번 누르면 자동 맞춤). 보통 화면은 차트 위 위아래 밀기를 화면 내리기에 주니까,
+     가격 칸에서 시작한 손가락만 그동안 차트가 받게 잠깐 켜고, 손을 떼면 되돌려요. 차트 몸통에서 밀면 전처럼 화면이 내려가요 */
+  axisTouch(e){ const A = this.app; if(!A || !A.views || e.touches.length !== 1) return; const t = e.touches[0], box = e.target && e.target.closest && e.target.closest('.cv'); if(!box) return;
+    const v = A.views.find(x => x.box === box); if(!v || !v.chart || v.chart.options().handleScroll.vertTouchDrag) return;
+    const el = v.box.querySelector('.cv-chart'); if(!el || !el.contains(e.target)) return; const r = el.getBoundingClientRect(); let pw = 0, th = 0;
+    try{ pw = v.chart.priceScale('right').width(); th = v.chart.timeScale().height() }catch(x){ return }
+    if(!(pw > 0) || t.clientX < r.right - pw || t.clientX > r.right || t.clientY < r.top || t.clientY > r.bottom - th) return;
+    this.axOn = true; this.touch();   /* 1초에 몇 번 도는 tick의 touch()가 도중에 되돌리지 않게 axOn으로 들고 있어요 */
+    const end = () => { document.removeEventListener('touchend', end, true); document.removeEventListener('touchcancel', end, true); this.axOn = false; this.touch();
+      try{ if(!store.get('axHint', false) && !v.chart.priceScale('right').options().autoScale){ store.set('axHint', true); LC.toast && LC.toast('가격 칸을 두 번 누르면 다시 자동으로 맞춰져요', '', 2600) } }catch(x){} };
+    document.addEventListener('touchend', end, true); document.addEventListener('touchcancel', end, true) },
   setBig(on){ on = !!on && this.on; if(on === !!this.big) return; this.big = on; const root = document.querySelector('.app'); root.classList.toggle('m-big', on);
     const b = document.querySelector('#mbar .mb-big'); if(b){ const t = on ? '차트 원래 크기로' : '차트 크게 보기'; b.innerHTML = SVG(on ? SHR : EXP); b.classList.toggle('on', on); b.setAttribute('aria-label', t); b.title = t }
     if(on) root.scrollTop = 0; this.fitBig(); this.touch(); this.miniSync(); this.sync();

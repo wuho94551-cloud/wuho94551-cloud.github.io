@@ -952,6 +952,35 @@ test('휴대폰 연결: PC에서 QR(링크)을 만들고 휴대폰에서 열면 
   } finally { globalThis.fetch = keep; await ctx.close() }
 });
 
+test('휴대폰 가격 칸 끌기: 오른쪽 가격 칸을 위아래로 끌면 세로로 늘고 줄고(화면은 안 내려가요), 차트 몸통을 밀면 전처럼 화면이 내려가고, 두 번 누르면 자동 맞춤', async p => {
+  const ctx = await p.context().browser().newContext({ viewport: { width: 393, height: 760 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }), q = await ctx.newPage();
+  try{ await mock(q); await q.addInitScript(() => { try{ localStorage.setItem('lc_tourDone', 'true'); localStorage.setItem('lc_ncCard', 'false'); localStorage.setItem('lc_briefDay', JSON.stringify(new Date(Date.now() + 9*36e5).toISOString().slice(0, 10))) }catch(e){} });
+    await q.goto(DIST + 'index.html'); await q.waitForTimeout(3500);
+    await q.evaluate(() => { window.__toasts = []; const t = LC.toast; LC.toast = (m, ...a) => { window.__toasts.push(m); return t(m, ...a) } });
+    const cdp = await ctx.newCDPSession(q);
+    const st = () => q.evaluate(() => { const v = LC.app.v, r = v.box.querySelector('.cv-chart').getBoundingClientRect(), ps = v.chart.priceScale('right'), vr = ps.getVisibleRange(), sc = document.querySelector('.app');
+      return { mp: !!(LC.mpage && LC.mpage.on), big: !!LC.mpage.big, vtd: v.chart.options().handleScroll.vertTouchDrag, rng: vr ? vr.to - vr.from : null, auto: ps.options().autoScale, scroll: Math.round(sc.scrollTop + document.scrollingElement.scrollTop),
+        r: { l: r.left, t: r.top, w: r.width, h: r.height }, pw: ps.width(), toasts: window.__toasts.slice() } });
+    const drag = async (x, y0, y1) => { await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: y0 }] });
+      for(let i = 1; i <= 12; i++){ await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y0 + (y1 - y0) * i / 12 }] }); await q.waitForTimeout(16) }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await q.waitForTimeout(400) };
+    const tap = async (x, y) => { await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }) };
+    const a = await st(); ok(a.mp && !a.big && a.vtd === false && a.auto && a.rng > 0 && a.pw > 30 && a.scroll === 0, '휴대폰 보통 화면 ' + JSON.stringify(a));
+    const ax = a.r.l + a.r.w - a.pw / 2, ay = a.r.t + a.r.h * .35;
+    await drag(ax, ay, ay + 120); const b = await st();
+    ok(b.rng > a.rng * 1.15 && !b.auto && b.scroll === 0 && b.vtd === false, '아래로 끌면 세로로 줄어요(가격 폭이 넓어져요) ' + JSON.stringify({ a: a.rng, b }));
+    ok(b.toasts.some(t => /두 번 누르면/.test(t)), '처음 한 번 알려 줘요 ' + JSON.stringify(b.toasts));
+    await drag(ax, ay + 100, ay - 40); const c = await st();
+    ok(c.rng < b.rng * .85 && c.scroll === 0 && c.vtd === false, '위로 끌면 세로로 늘어나고 화면은 그대로 ' + JSON.stringify({ b: b.rng, c }));
+    await drag(a.r.l + a.r.w * .4, ay + 120, ay - 60); const d = await st();
+    ok(d.scroll > 40 && Math.abs(d.rng - c.rng) < 1e-6 && d.vtd === false, '차트 몸통을 밀면 전처럼 화면이 내려가요 ' + JSON.stringify(d));
+    await q.evaluate(() => { document.querySelector('.app').scrollTop = 0; document.scrollingElement.scrollTop = 0 }); await q.waitForTimeout(300);
+    const e0 = await st(), ex = e0.r.l + e0.r.w - e0.pw / 2, ey = e0.r.t + e0.r.h * .35;
+    await tap(ex, ey); await q.waitForTimeout(120); await tap(ex, ey); await q.waitForTimeout(500); const e = await st();
+    ok(e.auto && Math.abs(e.rng - a.rng) < a.rng * .02 && e.toasts.filter(t => /두 번 누르면/.test(t)).length === 1, '두 번 누르면 자동 맞춤, 안내는 한 번만 ' + JSON.stringify(e));
+  } finally { await ctx.close() }
+});
+
 test('넓은 화면 상태판: 차트 위 지표 이름 줄 아래에 카드로 이어 쌓고, 이름 줄을 누르면 한 줄로 접히고 다시 누르면 그 아래로 이어서 펼쳐져요 (값이 바뀌는 중에도, 작도 도구가 켜져 있어도)', async p => {
   await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), v = LC.app.v; v.tf = '1h'; LC.app.openSymbol('BTCUSDT', 'futures'); await w(2000); v.addInd('EFADE'); v.addInd('EWS'); await w(2600) });
   const geo = () => p.evaluate(() => { const v = LC.app.v, d = v.box.querySelector('.lg .cbd'), R = e => e.getBoundingClientRect(), bx = R(v.box), cs = [...d.querySelectorAll('.mbd-c')];
