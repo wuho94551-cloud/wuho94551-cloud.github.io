@@ -43,9 +43,16 @@ const B = LC.brief = {
     /* 오늘 경제 일정 (한국 시간 오늘 6시 ~ 내일 6시) */
     let cal = []; try{ const L = LC.cal ? await LC.cal.load() : []; const s = Date.parse(kday() + 'T06:00:00+09:00'), e = s + 864e5; cal = L.filter(x => x.t >= s && x.t < e && x.imp >= 2) }catch(e){}
     const fg = d.fng && d.fng[0], fg1 = d.fng && d.fng[1];
+    /* 지금 장세에서 켜 둘 내 지표 (시장 상황판과 같은 판단). 자료를 받는 동안은 "받는 중"으로 먼저 그리고 받은 뒤 다시 채워요 */
+    const I = LC.IND, pickOf = () => { try{ return I && I.regimePick ? I.regimePick(v, d.btc.p) : null }catch(e){ return null } };
+    const rank = x => x.on === true ? 0 : x.on == null ? 1 : 2;   /* 켤 지표가 위로 */
+    const pickLi = pk => !pk ? '<li class="dim">장세를 계산하지 못했어요</li>' : pk.list.slice().sort((a, b) => rank(a) - rank(b)).map(x => { const has = v && v.inds && v.inds.some(i => i.key === x.k);
+      return `<li class="brf-pk-${x.on === true ? 'on' : x.on === false ? 'off' : 'wait'}"><b>${x.on === true ? '켜기' : x.on === false ? '쉬기' : '…'}</b><span><b class="brf-pk-n">${esc(x.nm)}</b> <small class="dim">${esc(x.tf)}</small> · ${esc(x.why)}</span>${x.on === true ? (has ? '<small class="dim brf-pk-in">차트에 있음</small>' : `<button type="button" class="btn sm brf-pk-add" data-k="${esc(x.k)}">차트에 넣기</button>`) : ''}</li>` }).join('');
+    let pk = pickOf();
     box.innerHTML = `
       <div class="brf-top">${coin(d.btc, 'BTC')}${coin(d.eth, 'ETH')}${fg ? `<div class="brf-c"><b>공포·탐욕</b><span class="num">${esc(fg.value)}</span><span class="dim">${fg1 ? (fg.value - fg1.value >= 0 ? '어제보다 +' : '어제보다 ') + (fg.value - fg1.value) : ''}</span></div>` : ''}</div>
       <section><h4>밤사이 (최근 12시간)</h4><ul>${night(d.nb, 'BTC')}${night(d.ne, 'ETH')}</ul></section>
+      <section><h4>지금 장세에서 켜 둘 내 지표${pk && pk.reg ? ` (BTC ${esc(pk.reg)})` : ''}</h4><ul class="brf-l brf-pk" id="brfPick">${pickLi(pk)}</ul></section>
       <div class="brf-2"><section><h4>많이 오른 코인 (24시간 · 거래대금 2천만$ 이상)</h4><ul class="brf-l">${list(d.up, mv)}</ul></section>
         <section><h4>많이 내린 코인</h4><ul class="brf-l">${list(d.dn, mv)}</ul></section></div>
       <div class="brf-2"><section><h4>펀딩비 높은 코인 (롱이 과열)</h4><ul class="brf-l">${list(d.fHi, fd) || '<li class="dim">기본(0.01%)보다 높은 코인이 없어요</li>'}</ul></section>
@@ -54,7 +61,11 @@ const B = LC.brief = {
       <section><h4>오늘 경제 일정 (한국 시간)</h4><ul>${cal.length ? cal.map(x => `<li><span class="num">${LC.cal.kst(x.t, { hour:'2-digit', minute:'2-digit' })}</span> ${x.imp >= 3 ? '★★★' : '★★'} ${esc(x.ko)}${x.fc ? ` <small class="dim">예상 ${esc(x.fc)}</small>` : ''}</li>`).join('') : '<li class="dim">오늘은 큰 발표가 없어요 (또는 일정을 아직 못 받았어요)</li>'}</ul></section>
       <div class="row-end"><label class="dim" style="margin-right:auto"><input type="checkbox" id="brfAuto" ${store.get('briefAuto', true) ? 'checked' : ''}> 하루 처음 열 때 자동으로 보기</label></div>`;
     box.querySelector('#brfAuto').onchange = e => store.set('briefAuto', e.target.checked);
-    box.onclick = e => { const li = e.target.closest('[data-s]'); if(li && LC.app){ LC.app.openSymbol(li.dataset.s, 'futures'); close && close() } };
+    const refill = () => { const u = box.querySelector('#brfPick'); if(!u) return; u.innerHTML = pickLi(pk); const h = u.previousElementSibling; if(h) h.textContent = '지금 장세에서 켜 둘 내 지표' + (pk && pk.reg ? ` (BTC ${pk.reg})` : '') };
+    if(pk && pk.list.some(x => x.on == null) && I.histPending) (async () => { for(let k = 0; k < 3 && pk && pk.list.some(x => x.on == null); k++){ await Promise.race([I.histPending(), new Promise(r => setTimeout(r, 6000))]); pk = pickOf(); if(!box.isConnected) return; refill() } })();
+    box.onclick = e => { const a = e.target.closest('[data-k]');
+      if(a && v && v.addInd){ const k = a.dataset.k, D = I.DEFS[k]; if(D && !v.inds.some(i => i.key === k)){ v.addInd(k); LC.toast && LC.toast(`${D.label} 넣었어요`) } refill(); return }
+      const li = e.target.closest('[data-s]'); if(li && LC.app){ LC.app.openSymbol(li.dataset.s, 'futures'); close && close() } };
   }
 };
 })();

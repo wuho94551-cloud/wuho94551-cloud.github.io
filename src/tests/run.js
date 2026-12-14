@@ -1055,6 +1055,48 @@ test('엘리엇 타점 이 차트 성과: 원본 전략 규칙(한 번에 한 �
   ok(!r.simple.includes('이 차트 성과'), '간단 보기에는 없음');
 }, { pre: p => p.route(/api\.binance\.com\/api\/v3\/klines\?symbol=\w+&interval=1d/, r => { const s = r.request().url().match(/symbol=(\w+)/)[1], day = 864e5, t0 = Date.UTC(2023, 0, 1), n = Math.floor((Date.now() - t0) / day) + 1, g = s === 'BTCUSDT' ? 1.004 : 1.001;
   r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(Array.from({ length: n }, (_, k) => { const cl = (s === 'BTCUSDT' ? 50000 : 100) * Math.pow(g, k); return [t0 + k * day, String(cl), String(cl * 1.01), String(cl * .99), String(cl), '1000', t0 + (k + 1) * day - 1] })) }) }) });
+test('지금 장세에서 켜 둘 지표: 장세(회복 · 상승 · 조정 · 하락) · 알트 상태 · 시장 투매 · 코인 EMA200에 맞춰 켤 지표와 쉴 지표를 고르고, 시장 상황판 상태판과 아침 브리핑에 나온다', async p => {
+  const r = await p.evaluate(() => { const I = LC.IND, now = Math.floor(Date.now() / 1000), day = 86400, t0 = (Math.floor(now / day) - 799) * day;
+    /* 일봉 800개(오늘 포함)와 4시간봉: f(k) = 종가 */
+    const bar = (t, c) => ({ time: t, open: c, high: c, low: c, close: c, volume: 1 }), D1 = f => Array.from({ length: 800 }, (_, k) => bar(t0 + k * day, f(k)));
+    const e4 = Math.floor(now / 14400) * 14400, H4 = (n, f) => Array.from({ length: n }, (_, k) => bar(e4 - (n - 1 - k) * 14400, f(k)));
+    const up = D1(k => 100 * Math.pow(1.004, k)), down = D1(k => 100 * Math.pow(0.996, k));
+    const rec = D1(k => k <= 770 ? 100 * Math.pow(0.996, k) : 100 * Math.pow(0.996, 770) * Math.pow(1.005, k - 770));   /* 길게 내린 뒤 4주 반등: 50일 위 · 200일 아래 */
+    const cor = D1(k => k <= 770 ? 100 * Math.pow(1.004, k) : 100 * Math.pow(1.004, 770) * Math.pow(0.995, k - 770));   /* 길게 오른 뒤 4주 조정: 50일 아래 · 200일 위 */
+    const lagAlts = Array.from({ length: 12 }, () => D1(k => 10 * Math.pow(1.001, k))), sameAlts = Array.from({ length: 12 }, () => up);
+    const r4up = H4(300, k => 100 + k), r4dn = H4(300, k => 400 - k), cUp = H4(300, k => 1 + k / 100), cDn = H4(300, k => 4 - k / 100), cNew = H4(150, k => 1 + k / 100);
+    const run = o => { const x = I.pickCore({ B: up, B4: r4up, AR: lagAlts, C: cUp, ret: -1, now, cs: 'XRPUSDT', coin: 'XRP', ...o }); return { rg: x.reg, L: x.list.map(i => [i.k, i.on, i.s, i.why].join('|')) } };
+    return { up: run({}), upB: run({ AR: sameAlts }), rec: run({ B: rec, AR: null }), cor: run({ B: cor }), down: run({ B: down, C: cDn }), fRet: run({ ret: -8 }), fRsi: run({ ret: null, B4: r4dn }),
+      wait: run({ B: null, B4: null, C: null, ret: null }), fail: run({ B: [], B4: [], C: [], ret: null }), young: run({ C: cNew }), hl: run({ cs: null, coin: '' }) } });
+  const L = x => x.L, has = (x, s) => L(x).includes(s);
+  eq(r.up.rg, '상승장', '상승장'); eq(L(r.up), ['EWS|true|② 롱 · A급|상승장: ② 눌림 롱 · 알트가 뒤처진 A급 구간', 'TBREAK|true||BTC가 100일 평균 위', 'BSFL|true||XRP 4시간 종가가 EMA200 위', 'BSFS|false||BTC가 50일 평균 위 (원본 검증이 하락장 위주라 쉬어요)', 'OSB2|false||시장 투매 때만 써요 (지금 BTC 24시간 −1.0% · 4시간 RSI 100)'], '상승장 목록');
+  ok(has(r.upB, 'EWS|true|② 롱 · B급|상승장: ② 눌림 롱 · 지금은 B급 (실데이터 검증에서 약했어요)'), '알트가 안 뒤처지면 B급 ' + JSON.stringify(r.upB));
+  ok(r.rec.rg === '회복장' && has(r.rec, 'EWS|true|①② 롱|회복장: ① 돌파 롱 · ② 눌림 롱') && has(r.rec, 'BSFS|false||BTC가 50일 평균 위 (원본 검증이 하락장 위주라 쉬어요)'), '회복장 (알트 자료 없으면 등급 없이) ' + JSON.stringify(r.rec));
+  ok(r.cor.rg === '조정장' && has(r.cor, 'EWS|true|④⑦ 숏|조정장: ④ 반등 숏 · ⑦ ABC 끝 숏') && has(r.cor, 'BSFS|true||BTC가 50일 평균 아래 (원본 검증이 하락장 위주)') && has(r.cor, 'TBREAK|false||BTC가 100일 평균 아래라 새 돌파는 쉬어요'), '조정장 (4주 조정으로 100일 평균도 아래) ' + JSON.stringify(r.cor));
+  eq(L(r.down), ['EWS|false||하락장이라 쉬어요 (원본이 하락장 타점을 빼요)', 'TBREAK|false||BTC가 100일 평균 아래라 새 돌파는 쉬어요', 'BSFL|false||XRP 4시간 종가가 EMA200 아래 (MA 필터가 롱을 막아요)', 'BSFS|true||BTC가 50일 평균 아래 (원본 검증이 하락장 위주)', 'OSB2|false||시장 투매 때만 써요 (지금 BTC 24시간 −1.0% · 4시간 RSI 100)'], '하락장 목록');
+  ok(has(r.fRet, 'OSB2|true|투매 중|시장 투매 중 (BTC 24시간 −8.0% · 4시간 RSI 100)') && has(r.fRsi, 'OSB2|true|투매 중|시장 투매 중 (BTC 24시간 - · 4시간 RSI 0)'), '시장 투매 (24시간 −7% 이하 또는 4시간 RSI 25 이하) ' + JSON.stringify([r.fRet, r.fRsi]));
+  ok(L(r.wait).every(x => x.split('|')[1] === '' && x.endsWith('자료를 받는 중…')) && L(r.fail).every(x => x.split('|')[1] === '' && x.endsWith('자료를 못 받았어요')), '받는 중 · 못 받음 ' + JSON.stringify([r.wait, r.fail]));
+  ok(has(r.young, 'BSFL|||4시간봉이 아직 200개가 안 돼요') && !L(r.hl).some(x => x.startsWith('BSFL')), '새 코인 · 하이퍼리퀴드 ' + JSON.stringify([r.young, r.hl]));
+  /* 시장 상황판 상태판 (가짜 현물 일봉: BTC 하루 +0.4%, 알트 +0.1% = 상승장 · A급) */
+  await p.evaluate(() => { LC.app.v.setTf('4h'); LC.app.syncHeader(); LC.app.v.addInd('MKTB') }); await p.waitForTimeout(2500);
+  const pn = await p.evaluate(async () => { await LC.IND.histPending(); await new Promise(r => setTimeout(r, 400)); const v = LC.app.v, ind = v.inds.find(i => i.key === 'MKTB'); v.computeInd(ind, true);
+    const P = ind.data._sh.panel.map(x => x[0] + ':' + x[1]), off = LC.IND.DEFS.MKTB.calc(v.candles, { ...ind.params, pick: 0 }, {}, v)._sh.panel.map(x => x[0]); return { P, off, dock: (document.querySelector('.cbd') || {}).innerText || '' } });
+  const on = pn.P.find(x => x.startsWith('켤 지표:')), of = pn.P.find(x => x.startsWith('쉴 지표:'));
+  ok(on && on.includes('엘리엇 타점 4시간 (② 롱 · A급)') && on.includes('추세 돌파 일봉') && of && of.includes('박스 스윕 실패 숏'), '상태판 켤 지표 · 쉴 지표 ' + JSON.stringify(pn.P));
+  ok(pn.P[0].startsWith('큰 추세:') && pn.P[1] === on, '큰 추세 바로 아래 ' + JSON.stringify(pn.P));
+  ok(!pn.off.includes('켤 지표') && /켤 지표/.test(pn.dock), '끄면 없음 · 차트 위 카드에 보임 ' + JSON.stringify([pn.off, pn.dock.slice(0, 300)]));
+  /* 아침 브리핑: 지표마다 켜기 · 쉬기와 이유, 켤 지표는 차트에 넣기 */
+  await p.evaluate(() => LC.brief.open()); await p.waitForSelector('#brfPick', { timeout: 8000 }); await p.waitForTimeout(800);
+  const b1 = await p.evaluate(() => ({ h: document.querySelector('#brfPick').previousElementSibling.textContent, li: [...document.querySelectorAll('#brfPick li')].map(x => x.innerText.replace(/\s+/g, ' ').trim()), add: [...document.querySelectorAll('#brfPick [data-k]')].map(x => x.dataset.k) }));
+  ok(b1.h === '지금 장세에서 켜 둘 내 지표 (BTC 상승장)' && b1.li.some(x => x.startsWith('켜기 엘리엇 타점 4시간 · 상승장: ② 눌림 롱 · 알트가 뒤처진 A급 구간')) && b1.li.some(x => x.startsWith('쉬기 박스 스윕 실패 숏 15분 · 1시간 · BTC가 50일 평균 위')) && b1.li.some(x => /^(켜기|쉬기) 과매도 반등 15분 · /.test(x)), '브리핑 목록 ' + JSON.stringify(b1));
+  ok(b1.add.includes('EWS') && !b1.add.includes('BSFS'), '켤 지표에만 차트에 넣기 ' + JSON.stringify(b1.add));
+  ok(b1.li.findIndex(x => x.startsWith('쉬기')) > b1.li.findIndex(x => x.startsWith('켜기')) && b1.li.filter(x => x.startsWith('켜기')).every((x, i) => b1.li[i] === x), '켤 지표가 위로 ' + JSON.stringify(b1.li));
+  await p.click('#brfPick [data-k="EWS"]'); await p.waitForTimeout(600);
+  const b2 = await p.evaluate(() => ({ ews: LC.app.v.inds.filter(i => i.key === 'EWS').length, li: [...document.querySelectorAll('#brfPick li')].map(x => x.innerText.replace(/\s+/g, ' ').trim()).find(x => x.includes('엘리엇 타점')), open: !!document.querySelector('.brf') }));
+  ok(b2.ews === 1 && /차트에 있음$/.test(b2.li) && b2.open, '차트에 넣기 → 엘리엇 타점 1개 · 브리핑은 그대로 ' + JSON.stringify(b2));
+  const g = await p.evaluate(() => LC.IND.GUIDE.MKTB.pick || ''); ok(/켤 지표 · 쉴 지표/.test(g) && /4시간 마감 RSI 25 이하/.test(g), '보는 법 설명');
+}, { pre: p => p.route(/api\.binance\.com\/api\/v3\/klines\?symbol=\w+&interval=1d/, r => { const s = r.request().url().match(/symbol=(\w+)/)[1], day = 864e5, t0 = Date.UTC(2023, 0, 1), n = Math.floor((Date.now() - t0) / day) + 1, g = s === 'BTCUSDT' ? 1.004 : 1.001;
+  r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(Array.from({ length: Math.min(n, 1000) }, (_, k) => { const j = n - Math.min(n, 1000) + k, cl = (s === 'BTCUSDT' ? 50000 : 100) * Math.pow(g, j); return [t0 + j * day, String(cl), String(cl * 1.01), String(cl * .99), String(cl), '1000', t0 + (j + 1) * day - 1] })) }) }) });
 test('내 지표 3종: ICT 타점 · 파동 후보 · 올인원 v4가 계산되고, 설정 창 이름과 마우스 설명 풍선이 뜬다', async p => {
   const r = await p.evaluate(() => { const D = LC.IND.DEFS, mk = (step, n) => { let sd = 777, rr = () => (sd = (sd * 16807) % 2147483647) / 2147483647, q = 100, tr = 0; const c = [];
       for(let i = 0; i < n; i++){ if(i % 60 === 0) tr = (rr() - .5) * .004; const o = q, cl = o * (1 + tr + (rr() - .5) * .012), h = Math.max(o, cl) * (1 + rr() * .006), l = Math.min(o, cl) * (1 - rr() * .006);

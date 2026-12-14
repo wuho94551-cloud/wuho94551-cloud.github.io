@@ -278,6 +278,7 @@ LC.indGuide = (k, ind) => { const d = DEFS[k], g = GUIDE[k] || {}, e = LC.esc; i
     ${g.sig || (LC.indPick && LC.indPick.HELP && LC.indPick.HELP[k]) ? `<h5>신호 읽는 법</h5><p>${e(g.sig || LC.indPick.HELP[k])}</p>` : ''}
     ${g.tf ? `<h5>맞는 분봉</h5><p>${e(g.tf)}</p>` : ''}
     ${g.chk ? `<h5>실데이터 검증</h5><p>${e(g.chk)}</p>` : ''}
+    ${g.pick ? `<h5>지금 켜 둘 지표</h5><p>${e(g.pick)}</p>` : ''}
     <h5>알아 둘 점</h5><p>지표는 지난 가격으로 계산한 참고 자료예요. 한 가지만 보고 들어가기보다 방향(큰 분봉), 자리(지지·저항), 신호 세 가지가 겹칠 때가 더 좋아요.${bt ? ' 이 지표의 신호는 백테스트로 내 차트에서 바로 시험해 볼 수 있어요.' : ''}</p>
     ${g.by ? `<p class="ig-by">바탕: ${e(g.by)}. 공개된 계산 방법을 보고 우호에서 새로 만든 것이라 원작과 값이 조금 다를 수 있어요.</p>` : ''}
     ${bt ? `<div class="row-end"><button class="btn pri" id="igBt">이 신호 백테스트 해 보기</button></div>` : ''}</div>`, (mb, close) => { const b = mb.querySelector('#igBt'); if(b) b.onclick = () => { close && close(); document.querySelectorAll('.modal-bg').forEach(x => x.remove()); LC.store.set('btCfg', { ...LC.bt.cfg(), s:'i_' + k, p:{} }); LC.bt.open() } }, 'mid') };
