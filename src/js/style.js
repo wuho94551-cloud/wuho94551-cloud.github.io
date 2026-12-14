@@ -121,9 +121,12 @@ class IndFill {
   draw(target){
     const ind = this.ind, F = ind.def.fill, st = ind.style.fill, o = ind.style.opts || {}; if(!F || !st || !st.show || ind.hidden || ind.tfOff || !this.p) return;
     const se = F.vis ? this.v.series : this.p.series, ts = this.v.chart.timeScale();
+    /* 마지막 봉 뒤(미래) 시각은 차트가 좌표를 주지 않아서, 마지막 봉 위치 + 봉 간격으로 셈해요 (대기 주문 미리보기, 예상 구간 상자) */
+    const cs = this.v.shown || this.v.candles || [], nC = cs.length, tL = nC ? cs[nC - 1].time : 0, iv = nC > 1 ? tL - cs[nC - 2].time : 0;
     target.useBitmapCoordinateSpace(sc => {
       const ctx = sc.context, hr = sc.horizontalPixelRatio, vr = sc.verticalPixelRatio, W = sc.bitmapSize.width;
-      const X = t => { const x = ts.timeToCoordinate(t); return x == null ? null : x * hr }, Y = p => { const y = se.priceToCoordinate(p); return y == null ? null : y * vr };
+      let xL = null; const X = t => { let x = ts.timeToCoordinate(t); if(x == null && iv > 0 && t > tL){ if(xL == null) xL = ts.timeToCoordinate(tL); if(xL != null) x = xL + (t - tL) / iv * (ts.options().barSpacing || 6) } return x == null ? null : x * hr },
+        Y = p => { const y = se.priceToCoordinate(p); return y == null ? null : y * vr };
       if(F.kind === 'levels'){
         const lv = ind.style.levels, a = lv[F.a], b = lv[F.b]; if(!a || !b) return;
         const ya = Y(+a.v), yb = Y(+b.v); if(ya == null || yb == null) return;
@@ -148,7 +151,7 @@ class IndFill {
           const draw = (s, e) => { ctx.beginPath(); for(let i = s - 1; i <= e; i++){ const x = PX(i), y = Ym(A[i]); i === s - 1 ? ctx.moveTo(x, y) : ctx.lineTo(x, y) }
             for(let i = e; i >= s - 1; i--) ctx.lineTo(PX(i), Ym(B[i])); ctx.closePath(); const cc = r.cols[K[s]]; ctx.fillStyle = col(cc[0], cc[1]); ctx.fill() };
           let s = null; for(let i = pi0 + 1; i <= pi1 + 1; i++){ const good = i <= pi1 && K[i] >= 0 && ok(i - 1) && ok(i); if(s != null && (!good || K[i] !== K[s])){ draw(s, i - 1); s = null } if(good && s == null) s = i } });
-        (S.boxes || []).forEach(b => { const x1 = X(b.t1), x2 = b.t2 == null ? W : X(b.t2), y1 = b.full ? 0 : Ym(b.hi), y2 = b.full ? Hb : Ym(b.lo); if(x1 == null || x2 == null || y1 == null || y2 == null || x2 < 0 || x1 > W) return;
+        (S.boxes || []).forEach(b => { const x1 = X(b.t1), x2 = b.t2 == null ? W : X(b.t2), sh = 5 * vr, y1 = b.full || b.strip === 'top' ? 0 : b.strip ? Hb - sh : Ym(b.hi), y2 = b.full || (b.strip && b.strip !== 'top') ? Hb : b.strip ? sh : Ym(b.lo);   /* strip: 맨 위·아래 가는 띠 */ if(x1 == null || x2 == null || y1 == null || y2 == null || x2 < 0 || x1 > W) return;
           const w = Math.max(x2 - x1, 2 * hr); ctx.fillStyle = col(b.col, b.a ?? .14); ctx.fillRect(x1, y1, w, y2 - y1);
           if(b.border){ ctx.strokeStyle = col(b.col, b.ba ?? .45); ctx.lineWidth = hr; ctx.strokeRect(x1 + hr / 2, y1, w - hr, y2 - y1) }
           if(b.label && w > 30 * hr){ ctx.fillStyle = col(b.col, .9); ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(b.label, Math.max(x1, 0) + 4 * hr, y1 + 2 * vr) } });
