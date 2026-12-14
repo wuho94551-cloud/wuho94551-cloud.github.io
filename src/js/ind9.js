@@ -46,8 +46,10 @@ function osb(c, p, st, v){
   const S4 = 14400, flushTfOk = cSec < S4, n24 = Math.max(1, R(86400 / cSec)), fBars = Math.max(1, R(fMaxH * 3600 / cSec)), H_ = LC.IND.ewHist, net = !!(v && v.sym && H_);
   const selfBtc = !!(v && v.market === 'futures' && v.sym === 'BTCUSDT'), BTF = net && !selfBtc && SEC[v.tf] === cSec ? H_('futures', 'BTCUSDT', v.tf, v, 1500, T[last]) : null, BT = selfBtc ? c : BTF;
   const B4 = net ? H_('futures', 'BTCUSDT', '4h', v, 1000, Math.floor(T[last] / S4) * S4) : null, b4R = B4 ? rsiCalc(B4.map(b => b.close), 14) : null, b4I = B4 ? closedIdx(B4, S4, T, cSec) : null;
+  const lastClosed = (I, B) => { if(!I || !B || !B.length) return; let j = I[last]; while(j >= 0 && B[j].time + S4 > T[last]) j--; I[last] = j };   /* 진행 중인 마지막 봉: 이미 마감된 4시간봉만 (원본의 실시간 봉과 같게) */
+  lastClosed(b4I, B4);
   const bIdx = new Map(); if(BT) BT.forEach((b, k) => bIdx.set(b.time, k));
-  const C4 = X3 && flushTfOk ? X3.htfBars(c, '4h', cSec, v, 1000) : null, CB = C4 ? C4.bars : [], c4R = CB.length ? rsiCalc(CB.map(b => b.close), 14) : null, c4I = CB.length ? closedIdx(CB, S4, T, cSec) : null;
+  const C4 = X3 && flushTfOk ? X3.htfBars(c, '4h', cSec, v, 1000) : null, CB = C4 ? C4.bars : [], c4R = CB.length ? rsiCalc(CB.map(b => b.close), 14) : null, c4I = CB.length ? closedIdx(CB, S4, T, cSec) : null; lastClosed(c4I, CB);
   const gWait = (net && (!B4 || (!BT && SEC[v.tf] === cSec))) || !!(C4 && C4.wait);
   const G = { raw: new Uint8Array(n), old: new Uint8Array(n), ageH: new Array(n).fill(null), ret: new Array(n).fill(null), r4: new Array(n).fill(null) }, CO = { r4: new Array(n).fill(null), ret7: new Array(n).fill(null), ok: new Uint8Array(n) };
   { let lastOn = null, start = null;
@@ -196,7 +198,7 @@ function osb(c, p, st, v){
     panel.push([`과매도 배경 (${TFN[osTf]} 마감봉)`, wait && oS == null ? '받는 중…' : oS == null ? '데이터 없음' : `RSI ${nf(oS, 1)} · ` + (oS <= rsiDeep ? `심층 과매도 (${rsiDeep} 이하)` : oS <= rsiOS ? `보라존 (${rsiOS} 이하)` : oS <= rsiWarn ? `과매도 배경 켜짐 (${rsiWarn} 이하)` : '배경 꺼짐') + (useChart ? ' · 차트 봉이 감시 봉보다 커서 이중 과매도 꺼짐' : ''), oS == null ? GY : oS <= rsiOS ? PK : oS <= rsiWarn ? YL : WH]);
     { const gOn = !!G.raw[last], gOld = !!G.old[last], ret = G.ret[last], r4 = G.r4[last];
       const g1 = (ret == null ? '24시간 -' : `24시간 ${pct(ret, 1)}`) + (r4 == null ? '' : ` · 4H RSI ${nf(r4, 1)}`), g2 = gOn ? `켜짐 · ${nf(G.ageH[last], 1)}시간째${gOld ? '' : ' (초입 주의)'}` : '꺼짐 (투매 반등 신호 없음)';
-      panel.push(['시장 투매 (비트코인)', gWait && ret == null && r4 == null ? '받는 중…' : `${g1} · ${g2}`, gOn ? (gOld ? FA : YL) : SIL]);
+      panel.push(['시장 투매 (비트코인)', ret == null && r4 == null && net ? (gWait ? '받는 중…' : '비트코인 봉을 받지 못했어요 (판단 못 함)') : `${g1} · ${g2}`, gOn ? (gOld ? FA : YL) : SIL]);
       const cr = CO.r4[last], c7 = CO.ret7[last], cOk = !!CO.ok[last], c1 = (cr == null ? '4H RSI -' : `4H RSI ${nf(cr, 1)}`) + (c7 == null ? '' : ` · 7일 ${pct(c7, 0)}`);
       const c2 = !flushTfOk ? '4시간보다 작은 분봉에서만 (검증은 15분봉)' : cr == null || c7 == null ? (C4 && C4.wait ? '받는 중…' : '데이터 부족') : cOk ? (gOn ? '충족 · 강한 반등 캔들 대기' : '충족 · 시장 투매는 아님') : cr > coinRsiMax ? `미충족 (4H RSI ${nf(coinRsiMax, 0)} 초과)` : `미충족 (7일 낙폭 ${nf(coinRet7, 0)}% 미달)`;
       panel.push(['투매 반등 조건 (이 코인)', `${c1} · ${c2}`, cOk && gOn ? FA : cOk ? YL : SIL]) }

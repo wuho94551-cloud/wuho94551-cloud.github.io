@@ -169,6 +169,7 @@ function simL(c, end, setup, rr, o, atr, ma){
 /* 상위 봉 MA: 마감된 직전 봉 값 (원본 request.security(..., ma[1], lookahead_on)). 차트 봉이 그보다 크면 차트 봉 MA */
 const maOf = (c, tf, len, sma, cSec, v) => { const f = sma ? smaOf : emaOf, s = SEC[tf];
   if(!tf || !s || s < cSec || !X3) return { ma: f(c, len), wait: false, chart: true };
+  if(s === cSec){ const m = f(c, len); return { ma: m.map((x, i) => i > 0 ? m[i - 1] : null), wait: false, chart: false } }   /* 같은 봉이면 직전 봉 값 (받을 것 없음) */
   const H = X3.htfBars(c, tf, cSec, v, 1000), hm = f(H.bars, len), hi = X3.prevIdx(H.bars, s, c);
   return { ma: Array.from(hi, j => j >= 0 && hm[j] != null ? hm[j] : null), wait: H.wait, chart: false } };
 
