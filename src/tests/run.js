@@ -702,6 +702,47 @@ test('폴더 지표 최신화: 와이코프 v5 · 파동 스윙 v3.3 · 과매�
     ok(!/김봉찬|Bong|kintaro|백원좌|100WON|아서|Arthur|몽타|mongta|와이코프스케/i.test(o.name), k + ' 이름·설명에 사람·채널 이름이 없어야 해요') }
 });
 
+/* 과매도 반등 v3 시험용 15분봉: 비트코인은 2800번 봉부터 하루 동안 -10% (시장 투매), 코인은 2300번 봉부터 꾸준히 빠지다가
+   2500번(시장 평온) · 2880번(약한 반등) · 2905번(강한 반등) 봉에서 직전 고가 위로 마감해요 */
+const osbData = (() => { let memo = null; return () => { if(memo) return memo; const t0 = Date.UTC(2026, 9, 1) / 1e3, N = 2912, coin = [], btc = []; let q = 100, bq = 50000;
+  for(let i = 0; i < N; i++){ const t = t0 + i * 900, o = q;
+    const cl = i < 2300 ? 100 * (1 + .003 * Math.sin(i * 2 * Math.PI / 29)) : i === 2500 ? o + .2 : i === 2880 ? o + .09 : i === 2905 ? o + .5 : i > 2905 ? o + .01 : o - .06;
+    coin.push({ time: t, open: o, high: Math.max(o, cl) + .02, low: Math.min(o, cl) - .02, close: cl, volume: 100 }); q = cl;
+    const bc = i < 2800 ? 50000 * (1 + .002 * Math.sin(i * 2 * Math.PI / 37)) : i < 2896 ? 50000 - 5000 * (i - 2799) / 96 : 45000 * (1 + .001 * Math.sin(i));
+    btc.push({ time: t, open: bq, high: Math.max(bq, bc) * 1.0005, low: Math.min(bq, bc) * .9995, close: bc, volume: 1000 }); bq = bc }
+  const agg = (B, s) => { const o = []; for(const b of B){ const k = Math.floor(b.time / s) * s, l = o[o.length - 1]; if(!l || l.time !== k) o.push({ ...b, time: k }); else { l.high = Math.max(l.high, b.high); l.low = Math.min(l.low, b.low); l.close = b.close; l.volume += b.volume } } return o };
+  return memo = { coin, btc, coin4: agg(coin, 14400), btc4: agg(btc, 14400) } } })();
+test('과매도 반등 v3: 시장 투매 중 깊이 빠진 코인의 반등 캔들은 투매 반등 A(강한 캔들)/B(약한 캔들) · 평온할 때 이중 과매도는 회색 점 · 전용 손절 박스 · 상태판 두 줄 · 성적표 14줄', async p => {
+  const r = await p.evaluate(async coin => { const I = LC.IND, D = I.DEFS.OSB2, c = coin.map(b => ({ ...b })), T = c.map(b => b.time), v = { market:'futures', sym:'ALTUSDT', tf:'15m', prec: 4, candles: c };
+    const P = q => ({ ...D.params, div: 0, bbRev: 0, stopper: 0, evalN: 3, ...q });
+    D.calc(c, P(), {}, v); for(let k = 0; k < 40 && I.histBusy(); k++) await Promise.race([I.histPending(), new Promise(r => setTimeout(r, 250))]);
+    const R = D.calc(c, P(), {}, v), S = R._sh, tx = (S2, i, s) => S2.texts.filter(x => x.time === T[i] && x.text === s), mk = (S2, i, s) => S2.marks.filter(x => x.time === T[i] && x.text === s);
+    const A = tx(S, 2905, '투매 반등 A')[0], B = tx(S, 2880, 'B')[0], dot = tx(S, 2500, '●')[0], gb = S.boxes.filter(b => b.full && b.col === '#B71C1C'), cov = i => gb.some(b => b.t1 <= T[i] && T[i] <= b.t2);
+    const bx = S.boxes.filter(b => b.t1 === T[2905] && !b.full).map(b => ({ l: b.label, hi: b.hi, lo: b.lo })), ln = S.lines.filter(l => l.t1 === T[2905]).map(l => ({ l: l.label, p: l.p }));
+    const R2 = D.calc(c, P({ dualGate: 0 }), {}, v), R3 = D.calc(c, P({ flushB: 0 }), {}, v), R4 = D.calc(c, P(), {}, { tf: '15m', prec: 4 });
+    return { A: A ? { bg: A.bg, tip: A.tip } : null, B: B ? { bg: B.bg, tip: B.tip } : null, sigA: R._sig[2905], sigB: R._sig[2880], dot: dot ? dot.tip : null, conf: mk(S, 2500, '반등 확인').length,
+      cov: [cov(2500), cov(2880), cov(2905)], gate: R._st.gate, coinSt: R._st.coin, risk: R._st.risk, ent: c[2905].close, bx, ln, stN: [R._st.stN.length, R._st.stN[12], R._st.stN[13]],
+      panel: S.panel.filter(x => /^시장 투매|^투매 반등 조건/.test(x[0])).map(x => x[0] + ':' + x[1] + '|' + x[2]), stRows: S.panel.filter(x => /^└ 투매 반등/.test(x[0])).map(x => x[0]),
+      conf2: mk(R2._sh, 2500, '반등 확인').length, dot2: tx(R2._sh, 2500, '●').length, B3: tx(R3._sh, 2880, 'B').length, A3: tx(R3._sh, 2905, '투매 반등 A').length,
+      none: R4._sh.texts.filter(x => /투매 반등|^B$/.test(x.text)).length, p4: (R4._sh.panel.find(x => x[0] === '시장 투매 (비트코인)') || [])[1],
+      label: D.label, grp: D.ui.groups.some(g => /^0-1\./.test(g[0]) && g[1].includes('dualGate') && g[1].includes('fMaxH')), bools: ['flush', 'flushB', 'gateBg', 'dualGate'].every(k => D.ui.bool.includes(k)), pr: [D.params.gateRet, D.params.gateRsi, D.params.coinRet7, D.params.fStop, D.params.fTgt, D.params.fMaxH] } }, osbData().coin);
+  ok(r.label === '과매도 반등 올인원 v3 (투매 반등)' && r.grp && r.bools && JSON.stringify(r.pr) === '[-7,25,-30,2,4,24]', '이름 · 설정 ' + JSON.stringify({ label: r.label, grp: r.grp, bools: r.bools, pr: r.pr }));
+  ok(r.gate && r.gate.on && r.gate.old && r.gate.ret < -7 && r.coinSt.ok && r.coinSt.r4 <= 30 && r.coinSt.ret7 <= -30, '게이트 · 코인 조건 ' + JSON.stringify({ gate: r.gate, coin: r.coinSt }));
+  ok(r.A && r.A.bg === '#FF6D00' && /시장 투매 [\d.]+시간째/.test(r.A.tip) && /573회/.test(r.A.tip) && r.sigA === 1, '강한 반등 캔들은 투매 반등 A ' + JSON.stringify({ A: r.A, sig: r.sigA }));
+  ok(r.B && /141,110,99/.test(r.B.bg) && /약한 반등 캔들/.test(r.B.tip) && r.sigB === 1, '약한 반등 캔들은 B (참고) ' + JSON.stringify({ B: r.B, sig: r.sigB }));
+  ok(r.dot && /시장 평온/.test(r.dot) && r.conf === 0 && r.conf2 === 1 && r.dot2 === 0, '평온할 때 이중 과매도는 회색 점, 끄면 원래 표시 ' + JSON.stringify({ dot: r.dot, conf: r.conf, conf2: r.conf2, dot2: r.dot2 }));
+  ok(JSON.stringify(r.cov) === '[false,true,true]', '시장 투매 구간 배경 ' + JSON.stringify(r.cov));
+  const st = r.bx.find(b => b.l === '손절'), tg = r.bx.find(b => /^익절 \(ATR 4배\)/.test(b.l || '')), rk = st ? st.hi - st.lo : 0;
+  ok(st && tg && Math.abs(st.hi - r.ent) < 1e-9 && Math.abs(tg.lo - r.ent) < 1e-9 && rk > 0 && Math.abs((tg.hi - r.ent) - 2 * rk) < 1e-6 && r.ln.some(l => /^1R /.test(l.l) && Math.abs(l.p - (r.ent + rk)) < 1e-6) && r.risk && r.risk.isF && r.risk.fA && Math.abs(r.risk.lv.tgt - tg.hi) < 1e-9,
+    '투매 반등 손절 박스: 손절 ATR 2배 · 익절 ATR 4배 · 점선 1R ' + JSON.stringify({ bx: r.bx, ln: r.ln, ent: r.ent, risk: r.risk }));
+  ok(r.panel.length === 2 && /^시장 투매 \(비트코인\):24시간 -[\d.]+% · 4H RSI [\d.]+ · 켜짐 · [\d.]+시간째\|#FF6D00$/.test(r.panel[0]) && /^투매 반등 조건 \(이 코인\):4H RSI [\d.]+ · 7일 -\d+% · 충족 · 강한 반등 캔들 대기\|#FF6D00$/.test(r.panel[1]), '상태판 ' + JSON.stringify(r.panel));
+  ok(r.stN[0] === 14 && r.stN[1] === 1 && r.stN[2] === 1 && r.stRows.length === 2, '성적표 14줄 (투매 반등 A · B) ' + JSON.stringify({ stN: r.stN, rows: r.stRows }));
+  ok(r.B3 === 0 && r.A3 === 1, 'B 끄기 ' + JSON.stringify({ B3: r.B3, A3: r.A3 }));
+  ok(r.none === 0 && /^24시간 - · 꺼짐/.test(r.p4 || ''), '거래소 정보가 없으면 게이트 꺼짐 ' + JSON.stringify({ none: r.none, p4: r.p4 }));
+}, { pre: p => p.route(/fapi\/v1\/klines\?symbol=(BTCUSDT|ALTUSDT)&interval=(15m|4h)&/, r => { const u = r.request().url(), sym = u.match(/symbol=(\w+)/)[1], iv = u.match(/interval=(\w+)/)[1], lim = +(u.match(/limit=(\d+)/) || [])[1] || 500, d = osbData();
+    const rows = (sym === 'BTCUSDT' ? (iv === '4h' ? d.btc4 : d.btc) : (iv === '4h' ? d.coin4 : d.coin)).slice(-lim), st = iv === '4h' ? 14400 : 900;
+    r.fulfill({ contentType:'application/json', headers:{ 'access-control-allow-origin':'*' }, body: JSON.stringify(rows.map(b => [b.time * 1000, String(b.open), String(b.high), String(b.low), String(b.close), String(b.volume), (b.time + st) * 1000 - 1, '0', 0, '0', '0', '0'])) }) }) });
+
 test('박스 스윕 실패 숏 v2: 주말(UTC 토·일)에 마감된 봉의 신호는 건너뛰고 회색으로 남기며, 상태판에 지금 · 평균 R · 최근 5건', async p => {
   const r = await p.evaluate(() => { const D = LC.IND.DEFS.BSFS;
     /* 같은 가격 흐름을 두 날짜에 놓아요: 101번 봉(마감 = 시작 + 102×15분 = 다음 날 01:30 UTC)에서 스윕 실패 숏 신호 */

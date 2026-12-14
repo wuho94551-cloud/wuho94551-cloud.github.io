@@ -1171,7 +1171,8 @@ html .app.m-page.m-big #mtop,html .app.m-page.m-big #mbelow{display:none}
 .mbd-t{flex:1;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:3px 0;border:0;background:none;color:var(--ink);font-family:inherit;font-size:13px;text-align:left}
 .mbd-t b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mbd-t i{flex:none;font-style:normal;font-size:11.5px;color:var(--dim)}
 .mbd-chip{height:26px;padding:0 9px;border:1px solid var(--line2);border-radius:6px;background:var(--panel2);color:var(--ink);font-family:inherit;font-size:12px;white-space:nowrap}.mbd-chip.hot{background:#ff9800;border-color:#ff9800;color:#1a1200;font-weight:600}
-.mbd-g{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;padding:8px 10px 10px;font-size:12.5px;line-height:1.4}.mbd-g span{color:var(--dim);white-space:nowrap}.mbd-g b{font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+/* 이름 칸은 너비의 44%까지만 (긴 이름은 띄어쓰기에서 줄바꿈), 나머지는 값 칸: 긴 이름 하나 때문에 값이 한 글자씩 세로로 서지 않게 */
+.mbd-g{display:grid;grid-template-columns:fit-content(44%) minmax(0,1fr);gap:4px 12px;padding:8px 10px 10px;font-size:12.5px;line-height:1.4}.mbd-g span{color:var(--dim);word-break:keep-all;overflow-wrap:anywhere}.mbd-g b{font-weight:600;color:var(--ink);word-break:keep-all;overflow-wrap:anywhere}
 .mbd-c.fold .mbd-g{padding-top:0}.mbd-c.fold .mbd-g > :nth-child(n+3){display:none}
 .mq .mq-f{max-width:150px;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
 html .app.m-page #mbelow{display:block;grid-row:5;grid-column:1;background:var(--bg)}
