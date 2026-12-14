@@ -214,6 +214,21 @@ test('내 지표 버튼: 분봉 바꾸기, 과거 더 보기, 상태판 접기, 
   await p.evaluate(() => { const v = LC.app.v; [...v.inds].forEach(i => { if(i.key !== 'VOL') v.removeInd(i) }); v.addInd('TBREAK') }); await p.waitForTimeout(800);
   eq(await p.evaluate(() => [...document.querySelectorAll('.lg-chip')].map(b => b.innerText)), ['일봉으로 바꾸기'], '돌파 버튼');
   await p.evaluate(() => { const v = LC.app.v; [...v.inds].forEach(i => { if(i.key !== 'VOL') v.removeInd(i) }) }) });
+test('① 매매 관리 최신판: 과열 필터(BTC 대비 30일 수익률)는 기본 꺼짐이고 켜면 건너뛰며, 일봉 전용 · 신호에 ★와 손절 폭', async p => {
+  /* BTC 일봉: 천천히 오르는 상승장 (30일 수익률 약 +3%) */
+  await p.route(/klines\?symbol=BTCUSDT&interval=1d/, r => { const day = 864e5, t0 = (Math.floor(Date.now() / day) - 299) * day;
+    r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(Array.from({ length: 300 }, (_, i) => { const cl = 50000 * (1 + .001 * i); return [t0 + i * day, String(cl), String(cl * 1.002), String(cl * .998), String(cl), '1000', t0 + (i + 1) * day - 1] })) }) });
+  const r = await p.evaluate(async () => { await LC.IND.btcReady('1d'); const D = LC.IND.DEFS.TBREAK, day = 86400, t0 = (Math.floor(Date.now() / 1e3 / day) - 199) * day, c = [];
+    /* 100에서 30일 동안 145까지 오르지만, 15봉마다 위 꼬리(140)가 있어서 마지막 봉 전에는 20봉 고점을 종가로 넘지 못해요 */
+    for(let i = 0; i < 200; i++){ const cl = i < 170 ? 100 : i === 170 ? 100.5 : i === 199 ? 145 : 100 + (i - 169) * 1, hi = (i === 170 || i === 185) ? 140 : cl + .6; c.push({ time: t0 + i * day, open: cl - .3, high: hi, low: cl - .8, close: cl, volume: 1000 }) }
+    const P = (o = {}) => ({ ...D.params, ...o }), run = o => D.calc(c, P(o), {}, null), a = run(), b = run({ relMax: 10 });
+    const h12 = D.calc(c.map((x, i) => ({ ...x, time: t0 + i * 43200 })), P(), {}, null);
+    return { a: { S: a._st.S, panel: a._sh.panel.map(x => x[0] + ':' + x[1]) }, b: { S: b._st.S, panel: b._sh.panel.map(x => x[0] + ':' + x[1]) }, h12: h12._sh.panel.map(x => x[1]).join(' | '), chips: D.chips({ params: D.params }, { tf: '12h' }).map(x => x.label), label: D.label } });
+  ok(r.a.S === 1 && r.a.panel[0].startsWith('매수 신호 ★') && r.a.panel.some(x => /^BTC 대비:30일 수익률 \+\d+\.\d%p \(과열/.test(x)), '기본(과열 필터 꺼짐)은 신호 ★ ' + JSON.stringify(r.a));
+  ok(r.b.S === 0 && r.b.panel.some(x => /^과열 필터:30일 수익률이 BTC보다 \+\d+\.\d%p \(기준 10%p 이상/.test(x)), '켜면 건너뛰고 이유를 보여요 ' + JSON.stringify(r.b));
+  ok(/일봉 전용/.test(r.h12) && r.chips.join() === '일봉으로 바꾸기' && /\(일봉\)$/.test(r.label), '12시간봉은 안내만 ' + JSON.stringify(r));
+});
+
 test('돌파 스캐너: 내 보유 표시가 최대 보유를 세고, 익절·손절·청산을 알린다', async p => {
   await p.evaluate(() => { LC.app.toggleAside(false); LC.app.showPanel('tb') }); await p.waitForTimeout(5000);
   const a = await p.evaluate(() => { const T = LC.tbScan; return { stars: document.querySelectorAll('.pn[data-p=tb] .tb-my').length, head: document.querySelector('.pn[data-p=tb] .tb-sum').innerText } });
@@ -687,6 +702,36 @@ test('폴더 지표 최신화: 와이코프 v5 · 파동 스윙 v3.3 · 과매�
     ok(!/김봉찬|Bong|kintaro|백원좌|100WON|아서|Arthur|몽타|mongta|와이코프스케/i.test(o.name), k + ' 이름·설명에 사람·채널 이름이 없어야 해요') }
 });
 
+test('박스 스윕 실패 숏 v2: 주말(UTC 토·일)에 마감된 봉의 신호는 건너뛰고 회색으로 남기며, 상태판에 지금 · 평균 R · 최근 5건', async p => {
+  const r = await p.evaluate(() => { const D = LC.IND.DEFS.BSFS;
+    /* 같은 가격 흐름을 두 날짜에 놓아요: 101번 봉(마감 = 시작 + 102×15분 = 다음 날 01:30 UTC)에서 스윕 실패 숏 신호 */
+    const mk = t0 => { const c = []; for(let i = 0; i < 120; i++){ const t = t0 + i * 900;
+        if(i < 100) c.push({ time: t, open: i % 2 ? 101 : 102, high: 102.9, low: 100.1, close: i % 2 ? 102 : 101, volume: 100 });
+        else if(i === 100) c.push({ time: t, open: 100.6, high: 100.8, low: 99.5, close: 100.5, volume: 100 });
+        else if(i === 101) c.push({ time: t, open: 100.5, high: 100.6, low: 99.2, close: 99.3, volume: 100 });
+        else c.push({ time: t, open: i % 2 ? 99.6 : 99.9, high: 100, low: 99.4, close: i % 2 ? 99.9 : 99.6, volume: 100 }) } return c };
+    const run = (t0, q) => { const c = mk(t0), R = D.calc(c, { ...D.params, ...q }, {}, { tf: '15m', prec: 2 }), S = R._sh;
+      return { sig: R._sig[101], sigs: R._sig.filter(x => x).length, marks: S.marks.map(m => m.text), skip: S.texts.filter(x => x.text === '주말 건너뜀').map(x => x.time === c[101].time), panel: S.panel.map(x => x[0] + ': ' + x[1]), ev: !!R._ev } };
+    const wd = Date.UTC(2026, 11, 8) / 1e3, we = Date.UTC(2026, 11, 11) / 1e3;   /* 화요일 · 금요일 시작 → 신호 봉 마감은 수요일 · 토요일 */
+    return { wd: run(wd, {}), we: run(we, {}), weOff: run(we, { skipWk: 0 }), label: D.label, p: D.params.skipWk, lb: D.labels.skipWk, bool: D.ui.bool.includes('skipWk') } });
+  ok(r.label === '박스 스윕 실패 숏 v2' && r.p === 1 && /주말/.test(r.lb) && r.bool, '이름 · 기본 켜짐 ' + JSON.stringify(r));
+  ok(r.wd.sig === -1 && r.wd.marks.length === 1 && /숏/.test(r.wd.marks[0]) && !r.wd.skip.length && /^지금: 숏 보유 중/.test(r.wd.panel[0]), '평일 신호는 진입 ' + JSON.stringify(r.wd));
+  ok(r.we.sigs === 0 && !r.we.marks.length && r.we.skip.length === 1 && r.we.skip[0] === true && /^지금: 주말 · 쉬는 중/.test(r.we.panel[0]) && r.we.panel.some(x => /주말 신호 1번 건너뜀/.test(x)), '주말 신호는 건너뜀 ' + JSON.stringify(r.we));
+  ok(r.weOff.sig === -1 && r.weOff.marks.length === 1 && !r.weOff.skip.length && r.weOff.panel.some(x => /주말도 진입/.test(x)), '끄면 v1처럼 진입 ' + JSON.stringify(r.weOff));
+  ok(r.wd.panel.some(x => /^평균 · 최근 5건: /.test(x)), '평균 · 최근 5건 줄 ' + JSON.stringify(r.wd.panel));
+  /* 서버 알림(15분봉)도 같은 규칙: 마지막 마감 봉(101번)이 수요일 마감이면 알리고, 토요일 마감이면 건너뛰어요 */
+  const fs = require('fs'), os = require('os'), tmp = path.join(os.tmpdir(), 'wuho-api-bs-' + process.pid + '.mjs');
+  fs.writeFileSync(tmp, fs.readFileSync(path.join(__dirname, '..', 'worker', 'wuho-api.js'), 'utf8') + '\nexport const __bs = { bsCalc };\n');
+  const M = await import('file://' + tmp + '?' + Date.now()); try{ fs.unlinkSync(tmp) }catch(e){}
+  const wk = t0 => { const c = []; for(let i = 0; i < 103; i++){ const t = t0 + i * 900;
+      if(i < 100) c.push({ t, o: i % 2 ? 101 : 102, h: 102.9, l: 100.1, c: i % 2 ? 102 : 101 });
+      else if(i === 100) c.push({ t, o: 100.6, h: 100.8, l: 99.5, c: 100.5 });
+      else if(i === 101) c.push({ t, o: 100.5, h: 100.6, l: 99.2, c: 99.3 });
+      else c.push({ t, o: 99.6, h: 100, l: 99.4, c: 99.9 }) } return M.__bs.bsCalc(c) };
+  const a = wk(Date.UTC(2026, 11, 8) / 1e3), b = wk(Date.UTC(2026, 11, 11) / 1e3);
+  ok(a && a.i === 101 && a.e === 99.3 && b === null, '서버 알림 주말 건너뛰기 ' + JSON.stringify({ a, b }));
+});
+
 test('내 지표 3종: ICT 타점 · 파동 후보 · 올인원 v4가 계산되고, 설정 창 이름과 마우스 설명 풍선이 뜬다', async p => {
   const r = await p.evaluate(() => { const D = LC.IND.DEFS, mk = (step, n) => { let sd = 777, rr = () => (sd = (sd * 16807) % 2147483647) / 2147483647, q = 100, tr = 0; const c = [];
       for(let i = 0; i < n; i++){ if(i % 60 === 0) tr = (rr() - .5) * .004; const o = q, cl = o * (1 + tr + (rr() - .5) * .012), h = Math.max(o, cl) * (1 + rr() * .006), l = Math.min(o, cl) * (1 - rr() * .006);
@@ -1041,7 +1086,7 @@ test('X 피드: 내 서버(v1.7)에서 최신 글을 받고, 서버가 없거나
     return out });
   ok(/^\/x\?u=/.test(r.path) && /whale_alert/.test(decodeURIComponent(r.path)), '서버 요청 ' + r.path);
   ok(r.srv.rows === 2 && !r.srv.warn && /내 서버 경유/.test(r.srv.sub) && /못 받은 계정 1개/.test(r.srv.sub) && r.srv.first === '방금 글' && /리포스트 @someone/.test(r.srv.rt), '서버 글 ' + JSON.stringify(r.srv));
-  ok(r.old.mode === 'old' && /늦은 사본/.test(r.old.warn) && /v1\.8/.test(r.old.warn), '옛 서버 ' + JSON.stringify(r.old));
+  ok(r.old.mode === 'old' && /늦은 사본/.test(r.old.warn) && /v1\.9/.test(r.old.warn), '옛 서버 ' + JSON.stringify(r.old));
   ok(/늦은 사본/.test(r.none) && /연결하면/.test(r.none), '서버 없음 ' + r.none);
 });
 
@@ -1074,7 +1119,7 @@ test('웹 푸시: 서버(v1.8)가 표준대로 잠가 보내고, 텔레그램 �
     return new Response('{}', { status: 404 }) };
   try{
     /* 2) 서버만: 키, 구독 넣기(이상한 주소·키는 거절), 시험 알림의 서명과 본문 */
-    const h = (await call('/health')).json; ok(h.v === '1.8' && h.wp === true, '/health ' + JSON.stringify(h));
+    const h = (await call('/health')).json; ok(h.v === '1.9' && h.wp === true, '/health ' + JSON.stringify(h));
     const code = (await call('/sync/new', 'POST')).json.code, key = (await call('/wp/key')).json.key; eq((await call('/wp/key')).json.key, key, '서버 키는 한 번 만들면 그대로'); eq(unb64u(key).length, 65, '서버 공개키 길이');
     const sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/node1', keys: { p256dh: b64u(uaPub), auth: b64u(auth) } };
     eq([(await call('/wp/' + code, 'PUT', { sub: { ...sub, endpoint: 'https://evil.example/x' } })).status, (await call('/wp/' + code, 'PUT', { sub: { ...sub, keys: { p256dh: 'AAAA', auth: 'BB' } } })).status,

@@ -6,12 +6,12 @@ const COINS = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'BNB', '1000PEPE', 'NEAR', 'E
 const nm = s => s.replace(/^1000/, ''), TFN = { '1d':'일봉', '12h':'12시간봉' };
 const P = {
   id:'tb', label:'추세 돌파 스캐너', icon:'<path d="M3 17h5l3-9 3 6h7"/><path d="M17 5h4v4"/><path d="M21 5l-6 6"/>',
-  cfg: Object.assign({ tf:'1d', max:5, alert:false }, store.get('tbScan', {})), rows: null, at: 0, busy: false, seen: store.get('tbSeen', {}), mine: store.get('tbMine', {}), prev: store.get('tbPrev', {}),
+  cfg: Object.assign({ tf:'1d', max:5, alert:false }, store.get('tbScan', {}), { tf:'1d' }),   /* 원본 최신판이 일봉 전용이라 12시간봉은 뺐어요 */ rows: null, at: 0, busy: false, seen: store.get('tbSeen', {}), mine: store.get('tbMine', {}), prev: store.get('tbPrev', {}),
   save(){ store.set('tbScan', this.cfg) },
   params(){ const v = this.app && this.app.v, i = v && v.inds.find(x => x.key === 'TBREAK'); return { ...LC.IND.DEFS.TBREAK.params, ...(i ? i.params : {}) } },
   mount(el, app){
     this.el = el; this.app = app;
-    el.innerHTML = `<div class="flow-ctl tb-ctl"><span class="seg"><button data-tf="1d">일봉</button><button data-tf="12h">12시간봉</button></span>
+    el.innerHTML = `<div class="flow-ctl tb-ctl"><span class="seg"><button data-tf="1d" title="원본 최신판은 일봉 전용이에요 (손절 폭 등급을 일봉으로만 검증)">일봉</button></span>
         <label title="규칙대로라면 동시에 들고 있을 수 있는 코인 수. 꽉 차면 새 신호는 건너뛰어요">최대 보유 <input type="number" data-c="max" min="1" max="34" value="${+this.cfg.max || 5}" style="width:48px"></label>
         <label class="chk" title="사이트가 열려 있는 동안 15분마다 확인해서 알려요. 새 매수 신호 확정, 그리고 보유 중인 코인의 1차 익절·손절·청산선 이탈. 내 보유(★)를 표시해 두면 익절·손절·청산은 그 코인만 알려요"><input type="checkbox" data-c="alert" ${this.cfg.alert ? 'checked' : ''}>신호·청산 알림</label>
         <button class="hb" data-a="reload" title="지금 다시 받기">새로고침</button></div>
@@ -32,7 +32,7 @@ const P = {
     setTimeout(() => { const w = this.app.v; if(w && !w.inds.some(i => i.key === 'TBREAK')) w.addInd('TBREAK') }, 900) },
   async load(force){
     if(this.busy){ if(force) this.again = true; return } if(!force && this.rows && Date.now() - this.at < 6e4) return; this.busy = true; const tf = this.cfg.tf, p = this.params(), D = LC.IND.DEFS.TBREAK, out = []; let done = 0; this.prog = `0 / ${COINS.length}`; this.render();
-    try{ if(+p.reg !== 0){ await LC.IND.btcReady('1d') }
+    try{ if(+p.reg !== 0 || +p.relMax > 0){ await LC.IND.btcReady('1d') }
       const q = COINS.slice(), one = async () => { while(q.length){ const b = q.shift(), s = b + 'USDT'; let row = { b, s, err: true };
           try{ const r = await LC.getJSON(`${LC.EP.futures.rest}/klines?symbol=${s}&interval=${tf}&limit=400`), c = r.map(k => ({ time: Math.floor(k[0] / 1000), open: +k[1], high: +k[2], low: +k[3], close: +k[4], volume: +k[5] }));
             if(c.length > 25){ const o = D.calc(c, p, {}, null); if(o._st){ const lt = (o._trades || []).slice(-1)[0]; row = { b, s, st: o._st, t: c[c.length - 1].time, n: c.length, lt: lt ? { t: c[lt.i1].time, kind: lt.kind, net: lt.net, e: lt.e } : null } } } }catch(e){}
@@ -64,10 +64,11 @@ const P = {
     head.innerHTML = `<div class="tb-sum ${full ? 'full' : ''}"><b>34개 코인 현황: ${myN ? '내 보유' : '보유'} ${held} / 최대 ${max}</b>${myN ? ` <span class="dim">규칙상 ${ruleHeld}</span>` : ''}${full ? ' <span>꽉 참, 새 신호는 건너뛰기</span>' : ''} <span class="dim tb-st"></span></div>
       <div class="tb-mk"><span class="${mk ? 'up' : 'down'}">${+p.reg === 0 ? '하락장 쉬기 꺼짐' : mk ? `상승장 (BTC가 ${p.maN}일 평균 위)` : `하락장 (BTC가 ${p.maN}일 평균 아래) · 새 진입 쉬기`}</span><span class="dim">한 번 손절 ${R ? '$' + R.toFixed(2) : '1R'} · 돌파 ${p.n}봉 / 청산 ${p.x}봉</span></div>`;
     const ord = { sig:0, hold:1, rest:2, wait:3, err:4 }, dist = r => r.st && r.st.hi ? (r.st.hi / r.st.close - 1) * 100 : 999;
-    const my = r => this.mine[r.s] ? 0 : 1, list = rows.slice().sort((a, b) => (K(a) === 'sig' ? -1 : my(a)) - (K(b) === 'sig' ? -1 : my(b)) || ord[K(a)] - ord[K(b)] || (K(a) === 'hold' ? a.st.bars - b.st.bars : dist(a) - dist(b)));
+    const wd = r => r.st && r.st.rk ? r.st.rk / (+p.atrK || 2) * 2 / r.st.close * 100 : 99;   /* 오늘 신호가 겹치면 ★(손절 폭 좁은 것)부터 (원본 알림 안내) */
+    const my = r => this.mine[r.s] ? 0 : 1, list = rows.slice().sort((a, b) => (K(a) === 'sig' ? -1 : my(a)) - (K(b) === 'sig' ? -1 : my(b)) || ord[K(a)] - ord[K(b)] || (K(a) === 'hold' ? a.st.bars - b.st.bars : K(a) === 'sig' ? wd(a) - wd(b) : dist(a) - dist(b)));
     feed.innerHTML = list.map(r => { const k = K(r), s = r.st; let tag, val, sub;
       if(k === 'err'){ tag = '<span class="dim">자료 없음</span>'; val = ''; sub = '이 코인의 봉을 받지 못했어요' }
-      else if(k === 'sig'){ tag = `<b class="tb-t sig">오늘 신호</b>`; val = full ? '<span class="down">건너뛰기 (꽉 참)</span>' : '다음 봉 시가 매수'; sub = `예상 손절 ${LC.fmtPx(s.close - s.rk)} 근처${R ? ` · 살 수량 ${(R / s.rk).toPrecision(4)}개 (약 $${(R / s.rk * s.close).toFixed(0)})` : ''} · 봉 마감 후 확정` }
+      else if(k === 'sig'){ const wL = s.rk / (+p.atrK || 2) * 2 / s.close * 100; tag = `<b class="tb-t sig">오늘 신호${wL < 8 ? ' ★' : ''}</b>`; val = full ? '<span class="down">건너뛰기 (꽉 참)</span>' : `다음 봉 시가 매수 (손절 폭 ${wL.toFixed(1)}%)`; sub = `예상 손절 ${LC.fmtPx(s.close - s.rk)} 근처${R ? ` · 살 수량 ${(R / s.rk).toPrecision(4)}개 (약 $${(R / s.rk * s.close).toFixed(0)})` : ''} · 봉 마감 후 확정` }
       else if(k === 'hold'){ const pnl = s.real + s.rem * (s.close - s.e) / s.rk; tag = `<b class="tb-t hold">보유 중</b>`; val = `<span class="${pnl >= 0 ? 'up' : 'down'}">${money(pnl)}</span>`;
         sub = `${s.bars === 0 ? '이번 봉 시가 진입' : s.bars + '봉째'} · 진입 ${LC.fmtPx(s.e)} · 손절 ${LC.fmtPx(s.sp)}${s.tk >= 1 ? ' · 1차 익절 완료' : ` · 1차 익절 ${LC.fmtPx(s.e + (+p.tp1r) * s.rk)}`}` }
       else if(k === 'rest'){ tag = `<span class="tb-t rest">쉬는 중</span>`; val = '<span class="dim">하락장 신호</span>'; sub = '신호가 났을 때 하락장이어서 이번 거래는 건너뛰어요' }

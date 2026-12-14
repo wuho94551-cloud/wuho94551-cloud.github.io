@@ -37,7 +37,9 @@ function tombTrack(k, v){ if(!Array.isArray(v)) return; const old = store.get(k,
 /* 웹 푸시 키를 주고받는 base64url */
 const b64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
-const NEED_V = '1.8', oldV = i => !!(i && i.ok !== false && (parseFloat(i.v) || 0) < parseFloat(NEED_V));
+const NEED_V = '1.9', oldV = i => !!(i && i.ok !== false && (parseFloat(i.v) || 0) < parseFloat(NEED_V));
+/* 옛 서버에서 새 코드로 바꾸면 달라지는 것: v1.8 전이면 웹 푸시·X 피드, v1.8이면 알림 규칙(추세 돌파 손절 폭 등급, 스윕 숏 주말 건너뛰기) */
+const newIn = i => (parseFloat(i && i.v) || 0) < 1.8 ? '텔레그램 없이 휴대폰·PC로 알림(웹 푸시)을 받고, X 피드도 최신 글을 받아요' : '추세 돌파 알림에 손절 폭 등급(★)이 붙고 손절 폭 12% 넘는 돌파는 빠지며, 박스 스윕 숏 알림은 주말 신호를 건너뛰어요';
 const S = LC.srv = {
   need: NEED_V,
   get url(){ return (store.get('srvUrl', '') || '').replace(/\/+$/, '') },
@@ -261,7 +263,7 @@ const S = LC.srv = {
         catch(err){ say('#bk-st', /quota/i.test(err.message) ? '저장 공간이 모자라요' : err.message, true) } };
       const paint = () => { const i = this.info; $('#sv-code').textContent = this.code || '아직 없음';
         say('#sv-st', !this.on ? '주소를 넣고 연결 확인을 눌러 주세요' : !i ? '확인 전' : `연결됨 · 서버 v${esc(String(i.v || '?'))} · 텔레그램 ${i.tg ? '✓' : '✗ (TG_TOKEN 없음)'} · 웹 푸시 ${i.wp ? '✓' : `✗ (v${NEED_V} 필요)`} · 번역 ${i.ai ? '✓' : '✗ (번역 연결 없음)'} · 저장소 ${i.kv ? '✓' : '✗'}`
-          + (oldV(i) ? ` · ⚠ 서버 코드가 옛 버전이에요. GitHub의 worker/wuho-api.js(v${NEED_V})를 Cloudflare에 붙여넣으면 휴대폰·PC 알림(웹 푸시)·X 피드 최신 글·경제 일정·주간 복기·무료 번역·추세 돌파 알림이 켜져요` : ''), this.on && i && (!(i.kv && i.tg) || oldV(i)));
+          + (oldV(i) ? ` · ⚠ 서버 코드가 옛 버전이에요. GitHub의 worker/wuho-api.js(v${NEED_V})를 Cloudflare에 붙여넣으면 ${newIn(i)}` : ''), this.on && i && (!(i.kv && i.tg) || oldV(i)));
         say('#sv-trst', this.info && !this.info.ai ? '서버에 번역이 아직 꺼져 있어요. Cloudflare 워커 설정 → 바인딩에서 Workers AI 를 이름 AI 로 넣으면 키 없이 무료로 켜져요' : this.info && this.info.aiKind === 'workers-ai' ? 'Cloudflare 무료 번역 모델을 쓰는 중이에요' : '');
         const a = $('#sv-link'); if(i && i.bot && this.code){ a.href = `https://t.me/${i.bot}?start=${this.code}`; a.classList.remove('off') } else { a.removeAttribute('href'); a.classList.add('off') } };
       const tgStatus = async () => { if(!this.on || !this.code) return say('#sv-tgst', '먼저 동기화 코드를 만들어 주세요(“이 기기 설정 올리기”)');
@@ -312,7 +314,7 @@ S._merge = { mergeArr, applyRemote, tombTrack };
       try{ const n = await S.linkUse(L); st.textContent = `설정 ${n}개를 가져왔어요. 새로 고칠게요`; setTimeout(() => location.reload(), 700) }catch(x){ st.textContent = x.message; st.classList.add('bad'); e.target.disabled = false } } }, 'mid'), 1200);
   else if(sessionStorage.srvLinked) setTimeout(() => S.open(), 1500) }
 if(S.on){ S.check().then(i => { if(oldV(i) && Date.now() - store.get('srvOldWarn', 0) > 864e5){ store.set('srvOldWarn', Date.now());
-    setTimeout(() => LC.toast(`내 서버가 옛 버전(v${i.v || '?'})이에요. 새 서버 코드(v${NEED_V})를 Cloudflare에 붙여넣으면 텔레그램 없이 휴대폰·PC로 알림(웹 푸시)을 받고, X 피드도 최신 글을 받아요.`, 'alert', 12000), 3000) } }).catch(() => {}); S.autoPull(); setTimeout(() => S.wpKeep(), 8000); if(LC.Drawings){ setTimeout(() => S.pull(), 4000); setInterval(() => S.pull(), 60000) } } else S.ready = true;
+    setTimeout(() => LC.toast(`내 서버가 옛 버전(v${i.v || '?'})이에요. 새 서버 코드(v${NEED_V})를 Cloudflare에 붙여넣으면 ${newIn(i)}.`, 'alert', 12000), 3000) } }).catch(() => {}); S.autoPull(); setTimeout(() => S.wpKeep(), 8000); if(LC.Drawings){ setTimeout(() => S.pull(), 4000); setInterval(() => S.pull(), 60000) } } else S.ready = true;
 /* 웹 푸시 알림을 누르면 서비스 워커가 열려 있는 창으로 주소를 보내요: 그 종목 차트(?s=)나 패널(?panel=)을 열어요 */
 if('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { const d = e.data || {}, A = LC.app; if(d.type !== 'open' || !d.url || !A) return;
   try{ const u = new URL(d.url, location.href), q = u.searchParams, s = q.get('s'), pn = q.get('panel');

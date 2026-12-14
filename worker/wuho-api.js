@@ -9,7 +9,7 @@
  *  6) 경제 일정                       GET /calendar (이번 주·다음 주 미국 지표, 1시간 보관) · 영향 큰 발표 30분 전 텔레그램
  *  5) 주간 복기                       매주 월요일 오전 9시(한국)에 지난 7일 매매 일지 요약을 텔레그램으로 · /week 로 바로 받기
  *  7) 추세 돌파 v5 신호            일봉 34코인의 매수 확정·1차 익절·손절·청산을 텔레그램으로 (기본 꺼짐, 사이트 서버 설정이나 /tb on 으로 켜요)
- *  8) 박스 스윕 실패 숏                15분봉 주요 20코인, 봉이 마감될 때마다 확인해서 새 숏 신호를 텔레그램으로 (기본 꺼짐, /opt 의 bs)
+ *  8) 박스 스윕 실패 숏 v2             15분봉 주요 20코인, 봉이 마감될 때마다 확인해서 새 숏 신호를 텔레그램으로 (주말 신호는 건너뜀, 기본 꺼짐, /opt 의 bs)
  *  9) 사이트 스캐너 알림 전달          POST /push/:code (사이트가 열려 있을 때 지표 칸에서 난 타점 알림을 텔레그램으로)
  * 10) X 계정 글                      GET /x?u=WuBlockchain,whale_alert (RSS를 열어 둔 공개 니터 인스턴스에서 받아 JSON으로, 계정마다 5분 보관)
  * 11) 웹 푸시 (휴대폰·PC 알림)        GET /wp/key · PUT|DELETE /wp/:code · POST /wp/:code/test (텔레그램 없이도 위 알림이 모두 기기로 와요. 서버 키는 처음 쓸 때 저절로 만들어요)
@@ -25,7 +25,7 @@
  *  - Cron 트리거: * * * * *  (1분마다)
  */
 
-const VERSION = '1.8';
+const VERSION = '1.9';
 const DEFAULT_ORIGIN = 'https://wuho94551-cloud.github.io';
 const UA = { 'user-agent': 'Mozilla/5.0 (wuho-api)', accept: 'application/json,text/html' };
 
@@ -401,13 +401,13 @@ async function pollUpdates(env){
    BTC가 100일 평균 아래에서 나온 돌파는 건너뛰고 계속 기다림, 1차 익절 5R에 33% 뒤 손절을 본절로, 10봉 저점 아래 마감하면 청산.
    1분에 6코인씩 돌아가며 확인해요 (한 코인은 6분에 한 번). 같은 일은 한 번만 알려요. */
 const TB_COINS = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'BNB', '1000PEPE', 'NEAR', 'ENA', 'LINK', 'ADA', 'SUI', 'UNI', 'XMR', 'AVAX', 'AAVE', 'BCH', 'TAO', 'WLD', 'ZEC', 'LTC', 'TRX', 'XLM', 'ETC', 'DOT', 'FIL', 'HBAR', '1000SHIB', 'ICP', 'INJ', 'OP', 'APT', 'QNT', 'QTUM'];
-const TBP = { n: 20, x: 10, k: 2, maN: 100, tp1r: 5, tp1p: 0.33, tp2r: 10, fee: 0.12 };
+const TBP = { n: 20, x: 10, k: 2, maN: 100, tp1r: 5, tp1p: 0.33, tp2r: 10, fee: 0.12, maxW: 12 };   /* maxW: 손절 폭(ATR 2배 ÷ 종가)이 12% 이상인 돌파는 건너뛰고 계속 기다려요 (사이트 지표와 같은 기본값) */
 /* c: [{t(초), o, h, l, c}] 오래된 것부터, up: { 날짜 번호: BTC가 평균 위인지 } */
 function tbCalc(c, up){
   const n = c.length, P = TBP, tr = c.map((b, i) => i === 0 ? b.h - b.l : Math.max(b.h - b.l, Math.abs(b.h - c[i - 1].c), Math.abs(b.l - c[i - 1].c))), a = new Array(n).fill(null);
   { let s = 0; for(let i = 0; i < n; i++){ s += tr[i]; if(i >= 20) s -= tr[i - 20]; if(i >= 19) a[i] = s / 20 } }
   const mOk = i => { const x = up ? up[Math.floor(c[i].t / 86400)] : null; return x == null ? true : x };
-  let S = 0, e = null, sp = null, rk = null, rem = 1, real = 0, tk = 0, eBar = 0, tpBar = -1, last = null; const skip = false;
+  let S = 0, e = null, sp = null, rk = null, rem = 1, real = 0, tk = 0, eBar = 0, tpBar = -1, last = null, w = null; const skip = false;
   for(let i = 0; i < n; i++){ const b = c[i]; let H = null, L = null;
     if(i >= P.n){ H = -Infinity; for(let k = i - P.n; k < i; k++) H = Math.max(H, c[k].h) } if(i >= P.x){ L = Infinity; for(let k = i - P.x; k < i; k++) L = Math.min(L, c[k].l) }
     if(S === 1){ e = b.o; sp = e - rk; S = 2; rem = 1; real = 0; tk = 0; eBar = i; tpBar = -1 }
@@ -417,14 +417,14 @@ function tbCalc(c, up){
         if(tk === 1 && b.h >= e + P.tp2r * rk) tk = 2;
         if(rem <= 0.0001){ ex = b.c; kind = 3 } else if(L != null && b.c < L){ ex = b.c; kind = 2 } }
       if(kind){ real += rem * (ex - e) / rk; S = 0; if(!skip) last = { i0: eBar, i1: i, e, kind, real, net: real - P.fee / 100 * e / rk } } }
-    else if(S === 0 && H != null && b.c > H && a[i] != null && mOk(i)){ S = 1; rk = P.k * a[i] } }
-  return { S, skip, e, sp, rk, tk, eBar, tpBar, last, n };
+    else if(S === 0 && H != null && b.c > H && a[i] != null && mOk(i) && !(P.maxW > 0 && 2 * a[i] / b.c * 100 >= P.maxW)){ S = 1; rk = P.k * a[i]; w = 2 * a[i] / b.c * 100 } }
+  return { S, skip, e, sp, rk, tk, eBar, tpBar, last, n, w };
 }
 /* 지금 알릴 일: 이번 봉 시가에 확정된 진입, 방금(이번 봉·직전 봉) 닿은 1차 익절과 손절, 직전 봉 마감으로 확정된 청산 */
 function tbEvents(sym, c, st){
   const ev = [], n = st.n, nm = sym.replace(/USDT$/, '').replace(/^1000/, ''), R = x => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(2) + 'R';
   if(st.S === 2 && !st.skip){
-    if(st.eBar === n - 1) ev.push({ key: `${sym}:${c[st.eBar].t}:in`, sym, text: `🟢 ${nm} 추세 돌파 매수 신호 확정 (일봉)\n이번 봉 시가 ${fmt(st.e)} 진입 · 손절 ${fmt(st.sp)} · 1차 익절 ${fmt(st.e + TBP.tp1r * st.rk)}` });
+    if(st.eBar === n - 1) ev.push({ key: `${sym}:${c[st.eBar].t}:in`, sym, text: `🟢 ${nm} 추세 돌파 매수 신호 확정${st.w != null && st.w < 8 ? ' ★' : ''} (일봉)\n이번 봉 시가 ${fmt(st.e)} 진입 · 손절 ${fmt(st.sp)} · 1차 익절 ${fmt(st.e + TBP.tp1r * st.rk)}${st.w != null ? `\n손절 폭 ${st.w.toFixed(1)}% = ${st.w < 8 ? 'A급 ★' : st.w < 12 ? 'B급' : 'C급'}` : ''}` });
     if(st.tk >= 1 && st.tpBar >= n - 2) ev.push({ key: `${sym}:${c[st.eBar].t}:tp1`, sym, text: `🎯 ${nm} 1차 익절 자리 도달 (일봉)\n진입 ${fmt(st.e)} · 33% 익절 뒤 손절을 본절 ${fmt(st.sp)}로` }) }
   const t = st.last; if(t && ((t.kind === 1 && t.i1 >= n - 2) || (t.kind !== 1 && t.i1 === n - 2)))
     ev.push({ key: `${sym}:${c[t.i0].t}:out`, sym, text: `${t.kind === 1 ? (t.net >= 0 ? '⚪ ' + nm + ' 손절선에서 정리' : '🔴 ' + nm + ' 손절') : '🟠 ' + nm + ' 청산선 아래로 마감, 청산'} (일봉)\n규칙상 결과 ${R(t.net)} (수수료 ${TBP.fee}% 뺌)` });
@@ -449,9 +449,11 @@ async function tbAlerts(env, recs){
 /* ---------- 8) 박스 스윕 실패 숏 (15분봉) ----------
    사이트의 "박스 스윕 실패 숏" 지표 기본값과 같은 규칙: 48봉 박스 하단 스윕(깊이 박스 높이 0.5배 안) → 3봉 안 종가 복귀 →
    12봉 안 종가가 스윕 저점 아래 마감 = 숏. 손절 = 스윕 이후 최고가 + ATR(14)×0.25, 목표 3R, 144봉 시간 청산.
+   v2: 주말(UTC 토·일)에 마감된 봉의 신호는 진입하지 않아요 (사이트 지표 v2 기본값과 같음, 한국 시간 토 09:00 ~ 월 09:00 전).
    15분봉이 마감된 직후 1분에 주요 20코인을 한 번에 확인해요. 같은 신호는 한 번만 알려요. */
 const BS_COINS = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'ADA', 'AVAX', 'LINK', 'BNB', 'LTC', 'SUI', 'NEAR', 'AAVE', 'UNI', 'TRX', 'BCH', 'ZEC', 'ENA', 'HYPE', 'INJ'];
-const BSP = { bl: 48, minH: 1, maxH: 8, dev: 0.5, recl: 3, fail: 12, stopAtr: 0.25, rr: 3, hold: 3 };
+const BSP = { bl: 48, minH: 1, maxH: 8, dev: 0.5, recl: 3, fail: 12, stopAtr: 0.25, rr: 3, hold: 3, wk: true };
+const bsWk = t => { const d = new Date(t * 1000).getUTCDay(); return d === 0 || d === 6 };   /* 봉이 마감되는 시각의 UTC 요일이 토·일 */
 function bsCalc(c){
   const n = c.length, P = BSP, end = n - 2, atr = new Array(n).fill(null); let r = null, s0 = 0;
   for(let i = 0; i < n; i++){ const b = c[i], tr = i === 0 ? b.h - b.l : Math.max(b.h - b.l, Math.abs(b.h - c[i - 1].c), Math.abs(b.l - c[i - 1].c)); if(r == null){ s0 += tr; if(i === 13){ r = s0 / 14; atr[i] = r } } else { r = (r * 13 + tr) / 14; atr[i] = r } }
@@ -463,7 +465,7 @@ function bsCalc(c){
     else if(ph === 2){ hi = Math.max(hi, b.h); if(b.c < ext){ sig = true; ph = 0 } else if(i - rBar > P.fail || b.c > aTop) ph = 0 }
     if(ph === 0 && !sig && !pos){ let t = -Infinity, d = Infinity; for(let k = i - P.bl; k < i; k++){ t = Math.max(t, c[k].h); d = Math.min(d, c[k].l) } const bh = t - d, hp = bh / d * 100;
       if(hp >= P.minH && hp <= P.maxH && b.l < d && b.l >= d - P.dev * bh){ ph = 1; aTop = t; aBot = d; ext = b.l; hi = b.h; aBar = i; if(b.c > d){ ph = 2; rBar = i } } }
-    if(sig && !pos && atr[i] != null){ const st = hi + P.stopAtr * atr[i], rk = st - b.c; if(rk > 0){ pos = { i, e: b.c, stp: st, tgt: b.c - P.rr * rk }; last = pos } } }
+    if(sig && !pos && atr[i] != null && !(P.wk && bsWk(b.t + 900))){ const st = hi + P.stopAtr * atr[i], rk = st - b.c; if(rk > 0){ pos = { i, e: b.c, stp: st, tgt: b.c - P.rr * rk }; last = pos } } }
   return last && last.i === end ? last : null;
 }
 const k15 = async sym => { let d = null;
