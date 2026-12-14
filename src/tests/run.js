@@ -743,6 +743,35 @@ test('과매도 반등 v3: 시장 투매 중 깊이 빠진 코인의 반등 캔�
     const rows = (sym === 'BTCUSDT' ? (iv === '4h' ? d.btc4 : d.btc) : (iv === '4h' ? d.coin4 : d.coin)).slice(-lim), st = iv === '4h' ? 14400 : 900;
     r.fulfill({ contentType:'application/json', headers:{ 'access-control-allow-origin':'*' }, body: JSON.stringify(rows.map(b => [b.time * 1000, String(b.open), String(b.high), String(b.low), String(b.close), String(b.volume), (b.time + st) * 1000 - 1, '0', 0, '0', '0', '0'])) }) }) });
 
+test('박스 스윕 실패 롱 v2: 상단 스윕 → 박스 안 복귀 → 스윕 고점 위 마감에 롱(2R), 4시간 EMA200 아래·주말(켰을 때)은 건너뛰고, 4시간봉이 아니면 바꾸라고 하며, 롱 셋업 16가지 연구 표', async p => {
+  const r = await p.evaluate(() => { const D = LC.IND.DEFS.BSFL;
+    /* 4시간봉 500개: 0~399 추세(100 → 142.5로 오름, 또는 185 → 142.5로 내림) → 400~459 박스(139.2~141.8, 추세 고점보다 낮아 스윕 없음) → 460 상단 스윕(142.5) 뒤 박스 안 마감 → 464 스윕 고점 위 마감(142.8) = 롱 → 469 목표 */
+    const mk = (t0, up) => { const c = []; let q = up ? 100 : 180;
+      const S = { 460: [142.5, 140.8, 141.0], 461: [141.2, 140.5, 140.8], 462: [141.0, 140.3, 140.6], 463: [141.1, 140.4, 140.9], 464: [143.0, 140.7, 142.8] };
+      for(let i = 0; i < 500; i++){ const t = t0 + i * 14400, o = q; let h, l, cl;
+        if(S[i]){ [h, l, cl] = S[i] }
+        else { cl = i < 400 ? (up ? 100 + 42.5 / 399 * i : 185 - 42.5 / 399 * i) : i < 460 ? ((i - 400) % 2 ? 141.5 : 139.5) : i < 470 ? [144, 145.5, 147, 148.5, 150][i - 465] : (i % 2 ? 151 : 150);
+          const w = i < 400 ? .1 : .3; h = i === 400 ? o : Math.max(o, cl) + w; l = Math.min(o, cl) - w }
+        c.push({ time: t, open: o, high: h, low: l, close: cl, volume: 100 }); q = cl } return c };
+    const wd = Date.UTC(2026, 0, 5) / 1e3, we = Date.UTC(2026, 0, 3) / 1e3, v = { tf: '4h', prec: 2 }, P = q => ({ ...D.params, ...q });
+    const run = (c, q, vv) => { const R = D.calc(c, P(q), {}, vv || v), S = R._sh; return { st: R._st, sig: R._sig.map((x, i) => x ? i + ':' + x : '').filter(Boolean), marks: S.marks.map(m => m.text + '@' + c.findIndex(b => b.time === m.time)),
+      skip: S.texts.filter(x => x.text === '주말 건너뜀').map(x => c.findIndex(b => b.time === x.time)), res: S.texts.filter(x => /R$/.test(x.text)).map(x => x.text), panel: S.panel.map(x => x[0] + ': ' + x[1]), ev: R._ev, paths: S.pl.paths.length } };
+    const c1 = mk(wd, true), A = run(c1, {}), W = run(mk(we, true), { skipWk: 1 }), W0 = run(mk(we, true), {}), DN = run(mk(wd, false), {}), DN0 = run(mk(wd, false), { useMa: 0 }), ST = run(c1, { mini: 0 }), E = run(c1.slice(0, 466), {}), M15 = run(c1, {}, { tf: '15m', prec: 2 });
+    const ck = (tf, ind) => D.chips(ind || { params: D.params }, { tf }).map(x => x.k + (x.hot ? '!' : ''));
+    return { A, W, W0, DN, DN0, ST: ST.panel.filter(x => /^└ |^연구 표/.test(x)), E: E.ev, M15: M15.panel[0], ch4: ck('4h'), ch15: ck('15m'), label: D.label, p: [D.params.rr, D.params.maxH, D.params.skipWk, D.params.useMa, D.params.maTf, D.params.maLen],
+      g: !!(LC.IND.GUIDE.BSFL && LC.IND.META.BSFL), nm: D.label + D.desc + JSON.stringify(D.labels) + JSON.stringify(LC.IND.GUIDE.BSFL) } });
+  ok(r.label === '박스 스윕 실패 롱 v2' && JSON.stringify(r.p) === '[2,15,0,1,240,200]' && r.g && !/김봉찬|Bong|kintaro|백원좌|100WON|아서|Arthur|몽타|mongta|와이코프스케/i.test(r.nm), '이름 · 기본값 ' + JSON.stringify({ label: r.label, p: r.p, g: r.g }));
+  ok(JSON.stringify(r.A.sig) === '["464:1"]' && JSON.stringify(r.A.marks) === '["롱 2R@464"]' && r.A.st.n === 1 && r.A.st.w === 1 && Math.abs(r.A.st.sumR - (2 - 0.0011 * 142.8 / (142.8 - r.A.st.last.stp))) < 1e-9 && r.A.res[0] === '+' + r.A.st.sumR.toFixed(2) + 'R' && r.A.paths === 1,
+    '스윕 실패 롱 1건 · 목표 2R ' + JSON.stringify({ sig: r.A.sig, marks: r.A.marks, st: r.A.st, res: r.A.res }));
+  ok(r.A.st.last.ent === 142.8 && r.A.st.last.stp < 140.3 && r.A.st.last.stp > 139 && Math.abs((r.A.st.last.tgt - 142.8) - 2 * (142.8 - r.A.st.last.stp)) < 1e-9, '손절은 스윕 이후 최저가(140.3) − ATR×0.25, 목표 2R ' + JSON.stringify(r.A.st.last));
+  ok(r.A.panel[0] === '지금: MA 위 · 롱 대기 · 스윕 기다리는 중' && r.A.panel.some(x => /^성적 \(48봉 · 2R · 4시간 EMA200 위\): 1회 · 100% · 합 \+1\.9\dR/.test(x)) && r.A.panel.some(x => /^평균 · 최근 5건: 평균 \+1\.9\dR · 최근 1건 합 \+1\.9\dR$/.test(x)) && r.A.panel.some(x => /주말도 진입 · MA 아래 신호 0번 건너뜀$/.test(x)), '상태판 ' + JSON.stringify(r.A.panel));
+  ok(r.W.st.n === 0 && JSON.stringify(r.W.skip) === '[464]' && r.W0.st.n === 1 && !r.W0.skip.length, '주말 건너뛰기(켰을 때만) ' + JSON.stringify({ W: [r.W.st.n, r.W.skip], W0: [r.W0.st.n, r.W0.skip] }));
+  ok(r.DN.st.n === 0 && r.DN.st.below === 1 && r.DN.st.ma > 142.8 && r.DN0.st.n === 1, '4시간 EMA200 아래면 건너뜀, 필터를 끄면 진입 ' + JSON.stringify({ DN: [r.DN.st.n, r.DN.st.below, r.DN.st.ma], DN0: r.DN0.st.n }));
+  ok(r.ST.length === 17 && r.ST.some(x => /^└ 실패롱\/필터없음\/2R: 1 · 100% · \+1\.9\d/.test(x)) && r.ST.some(x => /^└ 리클레임롱\/일봉200↑\/3R: /.test(x)), '연구 표 16가지 ' + JSON.stringify(r.ST));
+  ok(r.E && r.E.up === true && /^스윕 실패 롱 · 진입 142\.80? 손절 139\.\d+ 목표 148\.\d+$/.test(r.E.msg), '마지막 마감 봉 진입은 알림 ' + JSON.stringify(r.E));
+  ok(/^분봉: 4시간봉 전용/.test(r.M15) && JSON.stringify(r.ch15) === '["tf:4h!"]' && JSON.stringify(r.ch4) === '["more","mini"]', '4시간봉 전용 안내 ' + JSON.stringify({ M15: r.M15, ch15: r.ch15, ch4: r.ch4 }));
+});
+
 test('박스 스윕 실패 숏 v2: 주말(UTC 토·일)에 마감된 봉의 신호는 건너뛰고 회색으로 남기며, 상태판에 지금 · 평균 R · 최근 5건', async p => {
   const r = await p.evaluate(() => { const D = LC.IND.DEFS.BSFS;
     /* 같은 가격 흐름을 두 날짜에 놓아요: 101번 봉(마감 = 시작 + 102×15분 = 다음 날 01:30 UTC)에서 스윕 실패 숏 신호 */
