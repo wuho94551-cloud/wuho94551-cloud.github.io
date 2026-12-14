@@ -37,12 +37,16 @@ const bigImg = (src, title) => LC.modal(title, `<img src="${src}" style="width:1
 const I = p => `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 
 /* 한 기록의 결과 계산 */
+/* fee = 왕복 수수료 % (기록마다, 없으면 일지 기본값 0.10%), need = 계획 익절·손절의 필요 승률 %, net = 수수료 뺀 손익 %, slx = 손절 폭 ÷ 5분봉 평균 폭 */
+const feeOf = r => r.fee != null && isFinite(r.fee) ? +r.fee : +store.get('jrFee', LC.chk ? LC.chk.FEE : 0.1);
 const calc = r => {
-  const d = r.side === 'short' ? -1 : 1, o = {};
+  const d = r.side === 'short' ? -1 : 1, o = {}; o.fee = feeOf(r);
   if(r.entry && r.stop) o.risk = Math.abs(r.entry - r.stop) / r.entry * 100;
   if(r.entry && r.stop && r.target) o.plan = Math.abs(r.target - r.entry) / (Math.abs(r.entry - r.stop) || 1e-12);
+  if(o.risk != null && r.target && LC.chk) o.need = LC.chk.need(Math.abs(r.target - r.entry) / r.entry * 100, o.risk, o.fee);
+  if(o.risk != null && r.r5 > 0) o.slx = o.risk / r.r5;
   if(r.status === 'closed' && r.entry && r.exit){
-    o.pct = (r.exit - r.entry) / r.entry * d * 100;
+    o.pct = (r.exit - r.entry) / r.entry * d * 100; o.net = o.pct - o.fee;
     o.roe = o.pct * (r.lev || 1);
     if(r.stop && r.stop !== r.entry) o.R = (r.exit - r.entry) * d / Math.abs(r.entry - r.stop);
     if(r.size) o.usd = r.size * o.pct / 100;
@@ -51,16 +55,19 @@ const calc = r => {
 };
 
 /* 기록 하나를 안전한 모양으로: 숫자 칸은 숫자 아니면 비우고, 상태·방향·태그도 정해진 값만 */
-const NUMK = ['entry', 'stop', 'target', 'exit', 'size', 'lev', 'rating', 'at', 'openAt', 'closeAt', 'upd', 'ruleN'];
+const NUMK = ['entry', 'stop', 'target', 'exit', 'size', 'lev', 'rating', 'at', 'openAt', 'closeAt', 'upd', 'ruleN', 'r5', 'fee'];
 const cleanRec = r => { const o = { ...r };
   NUMK.forEach(k => { if(o[k] == null || o[k] === '') { o[k] = null; return } const n = +o[k]; o[k] = isFinite(n) ? n : null });
   if(!o.at) o.at = o.openAt || o.upd || 0;
   o.side = o.side === 'short' ? 'short' : 'long'; if(!['plan', 'open', 'closed', 'cancel'].includes(o.status)) o.status = o.exit != null ? 'closed' : 'open';
   ['reasons', 'mistakes', 'inds', 'rules'].forEach(k => { o[k] = Array.isArray(o[k]) ? o[k].filter(x => typeof x === 'string').map(x => x.slice(0, 40)) : [] });
   o.sym = String(o.sym || '').slice(0, 40); o.note = typeof o.note === 'string' ? o.note.slice(0, 4000) : '';
+  o.setup = typeof o.setup === 'string' ? o.setup.trim().slice(0, 30) : ''; o.surge = ['y', 'n'].includes(o.surge) ? o.surge : ''; o.kept = ['y', 'n'].includes(o.kept) ? o.kept : '';
   return o };
 /* 진입 전 체크리스트: 내 매매 규칙을 적어 두고, 기록할 때 지킨 것만 체크해요 */
 const DEF_RULES = ['추세 방향과 같은 쪽', '손절가를 먼저 정함', '손익비 1.5 이상', '위험 1% 이하', '큰 경제 일정 확인'];
+/* 셋업 태그 후보: 체크리스트의 예시 넷 + 내가 써 본 것 */
+const setups = () => [...new Set([...(LC.chk ? LC.chk.SETUPS : []), ...store.get('jrSetups', []).filter(x => typeof x === 'string')])].slice(0, 30);
 const rules = () => { const L = store.get('jrRules', null); return Array.isArray(L) ? L.filter(x => typeof x === 'string' && x.trim()).slice(0, 12) : DEF_RULES };
 /* 연속 손실 브레이크: 오늘(한국 시간) 연달아 n번 잃으면 정한 시간 동안 쉬어 가요 */
 const brkCfg = () => Object.assign({ on:true, n:2, mins:60 }, store.get('jrBrk', {}));
@@ -159,6 +166,13 @@ const J = {
       <div class="jf-g4 jf-risk"><label>내 계좌 (USDT)${num('jfAc', riskCfg().acct, '위험 계산용')}</label><label>한 번에 잃어도 되는 %${num('jfRk', riskCfg().pct, '1')}</label>
         <div class="jf-sug" id="jfSug"></div></div>
       <div class="jf-calc" id="jfCalc"></div>
+      <h6>단타 체크 <small class="dim">검증 결과 기반 체크리스트 · 셋업별로 30건쯤 쌓이면 승률을 필요 승률과 비교해요</small></h6>
+      <div class="jf-g4 jf-chk"><label>셋업 (진입 이유 하나)<input class="inp" id="jfSu" list="jfSuL" value="${esc(r.setup || '')}" maxlength="30" placeholder="예: 돌파 실패"><datalist id="jfSuL">${setups().map(x => `<option value="${esc(x)}">`).join('')}</datalist></label>
+        <label>5분봉 평균 폭 %<div class="jf-in">${num('jfR5', r.r5, '진입 직전 1시간')}<button type="button" class="jf-now" id="jfR5a" title="진입 시각 직전 1시간 5분봉의 (고가 − 저가) ÷ 종가 평균과 급등 상태를 거래소 봉으로 다시 계산해요">자동</button></div></label>
+        <label>급등 상태<select class="inp" id="jfSg"><option value="">모름</option><option value="y" ${r.surge === 'y' ? 'selected' : ''}>예 (24시간 +5%, 거래대금 3배)</option><option value="n" ${r.surge === 'n' ? 'selected' : ''}>아니오</option></select></label>
+        <label>계획한 익절·손절<select class="inp" id="jfKp"><option value="">고르기</option><option value="y" ${r.kept === 'y' ? 'selected' : ''}>지킴</option><option value="n" ${r.kept === 'n' ? 'selected' : ''}>안 지킴 (아래 실수 태그도)</option></select></label>
+        <label>왕복 수수료 %${num('jfFee', r.fee != null ? r.fee : feeOf(r), '0.1')}</label></div>
+      <div class="jf-calc jf-chkc" id="jfChk"></div>
       <h6>진입 전 체크 <small class="dim">내 규칙 중 지킨 것만 체크해요 · 분석에서 지킨 매매와 못 지킨 매매를 비교해요</small><button type="button" class="jf-now" id="jfRuEd">규칙 고치기</button></h6>
       <div class="jf-rules" id="jfRu">${RU.map((t, i) => `<label class="chk"><input type="checkbox" data-ru="${i}" ${(r.rules || []).includes(t) ? 'checked' : ''}>${esc(t)}</label>`).join('')}<span class="jf-rs dim" id="jfRs"></span></div>
       <h6>차트 그림 <small class="dim">새 기록은 지금 차트를 자동으로 담고, 청산할 때 한 장 더 담아요 · 그림은 용량이 커서 이 기기에만 저장돼요</small></h6><div class="jf-imgs" id="jfImgs"></div>
@@ -181,12 +195,23 @@ const J = {
         if(rm){ IMG[+rm.dataset.rm] = null; imgDirty = true; drawImgs() }
         if(big) bigImg(big.src, ['진입 때', '청산 때'][+big.dataset.big] + ' · ' + r.sym) };
       drawImgs();
+      /* 단타 체크: 진입 시각 직전 1시간 5분봉 평균 폭 · 급등 상태를 거래소 봉으로 (새 기록은 저절로, 고칠 때는 "자동"으로) */
+      const auto = force => { if(!LC.chk) return; const sym = q('#jfSym').value.trim().toUpperCase() || r.sym, at = fromLocal(q('#jfO').value) || Date.now(), m = r.m || 'futures';
+        if(force || !q('#jfR5').value) LC.chk.range5(sym, m, at).then(x => { if(x != null && document.body.contains(mb)){ q('#jfR5').value = +x.toFixed(3); read() } }).catch(() => {});
+        if(force || !q('#jfSg').value) LC.chk.surge(sym, m, at).then(x => { if(x && document.body.contains(mb)){ q('#jfSg').value = x.on ? 'y' : 'n'; read() } }).catch(() => {}) };
+      q('#jfR5a').onclick = () => auto(true); if(isNew) auto(false);
       const read = () => { r.sym = q('#jfSym').value.trim().toUpperCase() || r.sym; r.status = q('#jfSt').value;
         r.entry = val('#jfE'); r.stop = val('#jfS'); r.target = val('#jfT'); r.exit = val('#jfX'); r.size = val('#jfSz'); r.lev = val('#jfLv') || 1;
         r.openAt = fromLocal(q('#jfO').value); r.closeAt = fromLocal(q('#jfC').value); r.mood = q('#jfMd').value; r.tf = q('#jfTf').value.trim(); r.rating = +q('#jfRt').value || null; r.note = q('#jfN').value;
         r.rules = [...mb.querySelectorAll('#jfRu [data-ru]:checked')].map(x => RU[+x.dataset.ru]); r.ruleN = RU.length;
         q('#jfRs').innerHTML = RU.length ? `<b class="${r.rules.length === RU.length ? 'up' : r.rules.length < RU.length / 2 ? 'down' : ''}">${r.rules.length} / ${RU.length}</b> 지킴` : '';
         r.reasons = [...mb.querySelectorAll('#jfR .on')].map(b => b.dataset.r); r.mistakes = [...mb.querySelectorAll('#jfM .on')].map(b => b.dataset.k);
+        r.setup = q('#jfSu').value.trim(); r.r5 = val('#jfR5'); r.surge = q('#jfSg').value; r.kept = q('#jfKp').value; { const f = parseFloat(q('#jfFee').value); r.fee = isFinite(f) && f >= 0 ? f : null }
+        { const k = calc(r), sh = k.slx != null && LC.chk ? LC.chk.shakeTxt(LC.chk.shake(k.slx)) : '';
+          q('#jfChk').innerHTML = [k.need != null ? `필요 승률 <b class="num">${k.need.toFixed(0)}%</b> <small class="dim">(수수료 ${k.fee}% 포함 본전)</small>` : '<span class="dim">목표가를 넣으면 필요 승률이 나와요</span>',
+            k.slx != null ? `손절 폭 = 5분봉 평균 폭의 <b class="num ${k.slx < 2 ? 'down' : ''}">${k.slx.toFixed(1)}배</b> <small class="dim">흔들림에 걸릴 확률 ${sh}</small>` : '',
+            k.net != null ? `수수료 뺀 결과 <b class="num ${cls(k.net)}">${fmtP(k.net)}</b>` : '', r.surge === 'y' ? `<span class="down">급등 상태에서 ${r.side === 'short' ? '숏' : '롱'}</span>` : '',
+            r.kept === 'n' && !(r.mistakes || []).length ? '<span class="down">안 지킨 것을 아래 "아쉬운 점"에서 골라 두세요</span>' : ''].filter(Boolean).join('<i>·</i>') }
         if(r.exit && r.status === 'open') r.status = 'closed';
         const ac = val('#jfAc'), rk = val('#jfRk'); store.set('riskCfg', { acct:ac, pct:rk || 1 });
         const sz = sugSize(r.entry, r.stop);
@@ -211,6 +236,7 @@ const J = {
       q('#jfRuEd').onclick = () => this.rulesModal();
       q('#jfCancel').onclick = close;
       q('#jfOk').onclick = () => { read(); const L = this.list.filter(x => x.id !== r.id); r.upd = Date.now(); L.push(r);
+        if(r.setup && !setups().includes(r.setup)) store.set('jrSetups', [...store.get('jrSetups', []), r.setup].slice(-20));
         const wasClosed = !isNew && (this.list.find(x => x.id === r.id) || {}).status === 'closed';
         if(isNew && !IMG[0] && !pre?.noShot){ const d = snap(r.sym); if(d){ IMG[0] = d; imgDirty = true } }
         if(r.status === 'closed' && !wasClosed && !IMG[1] && (!isNew || IMG[0])){ const d = snap(r.sym); if(d && d !== IMG[0]){ IMG[1] = d; imgDirty = true } }
@@ -236,12 +262,16 @@ const J = {
       <div class="row-end"><span style="flex:1"></span><button class="btn pri" id="bkOk">저장</button></div>`, (mb, close) => {
       mb.querySelector('#bkOk').onclick = () => { store.set('jrBrk', { on: mb.querySelector('#bkOn').checked, n: +mb.querySelector('#bkN').value, mins: +mb.querySelector('#bkM').value }); close(); this.render() } }, 'mid') },
   /* 포지션 작도에서 바로 기록 */
+  /* 진입 계획 카드용: 끝난 매매의 수수료 뺀 승률 (setup을 주면 그 셋업만) */
+  winOf(setup){ const C = this.list.filter(x => x.status === 'closed' && x.entry && x.exit && (!setup || x.setup === setup)), w = C.filter(x => calc(x).net > 0).length; return { n: C.length, win: C.length ? w / C.length * 100 : null } },
   fromPos(it, v){
     const e = it.pts[0].p, s = it.pts[1].p, t = it.pts[2] ? it.pts[2].p : e + 2 * (e - s);
     const old = it.jid && this.list.find(x => x.id === it.jid);
     if(old) return this.edit(old);
     const id = uid(); it.jid = id; v.drawings.save();
-    this.edit(null, { id, sym:v.sym, m:v.market, tf:v.tf, side: t > e ? 'long' : 'short', entry:+e.toFixed(v.prec), stop:+s.toFixed(v.prec), target:+t.toFixed(v.prec), openAt: it.pts[0].t * 1000, status:'open' });
+    const K = LC.plan && LC.plan.kc && LC.plan.kc.k === v.market + '|' + v.sym ? LC.plan.kc : null, sg = K && K.sg;
+    this.edit(null, { id, sym:v.sym, m:v.market, tf:v.tf, side: t > e ? 'long' : 'short', entry:+e.toFixed(v.prec), stop:+s.toFixed(v.prec), target:+t.toFixed(v.prec), openAt: it.pts[0].t * 1000, status:'open',
+      ...(K && K.r5 > 0 ? { r5: +K.r5.toFixed(3) } : {}), ...(sg ? { surge: sg.on ? 'y' : 'n' } : {}), ...(K && K.fee != null ? { fee: +K.fee.toFixed(3) } : {}) });
   },
   importPaper(){
     const P = (store.get('paper', {}) || {}).hist || [], L = this.list, have = new Set(L.filter(x => x.src).map(x => x.src)); let n = 0;
@@ -250,10 +280,11 @@ const J = {
     this.list = L; LC.toast(n ? `가상 매매 기록 ${n}개를 가져왔어요` : '새로 가져올 가상 매매 기록이 없어요', 'ok', 3000);
   },
   csv(){
-    const H = ['종목','방향','상태','진입가','손절가','목표가','청산가','규모','레버리지','진입 시각','청산 시각','R','손익%','손익USDT','진입 근거','아쉬운 점','마음','점수','메모'];
+    const H = ['종목','방향','상태','진입가','손절가','목표가','청산가','규모','레버리지','진입 시각','청산 시각','R','손익%','손익USDT','진입 근거','아쉬운 점','마음','점수','메모','셋업','5분봉 평균 폭%','손절 배수','급등','계획 지킴','왕복 수수료%','수수료 뺀 손익%','필요 승률%'];
     const q = x => '"' + String(x == null ? '' : x).replace(/"/g, '""') + '"';
     const rows = this.list.map(r => { const c = calc(r); return [r.sym, r.side === 'short' ? '숏' : '롱', r.status, r.entry, r.stop, r.target, r.exit, r.size, r.lev, r.openAt ? kst(r.openAt) : '', r.closeAt ? kst(r.closeAt) : '',
-      c.R != null ? c.R.toFixed(3) : '', c.pct != null ? c.pct.toFixed(3) : '', c.usd != null ? c.usd.toFixed(2) : '', (r.reasons || []).join('|'), (r.mistakes || []).join('|'), r.mood, r.rating, r.note].map(q).join(',') });
+      c.R != null ? c.R.toFixed(3) : '', c.pct != null ? c.pct.toFixed(3) : '', c.usd != null ? c.usd.toFixed(2) : '', (r.reasons || []).join('|'), (r.mistakes || []).join('|'), r.mood, r.rating, r.note,
+      r.setup || '', r.r5 != null ? r.r5 : '', c.slx != null ? c.slx.toFixed(2) : '', r.surge === 'y' ? '예' : r.surge === 'n' ? '아니오' : '', r.kept === 'y' ? '지킴' : r.kept === 'n' ? '안 지킴' : '', c.fee, c.net != null ? c.net.toFixed(3) : '', c.need != null ? c.need.toFixed(1) : ''].map(q).join(',') });
     const u = URL.createObjectURL(new Blob(['\ufeff' + [H.map(q).join(','), ...rows].join('\n')], { type:'text/csv' })); LC.download('매매일지.csv', u); setTimeout(() => URL.revokeObjectURL(u), 5000);
   },
 
@@ -291,7 +322,9 @@ const J = {
     const G = { '진입 근거': grp(r => r.reasons), '아쉬운 점': grp(r => r.mistakes && r.mistakes.length ? r.mistakes : ['없음']), '방향': grp(r => r.side === 'short' ? '숏' : '롱'),
       '시간대': grp(HOUR), '요일': grp(DAY), '종목': grp(r => (r.sym || '').replace(/USDT$/, '')), '시간 단위': grp(r => r.tf), '그때 마음': grp(r => r.mood),
       '진입 전 체크': grp(r => !r.ruleN ? null : r.rules.length >= r.ruleN ? '규칙 모두 지킴' : '규칙 일부 못 지킴'),
-      '빠뜨린 규칙': grp(r => !r.ruleN ? null : rules().filter(t => !r.rules.includes(t))) };
+      '빠뜨린 규칙': grp(r => !r.ruleN ? null : rules().filter(t => !r.rules.includes(t))),
+      '급등 상태': grp(r => r.surge === 'y' ? '급등 상태' : r.surge === 'n' ? '평소' : null), '계획한 익절·손절': grp(r => r.kept === 'y' ? '지킴' : r.kept === 'n' ? '안 지킴' : null),
+      '손절 폭 (5분봉 평균 폭의 배수)': grp(r => { const k = calc(r).slx; return k == null ? null : k < 2 ? '2배 아래' : k < 3 ? '2~3배' : k < 4 ? '3~4배' : '4배 이상' }) };
     const metric = g => g.avgR != null && g.rN === g.n ? g.avgR : g.avgP, mfmt = g => g.avgR != null && g.rN === g.n ? fmtR(g.avgR) : fmtP(g.avgP);
     const table = (name, rows) => rows.length ? `<h6>${name}</h6><div class="jt"><div class="jt-h"><span></span><span>횟수</span><span>승률</span><span>평균</span></div>${rows.slice(0, 8).map(g => `<div class="jt-r"><span>${esc(g.k)}</span><span class="num">${g.n}</span><span class="num">${g.win.toFixed(0)}%</span><span class="num ${cls(metric(g))}">${mfmt(g)}</span></div>`).join('')}</div>` : '';
     /* 장점 · 단점 짚어 주기 */
@@ -308,8 +341,14 @@ const J = {
       if(ok && no && ok.n >= 3 && no.n >= 3) tips.push(`<li class="${metric(ok) > metric(no) ? 'good' : ''}"><b>규칙</b> 규칙을 다 지킨 매매는 평균 ${mfmt(ok)} (승률 ${ok.win.toFixed(0)}%), 못 지킨 매매는 평균 ${mfmt(no)} (승률 ${no.win.toFixed(0)}%)예요.${metric(ok) > metric(no) ? ' 규칙이 돈을 벌어 주고 있어요.' : ' 규칙 자체를 다시 볼 때일 수 있어요.'}</li>`);
       const miss = G['빠뜨린 규칙'].filter(x => x.n >= 3 && metric(x) < 0).sort((a, b) => metric(a) - metric(b))[0];
       if(miss) tips.push(`<li class="bad"><b>자주 빠뜨리는 규칙</b> '${esc(miss.k)}' 규칙을 빠뜨린 매매가 ${miss.n}번이고, 그때 평균 ${mfmt(miss)}예요.</li>`) }
+    /* 단타 체크: 셋업별 승률(수수료 뺀)을 그 셋업 매매들의 필요 승률 평균과 비교 (30건부터 판정) */
+    const SU = (() => { const m = new Map(); C.forEach(x => { const k = x.r.setup; if(!k) return; if(!m.has(k)) m.set(k, []); m.get(k).push(x) });
+      return [...m.entries()].map(([k, l]) => { const w = l.filter(x => x.c.net > 0).length, nd = l.filter(x => x.c.need != null); return { k, n: l.length, win: w / l.length * 100, need: nd.length ? nd.reduce((a, x) => a + x.c.need, 0) / nd.length : null } }).sort((a, b) => b.n - a.n) })();
+    const suV = g => g.need == null ? ['dim', '목표가 없음'] : g.n < 30 ? ['dim', `${30 - g.n}건 더`] : g.win >= g.need ? ['up', '계속'] : ['down', '그만둘 셋업'];
+    const suT = SU.length ? `<h6>셋업별 승률 대 필요 승률 <small class="dim">승률은 수수료 뺀 결과로, 필요 승률은 그 셋업 매매들의 계획 익절·손절로 · 30건부터 판정</small></h6><div class="jt jt5"><div class="jt-h"><span></span><span>횟수</span><span>승률</span><span>필요</span><span>판정</span></div>${SU.slice(0, 10).map(g => { const [c2, t] = suV(g); return `<div class="jt-r"><span>${esc(g.k)}</span><span class="num">${g.n}</span><span class="num ${g.need != null ? (g.win >= g.need ? 'up' : 'down') : ''}">${g.win.toFixed(0)}%</span><span class="num">${g.need != null ? g.need.toFixed(0) + '%' : '-'}</span><span class="${c2}">${t}</span></div>` }).join('')}</div>` : '';
+    SU.filter(g => g.n >= 30 && g.need != null && g.win < g.need).forEach(g => tips.push(`<li class="bad"><b>그만둘 셋업</b> '${esc(g.k)}' ${g.n}번 · 수수료 뺀 승률 ${g.win.toFixed(0)}%가 필요 승률 ${g.need.toFixed(0)}%보다 낮아요. 할수록 손실인 셋업이에요.</li>`));
     if(C.length < 10) tips.push(`<li><b>참고</b> 끝난 매매가 ${C.length}개예요. 10개, 30개가 넘을수록 분석이 믿을 만해져요. 같은 묶음이 3번 넘게 나와야 키울 점·고칠 점에 떠요.</li>`);
-    return per + kpis + curve + (tips.length ? `<h6>짚어 주기</h6><ul class="jr-tips">${tips.join('')}</ul>` : '') + Object.entries(G).map(([n, rows]) => table(n, rows)).join('');
+    return per + kpis + curve + (tips.length ? `<h6>짚어 주기</h6><ul class="jr-tips">${tips.join('')}</ul>` : '') + suT + Object.entries(G).map(([n, rows]) => table(n, rows)).join('');
   },
 
   /* 차트 위에 진입(▲▼)과 청산(●)을 점선으로 이어 보여 줘요 */

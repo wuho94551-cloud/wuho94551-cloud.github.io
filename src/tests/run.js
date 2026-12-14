@@ -1145,6 +1145,47 @@ test('진입 계획 카드: 포지션 도구에서 열고, 수량·청산가를 
   ok(await p.evaluate(() => !document.querySelector('.pl-card')), '포지션을 지우면 카드도 닫혀요');
   await p.evaluate(() => LC.store.set('riskCfg', {})) });
 
+test('단타 체크리스트: 필요 승률 · 흔들림 확률 · 급등 판정이 체크리스트 표와 같고, 진입 계획 카드와 매매 일지에 붙으며, 일지 분석이 셋업별 승률을 필요 승률과 비교한다', async p => {
+  const r = await p.evaluate(async () => { const K = LC.chk, out = {}, w = ms => new Promise(r => setTimeout(r, ms)), keep0 = LC.store.get('journal', []), pid = LC.app.panelId;
+    out.need = [[.3, .3], [.5, .5], [1, .5], [1, 1], [2, 1], [3, 1.5]].map(([a, b]) => Math.round(K.need(a, b)));
+    out.shake = [1, 2, 3, 4, 6].map(m => { const s = K.shake(m); return [s.p15, s.p60] }); const s25 = K.shake(2.5); out.s25 = [s25.p15, s25.p60];
+    out.txt = [K.shakeTxt(K.shake(.5)), K.shakeTxt(K.shake(2)), K.shakeTxt(K.shake(8))];
+    const at = Date.now(), k5 = await LC.getJSON(`${LC.EP.futures.rest}/klines?symbol=BTCUSDT&interval=5m&endTime=${Math.floor(at / 3e5) * 3e5 - 1}&limit=12`);
+    out.r5 = await K.range5('BTCUSDT', 'futures', at); const k12 = k5.slice(-12); out.r5x = k12.reduce((s, k) => s + (k[2] - k[3]) / k[4] * 100, 0) / k12.length;
+    out.sgOff = await K.surge('BTCUSDT', 'futures', at); out.sgOn = await K.surge('SRGUSDT', 'futures', at); out.hl = await K.range5('BTC', 'hl', at);
+    /* 진입 계획 카드: 손절 0.4% (5분봉 평균 폭의 1.5배쯤) · 익절 1% */
+    const v = LC.app.v, D = v.drawings, cs = v.shown, L = cs[cs.length - 1], e = L.close; LC.store.set('riskCfg', { acct: 5000, pct: 1, lev: 10 });
+    D.add({ type:'pos', pts:[{ t: cs[cs.length - 30].time, p: e }, { t: L.time, p: e * .996 }, { t: L.time, p: e * 1.01 }] }); D.updateBar(); await w(100);
+    const it = D.items.find(x => x.type === 'pos'); LC.plan.open(it, D); for(let k = 0; k < 40 && !(LC.plan.kc && LC.plan.kc.r5 !== undefined && LC.plan.kc.sg !== undefined); k++) await w(100); LC.plan.draw(true);
+    const card = () => document.querySelector('.pl-card').innerText; out.card = card(); out.calc = LC.plan.calc(e, e * .996, e * 1.01, LC.plan.cfg());
+    LC.plan.kc.sg = { on: true, chg: 8.2, volX: 4.1 }; LC.plan.draw(true); out.card2 = card();
+    /* 카드에서 일지에 기록하면 5분봉 평균 폭 · 급등 · 수수료가 따라와요 */
+    document.querySelector('.pl-card [data-a="jr"]').click(); await w(400); const $ = q => document.querySelector(q);
+    out.form = { r5: $('#jfR5') && $('#jfR5').value, sg: $('#jfSg') && $('#jfSg').value, fee: $('#jfFee') && $('#jfFee').value, chk: $('#jfChk') && $('#jfChk').innerText, list: [...document.querySelectorAll('#jfSuL option')].map(o => o.value) };
+    $('#jfSu').value = '돌파 실패'; $('#jfSu').dispatchEvent(new Event('input', { bubbles: true })); $('#jfKp').value = 'y'; $('#jfKp').dispatchEvent(new Event('change', { bubbles: true })); $('#jfOk').click(); await w(300);
+    const saved = LC.journal.list.find(x => x.setup === '돌파 실패'); out.saved = saved && { setup: saved.setup, r5: saved.r5, surge: saved.surge, kept: saved.kept, fee: saved.fee };
+    D.removeMany(D.items.filter(x => x.type === 'pos')); LC.store.set('riskCfg', {});
+    /* 분석: '돌파 실패' 30건 (승률 30%, 필요 승률 40%) → 그만둘 셋업, '투매 반등' 5건 → 25건 더 */
+    const t0 = Date.now() - 864e5 * 40, mk = (i, setup, win) => ({ id: 'ck' + setup.length + '_' + i, sym: 'BTCUSDT', m: 'futures', side: 'long', status: 'closed', entry: 100, stop: 99.5, target: 101, exit: win ? 101 : 99.5, fee: .1, r5: .2, surge: i % 3 ? 'n' : 'y', kept: 'y', setup, openAt: t0 + i * 36e5, closeAt: t0 + i * 36e5 + 6e5, at: t0, reasons: [], mistakes: [] });
+    LC.store.set('journal', [...Array.from({ length: 30 }, (_, i) => mk(i, '돌파 실패', i % 10 < 3)), ...Array.from({ length: 5 }, (_, i) => mk(100 + i, '투매 반등', true))]);
+    LC.journal.period = 'all'; const h = document.createElement('div'); h.innerHTML = LC.journal.statHtml(); out.stat = h.textContent; out.win = LC.journal.winOf(); out.winS = LC.journal.winOf('투매 반등');
+    LC.store.set('journal', keep0); LC.app.showPanel(pid); return out });
+  eq(r.need, [67, 60, 40, 55, 37, 36], '필요 승률 표와 같아요');
+  eq(r.shake, [[33.5, 63], [9.5, 35.5], [3.5, 19], [1.5, 10.5], [0, 3.5]], '흔들림 확률 표 (가운데 값)'); eq(r.s25, [6.5, 27.25], '표 사이는 곧게');
+  ok(/65% 넘게/.test(r.txt[0]) && r.txt[1] === '1시간 안에 약 36% · 15분 약 10%' && /3% 아래/.test(r.txt[2]), '흔들림 글 ' + JSON.stringify(r.txt));
+  ok(r.r5 > 0 && Math.abs(r.r5 - r.r5x) < 1e-9 && r.hl === null, '5분봉 평균 폭 ' + JSON.stringify([r.r5, r.r5x]));
+  ok(r.sgOff && !r.sgOff.on && r.sgOn && r.sgOn.on && Math.abs(r.sgOn.chg - 8) < 1e-9 && Math.abs(r.sgOn.volX - 4.5) < 1e-9, '급등 판정 ' + JSON.stringify([r.sgOff, r.sgOn]));
+  const needP = Math.round(100 / (1 + r.calc.rrNet));
+  ok(new RegExp('필요 승률\\s*' + needP + '%').test(r.card) && /5분봉 폭 1\.\d배/.test(r.card) && /흔들림 1시간 안에 약 \d+%/.test(r.card) && /2배보다 좁으면/.test(r.card) && /급등 상태\s*아님/.test(r.card), '카드 체크리스트 ' + r.card);
+  ok(/급등 상태예요: 새로 따라 사는 자리가 아니에요/.test(r.card2), '급등 경고 ' + r.card2);
+  ok(+r.form.r5 > 0 && r.form.sg === 'y' && +r.form.fee === .07 && /필요 승률\s*\d+%/.test(r.form.chk) && /5분봉 평균 폭의\s*1\.\d배/.test(r.form.chk) && ['매도벽 돌파', '돌파 실패', '거래량 급증 눌림', '투매 반등'].every(x => r.form.list.includes(x)), '일지 기록 창 ' + JSON.stringify(r.form));
+  ok(r.saved && r.saved.setup === '돌파 실패' && r.saved.kept === 'y' && r.saved.surge === 'y' && r.saved.r5 > 0 && r.saved.fee === .07, '저장 ' + JSON.stringify(r.saved));
+  ok(/셋업별 승률 대 필요 승률/.test(r.stat) && /돌파 실패\s*30\s*30%\s*40%\s*그만둘 셋업/.test(r.stat) && /투매 반등\s*5\s*100%\s*40%\s*25건 더/.test(r.stat) && /그만둘 셋업 '돌파 실패' 30번/.test(r.stat), '셋업별 표 ' + r.stat.slice(0, 1500));
+  ok(/급등 상태/.test(r.stat) && /손절 폭 \(5분봉 평균 폭의 배수\)/.test(r.stat) && /2~3배/.test(r.stat) && /계획한 익절·손절/.test(r.stat), '급등 · 손절 배수 · 계획 지킴 묶음');
+  ok(r.win.n === 35 && Math.round(r.win.win) === 40 && r.winS.n === 5 && r.winS.win === 100, '수수료 뺀 승률 ' + JSON.stringify([r.win, r.winS]));
+}, { pre: p => p.route(/klines\?symbol=SRGUSDT&interval=1h/, r => { const b = Math.floor(Date.now() / 36e5) * 36e5, rows = Array.from({ length: 192 }, (_, i) => { const t = b - (191 - i) * 36e5, c = i < 168 ? 10 : 10 * (1 + .08 * (i - 167) / 24), q = i < 168 ? 1000 : 4500; return [t, String(c), String(c * 1.01), String(c * .99), String(c), '100', t + 36e5 - 1, String(q), 10, '1', '1', '0'] });
+    r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(rows) }) }) });
+
 test('내 스캐너 목록·새로고침: 칸 안에서 끝까지 내려가고, 같은 봉이면 다시 계산하지 않으며, 받는 중에 누르면 알려 주고 다 받은 뒤 한 번 더 확인한다', async p => {
   await p.evaluate(() => LC.panels.find(x => x.id === 'mysc').open('sc_ict')); await p.waitForTimeout(300);
   const r = await p.evaluate(async () => {
