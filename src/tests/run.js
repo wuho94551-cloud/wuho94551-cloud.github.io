@@ -1025,6 +1025,36 @@ test('엘리엇 타점 v3.0: 알트가 BTC보다 뒤처진 구간의 롱은 A급
   ok(/상승장: 롱 ② A급/.test(h.head) && /알트 BTC 대비 -8\.6% \(뒤처짐\)/.test(h.head) && h.chk, '스캐너 머리줄 ' + JSON.stringify(h));
 }, { pre: p => p.route(/api\.binance\.com\/api\/v3\/klines\?symbol=\w+&interval=1d/, r => { const s = r.request().url().match(/symbol=(\w+)/)[1], day = 864e5, t0 = Date.UTC(2023, 0, 1), n = Math.floor((Date.now() - t0) / day) + 1, g = s === 'BTCUSDT' ? 1.004 : 1.001;
   r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(Array.from({ length: n }, (_, k) => { const cl = (s === 'BTCUSDT' ? 50000 : 100) * Math.pow(g, k); return [t0 + k * day, String(cl), String(cl * 1.01), String(cl * .99), String(cl), '1000', t0 + (k + 1) * day - 1] })) }) }) });
+test('엘리엇 타점 이 차트 성과: 원본 전략 규칙(한 번에 한 포지션 · 1/3씩 익절 · 본절 이동 · 200봉 · 수수료 0.075%)으로 굴린 값이 손으로 계산한 값과 같고, 상태판과 풍선에 나온다', async p => {
+  const r = await p.evaluate(async () => { const I = LC.IND, D = I.DEFS.EWS;
+    /* 손으로 만든 봉: ② 롱 지정가 체결 → 익절1 → 본절 손절, 포지션 중 ① 신호는 건너뜀, ④ 숏은 진입 봉에서 손절, ① 롱은 200봉 뒤 종가 종료, ② 롱은 시가 갭 체결 뒤 익절3까지, 마지막 ② 롱은 진행 중 */
+    const bar = (o, h, l, cl) => ({ open: o, high: h, low: l, close: cl, volume: 1 }), F = x => bar(x, x, x, x), c = [F(105), bar(103, 104, 99, 101), bar(101, 111, 100.5, 109), bar(109, 109.5, 99, 99.5), F(199), bar(198, 212, 197, 205), F(50), bar(49, 51, 48.5, 50.5)];
+    for(let k = 8; k <= 207; k++) c.push(F(50.5)); c.push(F(30), F(30), bar(29, 40, 28.9, 39.5), F(40), bar(41, 42, 39, 41.5)); c.forEach((b, i) => b.time = 1704067200 + i * 14400);
+    const L = (i, code, gr, e, s, t1, t2, t3) => ({ i, code, isLong: true, gr, entry: e, stop: s, risk: Math.abs(e - s), t1, t2, t3 }), Sh = (i, code, e, s, t1, t2, t3) => ({ i, code, isLong: false, gr: 0, entry: e, stop: s, risk: Math.abs(e - s), t1, t2, t3 });
+    const S = [L(1, 2, 1, 100, 95, 110, 120, 130), L(2, 1, 1, 105, 98, 115, 120, 125), Sh(5, 4, 200, 210, 190, 180, 170), L(7, 1, 2, 50, 45, 60, 70, 80), L(210, 2, 1, 30, 27, 33, 36, 39), L(212, 2, 2, 40, 37, 45, 50, 55)];
+    const P = I.ewTrades(c, S, { riskPct: 0.5, mA: 2, mB: 0.5, mS: 1 });
+    const hand = { n: P.n, win: P.win, avgR: P.avgR, ret: P.ret, mdd: P.mdd, skip: P.skip, open: P.open && P.open.R, A: [P.A.n, P.A.avgR], B: [P.B.n, P.B.avgR], S: [P.S.n, P.S.avgR], why: P.trades.map(t => t.why), px: P.trades.map(t => t.px), sk: S.map(s => !!s.skip), i1: P.trades.map(t => t.i1) };
+    /* 차트: 가짜 일봉 장세에서 나온 타점을 그대로 굴려 상태판 · 풍선 */
+    const mk = (step, n, seed) => { let sd = seed, rr = () => (sd = (sd * 16807) % 2147483647) / 2147483647, q = 100, tr = 0; const o = [];
+      for(let i = 0; i < n; i++){ if(i % 80 === 0) tr = (rr() - .5) * .006; const op = q, cl = op * (1 + tr + (rr() - .5) * .02), h = Math.max(op, cl) * (1 + rr() * .008), l = Math.min(op, cl) * (1 - rr() * .008);
+        o.push({ time: 1704067200 + i * step, open: op, high: h, low: l, close: cl, volume: 100 + rr() * 400 * (1 + 40 * Math.abs(cl / op - 1)) }); q = cl } return o };
+    const cc = mk(14400, 3000, 777), v = { market: 'futures', sym: 'XUSDT', prec: 4, updateInds(){} }; D.calc(cc, D.params, {}, v); await I.histPending(); await new Promise(r => setTimeout(r, 50));
+    const ch = D.calc(cc, D.params, {}, v), PF = ch._perf, tips = ch._sh.texts.filter(t => /^(롱|숏) /.test(t.text)).map(t => t.tip), again = I.ewTrades(cc, ch._sigs.map(s => ({ ...s, tr: undefined, skip: undefined })), { riskPct: .5, mA: 2, mB: .5, mS: 1 });
+    const simple = D.calc(cc, { ...D.params, view: 1 }, {}, v)._sh.panel.map(x => x[0]);
+    return { hand, panel: ch._sh.panel.map(x => x[0] + ':' + x[1]), pf: { n: PF.n, skip: PF.skip, open: !!PF.open, sigs: ch._sigs.filter(s => s.code !== 3).length, sum: PF.sumR, again: again.sumR, A: PF.A.n, B: PF.B.n, S: PF.S.n },
+      tipR: tips.filter(t => /이 차트에서 원본 전략 규칙으로: [+−]\d+\.\d\dR \(/.test(t)).length, tipS: tips.filter(t => /원본 전략은 건너뜀/.test(t)).length, nTips: tips.length, simple } });
+  const h = r.hand, near = (a, b) => Math.abs(a - b) < 1e-6;
+  ok(h.n === 4 && h.win === 75 && h.skip === 1 && JSON.stringify(h.sk) === '[false,true,false,false,false,false]', '거래 4건 · 건너뜀 1건 ' + JSON.stringify(h));
+  eq(h.why, ['be', 'stop', 'time', 'tp3'], '끝난 이유'); eq(h.px, [100, 200, 50, 29], '체결가 (지정가 · 스탑 · 시가 갭)'); eq(h.i1, [3, 5, 207, 210], '끝난 봉');
+  ok(near(h.avgR, 0.5019395208) && near(h.A[1], (0.637499 + 2.3160840833) / 2) && h.A[0] === 2 && near(h.B[1], 0.084925) && near(h.S[1], -1.03075) && near(h.open, 0.479625), 'R (1/3씩 · 수수료 편도 0.075%) ' + JSON.stringify(h));
+  ok(near(h.ret, 2.4594237711) && near(h.mdd, 0.515375), '계좌 (위험 0.5% × A급 2배 · B급 0.5배 · 숏 1배, 복리) ' + JSON.stringify([h.ret, h.mdd]));
+  const pr = r.panel.find(x => x.startsWith('이 차트 성과:'));
+  ok(pr && (r.pf.n ? /^이 차트 성과:\d+일 · \d+건 · 승률 \d+% · 평균 [+−]\d+\.\d\dR · 계좌 [+−]\d+\.\d% \(최대 낙폭 \d+\.\d%\)/.test(pr) && r.panel.some(x => /^등급별:/.test(x)) : /끝난 거래 없음/.test(pr)), '상태판 ' + JSON.stringify(r.panel));
+  ok(r.pf.n + r.pf.skip + (r.pf.open ? 1 : 0) === r.pf.sigs && Math.abs(r.pf.sum - r.pf.again) < 1e-9 && r.pf.A + r.pf.B + r.pf.S === r.pf.n, '타점 수 = 거래 + 건너뜀 + 진행 중 ' + JSON.stringify(r.pf));
+  ok(r.tipR + r.tipS === r.nTips && r.tipR >= 1, '풍선 ' + JSON.stringify([r.tipR, r.tipS, r.nTips]));
+  ok(!r.simple.includes('이 차트 성과'), '간단 보기에는 없음');
+}, { pre: p => p.route(/api\.binance\.com\/api\/v3\/klines\?symbol=\w+&interval=1d/, r => { const s = r.request().url().match(/symbol=(\w+)/)[1], day = 864e5, t0 = Date.UTC(2023, 0, 1), n = Math.floor((Date.now() - t0) / day) + 1, g = s === 'BTCUSDT' ? 1.004 : 1.001;
+  r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(Array.from({ length: n }, (_, k) => { const cl = (s === 'BTCUSDT' ? 50000 : 100) * Math.pow(g, k); return [t0 + k * day, String(cl), String(cl * 1.01), String(cl * .99), String(cl), '1000', t0 + (k + 1) * day - 1] })) }) }) });
 test('내 지표 3종: ICT 타점 · 파동 후보 · 올인원 v4가 계산되고, 설정 창 이름과 마우스 설명 풍선이 뜬다', async p => {
   const r = await p.evaluate(() => { const D = LC.IND.DEFS, mk = (step, n) => { let sd = 777, rr = () => (sd = (sd * 16807) % 2147483647) / 2147483647, q = 100, tr = 0; const c = [];
       for(let i = 0; i < n; i++){ if(i % 60 === 0) tr = (rr() - .5) * .004; const o = q, cl = o * (1 + tr + (rr() - .5) * .012), h = Math.max(o, cl) * (1 + rr() * .006), l = Math.min(o, cl) * (1 - rr() * .006);

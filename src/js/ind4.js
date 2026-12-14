@@ -179,6 +179,52 @@ function ewCore(c, p, fu, lu, tick, au){
   return { sigs, track, O, T, pv, pvI, cIsHigh, ep, regime: n ? regAt[n - 1] : 4, regAt, atr: n ? atrA[n - 1] : null, pass: lastPass, evs, far, zoneAt, grAt, alt: AS, gr, lag, aOnly };
 }
 
+/* 이 차트에서 원본 전략(엘리엇 타점 전략 v3.0) 규칙 그대로 굴린 결과. 차트와 검증 스크립트가 같이 써요.
+   한 번에 한 포지션(포지션이 있는 동안 체결된 타점은 건너뜀), 익절1/2/3에서 1/3씩, 익절1에 닿은 봉이 끝나면 손절을 진입가로, 익절2 뒤에는 익절1로, 최대 200봉, 수수료 편도 0.075%.
+   봉 안의 가격 순서는 트레이딩뷰 전략 테스터처럼: 시가가 고가에 더 가까우면 시가 → 고가 → 저가 → 종가, 아니면 시가 → 저가 → 고가 → 종가.
+   ③은 원본 전략에 주문이 없어서 빼요. R은 계획 진입가와 손절가의 거리를 1R로 보고, 계좌는 거래당 위험(기본 % × 등급 배수)으로 복리 계산해요 */
+const EW_FEE = 0.00075, EW_HOLD = 200, EW_W = [0.334, 0.333, 0.333];
+function ewTrades(c, S, o){
+  const n = c.length, rk = (+o.riskPct || 0.5) / 100, mOf = s => s.isLong ? (s.gr === 1 ? o.mA : s.gr === 2 ? o.mB : 1) : o.mS, out = [], at = new Map();
+  S.forEach(s => { if(s.code === 3 || s.i >= n) return; const L = at.get(s.i) || []; L.push(s); at.set(s.i, L) });
+  const path = b => b.high - b.open <= b.open - b.low ? [b.open, b.high, b.low, b.close] : [b.open, b.low, b.high, b.close];
+  /* 진입 주문이 봉 안 어디서 체결되는지: 경로 위 위치(0 = 시가)와 가격. ① 스탑 매수 ②④⑦ 지정가 ⑤ 종가 */
+  const fillOf = (s, P) => { const E = s.entry; if(s.code === 5) return { pos: 3, px: P[3] };
+    const up = s.code === 1 || !s.isLong; if(up ? P[0] >= E : P[0] <= E) return { pos: 0, px: P[0] };
+    for(let k = 0; k < 3; k++){ const a = P[k], b = P[k + 1]; if(up ? b >= E && a < E : b <= E && a > E) return { pos: k + (E - a) / (b - a), px: E } } return null };
+  let T = null, eq = 1, peak = 1, mdd = 0, skip = 0;
+  /* 경로 한 구간(a → b)에서 남은 물량 처리: 손절은 남은 것을 모두, 익절은 닿은 것부터 1/3씩 */
+  const walk = (a, b) => { const d = T.d; if(a === b) return;
+    if((b - a) * d < 0){ if((b - T.stop) * d <= 0){ T.left.forEach(k => T.ex.push([k, T.stop])); T.left = []; T.why = ['stop', 'be', 'tp1'][T.lvl] } }
+    else T.left = T.left.filter(k => { const t = T.t[k]; if((b - t) * d >= 0){ T.ex.push([k, t]); T.stage = Math.max(T.stage, k + 1); return false } return true }) };
+  const open0 = (x) => { const d = T.d; if((x - T.stop) * d <= 0){ T.left.forEach(k => T.ex.push([k, x])); T.left = []; T.why = ['stop', 'be', 'tp1'][T.lvl]; return }
+    T.left = T.left.filter(k => { if((x - T.t[k]) * d >= 0){ T.ex.push([k, x]); T.stage = Math.max(T.stage, k + 1); return false } return true }) };
+  const close = (i) => { const s = T.s, risk = Math.max(s.risk, 1e-12); let r = 0; T.ex.forEach(([k, x]) => { r += EW_W[k] * ((x - T.px) * T.d - EW_FEE * (T.px + x)) / risk });
+    const tr = { i0: T.i0, i1: i, code: s.code, isLong: s.isLong, gr: s.isLong ? s.gr : 0, m: T.m, R: r, why: T.left.length ? 'open' : T.stage === 3 ? 'tp3' : T.why || 'time', px: T.px, stage: T.stage };
+    s.tr = tr; out.push(tr); if(tr.why !== 'open'){ eq *= 1 + r * rk * T.m; peak = Math.max(peak, eq); mdd = Math.max(mdd, 1 - eq / peak) } T = null };
+  for(let i = 0; i < n; i++){ const b = c[i], P = path(b); let from = 0, fx = null;
+    if(!T){ /* 이 봉에 체결된 타점 (포지션이 없을 때만): 경로에서 먼저 닿는 것 하나 */
+      let best = null; (at.get(i) || []).forEach(s => { const m = mOf(s); if(!(m > 0) || s.code === 5) return; const f = fillOf(s, P); if(f && (!best || f.pos < best.f.pos)) best = { s, f, m } });
+      if(best){ const s = best.s; T = { s, i0: i, d: s.isLong ? 1 : -1, px: best.f.px, stop: s.stop, lvl: 0, t: [s.t1, s.t2, s.t3], left: [0, 1, 2], ex: [], stage: 0, m: best.m, why: null };
+        (at.get(i) || []).forEach(x => { if(x !== s && x.code !== 5){ x.skip = true; skip++ } }); from = Math.floor(best.f.pos); fx = best.f.px } }
+    else (at.get(i) || []).forEach(x => { if(x.code !== 5) { x.skip = true; skip++ } });
+    if(T){ if(fx == null) open0(P[0]); let a = fx != null ? fx : P[0];
+      for(let k = from; k < 3 && T.left.length; k++){ walk(a, P[k + 1]); a = P[k + 1] }
+      if(!T.left.length) close(i);
+      else { if(i > T.i0){ const fav = T.d > 0 ? b.high : b.low;
+          if((fav - T.t[1]) * T.d >= 0){ T.stop = T.d > 0 ? Math.max(T.stop, T.t[0]) : Math.min(T.stop, T.t[0]); T.lvl = 2 }
+          else if((fav - T.t[0]) * T.d >= 0 && T.lvl < 1){ T.stop = T.d > 0 ? Math.max(T.stop, T.px) : Math.min(T.stop, T.px); T.lvl = 1 } }
+        if(i - T.i0 >= EW_HOLD){ T.left.forEach(k => T.ex.push([k, b.close])); T.left = []; T.why = 'time'; close(i) } } }
+    /* ⑤는 봉 마감에 시장가: 그때 포지션이 없으면 들어가요 */
+    const s5 = (at.get(i) || []).find(x => x.code === 5 && !x.tr && !x.skip);
+    if(s5){ if(T){ s5.skip = true; skip++ } else if(mOf(s5) > 0) T = { s: s5, i0: i, d: -1, px: b.close, stop: s5.stop, lvl: 0, t: [s5.t1, s5.t2, s5.t3], left: [0, 1, 2], ex: [], stage: 0, m: mOf(s5), why: null } } }
+  let openT = null; if(T){ const s = T.s, risk = Math.max(s.risk, 1e-12), x = c[n - 1].close; let r = 0; T.ex.forEach(([k, y]) => { r += EW_W[k] * ((y - T.px) * T.d - EW_FEE * (T.px + y)) / risk }); T.left.forEach(k => { r += EW_W[k] * ((x - T.px) * T.d - EW_FEE * (T.px + x)) / risk });
+    openT = { i0: T.i0, code: s.code, isLong: s.isLong, gr: s.isLong ? s.gr : 0, R: r, stage: T.stage, stop: T.stop }; s.tr = { ...openT, why: 'open' } }
+  const done = out.filter(t => t.why !== 'open'), agg = L => { const k = L.length; return { n: k, win: k ? L.filter(t => t.R > 0).length / k * 100 : null, avgR: k ? L.reduce((a, t) => a + t.R, 0) / k : null, sumR: L.reduce((a, t) => a + t.R, 0) } };
+  return { ...agg(done), ret: (eq - 1) * 100, mdd: mdd * 100, open: openT, skip, trades: done, A: agg(done.filter(t => t.isLong && t.gr === 1)), B: agg(done.filter(t => t.isLong && t.gr !== 1)), S: agg(done.filter(t => !t.isLong)),
+    code: Object.fromEntries([1, 2, 4, 5, 7].map(k => [k, agg(done.filter(t => t.code === k))])), from: c[0].time, to: c[n - 1].time };
+}
+
 function ewSetups(c, p, st, v){
   const n = c.length, sig = new Array(n).fill(0); if(n < 30) return { x: [], _sh:{}, _sig: sig };
   const int = c[1].time - c[0].time, simple = +p.view === 1, showStruct = +p.struct !== 0 && !simple, showForming = +p.forming !== 0 && !simple, showMap = +p.map !== 0 && !simple, showTrack = +p.track !== 0, showLevels = +p.levels !== 0, lineBars = Math.max(5, Math.round(+p.bars || 60));
@@ -191,6 +237,9 @@ function ewSetups(c, p, st, v){
   const boxes = [], lines = [], segs = [], marks = [], texts = [], panel = [], ev = {};
   const num = (x, d) => x == null || x === '' || !isFinite(+x) ? d : +x, S = R.sigs, from = Math.max(0, S.length - 10), riskPct = +p.riskPct || 0.5, mA = num(p.multA, 2), mB = num(p.multB, 0.5), mS = num(p.multS, 1), f2 = x => String(+x.toFixed(2));
   /* 등급별 위험 배수 (원본 riskMult: 조건 미달 자리는 1배로 안내) */
+  /* 이 차트에서 원본 전략 규칙 그대로 (한 번에 한 포지션, 1/3씩 익절, 본절 이동, 최대 200봉, 수수료 포함) */
+  const PF = ewTrades(c, S, { riskPct, mA, mB, mS }), fR = x => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(2) + 'R';
+  const WHY = { stop: '손절', be: '익절1 뒤 본절에서 종료', tp1: '익절2 뒤 익절1에서 종료', tp3: '익절3까지 모두 도달', time: '200봉이 지나 종가에 종료', open: '진행 중' };
   const riskMult = (isLong, ok, g) => !ok ? 1 : isLong ? (g === 1 ? mA : g === 2 ? mB : 1) : mS;
   const sizeTxt = (e, st0, m) => { const sp = Math.max(Math.abs(e - st0), tick) / e * 100, rk = riskPct * m; return `손절폭 ${sp.toFixed(1)}% · 이 자리의 위험 ${f2(rk)}%(기본 ${f2(riskPct)}% × ${f2(m)}배)면 포지션 크기는 계좌의 ${(rk / sp * 100).toFixed(1)}%` };
   const planSz = (e, st0, m) => { const sp = Math.max(Math.abs(e - st0), tick) / e * 100; return `위험 ${f2(riskPct * m)}%면 포지션은 계좌의 ${(riskPct * m / sp * 100).toFixed(1)}%` };
@@ -199,7 +248,7 @@ function ewSetups(c, p, st, v){
     const verdict = q.h >= 0.2 ? '과거 성과 좋은 조합' : q.h >= 0.05 ? '과거 성과 약한 플러스' : q.h > -0.05 ? '과거 성과 0 근처' : '과거 성과 마이너스';
     const histTxt = (g > 0 ? `${g === 1 ? 'A급' : 'B급'} 자리의 과거 평균(${q.n}건): ` : s.aligned ? `엄선 조건을 통과한 자리의 과거 평균(${q.n}건): ` : '이 장세에서 이 타점의 과거 평균(거래량 조건 무관): ') + `${q.h >= 0 ? '+' : ''}${q.h.toFixed(2)}R` + (g > 0 ? '. ' + NOTE_G[s.code][g - 1] : `, ${verdict}`);
     const altTxt = s.isLong && s.alt != null ? `\n알트 상태: 메이저 알트가 BTC보다 ${fmtP(s.alt * 100)}${s.lag ? ' (뒤처짐 → A급 구간)' : ' (뒤처짐 아님 → B급 구간)'}${s.gradeOK ? '' : '\nB급 자리 (설정이 A급만 표시)'}` : '';
-    const tip = `${MARK[s.code]} ${NAME[s.code]} (${s.isLong ? '롱' : '숏'}${GTAG[g]})\n진입 ${px(s.entry, v)} / 손절 ${px(s.stop, v)}\n목표 ${px(s.t1, v)} / ${px(s.t2, v)} / ${px(s.t3, v)}\n손익비 ${s.rr1.toFixed(1)} / ${s.rr2.toFixed(1)} / ${s.rr3.toFixed(1)}${s.rr1 < 1 ? '\n→ 익절1 손익비 1 미만: 손절을 더 짧게 잡을 수 있는 자리인지 확인' : ''}\n${sizeTxt(s.entry, s.stop, m)}\n\n장세: ${REG[s.regime]}${s.regOK ? ' (이 타점에 맞는 장세)' : ' (이 타점에 안 맞는 장세)'}${altTxt}${s.volOK ? '' : '\n거래량 조건 미달'}${s.rr1 >= +p.minRR ? '' : '\n최소 손익비 미달'}\n${histTxt}\n과거 도달률: 익절1 ${pc(q.p[0])} / 익절2 ${pc(q.p[1])} / 익절3 ${pc(q.p[2])} (손절 전 기준)\n${reachOf(s.code, s.gr)}\n\n${s.info || ''}`;
+    const tip = `${MARK[s.code]} ${NAME[s.code]} (${s.isLong ? '롱' : '숏'}${GTAG[g]})\n진입 ${px(s.entry, v)} / 손절 ${px(s.stop, v)}\n목표 ${px(s.t1, v)} / ${px(s.t2, v)} / ${px(s.t3, v)}\n손익비 ${s.rr1.toFixed(1)} / ${s.rr2.toFixed(1)} / ${s.rr3.toFixed(1)}${s.rr1 < 1 ? '\n→ 익절1 손익비 1 미만: 손절을 더 짧게 잡을 수 있는 자리인지 확인' : ''}\n${sizeTxt(s.entry, s.stop, m)}\n\n장세: ${REG[s.regime]}${s.regOK ? ' (이 타점에 맞는 장세)' : ' (이 타점에 안 맞는 장세)'}${altTxt}${s.volOK ? '' : '\n거래량 조건 미달'}${s.rr1 >= +p.minRR ? '' : '\n최소 손익비 미달'}\n${histTxt}\n과거 도달률: 익절1 ${pc(q.p[0])} / 익절2 ${pc(q.p[1])} / 익절3 ${pc(q.p[2])} (손절 전 기준)\n${reachOf(s.code, s.gr)}${s.tr ? `\n\n이 차트에서 원본 전략 규칙으로: ${fR(s.tr.R)} (${WHY[s.tr.why]})` : s.skip ? '\n\n이 차트에서 원본 전략은 건너뜀 (이미 포지션이 있었음)' : ''}\n\n${s.info || ''}`;
     s.hist = q.h;
     texts.push({ time: b.time, price: s.isLong ? b.low : b.high, text: `${s.isLong ? '롱' : '숏'} ${MARK[s.code]} ${TAG[s.code]}${g === 1 ? ' A' : g === 2 ? ' B' : ''}`, col: WH, bg: col, up: !s.isLong, tip });
     ev[s.i] = { up: s.isLong, msg: `${MARK[s.code]} ${NAME[s.code]} (${s.isLong ? '롱' : '숏'}${GTAG[g]}) 체결${s.aligned ? ' · 엄선 통과' : ''} · 진입 ${px(s.entry, v)} · 손절 ${px(s.stop, v)} · 익절 ${px(s.t1, v)} / ${px(s.t2, v)} / ${px(s.t3, v)} (손익비 ${s.rr1.toFixed(1)})${s.aligned ? ' · ' + planSz(s.entry, s.stop, m) : ''}` };
@@ -269,10 +318,13 @@ function ewSetups(c, p, st, v){
   const ls = S[S.length - 1]; if(ls){ const age = last - ls.i, h = ls.hist, state = ls.res === 'stop' || ls.res === 'stop0' ? '손절' : ls.res === 'be' ? '본절 종료' : ls.res === 'tp1' ? '익절1 가격에서 종료' : ls.res === 'tp3' ? '익절3 도달' : ls.stage === 1 ? '익절1 도달, 손절은 진입가' : ls.stage === 2 ? '익절2 도달, 손절은 익절1' : '진행 중';
     panel.push(['최근 타점', `${MARK[ls.code]} ${TAG[ls.code]} ${ls.isLong ? '롱' : '숏'}${GTAG[ls.grade]} · ${age}봉 전 · ${state}${ls.aligned ? '' : ' · 엄선 탈락'}`, ls.aligned ? (ls.isLong ? (ls.grade === 2 ? CLB : CL) : CS) : GY]);
     if(!simple) panel.push(['원본의 과거 평균', `${ls.grade ? (ls.grade === 1 ? 'A급' : 'B급') : ls.aligned ? '엄선 통과분' : REG[ls.regime] + ' 전체'} ${h >= 0 ? '+' : '−'}${Math.abs(h).toFixed(2)}R`, GY]) }
+  if(!simple){ const days = Math.round((c[last].time - c[0].time) / 86400), g3 = (nm, a) => a.n ? `${nm} ${a.n}건 ${fR(a.avgR)}` : '', op = PF.open ? ` · 진행 중 ${fR(PF.open.R)}` : '';
+    panel.push(['이 차트 성과', PF.n ? `${days}일 · ${PF.n}건 · 승률 ${PF.win.toFixed(0)}% · 평균 ${fR(PF.avgR)} · 계좌 ${PF.ret >= 0 ? '+' : '−'}${Math.abs(PF.ret).toFixed(1)}% (최대 낙폭 ${PF.mdd.toFixed(1)}%)${op}` : `${days}일 안에 끝난 거래 없음${op} · 과거 더 보기로 늘려 보세요`, PF.n ? (PF.sumR >= 0 ? CL : CS) : GY]);
+    if(PF.n) panel.push(['등급별', [g3('A급 롱', PF.A), g3('B급 롱', PF.B), g3('숏', PF.S)].filter(Boolean).join(' · ') + (PF.n < 20 ? ' · 건수가 적어 참고만' : ''), GY]) }
   if(!simple) panel.push(['하모닉', stHarm, CF], ['엘리엇', stWave, CF]);
   if(+p.mini) panel.length = 1;
   const x = ev[n - 2];
-  return { x: [], _sh:{ boxes, lines, segs, marks, texts: texts.slice(-160), panel }, _sig: sig, _ev: x ? { t: c[n - 2].time, ...x } : null, _sigs: S,
+  return { x: [], _sh:{ boxes, lines, segs, marks, texts: texts.slice(-160), panel }, _sig: sig, _ev: x ? { t: c[n - 2].time, ...x } : null, _sigs: S, _perf: PF,
     _st: { regime, grade: R.gr, alt: R.alt ? R.alt.rel : null, lag: R.lag, pend: ORD.filter(k => R.O[k].on).map(k => ({ code: k, entry: R.O[k].entry, volOK: R.O[k].volOK, pass: !!R.pass[k], grade: k <= 2 && R.pass[k] ? R.gr : 0 })), last: ls ? { code: ls.code, age: last - ls.i, entry: ls.entry, stop: ls.stop, t1: ls.t1, aligned: ls.aligned, grade: ls.grade, t: c[ls.i].time, res: ls.res, stage: ls.stage } : null, harm, wave5, n } };
 }
 
@@ -371,7 +423,7 @@ Object.assign(PARAM_LABEL, { s7:'⑦ 하락 추세 속 상승 ABC 종료 숏 쓰
   btcLen:'BTC 일봉 평균선', maLen:'이 코인 일봉 평균선', tpR:'1차 익절 (손절 폭의 몇 배)', lines:'돌파선·청산선 보기', sweep:'유동성 스윕 표시', swing:'스윙 고·저점 기준 (좌우 봉 수)', dropN:'급락·급등을 재는 봉 수', dropAtr:'급락·급등 크기 (ATR 배수)', volX:'클라이맥스 거래량 (평균 대비)', arMax:'반등을 기다리는 봉 수', wMin:'레인지 최소 폭 (ATR 배수)', wMax:'레인지 최대 폭 (ATR 배수)', life:'레인지 유지 봉 수', rng:'레인지 상자와 SC·AR 표시', ses:'세션 상자 보기 (1시간봉 이하)' });
 if(DEFS.TBREAK && PARAM_LABEL.pb) PARAM_LABEL.pb = '② 쓰기 / 눌림 진입 계획 보기';
 Object.assign(LC.IND.GUIDE, {
-  EWS:{ tf:'4시간봉에서 검증한 지표예요. 1시간봉은 ①⑤만 검증을 통과했고(②④⑦은 4시간봉), 그 밖의 분봉은 숫자가 맞지 않을 수 있어요. 저점 판정에 300봉을 쓰니 봉이 넉넉히 불러와져 있어야 해요. 알트 상태는 코인 차트에서만 써요.',
+  EWS:{ chk:'바이낸스 선물 4시간봉 40코인(2020년 1월 ~ 2026년 12월 13일, 장세와 알트 상태는 현물 일봉)에 이 사이트 계산을 그대로 돌린 결과예요. 타점마다 따로, 1/3씩 익절 · 본절 이동 · 최대 200봉 · 수수료 편도 0.075%. A급 ① 61건 평균 +2.20R (원본 +2.23R) · A급 ② 79건 +2.15R (원본 +1.85R) · B급 ① 57건 −0.03R (원본 +0.18R, 2024년 뒤 22건은 −0.64R) · B급 ② 29건 +0.72R (원본 +0.37R, 2024년 뒤 20건은 +0.10R) · ④ 233건 +0.78R (원본 +0.69R) · ⑦ 69건 +0.68R (원본 +0.53R). 익절1 도달률도 원본과 비슷했어요 (A급 ① 70%, A급 ② 42%, ④ 18%, ⑦ 33%). A급은 시장 전체가 같이 움직인 몇 주에 몰려 나와요 (① 61건이 12주, ② 79건이 22주). 코인마다 한 번에 한 포지션으로 굴리면 40코인 중 37개가 플러스, 계좌 중앙값 +9.4% (기본 위험 0.5%), 최대 낙폭은 가장 나쁜 코인이 5.1%였어요. 원본 표는 현물 163종목 2018~2026 값이라 자료가 달라요.', tf:'4시간봉에서 검증한 지표예요. 1시간봉은 ①⑤만 검증을 통과했고(②④⑦은 4시간봉), 그 밖의 분봉은 숫자가 맞지 않을 수 있어요. 저점 판정에 300봉을 쓰니 봉이 넉넉히 불러와져 있어야 해요. 알트 상태는 코인 차트에서만 써요.',
     col:[[CL, '초록 = 롱 타점과 익절 구간 (라벨 끝 A = A급 롱)'], [CLB, '연한 초록 = 롱 B급 (알트가 뒤처지지 않은 구간)'], [CL, '맨 위 초록 띠 = 롱 A급 구간 (장세 일치 + 알트가 BTC보다 뒤처짐)'], [CS, '빨강 = 숏 타점과 손절 구간'], [GY, '회색 = 엄선에서 탈락한 타점(엄선 모드를 껐을 때), 현재 파동 지도와 되돌림 레벨'], [CF, '파랑 = 완성되어 가는 그림: 하모닉 D점 예상 구간, 5파 예상 종료 구간'], [CF, '오른쪽 점선 상자 = 아직 체결 전인 대기 주문 미리보기 (진입·손절·익절 계획)']],
     sig:'장세가 회복장이면 ① 돌파·② 눌림 롱, 상승장이면 ② 눌림 롱, 조정장이면 ④ 반등·⑦ ABC 끝 숏만 보고(⑤ 5파 끝은 켰을 때), 하락장은 쉬어요. 롱은 등급이 붙어요: 메이저 알트 12종의 30일 수익률이 BTC보다 4% 넘게 뒤처진 구간(BTC가 먼저 오르고 알트가 아직 따라오지 않은 자리)이면 A급이고 거래량 조건을 보지 않아요. 그 밖에는 B급이고 거래량 조건을 통과해야 해요. 포지션 크기 안내에 등급별 위험 배수(기본 A급 2배, B급 0.5배, 숏 1배)가 들어가고, 알트 상태가 바뀌면 알려요. 체결 전 대기 주문은 마지막 봉 오른쪽에 진입·손절·익절 계획으로 미리 그려져서 주문을 걸어 둘 수 있어요. 타점이 뜨면 손절(빨간 선)과 익절1·2·3(초록 선)이 같이 그려지고, 최근 타점은 익절1 도달 뒤 본절, 익절2 도달 뒤 익절1로 손절을 올리는 진행 상태가 표시돼요. 피벗은 확정된 뒤에만 써서 신호가 다시 그려지지 않아요.',
     by:'직접 만든 엘리엇 타점 표시기 v3.0. 선에 적힌 도달률과 상태판의 과거 평균 R은 원본에 적힌 코인 4시간봉 163종목(2018~2026, 수수료 0.15% 차감) 값을 그대로 옮긴 것이에요. 원본 검증: A급 244건 평균 +2.0R 승률 57%(2023년까지 +1.9R, 2024년 이후 +2.1R), B급 153건 +0.3R 승률 28%(2024년 이후 0R). 주의: 이 조건은 같은 자료에서 고른 것이라, 아무 관계가 없어도 이만한 차이가 나올 확률이 17% 정도예요. 2018~2019년 메이저 자료에서는 통하지 않았고, A급 수익의 대부분은 일곱 달(2020-12, 2021-07, 2021-08, 2023-01, 2025-04, 2025-06, 2025-07)에 몰려 있어요. 원본의 미결제약정 설명 줄은 과거 기록을 받을 수 없어 뺐어요' },
@@ -382,5 +434,5 @@ Object.assign(LC.IND.GUIDE, {
 if(LC.bt) ['EWS', 'MKTB'].forEach(k => { const d = DEFS[k]; LC.bt.STRATS['i_' + k] = { name:'내 지표: ' + d.label, ind:k, desc:'신호 자리만 가져와요. 청산은 백테스트 창의 손절·목표 값으로 계산돼서 원래 규칙과는 달라요. 장세 자료 없이 계산하므로 차트의 표시와 다를 수 있어요.', params: [], sig:(c) => d.calc(c, k === 'EWS' ? { ...d.params, strict: 0 } : d.params, {})._sig } });
 if(LC.indPick){ LC.indPick.PRESETS.push({ name:'내 지표 · 엘리엇 타점', desc:'4시간봉에서 켜세요. 장세에 맞는 타점만 뜨고, 롱은 A급·B급으로 나뉘어요.', builtin:true, inds:[{ key:'VOL' }, { key:'EWS' }] }, { name:'내 지표 · 매매 관리 + 시장 상황판', desc:'일봉에서 켜세요. ① 매매 관리와 ② 시장 상황판을 같이 봐요.', builtin:true, inds:[{ key:'VOL' }, { key:'TBREAK' }, { key:'MKTB', params:{ lines:0 } }] });
   const TG = LC.indPick.TAGS; TG['내 지표'] = [...(TG['내 지표'] || []), 'EWS', 'MKTB']; TG['엘리어트'] = [...(TG['엘리어트'] || []), 'EWS']; TG['엘리엇'] = ['EWS', 'EW', 'EFADE']; TG['타점'] = ['EWS', 'MKTB', 'TBREAK']; TG['하모닉'] = ['EWS']; TG['상황판'] = ['MKTB']; TG['세션'] = [...(TG['세션'] || []), 'MKTB']; TG['스윕'] = [...(TG['스윕'] || []), 'MKTB']; TG['레인지'] = ['MKTB']; TG['장세'] = ['MKTB', 'EWS'] }
-LC.IND.ewCore = ewCore; LC.IND.ewHist = hist; LC.IND.histBusy = () => Object.values(HIST).some(d => d && d.busy && d.pr); LC.IND.histPending = () => Promise.all(Object.values(HIST).filter(d => d && d.busy && d.pr).map(d => d.pr.catch(() => {}))); LC.IND.ewAbove = aboveMa; LC.IND.ewPrevDay = prevDay; LC.IND.EW = { MARK, TAG, REG, regOkOf }; LC.IND.ewAlt = { rows: altRows, fn: altFn, ALTS };
+LC.IND.ewCore = ewCore; LC.IND.ewTrades = ewTrades; LC.IND.ewHist = hist; LC.IND.histBusy = () => Object.values(HIST).some(d => d && d.busy && d.pr); LC.IND.histPending = () => Promise.all(Object.values(HIST).filter(d => d && d.busy && d.pr).map(d => d.pr.catch(() => {}))); LC.IND.ewAbove = aboveMa; LC.IND.ewPrevDay = prevDay; LC.IND.EW = { MARK, TAG, REG, regOkOf }; LC.IND.ewAlt = { rows: altRows, fn: altFn, ALTS };
 })();
