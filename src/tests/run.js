@@ -732,6 +732,28 @@ test('박스 스윕 실패 숏 v2: 주말(UTC 토·일)에 마감된 봉의 신�
   ok(a && a.i === 101 && a.e === 99.3 && b === null, '서버 알림 주말 건너뛰기 ' + JSON.stringify({ a, b }));
 });
 
+test('와이코프 v5.1: 기본 진입은 SOS/SOW 봉 종가, 지정가는 닿기 전에 손절선을 지나가면 취소, 시간 제한 기본 끔, 옛 설정은 새 기본값으로', async p => {
+  const r = await p.evaluate(() => { const D = LC.IND.DEFS.WYK5, t0 = Date.UTC(2026, 11, 8) / 1e3;
+    /* 사인파 박스(100~102) 135봉 → 135번 봉 스윕 뒤 같은 봉 복귀(Spring) → 137번 봉 SOS (한국 19:15, 뉴욕 시간 전) */
+    const mk = tail => { const c = []; let prev = 101;
+      for(let i = 0; i < 135; i++){ const cl = 101 + Math.sin(2 * Math.PI * i / 20), o = prev; c.push({ time: t0 + i * 900, open: o, high: Math.max(o, cl) + .2, low: Math.min(o, cl) - .2, close: cl, volume: 100 }); prev = cl }
+      tail.forEach((b, k) => c.push({ time: t0 + (135 + k) * 900, volume: 100, ...b })); return c };
+    const head = [{ open: 100, high: 100.3, low: 99.75, close: 100.2, volume: 400 }, { open: 100.2, high: 100.7, low: 100.1, close: 100.6 }, { open: 100.6, high: 101.4, low: 100.5, close: 101.3, volume: 150 }];
+    const up = [[101.3, 101.8, 101.2, 101.7], [101.7, 102.4, 101.6, 102.3], [102.3, 103, 102.2, 102.9], [102.9, 103.6, 102.8, 103.5], [103.5, 104.3, 103.4, 104.2], [104.2, 104.9, 104.1, 104.8], [104.8, 105.5, 104.7, 105.4]].map(([o, h, l, c]) => ({ open: o, high: h, low: l, close: c }));
+    const dn = [{ open: 101.3, high: 101.35, low: 99.5, close: 99.6 }, { open: 99.6, high: 99.9, low: 99.4, close: 99.7 }, { open: 99.7, high: 100, low: 99.5, close: 99.8 }];
+    const run = (tail, q) => { const R = D.calc(mk(tail), { ...D.params, mini: 0, ...q }, {}, { tf: '15m', prec: 2 }), S = R._st; return { cN: S.cN, cR: S.cR, jN: S.jN, pEnt: S.pEnt, marks: R._sh.marks.map(m => [m.text, (m.time - t0) / 900]), panel: R._sh.panel.map(x => x[0] + ': ' + x[1]) } };
+    const P0 = { ...D.params, entM: 0, useSes: 1 }; D.fixParams(P0, { entM: 0, useSes: 1 });
+    const P1 = { ...D.params, entM: 1, useSes: 1 }; D.fixParams(P1, { entM: 1, useSes: 1 });
+    const P2 = { ...D.params, entK: 1, useSes: 1 }; D.fixParams(P2, { entK: 1, useSes: 1 });
+    return { label: D.label, def: [D.params.entK, D.params.useSes], sel: D.ui.sel.entK.map(x => x[1]), mkt: run(head.concat(up), {}), lim: run(head.concat(dn), { entK: 1, useSes: 1 }), limNoSes: run(head.concat(dn), { entK: 1, useSes: 0 }),
+      P0: [P0.entK, P0.useSes, 'entM' in P0], P1: [P1.entK, P1.useSes], P2: [P2.entK, P2.useSes] } });
+  ok(r.label === '④ 와이코프 Spring/UTAD 타점 v5.1' && r.def[0] === 0 && r.def[1] === 0 && /SOS\/SOW 봉 종가/.test(r.sel[0]) && r.sel.length === 3, '이름 · 기본값 ' + JSON.stringify(r));
+  ok(r.mkt.cN[0] === 1 && r.mkt.cN[17] === 1 && r.mkt.pEnt === 101.3 && r.mkt.marks.some(m => m[0] === '롱' && m[1] === 137) && r.mkt.cR[0] > 1 && r.mkt.panel.some(x => /진입: SOS\/SOW 종가: 1건/.test(x)), 'SOS 봉 종가 진입 ' + JSON.stringify(r.mkt));
+  ok(r.lim.cN[0] === 0 && r.lim.jN[10] === 1 && r.lim.panel.some(x => /체결 전 손절선 도달 \(주문 취소\) · 1회/.test(x)), '지정가 취소 ' + JSON.stringify(r.lim));
+  ok(r.limNoSes.cN[0] === 1 && r.limNoSes.cR[0] < 0 && r.limNoSes.jN[10] === 0, '시간 제한이 없으면 닿은 봉에 체결 후 손절 ' + JSON.stringify(r.limNoSes));
+  ok(r.P0.join() === '0,0,false' && r.P1.join() === '2,0' && r.P2.join() === '1,1', '옛 설정 옮기기 ' + JSON.stringify([r.P0, r.P1, r.P2]));
+});
+
 test('내 지표 3종: ICT 타점 · 파동 후보 · 올인원 v4가 계산되고, 설정 창 이름과 마우스 설명 풍선이 뜬다', async p => {
   const r = await p.evaluate(() => { const D = LC.IND.DEFS, mk = (step, n) => { let sd = 777, rr = () => (sd = (sd * 16807) % 2147483647) / 2147483647, q = 100, tr = 0; const c = [];
       for(let i = 0; i < n; i++){ if(i % 60 === 0) tr = (rr() - .5) * .004; const o = q, cl = o * (1 + tr + (rr() - .5) * .012), h = Math.max(o, cl) * (1 + rr() * .006), l = Math.min(o, cl) * (1 - rr() * .006);
