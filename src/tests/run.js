@@ -754,6 +754,31 @@ test('와이코프 v5.1: 기본 진입은 SOS/SOW 봉 종가, 지정가는 닿�
   ok(r.P0.join() === '0,0,false' && r.P1.join() === '2,0' && r.P2.join() === '1,1', '옛 설정 옮기기 ' + JSON.stringify([r.P0, r.P1, r.P2]));
 });
 
+test('파동 스윙 v4.0: A 후보만 · 30일 추세 방향 · 주말 제외로 걸러 회색 ×로 남기고, 상태판에 추세 방향과 지금 봉 진입, 파동 후보 v2.5는 그대로', async p => {
+  const r = await p.evaluate(() => { const D = LC.IND.DEFS, B = D.BWS;
+    const mk = (step, n, seed) => { let sd = seed, rr = () => (sd = (sd * 16807) % 2147483647) / 2147483647, q = 100, tr = 0; const c = [];
+      for(let i = 0; i < n; i++){ if(i % 80 === 0) tr = (rr() - .5) * .006; const o = q, cl = o * (1 + tr + (rr() - .5) * .02), h = Math.max(o, cl) * (1 + rr() * .008), l = Math.min(o, cl) * (1 - rr() * .008);
+        c.push({ time: 1704067200 + i * step, open: o, high: h, low: l, close: cl, volume: 100 + rr() * 400 * (1 + 40 * Math.abs(cl / o - 1)) }); q = cl } return c };
+    const c = mk(14400, 3000, 777), run = q => { const R = B.calc(c, { ...B.params, ...q }, {}, { tf: '4h', prec: 4 }), S = R._sh;
+      return { ent: S.marks.map(m => ({ t: m.time, tip: m.tip })), skip: S.texts.filter(x => x.text === '×').map(x => x.tip), panel: S.panel.map(x => x[0] + ': ' + x[1]), nSkip: R._st.nSkip } };
+    const on = run({}), off = run({ useMom: 0, dowM: 0 }), wj = D.BWJ.calc(c, D.BWJ.params, {}, { tf: '4h', prec: 4 });
+    const P0 = { ...B.params, useE: 1, useImp: 1, useTri: 1, useED: 1, riskPct: 5 }; B.fixParams(P0, { useE: 1, useImp: 1, useTri: 1, useED: 1, riskPct: 5 });
+    const P1 = { ...B.params, riskPct: 2 }; B.fixParams(P1, { riskPct: 2 });
+    const P2 = { ...B.params, useE: 1 }; B.fixParams(P2, { useE: 1, useMom: 1 });
+    return { label: B.label, d: [B.params.useE, B.params.useImp, B.params.useTri, B.params.useED, B.params.riskPct, B.params.useMom, B.params.momLen, B.params.dowM, B.params.useVolF, B.params.useNoDiv, B.params.showSkip],
+      on, off: { ent: off.ent.length, skip: off.skip.length }, wj: { label: D.BWJ.label, x: wj._sh.texts.filter(x => x.text === '×').length, mom: wj._sh.panel.some(x => /일 추세/.test(x[0])), tip: (wj._sh.marks[0] || {}).tip || '' },
+      P0: [P0.useE, P0.useImp, P0.useTri, P0.useED, P0.riskPct], P1: P1.riskPct, P2: P2.useE } });
+  ok(r.label === '파동 스윙 v4.0' && r.d.join() === '0,0,0,0,1,1,30,1,0,0,1', '이름 · 기본값 ' + JSON.stringify({ label: r.label, d: r.d }));
+  ok(r.on.ent.length >= 3 && r.on.skip.length >= 3 && r.on.nSkip === r.on.skip.length, '진입과 걸러진 후보가 모두 있어요 ' + JSON.stringify({ ent: r.on.ent.length, skip: r.on.skip.length, nSkip: r.on.nSkip }));
+  ok(r.on.ent.every(m => /ABC 완료/.test(m.tip) && /30일 추세 [+-][\d.]+% 같은 방향 ✓/.test(m.tip) && !/주말 봉/.test(m.tip) && /권장 크기: 계좌의 \d+% \(손절 시 계좌 -1%\)/.test(m.tip)), '진입은 A 후보 · 추세 같은 방향 · 평일 ' + JSON.stringify(r.on.ent.slice(0, 2)));
+  ok(r.on.ent.every(m => { const d = new Date((m.t + 14400) * 1000).getUTCDay(); return d !== 0 && d !== 6 }), '진입 봉 마감 시각이 평일');
+  ok(r.on.skip.every(x => /^걸러진 (롱|숏) 후보 · /.test(x) && /(30일 추세와 반대 방향|진입 요일 아님 \(토·일 제외\))/.test(x) && /검증된 필터에 걸려 진입하지 않았어요/.test(x)), '× 설명 ' + JSON.stringify(r.on.skip.slice(0, 2)));
+  ok(r.off.skip === 0 && r.off.ent > r.on.ent.length, '필터를 끄면 걸러지는 후보가 없어요 ' + JSON.stringify(r.off));
+  ok(r.on.panel.some(x => /^30일 추세 \(진입 방향\): [+-][\d.]+% → (롱|숏) 후보만$/.test(x)) && r.on.panel.some(x => /^지금 봉 진입: (가능|건너뜀)/.test(x)), '상태판 ' + JSON.stringify(r.on.panel));
+  ok(r.wj.label === '파동 후보 v2.5' && r.wj.x === 0 && !r.wj.mom && /권장 [\d.]+배/.test(r.wj.tip), '파동 후보는 그대로 ' + JSON.stringify(r.wj));
+  ok(r.P0.join() === '0,0,0,0,1' && r.P1 === 2 && r.P2 === 1, '옛 설정 옮기기 ' + JSON.stringify([r.P0, r.P1, r.P2]));
+});
+
 test('내 지표 3종: ICT 타점 · 파동 후보 · 올인원 v4가 계산되고, 설정 창 이름과 마우스 설명 풍선이 뜬다', async p => {
   const r = await p.evaluate(() => { const D = LC.IND.DEFS, mk = (step, n) => { let sd = 777, rr = () => (sd = (sd * 16807) % 2147483647) / 2147483647, q = 100, tr = 0; const c = [];
       for(let i = 0; i < n; i++){ if(i % 60 === 0) tr = (rr() - .5) * .004; const o = q, cl = o * (1 + tr + (rr() - .5) * .012), h = Math.max(o, cl) * (1 + rr() * .006), l = Math.min(o, cl) * (1 - rr() * .006);
