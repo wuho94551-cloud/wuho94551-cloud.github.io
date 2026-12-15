@@ -161,6 +161,10 @@ header>*{flex:none}
 .lgr button svg{width:16px;height:16px}
 .lgr button:hover{background:var(--line);color:var(--ink)}
 .lgr .hid{opacity:.7}
+.lg-bs{display:inline-flex;gap:4px;align-self:center;pointer-events:auto}.lg-b{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;padding:0;border:1px solid var(--line);border-radius:4px;background:rgba(19,25,34,.85);color:var(--dim);cursor:pointer}.lg-b:hover{color:var(--ink);border-color:var(--faint)}.lg-b svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}:root[data-theme=light] .lg-b{background:rgba(255,255,255,.92)}.cv.no-lgb .lg-bs{display:none}
+.hoff{margin-left:8px;font:inherit;font-size:11.5px;line-height:1.5;color:var(--accent);background:rgba(91,156,246,.1);border:1px solid rgba(91,156,246,.45);border-radius:10px;padding:1px 8px;cursor:pointer;white-space:nowrap}.hoff:hover{background:rgba(91,156,246,.2)}.hoff[hidden],.lg-off[hidden]{display:none}.hoff b,.lg-off b{font-weight:700}
+.lg-off{align-self:center;margin-left:6px;pointer-events:auto;font:inherit;font-size:11px;line-height:18px;height:20px;padding:0 7px;border-radius:10px;border:1px solid rgba(91,156,246,.5);background:rgba(19,25,34,.85);color:var(--accent);cursor:pointer;white-space:nowrap}:root[data-theme=light] .lg-off{background:rgba(255,255,255,.92)}
+.cv-zh{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%) scale(.96);z-index:7;padding:7px 14px;border-radius:9px;background:rgba(14,18,26,.82);color:#e8ecf2;font-size:13px;font-weight:600;pointer-events:none;opacity:0;transition:opacity .18s,transform .18s;white-space:nowrap}.cv-zh.on{opacity:1;transform:translate(-50%,-50%) scale(1)}:root[data-theme=light] .cv-zh{background:rgba(255,255,255,.95);color:#1d2530;box-shadow:0 2px 10px rgba(0,0,0,.12)}
 .lg-tg{pointer-events:auto;display:inline-flex;align-items:center;gap:3px;height:20px;min-width:24px;padding:0 4px;margin-top:3px;border:1px solid var(--line);border-radius:4px;background:rgba(19,25,34,.85);color:var(--dim);font-size:11px}
 .lg-tg svg{width:14px;height:14px}.lg-tg:hover{color:var(--ink);border-color:var(--dim)}
 .mas-h,.mas-r{display:grid;grid-template-columns:14px 110px 1fr;gap:8px;align-items:center}.mas-h{font-size:11px;color:var(--dim);margin-top:6px}.mas-r{margin-top:6px}.mas-r i{width:12px;height:12px;border-radius:3px}.mas-r .inp{padding:6px 8px}
@@ -378,6 +382,7 @@ input[type=range]{accent-color:var(--accent);width:100%}
 .modal.wide{width:min(980px,100%)}
 .mh{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line)}
 .mh .x{width:32px;height:32px;border-radius:6px}.mh .x:hover{background:var(--panel2)}
+.mh .mh-lk{width:32px;height:32px;margin-left:auto;margin-right:2px;border-radius:6px;color:var(--dim);display:inline-flex;align-items:center;justify-content:center}.mh .mh-lk:hover{background:var(--panel2);color:var(--ink)}.mh .mh-lk svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
 .mb{padding:16px;overflow:auto}
 .form{display:grid;gap:10px}.form label{display:grid;gap:4px;font-size:12px;color:var(--dim)}
 .row-end{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
@@ -1032,7 +1037,7 @@ button.hchip{background:none;font-family:inherit}#hNorm[hidden]{display:none}#hN
   html .lg{max-width:calc(100% - 70px);font-size:11px;line-height:1.4}
   html .lg-o > :nth-child(-n+6){display:none}html .cv.xh .lg-o > :nth-child(-n+6){display:inline}
   html .lgr{height:18px;gap:5px}html .lgr .vals,html .lgr .act{display:none!important}
-  html .lg-tg{height:22px;min-width:30px}
+  html .lg-tg{height:22px;min-width:30px}html .lg-b{width:26px;height:24px}html .lg-b svg{width:14px;height:14px}
   html .app.m-pn[data-pn=list] #asideHead{display:none!important}
   /* 레이더 표: 옆으로 밀어도 종목 칸은 왼쪽에 붙어 있어요 */
   html .rd-tb th:first-child,html .rd-tb td:first-child{position:sticky;left:0;z-index:1;background:var(--panel);box-shadow:1px 0 0 var(--line)}
@@ -1257,7 +1262,7 @@ window.addEventListener("unhandledrejection",function(e){var r=e.reason;show(Str
   <header>
     <a class="brand" href="./" title="우호"><svg viewBox="0 0 24 24" aria-label="우호"><rect width="24" height="24" rx="6" fill="#5b9cf6"/><path d="M5 16l4-5 3 3 5-7" stroke="#111" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="17" cy="7" r="1.6" fill="#111"/></svg></a>
     <button class="symbtn" id="btnSym" title="종목 찾기 (/)"><span class="sym" id="hSym">-</span><span class="caret">▼</span></button><span id="hMk"></span>
-    <span class="last num" id="hLast">-</span><span class="chg num" id="hChg">-</span>
+    <span class="last num" id="hLast">-</span><span class="chg num" id="hChg">-</span><button type="button" class="hoff" id="hOff" hidden>평소와 다름 <b>0</b></button>
     <span class="sep"></span>
     <div class="seg" id="mkt"><button data-m="futures">선물</button><button data-m="spot">현물</button></div>
     <span class="sep"></span>

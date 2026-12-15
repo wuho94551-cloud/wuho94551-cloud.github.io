@@ -39,7 +39,18 @@ const W = LC.widgets = {
     setTimeout(() => document.addEventListener('mousedown', off, true));
     m.onclick = e => { const b = e.target.closest('[data-w]'); if(!b) return; m.remove(); document.removeEventListener('mousedown', off, true); this.open(b.dataset.w) };
   },
-  open(w){
+  /* 창 바로 여는 링크: 창 위 🔗을 누르면 ?w=창 주소를 복사해요. 그 주소로 열면 그 창이 바로 떠요 (홈 화면 바로가기에 좋아요) */
+  open(w){ const n = document.querySelectorAll('.modal-bg').length, r = this._open(w); setTimeout(() => this.linkBtn(w, n), 0); return r },
+  linkBtn(w, n){ const all = document.querySelectorAll('.modal-bg'); if(all.length <= n) return; const bg = all[all.length - 1], mh = bg.querySelector('.mh'); if(!mh || mh.querySelector('.mh-lk')) return;
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'mh-lk'; b.title = '링크 복사: 이 주소로 열면 이 창이 바로 떠요 (홈 화면에 두기 좋아요)'; b.setAttribute('aria-label', '링크 복사');
+    b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>';
+    b.onclick = () => this.copyLink(w); mh.insertBefore(b, mh.querySelector('.x')) },
+  link(w){ const v = LC.app && LC.app.v, sym = ['norm', 'sim', 'of:info', 'of:basis'].includes(w) && v;   /* 종목마다 다른 창은 지금 종목도 같이 */
+    return location.origin + location.pathname + '?w=' + encodeURIComponent(w) + (sym ? `&s=${encodeURIComponent(v.sym)}&m=${v.market}` : '') },
+  copyLink(w){ const u = this.link(w), ok = () => LC.toast('링크를 복사했어요. 이 주소로 열면 이 창이 바로 떠요', 'ok', 3000);
+    if(navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(u).then(ok, () => this.showLink(u)); else this.showLink(u) },
+  showLink(u){ LC.modal('링크', `<p class="muted" style="margin:0 0 8px">길게 눌러 복사해 주세요.</p><input class="inp" readonly value="${esc(u)}" style="width:100%">`, mb => { const i = mb.querySelector('input'); i.focus(); i.select() }) },
+  _open(w){
     if(w === 'brief') return LC.brief.open();
     if(w === 'norm') return LC.norm.open(); if(w === 'sim') return LC.similar.open(); if(w === 'radar') return LC.radar.open(); if(w === 'clock') return LC.clock.open(); if(w === 'scout') return LC.scout.open(); if(w.startsWith('of:')) return LC.oflow.open(w.slice(3));
     if(w.startsWith('m:')) return LC.market.open(w.slice(2));

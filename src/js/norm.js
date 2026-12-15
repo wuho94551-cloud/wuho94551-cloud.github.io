@@ -52,14 +52,20 @@ const N = LC.norm = {
       push(this.row('상위 트레이더 롱/숏', r[r.length - 1], r.slice(0, -1), v => v.toFixed(2), '바이낸스 상위 계정의 롱 ÷ 숏 (포지션 기준). 1보다 크면 롱이 많아요')) }
     return this.cache[key] = { t: Date.now(), sym, market, rows, pos, off: rows.filter(r => r.off).length };
   },
+  /* 위 줄(PC)과 휴대폰 차트 이름 옆의 "평소와 다름 N": 벗어난 항목이 있을 때만 보여요. 누르면 자세히 */
+  badge(d){ const n = d && d.off || 0, tip = n ? d.rows.filter(r => r.off).map(r => `${r.name} ${r.fmt(r.v)} (${r.off > 0 ? '높음' : '낮음'})`).join(' · ') + ' · 누르면 자세히 봐요' : '';
+    const h = $('hOff'); if(h){ const was = h.hidden; h.hidden = !n; if(n){ h.innerHTML = `평소와 다름 <b>${n}</b>`; h.title = tip } if(was !== h.hidden && LC.fitBars) LC.fitBars() }
+    const app = LC.app, av = app && app.v; (app && app.views || []).forEach(v => { const p = v.box && v.box.querySelector('.lg-off'); if(!p) return; const on = !!(n && v === av && app.isPhone);
+      p.hidden = !on; if(on){ p.innerHTML = `평소와 다름 <b>${n}</b>`; p.title = tip } }) },
   /* 아래 띠의 작은 표시: 종목이 바뀌고 조금 뒤, 그리고 10분마다 한 번 */
   async chip(){
     const el = $('hNorm'); if(!el) return; const c = cur();
-    if(!c || !store.get('normChip', true)){ el.hidden = true; return } if(document.hidden) return;
+    if(!c || !store.get('normChip', true)){ el.hidden = true; this.badge(null); return } if(document.hidden) return;
     try{ const d = await this.data(c.sym, c.market), now = cur(); if(!now || now.sym !== d.sym || now.market !== d.market) return;
       el.hidden = false; el.classList.toggle('on', d.off > 0); el.innerHTML = d.off ? `평소와 다름 <b>${d.off}</b>` : '평소 범위';
       el.title = d.off ? d.rows.filter(r => r.off).map(r => `${r.name} ${r.fmt(r.v)} (${r.off > 0 ? '높음' : '낮음'})`).join(' · ') : '최근 30일과 견줘 벗어난 항목이 없어요';
-    }catch(e){ el.hidden = true }
+      this.badge(d);
+    }catch(e){ el.hidden = true; this.badge(null) }
   },
   open(){
     const c = cur(); if(!c) return LC.toast && LC.toast('바이낸스 종목에서만 볼 수 있어요', 'alert');
@@ -73,7 +79,7 @@ const N = LC.norm = {
           ${d.pos != null ? `<p class="nm-pos">30일 고가와 저가 사이에서 지금 가격은 아래에서 <b class="num">${d.pos.toFixed(0)}%</b> 자리예요.</p>` : ''}
           ${c.market !== 'futures' ? '<p class="nm-note">현물은 펀딩비·미결제약정·롱숏 비율이 없어서 가격과 거래대금만 견줘요.</p>' : ''}
           <p class="nm-note">미결제약정과 롱숏 비율은 거래소가 주는 기록이 약 20일치예요. 평소와 다르다는 건 드물다는 뜻일 뿐, 오르거나 내린다는 뜻이 아니에요.</p>
-          <div class="nm-foot"><label class="chk"><input type="checkbox" id="nmChip" ${store.get('normChip', true) ? 'checked' : ''}> 화면 아래 띠에 숫자로 띄우기</label><span style="flex:1"></span><button class="btn" id="nmSim">비슷한 상황 찾기</button></div>`;
+          <div class="nm-foot"><label class="chk"><input type="checkbox" id="nmChip" ${store.get('normChip', true) ? 'checked' : ''}> 위 줄 · 아래 띠에 숫자로 띄우기</label><span style="flex:1"></span><button class="btn" id="nmSim">비슷한 상황 찾기</button></div>`;
         B.querySelector('#nmChip').onchange = e => { store.set('normChip', e.target.checked); this.chip() };
         B.querySelector('#nmSim').onclick = () => { mb.closest('.modal-bg').remove(); LC.similar.open() };
       }catch(e){ B.innerHTML = `<div class="empty" style="border:0;justify-content:center">자료를 못 불러왔어요. 잠시 뒤 다시 열어 주세요.</div>` }
@@ -185,9 +191,10 @@ window.addEventListener('lc-alert', () => T.draw());
 
 window.addEventListener('DOMContentLoaded', () => {
   const el = $('hNorm'); if(el) el.onclick = () => N.open();
+  const ho = $('hOff'); if(ho) ho.onclick = () => N.open();
   /* 종목이 바뀌면 4초 뒤 한 번, 그 뒤로는 10분마다. 탭이 가려져 있으면 쉬어요 */
   let last = '', due = 0; setInterval(() => { const c = cur(), key = c ? c.market + ':' + c.sym : '';
-    if(key !== last){ last = key; due = Date.now() + 4000; if(el) el.hidden = true }
+    if(key !== last){ last = key; due = Date.now() + 4000; if(el) el.hidden = true; N.badge(null) }
     if(due && Date.now() >= due && !document.hidden){ due = Date.now() + 6e5; N.chip() } }, 1000);
   setTimeout(() => T.draw(), 1500);
 });

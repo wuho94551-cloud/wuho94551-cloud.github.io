@@ -2045,6 +2045,82 @@ test('휴대폰 아래 탭: 데이터 탭 · 호가 USDT/누적 · 체결 금액
       const l = .52 + w * .06; return { symbol:'BTCUSDT', longShortRatio: String(l / (1 - l)), longAccount: String(l), shortAccount: String(1 - l), timestamp: t } })) });
   await p.route(/fapi\/v1\/fundingRate\?/, r => { const st = 288e5, now = Math.floor(Date.now() / st) * st; j(r, Array.from({ length: 30 }, (_, i) => ({ symbol:'BTCUSDT', fundingTime: now - (29 - i) * st, fundingRate: String((Math.sin(i / 3) * 0.0002 + 0.0001).toFixed(8)), markPrice:'58000' }))) }) } });
 
+test('범례 옆 단추 · 창 링크: (i)는 코인 정보, (+)는 종목 비교, 창 머리의 링크 단추는 그 창이 바로 뜨는 주소를 줘요', async p => {
+  const title = () => p.evaluate(() => [...document.querySelectorAll('.modal .mh')].map(h => h.textContent.trim()).join('|')), close = () => p.evaluate(() => document.querySelectorAll('.modal-bg').forEach(m => m.remove()));
+  await p.click('.cv .lg-b[data-lg=info]'); await p.waitForTimeout(700); ok(/수급/.test(await title()), '(i) → 코인 정보 ' + await title()); await close();
+  await p.click('.cv .lg-b[data-lg=cmp]'); await p.waitForTimeout(700); ok(/종목 비교/.test(await title()), '(+) → 종목 비교 ' + await title()); await close();
+  await p.evaluate(() => LC.widgets.open('of:basis')); await p.waitForTimeout(800);
+  const a = await p.evaluate(() => ({ lk: !!document.querySelector('.modal .mh-lk'), basis: LC.widgets.link('of:basis'), heat: LC.widgets.link('m:heat') }));
+  ok(a.lk, '창 머리에 링크 단추'); ok(/[?&]w=of(%3A|:)basis/.test(a.basis) && /[?&]s=BTCUSDT/.test(a.basis) && /[?&]m=futures/.test(a.basis), '종목이 필요한 창은 종목까지 ' + a.basis);
+  ok(/[?&]w=m(%3A|:)heat/.test(a.heat) && !/[?&]s=/.test(a.heat), '시장 전체 창은 창만 ' + a.heat);
+  await p.click('.modal .mh-lk'); await p.waitForTimeout(500);
+  const c = await p.evaluate(() => ({ inp: [...document.querySelectorAll('.modal input[readonly]')].map(i => i.value), toast: [...document.querySelectorAll('.toast')].map(t => t.textContent).join('|') }));
+  ok(c.inp.some(v => /w=of(%3A|:)basis/.test(v)) || /링크를 복사/.test(c.toast), '누르면 복사하거나(권한 없으면) 주소 칸을 띄워요 ' + JSON.stringify(c)); await close() });
+test('창 링크로 열기: ?w=m:heat 이면 시장 자료 창의 히트맵이 바로 떠요 (주소는 깨끗이)', async p => {
+  await p.waitForTimeout(600); const r = await p.evaluate(() => ({ t: [...document.querySelectorAll('.modal .mh')].map(h => h.textContent.trim()).join('|'), url: location.search }));
+  ok(/시장 자료/.test(r.t) && r.url === '', JSON.stringify(r)) }, { page: 'index.html?w=m:heat' });
+test('끝없는 확대·축소 (PC): Shift+휠은 바로 다음 분봉, 가장 가늘 때 더 줄이면 큰 분봉, 가장 굵을 때 더 키우면 작은 분봉 (끄면 그대로)', async p => {
+  const st = () => p.evaluate(() => { const v = LC.app.v, t = v.chart.timeScale(); return { tf: v.tf, bs: +t.options().barSpacing.toFixed(2), busy: !!v._tzBusy, mx: t.options().maxBarSpacing, on: document.querySelector('#tfs .on') && document.querySelector('#tfs .on').dataset.tf } });
+  const C = await p.evaluate(() => { const r = LC.app.v.box.getBoundingClientRect(); return { x: r.left + r.width * .45, y: r.top + r.height * .55 } }); await p.mouse.move(C.x, C.y);
+  const a = await st(); eq([a.tf, a.mx], ['1m', 50], '처음');
+  await p.keyboard.down('Shift'); await p.mouse.wheel(0, 120); await p.keyboard.up('Shift'); await p.waitForTimeout(1300); const b = await st();
+  ok(b.tf === '5m' && b.on === '5m' && Math.abs(b.bs - a.bs * 5) < 0.6, 'Shift+휠 아래로 → 5분, 시간 범위 그대로(봉 굵기 5배) ' + JSON.stringify({ a, b }));
+  await p.keyboard.down('Shift'); await p.mouse.wheel(0, -120); await p.keyboard.up('Shift'); await p.waitForTimeout(1300); const c = await st(); eq([c.tf, c.on], ['1m', '1m'], 'Shift+휠 위로 → 1분');
+  await p.evaluate(() => LC.app.v.chart.timeScale().applyOptions({ barSpacing: 0.5 })); await p.waitForTimeout(200);
+  for(let i = 0; i < 6 && (await st()).tf === '1m'; i++){ await p.mouse.wheel(0, 120); await p.waitForTimeout(80) } await p.waitForTimeout(1300); const d = await st();
+  ok(d.tf === '5m' && d.bs >= 2 && d.bs <= 3, '가장 가늘 때 더 줄이면 5분 ' + JSON.stringify(d));
+  const e0 = await p.evaluate(async () => { const t = LC.app.v.chart.timeScale(); t.applyOptions({ barSpacing: 80 }); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); return +t.options().barSpacing });   /* 굵기는 다음 화면에 반영돼요. 50보다 크게 줘도 50에서 멈춰요 */
+  for(let i = 0; i < 6 && (await st()).tf === '5m'; i++){ await p.mouse.wheel(0, -120); await p.waitForTimeout(80) } await p.waitForTimeout(1300); const e = await st();
+  ok(e0 === 50 && e.tf === '1m' && e.bs >= 8 && e.bs <= 12, '가장 굵을 때 더 키우면 1분 ' + JSON.stringify({ e0, e }));
+  await p.evaluate(() => { LC.chartStyle.set('tfZoom', false); LC.app.v.chart.timeScale().applyOptions({ barSpacing: 0.5 }) }); await p.waitForTimeout(200);
+  for(let i = 0; i < 5; i++){ await p.mouse.wheel(0, 120); await p.waitForTimeout(80) } await p.keyboard.down('Shift'); await p.mouse.wheel(0, 120); await p.keyboard.up('Shift'); await p.waitForTimeout(900);
+  const f = await st(); await p.evaluate(() => LC.chartStyle.set('tfZoom', true)); eq([f.tf, f.mx], ['1m', 0], '끄면 분봉도 굵기 끝도 그대로');
+});
+test('휴대폰 끝없는 확대·축소 · 평소와 다름: 두 손가락으로 끝까지 오므리면 큰 분봉, 끝까지 벌리면 작은 분봉 · 차트 이름 줄 끝에 "평소와 다름 N"', async p => {
+  const ctx = await p.context().browser().newContext({ viewport: { width: 393, height: 760 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }), q = await ctx.newPage();
+  try{ await mock(q); await q.addInitScript(() => { try{ localStorage.setItem('lc_tourDone', 'true'); localStorage.setItem('lc_ncCard', 'false'); localStorage.setItem('lc_vHint', 'true'); localStorage.setItem('lc_briefDay', JSON.stringify(new Date(Date.now() + 9*36e5).toISOString().slice(0, 10))) }catch(e){} });
+    await q.goto(DIST + 'index.html'); await q.waitForTimeout(3500);
+    const cdp = await ctx.newCDPSession(q), B = await q.evaluate(() => { const r = LC.app.v.box.getBoundingClientRect(); return { x: r.left + (r.width - 60) * .5, y: r.top + r.height * .5 } });
+    const pinch = async (d0, d1) => { await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: B.x - d0 / 2, y: B.y, id: 1 }, { x: B.x + d0 / 2, y: B.y, id: 2 }] });
+      for(let i = 1; i <= 12; i++){ const d = d0 + (d1 - d0) * i / 12; await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: B.x - d / 2, y: B.y, id: 1 }, { x: B.x + d / 2, y: B.y, id: 2 }] }); await q.waitForTimeout(25) }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await q.waitForTimeout(450) };
+    const tf = () => q.evaluate(() => LC.app.v.tf);
+    for(let i = 0; i < 10 && await tf() === '1m'; i++) await pinch(200, 40); await q.waitForTimeout(1200); const a = await q.evaluate(() => ({ tf: LC.app.v.tf, h: document.querySelector('.cv-zh') && document.querySelector('.cv-zh').textContent }));
+    ok(a.tf === '5m' && /1분 → 5분/.test(a.h || ''), '끝까지 오므리면 5분 ' + JSON.stringify(a));
+    for(let i = 0; i < 10 && await tf() === '5m'; i++) await pinch(40, 200); await q.waitForTimeout(1200); eq(await tf(), '1m', '끝까지 벌리면 1분');
+    await q.evaluate(() => { const v = LC.app.v, rows = [{ name: '펀딩비', v: .05, off: 1, fmt: x => x.toFixed(4) + '%' }, { name: '1시간 등락', v: 3, off: 1, fmt: x => x + '%' }, { name: '롱숏', v: 1, off: 0, fmt: x => x }];
+      LC.norm.cache[v.market + ':' + v.sym] = { t: Date.now(), sym: v.sym, market: v.market, rows, off: 2 }; return LC.norm.chip() }); await q.waitForTimeout(200);
+    const o = await q.evaluate(() => { const e = LC.app.v.box.querySelector('.lg-off'), r = e.getBoundingClientRect(), o = LC.app.v.box.querySelector('.lg-o').getBoundingClientRect(); return { hid: e.hidden, txt: e.textContent, same: Math.abs(r.top - o.top) < 8, after: r.left >= o.right - 1, top: (document.getElementById('hOff') || {}).hidden } });
+    ok(!o.hid && o.txt === '평소와 다름 2' && o.same && o.after, '가격 줄 끝에 평소와 다름 2 ' + JSON.stringify(o));
+    await q.tap('.cv .lg-off'); await q.waitForTimeout(600); ok(/평소와 다른 점/.test(await q.evaluate(() => document.body.innerText)), '누르면 자세히');
+    await q.evaluate(() => { const v = LC.app.v; LC.norm.cache[v.market + ':' + v.sym].off = 0; LC.norm.cache[v.market + ':' + v.sym].rows.forEach(r => r.off = 0); return LC.norm.chip() }); await q.waitForTimeout(200);
+    ok(await q.evaluate(() => LC.app.v.box.querySelector('.lg-off').hidden), '벗어난 게 없으면 숨겨요');
+  } finally { await ctx.close() }
+});
+test('위 줄 "평소와 다름 N": 벗어난 항목이 있을 때만 보이고, 누르면 자세히 · 종목을 바꾸면 바로 숨겨요', async p => {
+  const set = n => p.evaluate(n => { const v = LC.app.v, rows = [{ name: '펀딩비', v: .05, off: n ? 1 : 0, fmt: x => x.toFixed(4) + '%' }, { name: '1시간 등락', v: 3, off: n > 1 ? -1 : 0, fmt: x => x + '%' }];
+    LC.norm.cache[v.market + ':' + v.sym] = { t: Date.now(), sym: v.sym, market: v.market, rows, off: n }; return LC.norm.chip() }, n);
+  await set(2); await p.waitForTimeout(200); const a = await p.evaluate(() => { const h = document.getElementById('hOff'); return { hid: h.hidden, txt: h.textContent, tip: h.title, vis: !!h.offsetParent, pill: LC.app.v.box.querySelector('.lg-off').hidden } });
+  ok(!a.hid && a.vis && a.txt === '평소와 다름 2' && /펀딩비/.test(a.tip) && a.pill, 'PC는 위 줄에만 ' + JSON.stringify(a));
+  await p.click('#hOff'); await p.waitForTimeout(600); ok(/평소와 다른 점/.test(await p.evaluate(() => [...document.querySelectorAll('.modal .mh')].map(h => h.textContent).join('|'))), '누르면 자세히');
+  await p.evaluate(() => document.querySelectorAll('.modal-bg').forEach(m => m.remove()));
+  await set(0); await p.waitForTimeout(200); ok(await p.evaluate(() => document.getElementById('hOff').hidden), '0이면 숨김');
+  await set(1); await p.waitForTimeout(200); await p.evaluate(() => LC.app.openSymbol('ETHUSDT', 'futures')); await p.waitForTimeout(1500); ok(await p.evaluate(() => LC.app.v.sym === 'ETHUSDT' && document.getElementById('hOff').hidden), '종목을 바꾸면 숨김');
+});
+test('숨긴 지표 신호: 눈 단추로 숨겨도 롱·숏 신호 자리는 작은 삼각형으로 남아요 (모두 숨기기 · 설정에서 끄면 안 보임)', async p => {
+  const r = await p.evaluate(async () => { const v = LC.app.v, w = ms => new Promise(r => setTimeout(r, ms)); v.addInd('UT'); await w(500); const ind = v.inds.find(i => i.key === 'UT');
+    let n = 0, drew = 0; const f = v.sigP.draw.bind(v.sigP); v.sigP.draw = t => { n++; const c = t.useBitmapCoordinateSpace.bind(t); t.useBitmapCoordinateSpace = cb => c(s => { const F = s.context.fill.bind(s.context); s.context.fill = (...a) => { drew++; return F(...a) }; return cb(s) }); return f(t) };
+    const vis = { has: ind._hasSig, sg: ind._sg };
+    v.box.querySelector(`.lgr[data-id="${ind.id}"] [data-a=eye]`).click(); await w(400); v.chart.timeScale().scrollToRealTime(); v.chart.applyOptions({}); await w(300);
+    const hid = { hidden: ind.hidden, sg: ind._sg ? ind._sg.length : 0, drew, tip: v.box.querySelector(`.lgr[data-id="${ind.id}"]`).title };
+    drew = 0; v.setIndsHidden(true); v.chart.applyOptions({}); await w(300); const all = drew; v.setIndsHidden(false); await w(200);
+    LC.chartStyle.set('sigKeep', false); await w(200); const off = ind._sg; LC.chartStyle.set('sigKeep', true); await w(200); const on = ind._sg ? ind._sg.length : 0;
+    v.sigP.draw = f; v.removeInd(ind); return { vis, hid, all, off, on } });
+  ok(r.vis.has === true && r.vis.sg === null, '보일 땐 지표가 직접 그려요 ' + JSON.stringify(r.vis));
+  ok(r.hid.hidden && r.hid.sg > 3 && r.hid.drew > 0 && /삼각형/.test(r.hid.tip), '숨기면 신호 자리 삼각형 ' + JSON.stringify(r.hid));
+  eq(r.all, 0, '지표 모두 숨기기면 삼각형도 숨겨요'); ok(r.off === null && r.on > 3, '설정에서 끄고 켜기 ' + JSON.stringify([r.off, r.on]));
+});
+
 (async () => {
   /* 바깥 주소는 모두 못 찾게 막아요. 깃허브 자동 테스트 컴퓨터는 인터넷이 열려 있어서, 가짜로 막지 않은 실시간 연결(시세·봉)로 진짜 가격이 섞여 들어와 결과가 흔들렸어요 */
   const b = await pw.chromium.launch({ args:['--no-sandbox', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost'] }); let fail = 0; const t0 = Date.now();

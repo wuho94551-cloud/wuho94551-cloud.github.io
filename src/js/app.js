@@ -79,6 +79,7 @@ const app = LC.app = {
     if(qs && /^[A-Za-z0-9]{1,12}:?[A-Za-z0-9]{1,24}$/.test(qs)){ const qt = Q.get('t'); cfgs[0] = { ...cfgs[0], sym:qs, market:qm, ...(qt && LC.TF.some(x => x[0] === qt) ? { tf:qt } : {}) }; history.replaceState(null, '', location.pathname + location.hash) }
     this.applyLayout(this.layout, cfgs);
     this.buildAside(); this.buildPhone();
+    { const qw = Q.get('w'); if(qw && LC.widgets && LC.widgets.items.some(x => x[0] === qw)){ setTimeout(() => LC.widgets.open(qw), 900); history.replaceState(null, '', location.pathname + location.hash) } }   /* ?w=창: 그 창을 바로 열어요 */
     { const qp = Q.get('panel'); if(qp && this.panels.some(p => p.id === qp)){ setTimeout(() => { if(this.isPhone) return this.mPanel(qp); this.toggleAside && this.asideHidden && this.toggleAside(false); this.showPanel(qp) }, 300); history.replaceState(null, '', location.pathname + location.hash) } }
     this.loadInfo('futures'); this.loadInfo('spot'); this.watchWake(); LC.brief && LC.brief.auto();
     setInterval(() => { this.views.forEach(v => v.tick()); this.updateHeader(); this.updateFunding() }, 1000);

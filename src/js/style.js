@@ -285,7 +285,7 @@ const DEF = theme => { const light = theme === 'light';
     watermark:false, legendOHLC:true, legendVals:true, countdown:true, prevClose:false, precision:'auto', legendTitle:true, legendChange:true, scaleLabels:true, indLabels:true,
     /* 2026-12 설정 창 확장 */
     pal:'wuho', bgPreset:'', swapUD:false, titleFmt:'full', legendVol:false, invert:false, rightOffset:8, marginTop:12, marginBottom:14, crossWidth:1,
-    sepColor:'', scaleBorder:'', wmColor:'', wheelZoom:true, kinetic:false, time12:false, alertLines:true, alertPlus:true } };
+    sepColor:'', scaleBorder:'', wmColor:'', wheelZoom:true, tfZoom:true, sigKeep:true, kinetic:false, time12:false, alertLines:true, alertPlus:true } };
 /* 배경이 밝은지 (밝은 배경이면 칸 경계·십자선 꼬리표를 밝은 쪽 색으로) */
 const lumOf = c => { const h = parseColor(c).hex, r = parseInt(h.slice(1, 3), 16), g = parseInt(h.slice(3, 5), 16), b = parseInt(h.slice(5, 7), 16); return (r * .299 + g * .587 + b * .114) / 255 };
 /* 예전에 한 종목에만 저장하던 정밀도는 종목별 목록으로 옮겨요 */
@@ -319,13 +319,17 @@ const CS = LC.chartStyle = {
       grid:{ vertLines:{ visible:S.vGrid, color:S.vGridColor }, horzLines:{ visible:S.hGrid, color:S.hGridColor } },
       crosshair:{ mode:+S.crossMode, vertLine:line(S.crossColor), horzLine:line(S.crossColor) },
       handleScale:{ mouseWheel: S.wheelZoom !== false }, kineticScroll:{ mouse: !!S.kinetic },
-      rightPriceScale:{ borderColor:border, invertScale: !!S.invert, scaleMargins:{ top: Math.max(0, Math.min(40, +S.marginTop)) / 100, bottom: Math.max(0, Math.min(40, +S.marginBottom)) / 100 } }, timeScale:{ borderColor:border } });
+      rightPriceScale:{ borderColor:border, invertScale: !!S.invert, scaleMargins:{ top: Math.max(0, Math.min(40, +S.marginTop)) / 100, bottom: Math.max(0, Math.min(40, +S.marginBottom)) / 100 } },
+      /* 끝없는 확대·축소를 켜 두면 봉 굵기에 끝을 둬요 (거기서 더 키우면 작은 분봉으로) */
+      timeScale:{ borderColor:border, maxBarSpacing: S.tfZoom !== false ? (LC.ZMAX || 50) : 0 } });
     /* 오른쪽 여백은 바뀔 때만 (넣을 때마다 차트가 맨 오른쪽으로 튀어요) */
     const ro = Math.max(0, Math.min(60, +S.rightOffset || 0)); if(v._ro !== ro){ if(v._ro != null || ro !== 8) v.chart.timeScale().applyOptions({ rightOffset: ro }); v._ro = ro }
     /* 시간 글자: 24시간 / 오전·오후 */
     if(v._t12 !== !!S.time12){ v._t12 = !!S.time12; const hm = d => S.time12 ? `${d.getHours() < 12 ? '오전' : '오후'} ${(d.getHours() % 12) || 12}:${LC.pad(d.getMinutes())}` : LC.pad(d.getHours()) + ':' + LC.pad(d.getMinutes());
       v.chart.applyOptions({ timeScale:{ tickMarkFormatter:(t, type) => { const d = new Date(t*1000); return type===0 ? String(d.getFullYear()) : type===1 ? (d.getMonth()+1)+'월' : type===2 ? (d.getMonth()+1)+'/'+d.getDate() : hm(d) } },
         localization:{ locale:'ko-KR', timeFormatter:t => { const d = new Date(t*1000); return `${d.getFullYear()}-${LC.pad(d.getMonth()+1)}-${LC.pad(d.getDate())} ${hm(d)}` } } }) }
+    /* 숨긴 지표 신호 점을 켜고 끄면 바로 다시 계산해요 */
+    if(v._sk !== (S.sigKeep !== false)){ const was = v._sk; v._sk = S.sigKeep !== false; if(was != null && v.sigOnly) v.inds.forEach(i => { if(i.hidden) v.sigOnly(i, true) }) }
     v.setTitle && v.setTitle(); v.box.classList.toggle('lg-vol', !!S.legendVol);
     v.series.applyOptions(this.mainOpts(v.type)); v.lastLabel && v.lastLabel();
     const ck = S.borderUp + S.borderDown + S.upColor + S.downColor + S.borderVisible; if(v.indColorKey !== ck){ const first = v.indColorKey == null; v.indColorKey = ck; if(!first && v.shown && v.shown.length) v.updateInds(true) }
