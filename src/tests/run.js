@@ -1851,6 +1851,37 @@ test('휴대폰 아래 탭: 창이 떠 있어도 탭은 늘 위에 있어 한 �
   } finally { await ctx.close() }
 });
 
+test('휴대폰 작은 것들: 이름 밑에 내 목록 다음 종목(위로 밀면 넘어감), A·L은 손가락 크기이고 A는 켜져 있으면 밝고 누르면 끄고 켜요, 꾹 누르면 십자선에 지금가 대비 %, 가격 눈금은 필요한 소수점만', async p => {
+  const t = LC => [LC.tickFmt([58400, 58300.00000000001, 58200]), LC.tickFmt([0.0012, 0.0013]), LC.tickFmt([12.5, 13]), LC.tickFmt([100, 50, 0])];
+  eq(await p.evaluate(`(${t})(LC)`), [['58400', '58300', '58200'], ['0.0012', '0.0013'], ['12.5', '13.0'], ['100', '50', '0']], '눈금 숫자');
+  const ctx = await p.context().browser().newContext({ viewport: { width: 393, height: 760 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }), q = await ctx.newPage();
+  try{ await mock(q); await q.addInitScript(() => { try{ localStorage.setItem('lc_tourDone', 'true'); localStorage.setItem('lc_ncCard', 'false'); localStorage.setItem('lc_briefDay', JSON.stringify(new Date(Date.now() + 9*36e5).toISOString().slice(0, 10))); localStorage.setItem('lc_favs_futures', JSON.stringify(['BTCUSDT', 'ETHUSDT', 'SOLUSDT'])) }catch(e){} });
+    await q.goto(DIST + 'index.html'); await q.waitForTimeout(3500);
+    const cdp = await ctx.newCDPSession(q);
+    const a = await q.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), v = LC.app.v, ps = v.chart.priceScale('right'), cn = v._cn, A = cn.querySelector('[data-c=auto]'), L = cn.querySelector('[data-c=log]'), cv = v.box.querySelector('.cv-chart').getBoundingClientRect();
+      const sz = b => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), Math.round(cv.bottom - r.bottom)] }, out = { next: document.querySelector('#mtop .mt-next').textContent, A: sz(A), L: sz(L), on0: A.classList.contains('on'), th: v.chart.timeScale().height() };
+      A.click(); await w(200); out.off = [ps.options().autoScale, A.classList.contains('on')]; A.click(); await w(200); out.on = [ps.options().autoScale, A.classList.contains('on')]; return out });
+    eq(a.next, '↑ 다음 ETH', '이름 밑에 다음 종목');
+    ok(a.A[0] >= 26 && a.A[1] >= 32 && a.L[0] >= 26 && a.L[1] >= 32 && a.A[2] >= a.th && a.A[2] <= a.th + 12, 'A · L 단추 크기와 자리(시간 칸 바로 위) ' + JSON.stringify(a));
+    ok(a.on0 && a.off[0] === false && a.off[1] === false && a.on[0] === true && a.on[1] === true, 'A: 켜져 있으면 밝고, 누르면 끄고 켜요 ' + JSON.stringify(a));
+    /* 꾹 누르기: 십자선 가로줄에 % */
+    await q.evaluate(() => { const X = LC.chartx, f = X.drawPct.bind(X); window.__pct = []; X.drawPct = (ctx, d, A) => { const ft = ctx.fillText; ctx.fillText = function(s, ...r){ if(/%$/.test(s)) window.__pct.push(s); return ft.call(this, s, ...r) }; try{ f(ctx, d, A) }finally{ ctx.fillText = ft } } });
+    const r = await q.evaluate(() => { const e = LC.app.v.box.querySelector('.cv-chart').getBoundingClientRect(); return [e.left, e.top, e.width, e.height] }), x = r[0] + 160, y = r[1] + 150;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await q.waitForTimeout(700);
+    for(let i = 1; i <= 4; i++){ await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + i * 8 }] }); await q.waitForTimeout(40) }
+    await q.waitForTimeout(250); const c = await q.evaluate(() => { const v = LC.app.v, p = v.series.coordinateToPrice(v._xhY); return { pct: window.__pct.slice(-1)[0], want: (p / v.last.close - 1) * 100, auto: v.chart.priceScale('right').options().autoScale } });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await q.waitForTimeout(300);
+    ok(c.pct && Math.abs(parseFloat(c.pct) - c.want) < 0.02 && c.auto === true, '꾹 누르면 지금가 대비 % (꾹 누른 뒤 움직여도 자동 맞춤 그대로) ' + JSON.stringify(c));
+    /* 이름을 위로 밀면 다음 종목, 그다음 종목이 이름 밑에 */
+    const s0 = await q.evaluate(() => { const r = document.getElementById('mtSym').getBoundingClientRect(); return { x: r.left + 30, y: r.top + r.height / 2 } });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: s0.x, y: s0.y }] });
+    for(let i = 1; i <= 6; i++){ await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: s0.x, y: s0.y - i * 8 }] }); await q.waitForTimeout(16) }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await q.waitForTimeout(1500);
+    const d = await q.evaluate(() => ({ sym: LC.app.v.sym, next: document.querySelector('#mtop .mt-next').textContent }));
+    eq(d, { sym: 'ETHUSDT', next: '↑ 다음 SOL' }, '위로 밀면 다음 종목');
+  } finally { await ctx.close() }
+});
+
 test('휴대폰 창들: 지표 창은 설명을 접어 목록을 길게, 설정 창 탭은 겹치지 않고, 메뉴에 자주 쓰는 것이 생기고, 첫 안내에 차트 아래 설명', async p => {
   const r = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), out = {};
     LC.app.indModal(); await w(500); const L = document.getElementById('ixL').getBoundingClientRect(); out.rc = document.querySelector('.ixn').classList.contains('rc');

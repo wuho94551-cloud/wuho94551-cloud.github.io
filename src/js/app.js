@@ -553,9 +553,12 @@ const app = LC.app = {
     const b = el.firstChild, sp = el.lastChild, h = `${px ? LC.fmtN(px, v.prec) : '-'}${t && t.P != null ? `<i class="${t.P >= 0 ? 'up' : 'down'}">${LC.fmtChg(t.P)}</i>` : ''}`;
     if(b.textContent !== nm) b.textContent = nm; if(sp.innerHTML !== h) sp.innerHTML = h },
   /* 내 목록 순서대로 다음(1)·앞(-1) 종목 */
+  /* 내 목록에서 다음(1)·앞(-1) 종목 [종목, 시장]. 목록이 비었거나 지금 종목 하나뿐이면 null */
+  mSymNext(d){ const P = this.panels.find(p => p.id === 'list'), v = this.v; if(!P || !P.favRows || !v) return null; let R = []; try{ R = P.favRows(v.market === 'hl' ? 'futures' : v.market) || [] }catch(e){} if(!R.length) return null;
+    const i = R.findIndex(r => r[0] === v.sym && r[1] === v.market), n = R[((i < 0 ? (d > 0 ? -1 : 0) : i) + d + R.length) % R.length]; return n && !(n[0] === v.sym && n[1] === v.market) ? n : null },
   mSymStep(d){ const P = this.panels.find(p => p.id === 'list'), v = this.v; if(!P || !P.favRows || !v) return;
     const R = P.favRows(v.market === 'hl' ? 'futures' : v.market); if(!R.length) return LC.toast('내 목록이 비어 있어요. 목록에서 ☆을 눌러 담아요');
-    const i = R.findIndex(r => r[0] === v.sym && r[1] === v.market), n = R[((i < 0 ? (d > 0 ? -1 : 0) : i) + d + R.length) % R.length];
+    const n = this.mSymNext(d); if(!n) return;
     [$('mSym'), $('mtSym')].forEach(el => { if(el){ el.classList.remove('sw-up', 'sw-dn'); void el.offsetWidth; el.classList.add(d > 0 ? 'sw-up' : 'sw-dn') } });
     this.openSymbol(n[0], n[1]); this.mSymSync() },
   /* 휴대폰 브라우저로 두 번째 이상 들어왔을 때 한 번만: 홈 화면에 추가하면 주소창 없이 전체 화면으로 써요 */

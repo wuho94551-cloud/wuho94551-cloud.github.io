@@ -1099,6 +1099,11 @@ button.hchip{background:none;font-family:inherit}#hNorm[hidden]{display:none}#hN
 .cv-corner button.on{color:var(--accent)}
 .cv-corner.narrow .pc{display:none}
 .cv-corner.narrow button{min-width:20px;height:22px;font-size:12px}
+/* 휴대폰: A(자동 맞춤) · L(로그)은 가격 칸 맨 아래, 시간 칸 바로 위에 손가락 크기로. 밝으면 켜짐 */
+.cv-corner.ph{background:var(--bg);border-top:0;align-items:flex-start;gap:4px;padding-top:3px}
+.cv-corner.ph::after{content:'';position:absolute;left:0;right:0;bottom:0;height:var(--th,26px);background:var(--bg);border-top:1px solid var(--line);z-index:-1}
+.cv-corner.ph button{pointer-events:auto;min-width:0;width:28px;height:34px;padding:0;border:1px solid var(--line2);border-radius:7px;background:var(--panel);color:var(--faint);font-size:13px;font-weight:600}
+.cv-corner.ph button.on{border-color:var(--accent);color:var(--accent);background:rgba(var(--acc-rgb),.12)}
 /* 수급 자료 */
 .of-tabs{display:flex;gap:16px;border-bottom:1px solid var(--line);margin:-4px 0 12px;overflow-x:auto;scrollbar-width:none}
 .of-tabs button{flex:none;padding:6px 0 8px;border:0;background:none;color:var(--dim);font-size:13px;font-family:inherit;border-bottom:2px solid transparent;cursor:pointer}
@@ -1164,6 +1169,8 @@ html .app.m-page #mtop:not(.open){padding:3px 4px 3px 12px}
 .mt-qp.up,.mt-qc.up{color:var(--up)}.mt-qp.down,.mt-qc.down{color:var(--down)}
 #mtop:not(.open) .mt-sym b{font-size:17px}#mtop:not(.open) .mt-act button{width:38px;height:40px}
 .mt-more svg{transition:transform .15s}#mtop.open .mt-more svg{transform:rotate(180deg)}
+/* 이름 밑에 내 목록 다음 종목을 살짝 (위로 밀면 넘어가요) */
+.mt-next{display:none}#mtop:not(.open) .mt-next:not(:empty){display:block;grid-column:1/-1;font-size:10.5px;line-height:1.2;color:var(--faint);opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 html .app.m-page #mbar{grid-row:3;border-top:0;border-bottom:1px solid var(--line)}
 html .app.m-page #mbar .mb-sym{display:none}
 html .app.m-page .main{grid-row:4;height:var(--m-h)}

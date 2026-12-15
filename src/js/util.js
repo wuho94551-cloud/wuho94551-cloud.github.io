@@ -232,6 +232,9 @@ function bigNext(){
 function notify(title, body, o = {}){
   bigAlert({ tag: o.tag || '알림', title, sub: body, dir: o.dir || '', dirText: o.dirText || '', tone: o.tone || 'alert' });
 }
+/* 가격 눈금 숫자: 눈금끼리 필요한 만큼만 소수점을 써요 (58400.0 → 58400, 0.0012는 그대로). 한 눈금에 소수가 있으면 모두 같은 자리로 맞춰요 */
+function tickFmt(ps){ let d = 0; for(const p of ps){ if(!isFinite(p)) continue; let k = 0; while(k < 10 && Math.abs(Math.round(p * 10 ** k) / 10 ** k - p) > Math.max(1, Math.abs(p)) * 1e-9) k++; if(k > d) d = k }
+  return ps.map(p => isFinite(p) ? p.toFixed(d) : '') }
 /* 공용 모달 */
 function modal(title, html, onMount, wide, onClose){
   const bg = document.createElement('div'); bg.className = 'modal-bg';
@@ -256,5 +259,5 @@ LC.LG_ICON = { eye: ic('<path d="M1.5 9S4.3 4 9 4s7.5 5 7.5 5-2.8 5-7.5 5S1.5 9 
   up: ic('<path d="M5 11l4-4 4 4"/>'), down: ic('<path d="M5 7l4 4 4-4"/>') };
 /* 불러오는 동안 보여 줄 회색 줄 */
 const skel = (n = 6, cls = '') => `<div class="skel-wrap ${cls}">${'<div class="skel-row"></div>'.repeat(n)}</div>`;
-Object.assign(LC, { health, hmark, clockSkew, tradeHub, tStr, tStrTxt, idb, fetchT, bigAlert, chime, skel, $, esc, store, TF, TFMS, tfEnd, tfOk, EP, autoPrec, fmtN, fmtPx, fmtBig, fmtPct, fmtChg, pad, fmtClock, fmtDur, getJSON, netCool, netUsed, openWS, beep, toast, notify, modal, download });
+Object.assign(LC, { tickFmt, health, hmark, clockSkew, tradeHub, tStr, tStrTxt, idb, fetchT, bigAlert, chime, skel, $, esc, store, TF, TFMS, tfEnd, tfOk, EP, autoPrec, fmtN, fmtPx, fmtBig, fmtPct, fmtChg, pad, fmtClock, fmtDur, getJSON, netCool, netUsed, openWS, beep, toast, notify, modal, download });
 })();

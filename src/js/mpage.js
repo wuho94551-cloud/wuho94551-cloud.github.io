@@ -45,7 +45,7 @@ const MP = {
   unit: store.get('mUnit', 'coin'), cum: !!store.get('mCum', false), trMin: +store.get('mTrMin', 0) || 0, dPer: store.get('mDataPer', '1h'),
   init(app){ if(this.app) return; this.app = app; const root = document.querySelector('.app'), main = document.querySelector('.main'); if(!root || !main) return;
     const top = this.top = document.createElement('div'); top.id = 'mtop';
-    top.innerHTML = `<div class="mt-row"><button class="mt-sym" id="mtSym" title="눌러서 종목 찾기 · 위아래로 밀면 내 목록의 다음/앞 종목"><b></b><span class="mt-tag"></span><i class="mt-caret">▾</i><small class="mt-name"></small></button>
+    top.innerHTML = `<div class="mt-row"><button class="mt-sym" id="mtSym" title="눌러서 종목 찾기 · 위아래로 밀면 내 목록의 다음/앞 종목"><b></b><span class="mt-tag"></span><i class="mt-caret">▾</i><small class="mt-name"></small><small class="mt-next"></small></button>
         <button class="mt-q" data-a="more" aria-expanded="false" title="눌러서 24시간 고가 · 저가 · 거래대금 · 펀딩비 보기"><b class="mt-qp num">-</b><span class="mt-qc num"></span></button>
         <span class="mt-act"><button data-a="fav" aria-label="관심 항목에 넣기">${SVG(STAR)}</button><button data-a="al" aria-label="알림">${SVG(BELL)}</button><button data-a="more" class="mt-more" aria-expanded="false" aria-label="24시간 정보 펼치기">${SVG('<path d="M6 9l6 6 6-6"/>')}</button></span></div>
       <div class="mt-px"><div class="mt-l"><b class="mt-last num">-</b><div class="mt-sub num"></div><div class="mt-mark num"></div></div>
@@ -190,6 +190,8 @@ const MP = {
     const last = v.last && v.loadedSym === v.sym ? v.last.close : +t.c || 0, [nm] = LC.assets && LC.assets.info ? LC.assets.info(v.sym, v.market) : [''];
     setT(el.querySelector('.mt-sym b'), kit().nmOf(v.sym, v.market)); setT(el.querySelector('.mt-tag'), v.market === 'futures' ? '무기한' : v.market === 'spot' ? '현물' : LC.hlm ? LC.hlm.label(v.sym) : 'HL');
     setT(el.querySelector('.mt-name'), nm && nm !== kit().nmOf(v.sym, v.market) ? nm : v.sym);
+    /* 내 목록 다음 종목을 이름 밑에 살짝 보여 줘요: 위로 밀면 그 종목으로 넘어가요 */
+    const nx = A.mSymNext ? A.mSymNext(1) : null; setT(el.querySelector('.mt-next'), nx ? '↑ 다음 ' + kit().nmOf(nx[0], nx[1]) : '');
     const lb = el.querySelector('.mt-last'); setT(lb, last ? LC.fmtN(last, pr) : '-'); lb.className = 'mt-last num ' + cls(P);
     const qp = el.querySelector('.mt-qp'), qc = el.querySelector('.mt-qc'); setT(qp, last ? LC.fmtN(last, pr) : '-'); qp.className = 'mt-qp num ' + cls(P); setT(qc, pct(P)); qc.className = 'mt-qc num ' + cls(P);
     setH(el.querySelector('.mt-sub'), P == null ? '' : `<span class="${cls(P)}">${pct(P)}</span> <span class="dim">24시간</span>`);
