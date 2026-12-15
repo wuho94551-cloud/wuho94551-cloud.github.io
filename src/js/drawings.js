@@ -8,6 +8,7 @@ const COLORS = ['#f0b90b','#5b9cf6','#26c6a0','#f0616d','#e05bd6','#ffffff'];
 const TWO = ['trend','ray','ext','arrow','rect','ellipse','fib','fibext','pos','measure','prange','channel','xabcd','zoom','pfork','ew5','ewabc'];
 const ONE = ['hline','hray','vline','text','alert','avwap'];
 const ALARM = ['trend','ray','ext','hline','hray','channel'];   /* 알림을 걸 수 있는 선 */
+const HOLD_MS = 350;   /* 손가락으로 그림을 집으려면 이만큼 꾹 눌러요 (그냥 밀면 차트가 움직여요) */
 const NEED = { channel:3, fibext:3, xabcd:5, pfork:3, ew5:6, ewabc:4 };                       /* 몇 번 눌러야 완성되는지 (나머지는 2번) */
 const NAMES = { trend:'추세선', ray:'반직선', ext:'연장선', arrow:'화살표', hline:'수평선', hray:'수평 반직선', vline:'수직선', rect:'사각형', ellipse:'원',
   fib:'피보나치 되돌림', fibext:'피보나치 확장', pos:'포지션', measure:'재기', prange:'가격 범위', channel:'평행 채널', xabcd:'XABCD 패턴', text:'글자', alert:'가격 알림선',
@@ -46,15 +47,19 @@ class Drawings {
     /* 마우스: pointerdown을 막으면 브라우저가 mousemove·mouseup을 안 보내요. 그래서 끌기·지우개는 pointer로도 받아요 */
     const W = this._win = [], on = (t, f) => { window.addEventListener(t, f); W.push([t, f]) };
     on('pointermove', e => { if(this._brush){ this.brushMove(e); return } if(e.pointerType === 'mouse'){ if(this.drag || this._erase) this.onMove(e); return }
+      const h = this._hold; if(h && !h.grabbed){ if(Math.hypot(e.clientX - h.cx, e.clientY - h.cy) > 8) this.holdEnd(); return }
       if(this.draft){ const {x, y} = this.pos(e), pt = this.ptAt(x, y); if(pt) this.draft.pts[this.draft.pts.length-1] = pt; if(this._tDraft && Math.hypot(e.clientX - this._tDraft.x, e.clientY - this._tDraft.y) > 12) this._tDraft.moved = true }
       else this.onMove(e) });
     on('pointerup', e => { if(this._brush){ this.brushEnd(); this._tDraft = null; return } if(e.pointerType === 'mouse'){ this.onUp(e); return }
       if(this.draft && this._tDraft && this._tDraft.moved){ const d = this.draft; if(d.pts.length >= (NEED[d.type] || 2)) this.finishDraft(); else d.pts.push({...d.pts[d.pts.length-1]}) }
-      this._tDraft = null; this.onUp() });
+      this._tDraft = null; const h = this.holdEnd(); if(h && !h.grabbed && Math.hypot(e.clientX - h.cx, e.clientY - h.cy) <= 8) this.setSel([h.hit.item]);   /* 짧게 눌렀다 떼면 골라요 */
+      this.onUp() });
     view.box.addEventListener('mousemove', e => this.onHover(e));
     on('mousemove', e => this.onMove(e));
     on('mouseup', e => this.onUp(e));
-    on('pointercancel', () => { if(this._brush) this.brushEnd() });
+    on('pointercancel', () => { if(this._brush) this.brushEnd(); if(this.holdEnd()) this.onUp() });
+    /* 그림을 꾹 눌러 집은 동안에는 손가락 움직임을 차트에 안 넘겨요 (차트가 같이 밀리지 않게) */
+    view.box.addEventListener('touchmove', e => { const h = this._hold; if(h && h.grabbed){ e.stopPropagation(); if(e.cancelable) e.preventDefault() } }, { capture:true, passive:false });
     view.box.addEventListener('dblclick', e => this.onDbl(e), cap);
     /* 다시 그리기는 바뀐 게 있을 때만 해요 (예전엔 아무것도 안 바뀌어도 1초에 60번 그려서 휴대폰 메인 스레드가 늘 바빴어요).
        손가락·마우스·휠·키가 움직이면 바로 몇 장 그리고, 그 밖에는 due()가 보이는 구간·가격 눈금·마지막 봉·그림 목록이 바뀌었는지 봐요 */
@@ -203,7 +208,9 @@ class Drawings {
       stop(); return;
     }
     if(this.app && this.app.drawLocked) return;
-    const hit = this.hitTest(x, y), add = !touch && (e.ctrlKey || e.metaKey || e.shiftKey), cur = this.sels();
+    const hit = this.hitTest(x, y, touch), add = !touch && (e.ctrlKey || e.metaKey || e.shiftKey), cur = this.sels();
+    /* 손가락: 그림은 꾹 눌러야 집혀요. 그냥 밀면 차트가 움직이고, 짧게 누르면 골라요. 이미 고른 그림의 점(손잡이)은 바로 끌어요 */
+    if(hit && touch && !(hit.handle != null && cur.includes(hit.item))){ this.holdStart(e, hit, x, y); return }
     if(hit && add){ const it = hit.item; this.setSel(cur.includes(it) ? cur.filter(q => q !== it) : [...cur, it]); stop(); return }
     if(hit){ const it = hit.item;
       if(hit.handle == null && cur.length > 1 && cur.includes(it)){
@@ -216,6 +223,11 @@ class Drawings {
       stop();
     } else if(!add && cur.length) this.setSel([])
   }
+  holdStart(e, hit, x, y){ this.holdEnd(); const h = this._hold = { cx: e.clientX, cy: e.clientY, hit, grabbed: false };
+    h.t = setTimeout(() => { if(this._hold !== h || this.dead) return; h.grabbed = true; const it = hit.item; this.setSel([it]);
+      if(!it.locked){ this.snapshot(); this.drag = { item: it, handle: hit.handle, start: this.ptAt(x, y), orig: JSON.parse(JSON.stringify(it.pts)), moved:false } }
+      try{ navigator.vibrate && navigator.vibrate(10) }catch(_){} try{ this.v.chart.clearCrosshairPosition() }catch(_){} this.poke() }, HOLD_MS) }
+  holdEnd(){ const h = this._hold; if(h){ clearTimeout(h.t); this._hold = null } return h }
   onHover(e){
     const {x, y} = this.pos(e);
     if(this.draft){ if(this.draft.type === 'brush') return; const pt = this.ptAt(x, y); if(pt) this.draft.pts[this.draft.pts.length-1] = pt; return }
@@ -418,7 +430,7 @@ class Drawings {
   }
 
   /* 맞춤 검사 */
-  hitTest(x, y){
+  hitTest(x, y, touch){
     if((this.app && this.app.drawHidden) || (!this.v.loadedSym && !this.v.replay)) return null;
     const A = this.area();
     const segD = (px, py, x1, y1, x2, y2) => { const dx = x2-x1, dy = y2-y1; const L = dx*dx+dy*dy; let t = L ? ((px-x1)*dx+(py-y1)*dy)/L : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(px-x1-t*dx, py-y1-t*dy) };
@@ -427,8 +439,8 @@ class Drawings {
       if(it.hidden) continue;
       const P = it.pts.map(p => ({x: this.tToX(p.t), y: this.pToY(p.p)}));
       if(P.some(p => p.x == null || p.y == null)) continue;
-      const TOL = Math.max(6, (it.width || 1.5) / 2 + 4);
-      if(S.includes(it) && it.type !== 'brush') for(let i=0;i<P.length;i++) if(Math.hypot(P[i].x-x, P[i].y-y) < 8) return {item:it, handle:i};
+      const TOL = touch ? Math.max(11, (it.width || 1.5) / 2 + 9) : Math.max(6, (it.width || 1.5) / 2 + 4);   /* 손가락은 조금 넉넉하게 */
+      if(S.includes(it) && it.type !== 'brush') for(let i=0;i<P.length;i++) if(Math.hypot(P[i].x-x, P[i].y-y) < (touch ? 16 : 8)) return {item:it, handle:i};
       const [a, b] = P; let hit = false;
       switch(it.type){
         case 'trend': case 'measure': case 'arrow': hit = segD(x,y,a.x,a.y,b.x,b.y) < TOL; break;

@@ -1004,9 +1004,10 @@ button.hchip{background:none;font-family:inherit}#hNorm[hidden]{display:none}#hN
   #mbar #tfs button.on{color:var(--ink);background:var(--hover);font-weight:600}
   #mbar #tfs .tf-more{min-width:28px;padding:0 5px;color:var(--faint)}
   #mbar .mb-sym{flex:none;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;max-width:108px;height:40px;padding:0 8px 0 4px;border:0;border-radius:8px;background:none;color:var(--ink);text-align:left;touch-action:none;position:relative}
-  #mbar .mb-sym b{font-size:13.5px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.15}
-  #mbar .mb-sym span{font-size:11px;line-height:1.15;white-space:nowrap;color:var(--dim);max-width:100%;overflow:hidden;text-overflow:ellipsis}
-  #mbar .mb-sym span i{font-style:normal;margin-left:4px}
+  #mbar .mb-sym .mb-l1{display:flex;align-items:baseline;gap:4px;max-width:100%;overflow:hidden;white-space:nowrap}
+  #mbar .mb-sym b{font-size:13.5px;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.15}
+  #mbar .mb-sym .mb-chg{flex:none;font-style:normal;font-size:10.5px;line-height:1.15}
+  #mbar .mb-sym .mb-px{font-size:11px;line-height:1.15;white-space:nowrap;color:var(--ink);max-width:100%;overflow:hidden;text-overflow:ellipsis}
   #mbar .mb-sym::after{content:'';position:absolute;right:1px;top:50%;width:5px;height:12px;margin-top:-6px;border-left:1px solid var(--line2);opacity:.9}
   #mbar .mb-sym.sw-up{animation:mbSwU .22s ease-out}#mbar .mb-sym.sw-dn{animation:mbSwD .22s ease-out}
   @keyframes mbSwU{from{transform:translateY(10px);opacity:.3}to{transform:none;opacity:1}}@keyframes mbSwD{from{transform:translateY(-10px);opacity:.3}to{transform:none;opacity:1}}
@@ -1158,25 +1159,15 @@ button.hchip{background:none;font-family:inherit}#hNorm[hidden]{display:none}#hN
 /* ===== 휴대폰 세로 화면: 거래소 앱 차트 화면처럼 위에서 아래로 (js/mpage.js) =====
    가격 칸 → 시간 단위 줄 → 차트 → 지표 빠르게 켜기 → 기간별 등락 → 호가·깊이·체결. 페이지가 아래로 밀리고, 아래 탭은 화면 맨 아래에 붙어 있어요 */
 #mtop,#mbelow{display:none}
-html .app.m-page{grid-template-rows:0 auto auto var(--m-h) auto;--m-h:calc(var(--m-ch) + var(--m-sub,0px));grid-auto-rows:auto;height:100vh;height:100dvh;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;padding-bottom:calc(56px + env(safe-area-inset-bottom));--m-ch:max(300px,calc(100vh - 200px))}
-@supports (height:100dvh){html .app.m-page{--m-ch:max(300px,calc(100dvh - 200px))}}
-html .app.m-page #mtop{display:block;grid-row:2;grid-column:1;padding:8px 12px 10px;background:var(--panel);border-bottom:1px solid var(--line)}
-/* 맨 위 가격 칸은 보통 한 줄(종목 · 현재가 · 등락 · ★ · 알림 · 펼치기). 펼치면 예전처럼 큰 현재가와 24시간 정보 */
-html .app.m-page #mtop:not(.open){padding:3px 4px 3px 12px}
-#mtop:not(.open) .mt-px,#mtop:not(.open) .mt-name{display:none}#mtop.open .mt-q{display:none}
-.mt-q{display:flex;flex-direction:column;align-items:flex-end;justify-content:center;gap:1px;flex:none;max-width:46%;min-width:0;padding:0 4px;border:0;background:none;color:var(--ink);text-align:right;font-family:inherit}
-.mt-qp{max-width:100%;font-size:16px;font-weight:700;line-height:1.15;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mt-qc{font-size:11.5px;line-height:1.2;white-space:nowrap}
-.mt-qp.up,.mt-qc.up{color:var(--up)}.mt-qp.down,.mt-qc.down{color:var(--down)}
-#mtop:not(.open) .mt-sym b{font-size:17px}#mtop:not(.open) .mt-act button{width:38px;height:40px}
-.mt-more svg{transition:transform .15s}#mtop.open .mt-more svg{transform:rotate(180deg)}
-/* 이름 밑에 내 목록 다음 종목을 살짝 (위로 밀면 넘어가요) */
-.mt-next{display:none}#mtop:not(.open) .mt-next:not(:empty){display:block;grid-column:1/-1;font-size:10.5px;line-height:1.2;color:var(--faint);opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-html .app.m-page #mbar{grid-row:3;border-top:0;border-bottom:1px solid var(--line)}
-html .app.m-page #mbar .mb-sym{display:none}
-html .app.m-page .main{grid-row:4;height:var(--m-h)}
-html .app.m-page.m-big{--m-h:var(--m-big,calc(100dvh - 102px));overflow-y:hidden}
-html .app.m-page.m-big #mtop,html .app.m-page.m-big #mbelow{display:none}
-#mbar .mb-big{display:none}html .app.m-page #mbar .mb-big{display:inline-flex}html .app.m-page #mbar .mb-b,html .app.m-page #mbar #mDraw{min-width:36px;padding:0 6px}html .app.m-page #mbar #tfs button{min-width:34px;padding:0 6px}html .app.m-page #mbar .mb-sep{margin:0 1px}#mbar .mb-big.on{background:var(--hover);color:var(--accent)}
+html .app.m-page{grid-template-rows:0 auto var(--m-h) auto auto;--m-h:var(--m-ch);grid-auto-rows:auto;height:100vh;height:100dvh;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;padding-bottom:calc(56px + env(safe-area-inset-bottom));--m-ch:max(300px,calc(100vh - 102px))}
+@supports (height:100dvh){html .app.m-page{--m-ch:max(300px,calc(100dvh - 102px))}}
+html .app.m-page #mtop{display:block;grid-row:4;grid-column:1;padding:8px 12px 10px;background:var(--panel);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+html .app.m-page #mbar{grid-row:2;border-top:0;border-bottom:1px solid var(--line)}
+/* 위 줄 왼쪽 종목 칸: 이름 · 현재가 · 등락, 밑에 내 목록 다음 종목이 살짝 (위로 밀면 넘어가요) */
+html .app.m-page #mbar .mb-sym{height:44px;max-width:112px;gap:0;padding-right:9px}html .app.m-page #mbar .mb-sym b{font-size:14px}
+#mbar .mb-next{display:none}html .app.m-page #mbar .mb-next:not(:empty){display:block;max-width:100%;font-size:9.5px;line-height:1.2;color:var(--faint);opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html .app.m-page .main{grid-row:3;height:var(--m-h)}
+#mbar .mb-info{display:none}html .app.m-page #mbar .mb-info{display:inline-flex}html .app.m-page #mbar .mb-b,html .app.m-page #mbar #mDraw{min-width:36px;padding:0 6px}html .app.m-page #mbar #tfs button{min-width:34px;padding:0 6px}html .app.m-page #mbar .mb-sep{margin:0 1px}
 #mmini{position:fixed;top:0;left:0;right:0;z-index:21;display:flex;align-items:center;gap:6px;padding:calc(5px + env(safe-area-inset-top)) 8px 5px 12px;background:var(--panel);border-bottom:1px solid var(--line);box-shadow:0 6px 16px rgba(0,0,0,.22)}
 #mmini[hidden]{display:none}#mmini .mm-s{flex:1;min-width:0;display:flex;align-items:baseline;gap:10px;padding:5px 0;border:0;background:none;color:var(--ink);text-align:left;font-family:inherit}
 #mmini b{font-size:16px;font-weight:700;white-space:nowrap}#mmini .mm-p{font-size:16px;font-weight:600;white-space:nowrap}#mmini .mm-c{font-size:12.5px;white-space:nowrap}
@@ -1190,12 +1181,11 @@ html .app.m-page.m-big #mtop,html .app.m-page.m-big #mbelow{display:none}
 /* 이름 칸은 너비의 44%까지만 (긴 이름은 띄어쓰기에서 줄바꿈), 나머지는 값 칸: 긴 이름 하나 때문에 값이 한 글자씩 세로로 서지 않게 */
 .mbd-g{display:grid;grid-template-columns:fit-content(44%) minmax(0,1fr);gap:4px 12px;padding:8px 10px 10px;font-size:12.5px;line-height:1.4}.mbd-g span{color:var(--dim);word-break:keep-all;overflow-wrap:anywhere}.mbd-g b{font-weight:600;color:var(--ink);word-break:keep-all;overflow-wrap:anywhere}
 .mbd-c.fold .mbd-g{padding-top:0}.mbd-c.fold .mbd-g > :nth-child(n+3){display:none}
-.mq .mq-f{max-width:150px;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
 html .app.m-page #mbelow{display:block;grid-row:5;grid-column:1;background:var(--bg)}
 html .app.m-page #mnav{position:fixed;left:0;right:0;bottom:0;z-index:20}
 html .app.m-page.m-pn aside{position:fixed;top:env(safe-area-inset-top);left:0;right:0;bottom:calc(55px + env(safe-area-inset-bottom));grid-row:auto}
 .mt-row{display:flex;align-items:center;gap:6px}
-.mt-sym{flex:1;min-width:0;display:grid;grid-template-columns:auto auto auto minmax(0,1fr);align-items:center;column-gap:6px;row-gap:1px;padding:2px 0;border:0;background:none;color:var(--ink);text-align:left;touch-action:none}
+.mt-sym{flex:1;min-width:0;display:grid;grid-template-columns:auto auto auto minmax(0,1fr);align-items:center;column-gap:6px;row-gap:1px;padding:2px 0;border:0;background:none;color:var(--ink);text-align:left;touch-action:manipulation}
 .mt-sym b{font-size:19px;font-weight:700;letter-spacing:-.01em;white-space:nowrap}.mt-tag{font-size:11px;line-height:1.5;padding:0 6px;border:1px solid var(--line2);border-radius:4px;color:var(--dim);white-space:nowrap}
 .mt-caret{font-style:normal;font-size:11px;color:var(--dim)}.mt-name{grid-column:1/-1;font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mt-sym.sw-up{animation:mbSwU .22s ease-out}.mt-sym.sw-dn{animation:mbSwD .22s ease-out}
@@ -1206,10 +1196,6 @@ html .app.m-page.m-pn aside{position:fixed;top:env(safe-area-inset-top);left:0;r
 .mt-sub{margin-top:4px;font-size:13px;white-space:nowrap}.mt-sub .dim{font-size:11.5px}
 .mt-mark{margin-top:3px;font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mt-mark b{color:var(--ink);font-weight:500}.mt-mark:empty{display:none}
 .mt-r{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;margin:0;font-size:11.5px}.mt-r dt{min-width:0;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mt-r dd{margin:0;text-align:right;white-space:nowrap}.mt-r [hidden]{display:none}
-.mq{display:flex;align-items:center;gap:2px;padding:6px 6px;overflow-x:auto;scrollbar-width:none;background:var(--panel);border-bottom:1px solid var(--line)}.mq::-webkit-scrollbar{display:none}
-.mq button{flex:none;height:32px;padding:0 10px;border:0;border-radius:7px;background:none;color:var(--dim);font-size:13px;font-weight:500;white-space:nowrap}.mq button.on{color:var(--ink);background:var(--hover)}
-.mq > i{flex:none;width:1px;height:18px;margin:0 4px;background:var(--line2)}.mq .mq-set{display:grid;place-items:center;width:38px;padding:0;margin-left:auto;position:sticky;right:-6px;border-radius:0;background:var(--panel);box-shadow:-10px 0 10px var(--panel)}
-.mq svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
 .mr{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));padding:9px 4px;background:var(--panel);border-bottom:1px solid var(--line)}
 .mr div{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0;font-size:11.5px;color:var(--dim)}.mr b{font-size:12.5px;font-weight:600;color:var(--ink);white-space:nowrap}.mr b.up{color:var(--up)}.mr b.down{color:var(--down)}
 .mo{margin-top:8px;padding-bottom:10px;background:var(--panel);border-top:1px solid var(--line)}

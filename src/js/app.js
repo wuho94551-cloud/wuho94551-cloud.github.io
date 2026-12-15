@@ -417,11 +417,11 @@ const app = LC.app = {
   /* 처음 온 사람에게 3단계로 화면을 짚어 줘요 */
   tour(force){
     if(!force && store.get('tourDone', false)) return;
-    const S = [['#tfs', '시간 단위', this.isPhone ? '자주 쓰는 시간 단위가 차트 바로 아래 줄에 있어요. 옆으로 밀면 더 있고, ▾를 누르면 즐겨찾기를 바꿔요. 지표는 맨 아래 지표 탭에서 넣어요.' : '자주 쓰는 시간 단위가 여기 있어요. ▾를 누르면 다른 단위를 고르고 즐겨찾기를 바꿀 수 있어요. 지표는 옆의 지표 버튼에서 넣어요.'],
+    const S = [['#tfs', '시간 단위', this.isPhone ? '자주 쓰는 시간 단위가 차트 바로 위 줄에 있어요. 옆으로 밀면 더 있고, ▾를 누르면 즐겨찾기를 바꿔요. 지표는 맨 아래 지표 탭에서 넣어요.' : '자주 쓰는 시간 단위가 여기 있어요. ▾를 누르면 다른 단위를 고르고 즐겨찾기를 바꿀 수 있어요. 지표는 옆의 지표 버튼에서 넣어요.'],
       this.isPhone ? ['#mnav [data-n=list]', '종목 목록', '아래 목록 탭에서 종목을 눌러 차트를 바꿔요. ☆을 누르면 내 목록에 담겨요. 차트 탭을 누르면 다시 차트로 와요.'] : ['aside', '종목 목록', '오른쪽 목록에서 종목을 눌러 차트를 바꿔요. ☆을 누르면 내 목록에 담겨요. 키보드 / 를 눌러도 찾을 수 있어요.'],
       [this.isPhone ? '#mnav [data-n=al]' : '#btnAl', '알림', '가격선, 급등락, 펀딩비, 거래대금 알림을 한곳에서 관리해요. 텔레그램을 이어 두면 창을 닫아도 휴대폰으로 받아요.']];
     /* 휴대폰 세로 화면: 차트 아래로 내려가면 무엇이 있는지 */
-    if(this.isPhone && LC.mpage && LC.mpage.on) S.splice(1, 0, ['#mbelow .mq', '차트 아래', '차트 위에서 위아래로 밀면 화면이 내려가요. 아래에 지표 빠르게 켜기, 지표 상태판, 기간별 등락, 호가 · 깊이 · 체결이 있어요. 옆으로 밀면 차트가 움직이고, 위 줄 오른쪽 끝 단추를 누르면 차트만 크게 봐요.']);
+    if(this.isPhone && LC.mpage && LC.mpage.on) S.splice(1, 0, ['#mbar .mb-info', '차트 아래', '이 단추를 누르거나 위 줄을 위로 밀면 차트 아래로 내려가요. 현재가 · 24시간 정보, 지표 상태판, 기간별 등락, 호가 · 깊이 · 체결이 있어요. 차트 위에서는 위아래로 밀면 가격이, 옆으로 밀면 시간이 움직여요.']);
     let i = 0; const ov = document.createElement('div'); ov.className = 'tour'; document.body.appendChild(ov);
     const end = () => { ov.remove(); store.set('tourDone', true); removeEventListener('resize', show) };
     const show = () => { const [sel, t, d] = S[i], el = document.querySelector(sel), r = el && el.offsetParent ? el.getBoundingClientRect() : null;
@@ -494,9 +494,9 @@ const app = LC.app = {
     if(!bar || !nav || !tfs) return;
     const svg = p => `<svg viewBox="0 0 24 24">${p}</svg>`, home = document.createComment('tfs');
     tfs.parentNode.insertBefore(home, tfs);
-    bar.innerHTML = '<button class="mb-sym" id="mSym" title="눌러서 종목 찾기 · 위아래로 밀면 내 목록의 다음/앞 종목"><b>-</b><span class="num"></span></button><span class="mb-sep"></span><button class="mb-b" data-m="undo" title="작도 되돌리기" aria-label="작도 되돌리기">' + svg('<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/>') + '</button>';
+    bar.innerHTML = '<button class="mb-sym" id="mSym" title="눌러서 종목 찾기 · 위아래로 밀면 내 목록의 다음/앞 종목"><span class="mb-l1"><b>-</b><i class="mb-chg num"></i></span><span class="mb-px num"></span><small class="mb-next"></small></button><span class="mb-sep"></span><button class="mb-b" data-m="undo" title="작도 되돌리기" aria-label="작도 되돌리기">' + svg('<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/>') + '</button>';
     bar.onclick = e => { const b = e.target.closest('[data-m]'); if(!b || !this.v) return; if(b.dataset.m === 'undo') this.v.drawings.undo() };
-    /* 종목 칸: 누르면 종목 찾기, 위로 밀면 내 목록의 다음 종목, 아래로 밀면 앞 종목 (아래 줄 왼쪽 칸 · 휴대폰 세로 화면 위 가격 칸이 같이 써요) */
+    /* 종목 칸: 누르면 종목 찾기, 위로 밀면 내 목록의 다음 종목, 아래로 밀면 앞 종목 (휴대폰 위 줄 왼쪽 종목 칸) */
     this.bindSymSwipe = ms => { let sy = null, sx = 0, moved = false;
       ms.addEventListener('pointerdown', e => { sy = e.clientY; sx = e.clientX; moved = false; try{ ms.setPointerCapture(e.pointerId) }catch(_){} });
       ms.addEventListener('pointermove', e => { if(sy != null && Math.abs(e.clientY - sy) > 10) moved = true });
@@ -515,7 +515,7 @@ const app = LC.app = {
        지금 열린 탭을 다시 누르면 닫기만 해요. 탭에서 연 창은 탭 위 화면을 채우는 한 장으로 보여요 (data-nav) */
     nav.onclick = e => { const b = e.target.closest('[data-n]'); if(!b) return; const k = b.dataset.n, cur = this.mNavCur(), pop = !!document.querySelector('.msheet,.modal-bg');
       this.mCloseAll();
-      if(k === 'chart') return this.mPanel(false);
+      if(k === 'chart'){ if(cur === 'chart' && !pop){ const ap = document.querySelector('.app'); if(ap && ap.scrollTop > 0) ap.scrollTo({ top: 0, behavior: 'smooth' }) } return this.mPanel(false) }   /* 차트 탭을 다시 누르면 맨 위(차트)로 */
       if(k === 'list') return this.mPn && this.panelId === 'list' && !pop ? this.mPanel(false) : this.mPanel('list');
       if(k === cur && pop) return this.mNavSync();
       this._navAt = [k, Date.now()];
@@ -550,8 +550,10 @@ const app = LC.app = {
   /* 휴대폰 아래 줄 종목 칸: 이름 · 지금 가격 · 오늘 등락 */
   mSymSync(){ const el = this.isPhone && $('mSym'), v = this.v; if(!el || !v) return;
     const nm = v.market === 'hl' ? (v.sym.split(':')[1] || v.sym) : LC.assets.base(v.sym), t = (this.tickers[v.market] || {})[v.sym], px = v.last && v.loadedSym === v.sym ? v.last.close : t && t.c;
-    const b = el.firstChild, sp = el.lastChild, h = `${px ? LC.fmtN(px, v.prec) : '-'}${t && t.P != null ? `<i class="${t.P >= 0 ? 'up' : 'down'}">${LC.fmtChg(t.P)}</i>` : ''}`;
-    if(b.textContent !== nm) b.textContent = nm; if(sp.innerHTML !== h) sp.innerHTML = h },
+    const b = el.querySelector('b'), sp = el.querySelector('.mb-px'), ch = el.querySelector('.mb-chg'), pt = px ? LC.fmtN(px, v.prec) : '-', ct = t && t.P != null ? LC.fmtChg(t.P) : '', cc = 'mb-chg num ' + (t && t.P != null ? (t.P >= 0 ? 'up' : 'down') : '');
+    if(b.textContent !== nm) b.textContent = nm; if(sp.textContent !== pt) sp.textContent = pt; if(ch.textContent !== ct) ch.textContent = ct; if(ch.className !== cc) ch.className = cc;
+    /* 내 목록 다음 종목을 밑에 살짝 (위로 밀면 그 종목으로) */
+    const nx = this.mSymNext(1), nt = nx ? '↑ ' + (nx[1] === 'hl' ? (nx[0].split(':')[1] || nx[0]) : LC.assets.base(nx[0])) : '', ne = el.querySelector('.mb-next'); if(ne && ne.textContent !== nt) ne.textContent = nt },
   /* 내 목록 순서대로 다음(1)·앞(-1) 종목 */
   /* 내 목록에서 다음(1)·앞(-1) 종목 [종목, 시장]. 목록이 비었거나 지금 종목 하나뿐이면 null */
   mSymNext(d){ const P = this.panels.find(p => p.id === 'list'), v = this.v; if(!P || !P.favRows || !v) return null; let R = []; try{ R = P.favRows(v.market === 'hl' ? 'futures' : v.market) || [] }catch(e){} if(!R.length) return null;
@@ -559,7 +561,7 @@ const app = LC.app = {
   mSymStep(d){ const P = this.panels.find(p => p.id === 'list'), v = this.v; if(!P || !P.favRows || !v) return;
     const R = P.favRows(v.market === 'hl' ? 'futures' : v.market); if(!R.length) return LC.toast('내 목록이 비어 있어요. 목록에서 ☆을 눌러 담아요');
     const n = this.mSymNext(d); if(!n) return;
-    [$('mSym'), $('mtSym')].forEach(el => { if(el){ el.classList.remove('sw-up', 'sw-dn'); void el.offsetWidth; el.classList.add(d > 0 ? 'sw-up' : 'sw-dn') } });
+    [$('mSym')].forEach(el => { if(el){ el.classList.remove('sw-up', 'sw-dn'); void el.offsetWidth; el.classList.add(d > 0 ? 'sw-up' : 'sw-dn') } });
     this.openSymbol(n[0], n[1]); this.mSymSync() },
   /* 휴대폰 브라우저로 두 번째 이상 들어왔을 때 한 번만: 홈 화면에 추가하면 주소창 없이 전체 화면으로 써요 */
   installHint(force){
