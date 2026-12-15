@@ -68,7 +68,7 @@ const MP = {
     const mini = this.mini = document.createElement('div'); mini.id = 'mmini'; mini.hidden = true;
     mini.innerHTML = `<button class="mm-s" data-mm="top"><b></b><span class="mm-p num"></span><span class="mm-c num"></span></button><button class="mm-up" data-mm="top" aria-label="차트로 올라가기">${SVG('<path d="M6 15l6-6 6 6"/>')}</button>`;
     root.appendChild(mini); mini.onclick = e => { if(e.target.closest('[data-mm]')) root.scrollTo({ top: 0, behavior: 'smooth' }) };
-    root.addEventListener('scroll', () => this.miniSync(), { passive: true });
+    root.addEventListener('scroll', () => { this.miniSync(); this.downSync() }, { passive: true });
     /* 위 줄 오른쪽 ⌄⌄: 차트 아래(종목 정보 · 지표 상태판 · 기간별 등락 · 호가)로 내려가요. 올라올 때는 맨 위에 남는 가격 줄을 눌러요 */
     const mb = document.getElementById('mbar'); if(mb && !mb.querySelector('.mb-info')){ mb.insertAdjacentHTML('beforeend', `<button class="mb-b mb-info" data-mb="info" aria-label="차트 아래 정보 보기" title="차트 아래: 현재가 · 24시간 · 지표 상태판 · 기간별 등락 · 호가 · 체결">${SVG(DOWN2)}</button>`); mb.querySelector('.mb-info').onclick = () => this.goInfo() }
     /* 차트 아래 종목 칸은 누르면 종목 찾기만. 위아래로 밀면 화면이 움직여요(다음 종목 넘기기는 위 줄 종목 칸에서) */
@@ -100,7 +100,8 @@ const MP = {
   /* 차트 높이: 첫 화면에서 위 줄과 아래 탭을 뺀 전부 (아래 칸 지표가 있어도 그 안에서 나눠요) */
   fitCh(){ const root = document.querySelector('.app'); if(!root) return; if(!this.on){ if(this._ch){ this._ch = 0; root.style.removeProperty('--m-ch') } return }
     const H = el => el ? el.offsetHeight : 0;
-    const ch = Math.max(300, Math.round(innerHeight - H(document.getElementById('mbar')) - H(document.getElementById('mnav'))));
+    const pt = parseFloat(getComputedStyle(root).paddingTop) || 0;   /* 홈 화면 앱: 위 노치 여백만큼 빼요 */
+    const ch = Math.max(300, Math.round(innerHeight - pt - H(document.getElementById('mbar')) - H(document.getElementById('mnav'))));
     if(ch !== this._ch){ this._ch = ch; root.style.setProperty('--m-ch', ch + 'px') } },
   /* 차트 위 손가락은 늘 차트가 받아요: 옆으로 밀면 시간, 위아래로 밀면 가격, 가격 칸을 끌면 세로 늘이기 · 줄이기 (트레이딩뷰처럼).
      예전에는 보통 화면에서 위아래로 밀면 화면이 내려가서, 누른 자리(몸통 · 가격 칸 · 크게 보기)에 따라 다르게 움직였어요 */
@@ -130,7 +131,7 @@ const MP = {
     const v = g.v; let ps = null; try{ ps = v.chart.priceScale('right'); if(ps.options().autoScale === false) return; ps.applyOptions({ autoScale: false }) }catch(x){ return }
     LC.chartx && LC.chartx.sync(v);
     if(!store.get('vHint', false)){ store.set('vHint', true); LC.toast && LC.toast('위아래로 밀면 가격이 움직여요. 다시 자동으로 맞추려면 오른쪽 아래 A', '', 3000) } },
-  goInfo(){ const root = document.querySelector('.app'), t = this.top; if(!root || !t) return; root.scrollTo({ top: Math.max(0, t.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop), behavior: 'smooth' }) },
+  goInfo(){ const root = document.querySelector('.app'), t = this.top; if(!root || !t) return; if(!this._dn && this.vis()){ this._dn = true; this.drawTop(true); this.boards(); this.drawRet(); this.sync() } root.scrollTo({ top: Math.max(0, t.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop), behavior: 'smooth' }) },
   /* 위 가격 줄: 차트가 거의 다 위로 지나가면 보여요 */
   miniSync(){ const m = this.mini; if(!m) return; const root = document.querySelector('.app'), main = document.querySelector('.main');
     const bar = document.getElementById('mbar'), show = !!(this.on && this.app && !this.app.mPn && main && root.scrollTop > (bar ? bar.offsetHeight : 0) + main.offsetHeight * .4);
@@ -142,13 +143,17 @@ const MP = {
   boards(){ const A = this.app, v = A && A.v, el = this.bd; if(!v || !el) return; const h = LC.bdHTML(v); if(h === this.bdSig) return; this.bdSig = h; el.innerHTML = h; el.hidden = !h },
   vis(){ const A = this.app; return this.on && !!A && !A.mPn && !document.hidden },
   tick(){ if(!this.on) return; this.sync(); if(!this.vis()) return; const v = this.app.v; if(!v) return;
-    this.n = (this.n || 0) + 1; this.touch(); if(this.n % 5 === 1) this.fitCh(); this.drawTop(); this.boards(); this.drawMini(); if(this.n % 3 === 1) this.drawRet(); if(this.obIn) this.drawOb() },
+    this.n = (this.n || 0) + 1; const dn = this.downSeen(), first = dn && !this._dn; this._dn = dn; this.touch(); if(this.n % 5 === 1) this.fitCh();
+    if(dn){ this.drawTop(); this.boards(); if(first || this.n % 3 === 1) this.drawRet() } this.drawMini(); if(this.obIn) this.drawOb() },
+  /* 차트 아래(종목 정보 · 상태판 · 기간별 등락)가 화면에 들어왔는지: 차트가 화면을 다 채우고 있으면 안 그려요 (가만히 있을 때 일이 반으로 줄어요) */
+  downSeen(){ const t = this.top; if(!t) return true; const nav = document.getElementById('mnav'); return t.getBoundingClientRect().top < innerHeight - (nav ? nav.offsetHeight : 0) - 2 },
+  downSync(){ if(!this.on || this._dn || !this.vis() || !this.downSeen()) return; this._dn = true; this.drawTop(true); this.boards(); this.drawRet(); this.sync() },
   /* 연결 맞추기: 표시 가격(선물) · 호가 · 체결 */
   sync(){ const A = this.app, v = A && A.v, vis = this.vis() && !!v, now = Date.now();
     const keep = (name, want, open) => { const c = this[name];
       if(want){ if(!c || c.key !== want){ c && c.close(); this[name] = open(want) } this[name].off = 0 }
       else if(c){ c.off = c.off || now; if(now - c.off > 20000){ c.close(); this[name] = null } } };
-    keep('mk', vis && v.market === 'futures' ? 'mk|' + v.sym : '', key => this.openMark(key, v.sym));
+    keep('mk', vis && this._dn && v.market === 'futures' ? 'mk|' + v.sym : '', key => this.openMark(key, v.sym));
     const ex = v && v.market === 'hl' ? 'HL' : kit().book.ex;
     keep('ob', vis && this.obIn && (this.tab === 'book' || this.tab === 'depth') ? `${ex}|${v.market}|${v.sym}` : '', key => this.openOb(key, v));
     keep('tr', vis && this.obIn && this.tab === 'trades' ? `tr|${v.market}|${v.sym}` : '', key => this.openTr(key, v)) },
