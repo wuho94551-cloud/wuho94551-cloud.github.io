@@ -44,7 +44,7 @@ const W = LC.walls = {
     const key = v.sym + '|' + v.market; if(this.busy) return; this.busy = true;
     try{ const r = this.find(await this.books(v.sym, v.market)); if(!r || (LC.app.v && LC.app.v.sym + '|' + LC.app.v.market) !== key) return;
       if(key !== this.key){ this.key = key; this.active = [] }
-      this.at = Date.now(); this.mid = r.mid; this.step = r.step; this.src = r.src; this.track(r, v);
+      this.at = Date.now(); this.mid = r.mid; this.step = r.step; this.src = r.src; this.track(r, v); LC.drawPoke && LC.drawPoke();
     }catch(e){} finally{ this.busy = false } },
   /* 앞선 결과와 이어 붙여서 버틴 시간을 재고, 사라진 벽은 빠짐/체결로 남겨요 */
   track(r, v){

@@ -56,14 +56,33 @@ class Drawings {
     on('mouseup', e => this.onUp(e));
     on('pointercancel', () => { if(this._brush) this.brushEnd() });
     view.box.addEventListener('dblclick', e => this.onDbl(e), cap);
-    const loop = () => { if(this.dead) return; try{ this.render() }catch(e){ console.error(e) } requestAnimationFrame(loop) };
-    requestAnimationFrame(loop);
+    /* 다시 그리기는 바뀐 게 있을 때만 해요 (예전엔 아무것도 안 바뀌어도 1초에 60번 그려서 휴대폰 메인 스레드가 늘 바빴어요).
+       손가락·마우스·휠·키가 움직이면 바로 몇 장 그리고, 그 밖에는 due()가 보이는 구간·가격 눈금·마지막 봉·그림 목록이 바뀌었는지 봐요 */
+    const poke = () => this.poke();
+    ['pointerdown', 'pointermove', 'pointerup', 'touchmove', 'wheel', 'keydown', 'resize'].forEach(t => { window.addEventListener(t, poke, { passive: true }); W.push([t, poke]) });
+    /* 프레임도 일이 있을 때만 받아요 (늘 받으면 그리지 않아도 브라우저가 매 프레임 화면을 넘겨요): 손가락·마우스·키, 차트 구간·크기 바뀜,
+       새 시세(chartview가 kick), 그리고 1초에 한 번 (비동기로 오는 겹쳐 그리기 자료). 그린 프레임 다음에도 한 번 더 보고, 바뀐 게 없으면 멈춰요 */
+    this._tick = () => { this._raf = 0; if(this.dead) return; let drew = false; try{ if(this.due()){ this.render(); drew = true } }catch(e){ console.error(e) } if(drew || this._due > 0) this.kick() };
+    try{ const ts = view.chart.timeScale(); ts.subscribeVisibleLogicalRangeChange(() => this.kick()); ts.subscribeSizeChange(() => this.kick()) }catch(e){}
+    this._iv = setInterval(() => this.kick(), 1000);
+    this.kick();
   }
-  destroy(){ this.dead = true; (this._win || []).forEach(([t, f]) => window.removeEventListener(t, f)); this._win = []; this.cv.remove(); this.bar.remove() }
+  kick(){ if(!this._raf && !this.dead) this._raf = requestAnimationFrame(this._tick) }
+  poke(n = 3){ this._due = Math.max(this._due || 0, n); this.kick() }
+  /* 이번 프레임에 그릴지: 입력 직후 몇 프레임, 화면에 영향을 주는 값이 바뀌었을 때, 아니면 1초에 한 번 (비동기로 오는 겹쳐 그리기 자료를 위해) */
+  due(){ const now = performance.now();
+    if(this._due > 0){ this._due--; this._sig = null; this._at = now; return true }
+    let sig; try{ const ch = this.v.chart, r = ch.timeScale().getVisibleLogicalRange(), c = this.bars(), b = c[c.length - 1], AD = LC.autoDraw && LC.autoDraw.st;
+      sig = [this.v.box.clientWidth, this.v.box.clientHeight, window.devicePixelRatio, r ? r.from.toFixed(3) + ',' + r.to.toFixed(3) : '', c.length, b ? [b.time, b.open, b.high, b.low, b.close].join(',') : '',
+        b ? this.pToY(b.close) + ',' + this.pToY(b.close * 1.01) : '', this.items.length, this.v.loadedSym, !!this.v.replay, this.app && this.app.drawHidden, this.v.bubbles ? this.v.bubbles.items.length : 0,
+        LC.drawVer || 0, AD ? (AD.done ? 'd' : now) : '', this.v.peek && this.v.peek.on ? 'pk' : ''].join('|') }catch(e){ sig = null }
+    if(sig == null || sig !== this._sig || this.items !== this._iref || now - (this._at || 0) > 1000){ this._sig = sig; this._iref = this.items; this._at = now; return true }
+    return false }
+  destroy(){ this.dead = true; clearInterval(this._iv); if(this._raf) cancelAnimationFrame(this._raf); (this._win || []).forEach(([t, f]) => window.removeEventListener(t, f)); this._win = []; this.cv.remove(); this.bar.remove() }
   get app(){ return LC.app }
   key(){ return 'dr_' + this.v.sym }
-  load(){ this.items = LC.store.get(this.key(), []); this.sel = null; this.msel = null; this.draft = null; this.undoStack = []; this.updateBar() }
-  save(){ LC.store.set(this.key(), this.items); this.app && this.app.views.forEach(o => { if(o !== this.v && o.sym === this.v.sym) o.drawings.load() }) }
+  load(){ this.items = LC.store.get(this.key(), []); this.sel = null; this.msel = null; this.draft = null; this.undoStack = []; this.updateBar(); this.poke() }
+  save(){ LC.store.set(this.key(), this.items); this.poke(); this.app && this.app.views.forEach(o => { if(o !== this.v && o.sym === this.v.sym) o.drawings.load() }) }
   snapshot(){ this.undoStack.push(JSON.stringify(this.items)); if(this.undoStack.length > 50) this.undoStack.shift() }
   undo(){ const s = this.undoStack.pop(); if(s){ this.items = JSON.parse(s); this.sel = null; this.msel = null; this.save(); this.updateBar() } }
   clear(){ if(!this.items.length) return; this.snapshot(); this.items = []; this.sel = null; this.msel = null; this.save(); this.updateBar() }
@@ -591,6 +610,8 @@ class Drawings {
     ctx.globalAlpha = .85; ctx.fillStyle = document.documentElement.dataset.theme === 'light' ? '#ffffff' : '#131922'; ctx.fillRect(x, y - 8, tw, 16);
     ctx.globalAlpha = 1; ctx.fillStyle = col; ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.fillText(txt, x + 5, y + .5); ctx.restore() }
 }
+/* 그림 층 밖(오토 드로잉 같은 겹쳐 그리기)에서 화면을 바꿨을 때 다시 그리게 해요 */
+LC.drawPoke = () => { LC.drawVer = (LC.drawVer || 0) + 1; ((LC.app && LC.app.views) || []).forEach(v => v.drawings && v.drawings.poke && v.drawings.poke(1)) };
 LC.Drawings = Drawings;
 LC.DRAW_TOOLS = { TWO, ONE, NAMES };
 })();

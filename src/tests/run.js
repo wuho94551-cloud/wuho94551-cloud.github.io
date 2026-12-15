@@ -34,6 +34,22 @@ test('지표 창: 뜻으로 찾기, 묶음 바꾸기, 되돌리기', async p => 
   await p.click('.ixn-row[data-k="RSI"] [data-sw]'); await p.waitForTimeout(200); ok((await keys(p)).includes('RSI'), '스위치로 켜기');
   await p.click('.ixn-row[data-k="RSI"] [data-sw]'); await p.waitForTimeout(200); eq(await keys(p), before, '스위치로 끄기');
   await p.click('.modal .x') });
+test('그림 층은 바뀔 때만 다시 그린다: 가만히 있으면 1초에 한두 번만, 차트를 옮기거나 그림 · 겹쳐 그리기 자료가 바뀌거나 손가락이 움직이면 바로 그린다', async p => {
+  await p.waitForTimeout(1500);
+  const r = await p.evaluate(async () => { const v = LC.app.v, d = v.drawings, f = d.render.bind(d), fr = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); let n = 0; d.render = () => { n++; f() };
+    await new Promise(r => setTimeout(r, 300)); n = 0; await new Promise(r => setTimeout(r, 1100)); const idle = n;
+    n = 0; v.chart.timeScale().scrollToPosition(-8, false); await fr(); const pan = n;
+    await new Promise(r => setTimeout(r, 200)); n = 0; d.items = d.items.concat([]); d.save(); await fr(); const items = n;
+    await new Promise(r => setTimeout(r, 200)); n = 0; LC.drawPoke(); await fr(); const ver = n;
+    await new Promise(r => setTimeout(r, 200)); n = 0; window.dispatchEvent(new PointerEvent('pointermove', { clientX: 200, clientY: 200 })); await fr(); const ptr = n;
+    await new Promise(r => setTimeout(r, 200)); n = 0; const b = v.candles[v.candles.length - 1]; v.onBar({ time: b.time, open: b.open, high: b.high + 5, low: b.low, close: b.close + 5, volume: b.volume + 1 }); await fr(); await fr(); const tick = n;
+    v.replayStart(v.candles.length - 40); await fr(); await new Promise(r => setTimeout(r, 200)); n = 0; v.replayStep(); await fr(); const rep = n; v.replayExit(true); await fr();
+    d.render = f; let raf = 0; const R0 = window.requestAnimationFrame; window.requestAnimationFrame = cb => { raf++; return R0(cb) }; await new Promise(r => setTimeout(r, 1200)); window.requestAnimationFrame = R0;
+    return { idle, pan, items, ver, ptr, tick, rep, raf } });
+  ok(r.idle <= 3, '가만히 1.1초 동안 ' + r.idle + '번 (예전엔 60번 넘게) ' + JSON.stringify(r));
+  ok(r.raf <= 12, '가만히 있을 때 프레임 요청도 거의 없음 (예전엔 1초에 60번) ' + JSON.stringify(r));
+  ok(r.pan >= 1 && r.items >= 1 && r.ver >= 1 && r.ptr >= 1 && r.tick >= 1 && r.rep >= 1, '옮기기 · 그림 목록 · 겹쳐 그리기 · 손가락 · 새 시세 · 리플레이 한 칸 ' + JSON.stringify(r));
+});
 test('작도: 피보나치 확장(세 점)과 포지션 도구', async p => {
   await p.evaluate(() => LC.app.setTool('fibext')); await clicks(p, [[.3,.7],[.5,.3],[.6,.5]]);
   await p.evaluate(() => LC.app.setTool('pos')); await clicks(p, [[.7,.45],[.8,.6]]);

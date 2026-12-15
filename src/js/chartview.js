@@ -271,7 +271,7 @@ class ChartView {
     this.checkAlerts(b.close);
     if(this.replay) return;
     this.shown = c;
-    this.series.update(this.mainLast(b)); this.lastLabel();
+    this.series.update(this.mainLast(b)); this.lastLabel(); if(this.drawings && this.drawings.kick) this.drawings.kick();
     this.updateInds(false);
     if(!this.hovering) this.setLegend(b);
   }
@@ -279,7 +279,7 @@ class ChartView {
     /* 현재가 선은 새로 그리기 전에 꼭 떼요. 안 떼면 분봉을 바꿀 때마다 쌓여요 */
     if(this.lastPL){ try{ this.series.removePriceLine(this.lastPL) }catch(e){} this.lastPL = null }
     this.series.setData(this.toMain(this.shown)); this.lastLabel();
-    this.updateInds(true);
+    this.updateInds(true); if(this.drawings && this.drawings.poke) this.drawings.poke(1);
     this.setLegend(this.shown[this.shown.length-1]);
   }
 
@@ -364,7 +364,7 @@ class ChartView {
     /* 받는 사이 종목이나 분봉을 바꿨으면 버려요 (예전 분봉 값이 섞이면 봉 간격이 깨져요) */
     const tok = this.tok, key = this.sym + '|' + this.market + '|' + this.tf;
     try{ const r = await ind.def.fetch({sym:this.sym, tf:this.tf}); if(tok !== this.tok || key !== this.sym + '|' + this.market + '|' + this.tf || !this.inds.includes(ind)) return;
-      ind.def.series.forEach((s, i) => { r[s.key] = this.snapToBars(r[s.key] || []); ind.data[s.key] = r[s.key]; if(!ind.hidden) ind.series[i].setData(r[s.key]) }) }catch(e){}
+      ind.def.series.forEach((s, i) => { r[s.key] = this.snapToBars(r[s.key] || []); ind.data[s.key] = r[s.key]; if(!ind.hidden) ind.series[i].setData(r[s.key]) }); if(this.drawings && this.drawings.poke) this.drawings.poke(1) }catch(e){}
   }
   /* 바깥 데이터(미결제약정 등)의 시각을 차트 봉 시각에 맞춰요. 봉 사이에 시각이 끼면 차트에 빈 칸이 생겨 봉이 띄엄띄엄 그려져요 */
   snapToBars(arr){
@@ -554,7 +554,7 @@ class ChartView {
   replayStep(){
     const r = this.replay; if(!r) return; if(r.idx >= this.candles.length-1){ this.replayExit(); return }
     r.idx++; const b = this.candles[r.idx]; this.shown = this.candles.slice(0, r.idx+1);
-    this.series.update(this.mainLast(b)); this.inds.forEach(i => this.computeInd(i, false)); this.setLegend(b); this.replayLabel();
+    this.series.update(this.mainLast(b)); this.inds.forEach(i => this.computeInd(i, false)); this.setLegend(b); this.replayLabel(); if(this.drawings && this.drawings.poke) this.drawings.poke(1);
   }
   replayToggle(){ const r = this.replay; if(!r) return;
     if(r.timer){ clearInterval(r.timer); r.timer = null } else r.timer = setInterval(() => this.replayStep(), r.speed);

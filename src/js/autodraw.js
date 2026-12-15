@@ -137,11 +137,11 @@ const AD = LC.autoDraw = {
     this.st = { v, sym: v.sym, tf: v.tf, ...R, t0: performance.now(), done: false, sel: new Set(R.items.map((_, i) => i)), hover: null };
     this.sync(); this.prog(); const loop = () => { const S = this.st; if(!S || S.done) return; const el = performance.now() - S.t0;
       if(el >= (S.items.length - 1) * STEP + DUR) this.finish(); else { this.prog(); requestAnimationFrame(loop) } }; requestAnimationFrame(loop) },
-  prog(){ const S = this.st; if(!S) return; let el = document.getElementById('adProg'); const host = S.v.box;
+  prog(){ const S = this.st; if(!S) return; LC.drawPoke && LC.drawPoke(); let el = document.getElementById('adProg'); const host = S.v.box;
     if(!el){ el = document.createElement('div'); el.id = 'adProg'; el.className = 'ad-prog'; el.innerHTML = '<b>오토 드로잉</b><span class="num"></span><button class="btn sm" data-a="skip">건너뛰기</button>'; host.appendChild(el); el.querySelector('[data-a="skip"]').onclick = () => this.finish() }
     const k = Math.min(S.items.length, Math.floor((performance.now() - S.t0) / STEP) + 1); el.querySelector('span').textContent = `${k}/${S.items.length}` },
-  finish(){ const S = this.st; if(!S || S.done) return; S.done = true; const p = document.getElementById('adProg'); p && p.remove(); this.card() },
-  close(){ this.st = null; ['adProg', 'adCard'].forEach(id => { const el = document.getElementById(id); el && el.remove() }); this.sync() },
+  finish(){ const S = this.st; if(!S || S.done) return; S.done = true; LC.drawPoke && LC.drawPoke(); const p = document.getElementById('adProg'); p && p.remove(); this.card() },
+  close(){ this.st = null; LC.drawPoke && LC.drawPoke(); ['adProg', 'adCard'].forEach(id => { const el = document.getElementById(id); el && el.remove() }); this.sync() },
   sync(){ document.querySelectorAll('#tools [data-act="autoDraw"]').forEach(b => b.classList.toggle('on', !!this.st)) },
   card(){ const S = this.st; if(!S) return; const nc = document.getElementById('ncCard'); nc && nc.remove();
     const el = document.createElement('div'); el.id = 'adCard'; el.className = 'ad-card'; const v = S.v, tfn = (LC.TF.find(x => x[0] === v.tf) || [, v.tf])[1];
