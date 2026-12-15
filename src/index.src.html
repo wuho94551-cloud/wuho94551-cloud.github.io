@@ -1153,9 +1153,17 @@ button.hchip{background:none;font-family:inherit}#hNorm[hidden]{display:none}#hN
 /* ===== 휴대폰 세로 화면: 거래소 앱 차트 화면처럼 위에서 아래로 (js/mpage.js) =====
    가격 칸 → 시간 단위 줄 → 차트 → 지표 빠르게 켜기 → 기간별 등락 → 호가·깊이·체결. 페이지가 아래로 밀리고, 아래 탭은 화면 맨 아래에 붙어 있어요 */
 #mtop,#mbelow{display:none}
-html .app.m-page{grid-template-rows:0 auto auto var(--m-h) auto;--m-h:calc(var(--m-ch) + var(--m-sub,0px));grid-auto-rows:auto;height:100vh;height:100dvh;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;padding-bottom:calc(56px + env(safe-area-inset-bottom));--m-ch:max(300px,calc(100vh - 318px))}
-@supports (height:100dvh){html .app.m-page{--m-ch:max(300px,calc(100dvh - 318px))}}
+html .app.m-page{grid-template-rows:0 auto auto var(--m-h) auto;--m-h:calc(var(--m-ch) + var(--m-sub,0px));grid-auto-rows:auto;height:100vh;height:100dvh;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;padding-bottom:calc(56px + env(safe-area-inset-bottom));--m-ch:max(300px,calc(100vh - 200px))}
+@supports (height:100dvh){html .app.m-page{--m-ch:max(300px,calc(100dvh - 200px))}}
 html .app.m-page #mtop{display:block;grid-row:2;grid-column:1;padding:8px 12px 10px;background:var(--panel);border-bottom:1px solid var(--line)}
+/* 맨 위 가격 칸은 보통 한 줄(종목 · 현재가 · 등락 · ★ · 알림 · 펼치기). 펼치면 예전처럼 큰 현재가와 24시간 정보 */
+html .app.m-page #mtop:not(.open){padding:3px 4px 3px 12px}
+#mtop:not(.open) .mt-px,#mtop:not(.open) .mt-name{display:none}#mtop.open .mt-q{display:none}
+.mt-q{display:flex;flex-direction:column;align-items:flex-end;justify-content:center;gap:1px;flex:none;max-width:46%;min-width:0;padding:0 4px;border:0;background:none;color:var(--ink);text-align:right;font-family:inherit}
+.mt-qp{max-width:100%;font-size:16px;font-weight:700;line-height:1.15;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mt-qc{font-size:11.5px;line-height:1.2;white-space:nowrap}
+.mt-qp.up,.mt-qc.up{color:var(--up)}.mt-qp.down,.mt-qc.down{color:var(--down)}
+#mtop:not(.open) .mt-sym b{font-size:17px}#mtop:not(.open) .mt-act button{width:38px;height:40px}
+.mt-more svg{transition:transform .15s}#mtop.open .mt-more svg{transform:rotate(180deg)}
 html .app.m-page #mbar{grid-row:3;border-top:0;border-bottom:1px solid var(--line)}
 html .app.m-page #mbar .mb-sym{display:none}
 html .app.m-page .main{grid-row:4;height:var(--m-h)}

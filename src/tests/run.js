@@ -1419,32 +1419,41 @@ test('휴대폰 연결: PC에서 QR(링크)을 만들고 휴대폰에서 열면 
   } finally { globalThis.fetch = keep; await ctx.close() }
 });
 
-test('휴대폰 가격 칸 끌기: 오른쪽 가격 칸을 위아래로 끌면 세로로 늘고 줄고(화면은 안 내려가요), 차트 몸통을 밀면 전처럼 화면이 내려가고, 두 번 누르면 자동 맞춤', async p => {
+test('휴대폰 가격 칸 끌기 · 차트 위아래 밀기: 가격 칸을 끌면 세로로 늘고 줄고, 차트 몸통을 위아래로 밀면 가격이 움직이고(화면은 안 내려가요), 옆으로 밀 때는 자동 맞춤 그대로, 두 번 누르면 자동 맞춤, 차트 밖을 밀면 화면이 내려가요', async p => {
   const ctx = await p.context().browser().newContext({ viewport: { width: 393, height: 760 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }), q = await ctx.newPage();
   try{ await mock(q); await q.addInitScript(() => { try{ localStorage.setItem('lc_tourDone', 'true'); localStorage.setItem('lc_ncCard', 'false'); localStorage.setItem('lc_briefDay', JSON.stringify(new Date(Date.now() + 9*36e5).toISOString().slice(0, 10))) }catch(e){} });
     await q.goto(DIST + 'index.html'); await q.waitForTimeout(3500);
     await q.evaluate(() => { window.__toasts = []; const t = LC.toast; LC.toast = (m, ...a) => { window.__toasts.push(m); return t(m, ...a) } });
     const cdp = await ctx.newCDPSession(q);
     const st = () => q.evaluate(() => { const v = LC.app.v, r = v.box.querySelector('.cv-chart').getBoundingClientRect(), ps = v.chart.priceScale('right'), vr = ps.getVisibleRange(), sc = document.querySelector('.app');
-      return { mp: !!(LC.mpage && LC.mpage.on), big: !!LC.mpage.big, vtd: v.chart.options().handleScroll.vertTouchDrag, rng: vr ? vr.to - vr.from : null, auto: ps.options().autoScale, scroll: Math.round(sc.scrollTop + document.scrollingElement.scrollTop),
+      return { mp: !!(LC.mpage && LC.mpage.on), big: !!LC.mpage.big, vtd: v.chart.options().handleScroll.vertTouchDrag, rng: vr ? vr.to - vr.from : null, from: vr ? vr.from : null, auto: ps.options().autoScale, scroll: Math.round(sc.scrollTop + document.scrollingElement.scrollTop),
         r: { l: r.left, t: r.top, w: r.width, h: r.height }, pw: ps.width(), toasts: window.__toasts.slice() } });
-    const drag = async (x, y0, y1) => { await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: y0 }] });
-      for(let i = 1; i <= 12; i++){ await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y0 + (y1 - y0) * i / 12 }] }); await q.waitForTimeout(16) }
+    const drag = async (x, y0, y1, x1 = x) => { await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: y0 }] });
+      for(let i = 1; i <= 12; i++){ await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + (x1 - x) * i / 12, y: y0 + (y1 - y0) * i / 12 }] }); await q.waitForTimeout(16) }
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await q.waitForTimeout(400) };
     const tap = async (x, y) => { await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }) };
-    const a = await st(); ok(a.mp && !a.big && a.vtd === false && a.auto && a.rng > 0 && a.pw > 30 && a.scroll === 0, '휴대폰 보통 화면 ' + JSON.stringify(a));
+    const a = await st(); ok(a.mp && !a.big && a.vtd === true && a.auto && a.rng > 0 && a.pw > 30 && a.scroll === 0, '휴대폰 보통 화면: 차트가 손가락을 다 받아요 ' + JSON.stringify(a));
     const ax = a.r.l + a.r.w - a.pw / 2, ay = a.r.t + a.r.h * .35;
     await drag(ax, ay, ay + 120); const b = await st();
-    ok(b.rng > a.rng * 1.15 && !b.auto && b.scroll === 0 && b.vtd === false, '아래로 끌면 세로로 줄어요(가격 폭이 넓어져요) ' + JSON.stringify({ a: a.rng, b }));
+    ok(b.rng > a.rng * 1.15 && !b.auto && b.scroll === 0 && b.vtd === true, '아래로 끌면 세로로 줄어요(가격 폭이 넓어져요) ' + JSON.stringify({ a: a.rng, b }));
     ok(b.toasts.some(t => /두 번 누르면/.test(t)), '처음 한 번 알려 줘요 ' + JSON.stringify(b.toasts));
     await drag(ax, ay + 100, ay - 40); const c = await st();
-    ok(c.rng < b.rng * .85 && c.scroll === 0 && c.vtd === false, '위로 끌면 세로로 늘어나고 화면은 그대로 ' + JSON.stringify({ b: b.rng, c }));
+    ok(c.rng < b.rng * .85 && c.scroll === 0, '위로 끌면 세로로 늘어나고 화면은 그대로 ' + JSON.stringify({ b: b.rng, c }));
     await drag(a.r.l + a.r.w * .4, ay + 120, ay - 60); const d = await st();
-    ok(d.scroll > 40 && Math.abs(d.rng - c.rng) < 1e-6 && d.vtd === false, '차트 몸통을 밀면 전처럼 화면이 내려가요 ' + JSON.stringify(d));
+    ok(d.scroll === 0 && Math.abs(d.rng - c.rng) < c.rng * .01 && d.from < c.from - c.rng * .1, '차트 몸통을 위로 밀면 가격이 따라 올라가고 화면은 그대로 ' + JSON.stringify({ c, d }));
     await q.evaluate(() => { document.querySelector('.app').scrollTop = 0; document.scrollingElement.scrollTop = 0 }); await q.waitForTimeout(300);
     const e0 = await st(), ex = e0.r.l + e0.r.w - e0.pw / 2, ey = e0.r.t + e0.r.h * .35;
     await tap(ex, ey); await q.waitForTimeout(120); await tap(ex, ey); await q.waitForTimeout(500); const e = await st();
     ok(e.auto && Math.abs(e.rng - a.rng) < a.rng * .02 && e.toasts.filter(t => /두 번 누르면/.test(t)).length === 1, '두 번 누르면 자동 맞춤, 안내는 한 번만 ' + JSON.stringify(e));
+    /* 자동 맞춤이 켜진 채로: 옆으로 밀면 그대로, 위아래로 밀면 자동 맞춤이 꺼지고 그 손가락 그대로 가격이 움직여요 */
+    const bx = e.r.l + e.r.w * .45, by = e.r.t + e.r.h * .4;
+    await drag(bx + 60, by, by + 14, bx - 110); const f = await st(); ok(f.auto && f.scroll === 0, '옆으로 밀면 자동 맞춤 그대로 ' + JSON.stringify(f));
+    await drag(bx, by, by + 110, bx + 8); const g = await st();
+    ok(!g.auto && g.scroll === 0 && g.from > f.from + f.rng * .1 && g.toasts.filter(t => /위아래로 밀면 가격이/.test(t)).length === 1, '위아래로 밀면 자동 맞춤이 꺼지고 가격이 움직여요 ' + JSON.stringify({ f, g }));
+    await drag(bx, by + 110, by, bx); const h = await st(); ok(h.scroll === 0 && h.from < g.from - g.rng * .1 && h.toasts.filter(t => /위아래로 밀면 가격이/.test(t)).length === 1, '다시 밀면 되돌아오고 안내는 한 번만 ' + JSON.stringify(h));
+    /* 차트 밖(지표 빠르게 켜기 줄)을 밀면 화면이 내려가요 */
+    const mq = await q.evaluate(() => { const r = document.querySelector('.mq').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } });
+    await drag(mq.x, mq.y, mq.y - 240); const i = await st(); ok(i.scroll > 100, '지표 줄을 밀면 화면이 내려가요 ' + JSON.stringify(i));
   } finally { await ctx.close() }
 });
 
@@ -1697,6 +1706,14 @@ test('휴대폰 세로 화면: 맨 위 가격 칸 → 시간 단위 줄 → 차�
     ok(r1.on, '세로 휴대폰이면 새 배치');
     ok(r1.mtop.top >= 0 && r1.mtop.bottom <= r1.bar.top + 1 && r1.bar.bottom <= r1.main.top + 1 && r1.main.bottom <= r1.below.top + 1, '가격 칸 → 시간 단위 줄 → 차트 → 아래 칸 ' + JSON.stringify(r1));
     ok(r1.main.h >= 300 && r1.main.bottom <= r1.nav.top + 1, '차트는 300px 이상이고 첫 화면에 다 보임 ' + JSON.stringify([r1.main, r1.nav]));
+    ok(r1.mtop.h <= 56 && r1.main.h >= r1.ih * .7, '위 가격 칸은 한 줄이고 차트가 화면의 70% 넘게 ' + JSON.stringify([r1.mtop, r1.main, r1.ih]));
+    const r1b = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), t = document.getElementById('mtop'), H = () => Math.round(document.querySelector('.main').getBoundingClientRect().height);
+      const q0 = [t.querySelector('.mt-qp').textContent, t.querySelector('.mt-qc').textContent], h0 = H(); t.querySelector('.mt-q').click(); await w(400);
+      const open = { cls: t.classList.contains('open'), px: !!t.querySelector('.mt-px').offsetParent, q: !!t.querySelector('.mt-q').offsetParent, top: Math.round(t.getBoundingClientRect().height), main: H(), saved: LC.store.get('mTopOpen', false) };
+      t.querySelector('.mt-more').click(); await w(400); return { q0, h0, open, closed: { cls: t.classList.contains('open'), main: H(), saved: LC.store.get('mTopOpen', true) } } });
+    ok(/^5[789],\d{3}\.\d$/.test(r1b.q0[0]) && /-2\.10%/.test(r1b.q0[1]), '한 줄에 현재가 · 등락 ' + JSON.stringify(r1b.q0));
+    ok(r1b.open.cls && r1b.open.px && !r1b.open.q && r1b.open.top > 120 && r1b.open.main < r1b.h0 && r1b.open.saved === true, '누르면 펼쳐져서 큰 현재가 · 24시간 정보, 차트는 그만큼 줄어요 ' + JSON.stringify(r1b));
+    ok(!r1b.closed.cls && r1b.closed.main === r1b.h0 && r1b.closed.saved === false, '다시 누르면 한 줄로 ' + JSON.stringify(r1b.closed));
     ok(r1.nav.bottom <= r1.ih + 1 && r1.nav.top >= r1.ih - 70, '아래 탭은 화면 맨 아래 ' + JSON.stringify(r1.nav));
     ok(r1.docH <= r1.ih && r1.sw <= r1.iw && r1.inner > 300, '문서는 그대로, 앱 안에서 아래로 밀림 ' + JSON.stringify([r1.docH, r1.inner]));
     ok(r1.symHidden, '종목 이름은 맨 위에만');
@@ -1766,16 +1783,18 @@ test('내 지표 스캐너: 변동성 상위는 24시간 고가·저가 폭이 �
   { symbol:'DDDUSDT', quoteVolume:'10000000', highPrice:'150', lowPrice:'100', lastPrice:'140', priceChangePercent:'40' },
   { symbol:'EEEUSDT', quoteVolume:'1000000', highPrice:'300', lowPrice:'100', lastPrice:'200', priceChangePercent:'100' } ]) })) });
 
-test('휴대폰 세로 화면 v2: 차트 위에서 위아래로 밀면 화면이 내려가고, 크게 보기에서는 차트가 받는다 · 상태판은 차트 아래 카드 · 아래 칸 지표만큼 차트가 늘고 · ★ 지표 줄 · 위 가격 줄', async p => {
+test('휴대폰 세로 화면 v2: 차트 위 위아래 밀기는 늘 차트가 받고(화면은 차트 밖을 밀어서 내려요), 크게 보기도 같다 · 상태판은 차트 아래 카드 · 아래 칸 지표만큼 차트가 늘고 · ★ 지표 줄 · 위 가격 줄', async p => {
   const cdp = await p.context().newCDPSession(p); await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   const st = () => p.evaluate(() => document.querySelector('.app').scrollTop);
   const drag = async (x, y0, y1) => { const pt = y => [{ x, y, id: 1 }]; await cdp.send('Input.dispatchTouchEvent', { type:'touchStart', touchPoints: pt(y0) });
     for(let i = 1; i <= 20; i++) { await cdp.send('Input.dispatchTouchEvent', { type:'touchMove', touchPoints: pt(y0 + (y1 - y0) * i / 20) }); await p.waitForTimeout(16) }
     await cdp.send('Input.dispatchTouchEvent', { type:'touchEnd', touchPoints: [] }); await p.waitForTimeout(600) };
   const r0 = await p.evaluate(() => { const m = document.querySelector('.main').getBoundingClientRect(); return { on: LC.mpage.on, vtd: LC.app.v.chart.options().handleScroll.vertTouchDrag, mid: Math.round(m.top + m.height * .55) } });
-  ok(r0.on && r0.vtd === false, '보통 때는 차트가 위아래 밀기를 안 받아요 ' + JSON.stringify(r0));
-  await drag(150, r0.mid, r0.mid - 260); const s1 = await st(); ok(s1 > 120, '차트 위에서 위로 밀면 화면이 내려가요 ' + s1);
-  await p.evaluate(() => { document.querySelector('.app').scrollTop = 0 }); await p.waitForTimeout(200);
+  ok(r0.on && r0.vtd === true, '보통 때도 차트가 위아래 밀기를 받아요 ' + JSON.stringify(r0));
+  await drag(150, r0.mid, r0.mid - 260); const s1 = await st(); eq(s1, 0, '차트 위에서 위로 밀어도 화면은 그대로 (가격이 움직여요)');
+  const mqy = await p.evaluate(() => { const r = document.querySelector('.mq').getBoundingClientRect(); return Math.round(r.top + r.height / 2) });
+  await drag(150, mqy, mqy - 260); const s1b = await st(); ok(s1b > 120, '지표 빠르게 켜기 줄에서 위로 밀면 화면이 내려가요 ' + s1b);
+  await p.evaluate(() => { document.querySelector('.app').scrollTop = 0; LC.app.v.chart.priceScale('right').applyOptions({ autoScale: true }) }); await p.waitForTimeout(200);
   /* 크게 보기 */
   const r1 = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)); document.querySelector('#mbar .mb-big').click(); await w(700);
     const m = document.querySelector('.main').getBoundingClientRect(), n = document.getElementById('mnav').getBoundingClientRect();
@@ -1783,7 +1802,7 @@ test('휴대폰 세로 화면 v2: 차트 위에서 위아래로 밀면 화면이
   ok(r1.big && r1.cls && r1.vtd === true && r1.top === 'none' && r1.below === 'none' && r1.mainH > r1.ih * .75 && Math.abs(r1.gap) <= 2, '크게 보기 ' + JSON.stringify(r1));
   await drag(150, 400, 150); eq(await st(), 0, '크게 보기에서는 화면이 안 내려가요');
   const r2 = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)); document.querySelector('#mbar .mb-big').click(); await w(500); return { big: LC.mpage.big, vtd: LC.app.v.chart.options().handleScroll.vertTouchDrag } });
-  eq(r2, { big: false, vtd: false }, '원래대로');
+  eq(r2, { big: false, vtd: true }, '원래대로');
   /* 상태판 카드 · 접기 · 차트 위에는 안 그림 */
   const r3 = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), v = LC.app.v; v.addInd('ICT3'); v.addInd('EFADE'); await w(2200);
     const cards = [...document.querySelectorAll('.mbd-c')], c0 = cards[0], n0 = c0 ? c0.querySelectorAll('.mbd-g b').length : 0;

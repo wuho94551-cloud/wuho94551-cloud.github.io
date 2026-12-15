@@ -1,7 +1,8 @@
 /* 휴대폰 세로 화면: 거래소 앱 차트 화면처럼 위에서 아래로 읽는 배치 (주문 기능은 없어요)
-   맨 위 가격 칸(종목 · 큰 현재가 · 24시간 등락 · 표시 가격 | 24시간 고가·저가·거래대금 · 펀딩비)
-   → 시간 단위 줄 → 차트(화면의 약 60%) → 지표 빠르게 켜기 → 기간별 등락 → 호가 / 깊이 / 체결.
-   페이지를 아래로 밀어서 보고, 아래 탭(목록·차트·지표·알림·메뉴)은 늘 맨 아래에 있어요.
+   맨 위 가격 한 줄(종목 · 현재가 · 24시간 등락 · ★ · 알림 · 펼치기. 펼치면 큰 현재가 · 표시 가격 | 24시간 고가·저가·거래대금 · 펀딩비)
+   → 시간 단위 줄 → 차트(첫 화면에서 지표 빠르게 켜기 줄까지 빼고 다) → 지표 빠르게 켜기 → 기간별 등락 → 호가 / 깊이 / 체결.
+   차트 위에서는 손가락을 차트가 다 받아요(위아래로 밀면 가격이 움직여요). 아래 칸은 차트 밖(위 줄 · 지표 줄 · 아래 칸)을 밀어서 보고,
+   아래 탭(목록·차트·지표·알림·메뉴)은 늘 맨 아래에 있어요.
    가로로 눕힌 휴대폰이나 넓은 화면은 예전 배치 그대로예요.
    실시간 연결(표시 가격·호가·체결)은 보일 때만 열고, 안 보인 지 20초가 지나면 닫아요 */
 (() => {
@@ -45,7 +46,8 @@ const MP = {
   init(app){ if(this.app) return; this.app = app; const root = document.querySelector('.app'), main = document.querySelector('.main'); if(!root || !main) return;
     const top = this.top = document.createElement('div'); top.id = 'mtop';
     top.innerHTML = `<div class="mt-row"><button class="mt-sym" id="mtSym" title="눌러서 종목 찾기 · 위아래로 밀면 내 목록의 다음/앞 종목"><b></b><span class="mt-tag"></span><i class="mt-caret">▾</i><small class="mt-name"></small></button>
-        <span class="mt-act"><button data-a="fav" aria-label="관심 항목에 넣기">${SVG(STAR)}</button><button data-a="al" aria-label="알림">${SVG(BELL)}</button></span></div>
+        <button class="mt-q" data-a="more" aria-expanded="false" title="눌러서 24시간 고가 · 저가 · 거래대금 · 펀딩비 보기"><b class="mt-qp num">-</b><span class="mt-qc num"></span></button>
+        <span class="mt-act"><button data-a="fav" aria-label="관심 항목에 넣기">${SVG(STAR)}</button><button data-a="al" aria-label="알림">${SVG(BELL)}</button><button data-a="more" class="mt-more" aria-expanded="false" aria-label="24시간 정보 펼치기">${SVG('<path d="M6 9l6 6 6-6"/>')}</button></span></div>
       <div class="mt-px"><div class="mt-l"><b class="mt-last num">-</b><div class="mt-sub num"></div><div class="mt-mark num"></div></div>
         <dl class="mt-r num"><dt>24시간 고가</dt><dd data-k="h">-</dd><dt>24시간 저가</dt><dd data-k="l">-</dd><dt>24시간 거래대금</dt><dd data-k="q">-</dd><dt data-k="fl">펀딩비</dt><dd data-k="f">-</dd><dt data-k="nl">다음 펀딩</dt><dd data-k="n">-</dd></dl></div>`;
     root.insertBefore(top, main);
@@ -74,8 +76,10 @@ const MP = {
     /* 차트 크게 보기: 차트가 화면을 다 쓰고, 위아래로 밀면 가격이 움직여요. 보통 때는 차트 위에서 위아래로 밀면 화면이 내려가요 */
     const mb = document.getElementById('mbar'); if(mb && !mb.querySelector('.mb-big')){ mb.insertAdjacentHTML('beforeend', `<button class="mb-b mb-big" data-mb="big" aria-label="차트 크게 보기" title="차트 크게 보기">${SVG(EXP)}</button>`); mb.querySelector('.mb-big').onclick = () => this.setBig(!this.big) }
     app.bindSymSwipe && app.bindSymSwipe(top.querySelector('#mtSym'));
-    top.querySelector('.mt-act').onclick = e => { const b = e.target.closest('[data-a]'), v = app.v; if(!b || !v) return;
+    top.querySelector('.mt-row').onclick = e => { const b = e.target.closest('[data-a]'), v = app.v; if(!b || !v) return;
+      if(b.dataset.a === 'more') return this.setTopOpen(!this.topOpen);
       if(b.dataset.a === 'fav'){ app.favToggle(v.sym, v.market); this.drawTop(true) } else if(LC.srv && LC.srv.alerts) LC.srv.alerts() };
+    this.setTopOpen(!!store.get('mTopOpen', false), true);
     below.querySelector('.mq').onclick = e => { const b = e.target.closest('[data-q],[data-f]'); if(!b) return; if(b.dataset.f) return this.fToggle(b.dataset.f); if(b.dataset.q === 'set') return app.indModal(); this.qToggle(+b.dataset.q) };
     below.querySelector('.mo-tabs').onclick = e => { const b = e.target.closest('[data-t]'); if(!b) return; this.tab = b.dataset.t; store.set('mTab', this.tab); this.layoutOb(); this.sync(); this.drawOb() };
     below.querySelector('[data-c=ex]').onclick = e => { const b = e.target.closest('[data-v]'), B = kit().book; if(!b) return; B.ex = b.dataset.v; store.set('bookEx', B.ex); this.sync(); this.layoutOb() };
@@ -90,32 +94,56 @@ const MP = {
     else this.obIn = true;
     addEventListener('resize', () => this.apply());
     document.addEventListener('visibilitychange', () => this.tick());
-    document.addEventListener('touchstart', e => this.axisTouch(e), { capture: true, passive: true });
+    document.addEventListener('touchstart', e => { this.axisTouch(e); this.vStart(e) }, { capture: true, passive: true });
+    document.addEventListener('touchmove', e => this.vMove(e), { capture: true, passive: true });
     setInterval(() => this.tick(), 400);
     LC.mpage = this; this.layoutOb() },
   /* 휴대폰이고 세로일 때만 이 배치 */
   apply(){ const A = this.app; if(!A || !this.top) return; const on = !!A.isPhone && innerWidth <= 760 && innerHeight >= innerWidth;
     /* 차트는 크기가 바뀌면 저절로 맞춰져요(autoSize) */
     if(on !== this.on){ this.on = on; document.querySelector('.app').classList.toggle('m-page', on); if(!on){ this.closeAll(); this.setBig(false) } else this.drawTop(true) }
-    this.dSig = null; this.fitBig(); this.touch(); this.miniSync(); this.tick() },
-  /* 차트 위 손가락: 보통은 위아래로 밀면 화면이 내려가고(옆으로 밀면 차트가 움직여요), 크게 보기와 넓은 화면에서는 차트가 위아래도 받아요 */
-  touch(){ const A = this.app; if(!A || !A.views) return; const want = !!this.axOn || !(this.on && !this.big) || (!!A.tool && A.tool !== 'cross');   /* 그리는 중이나 가격 칸을 끄는 중에는 차트가 손가락을 다 받아요 */
+    this.dSig = null; this.fitCh(); this.fitBig(); this.touch(); this.miniSync(); this.tick() },
+  /* 맨 위 가격 줄 펼치기 · 접기 (기억해요). 펼치면 예전처럼 큰 현재가와 24시간 정보 */
+  setTopOpen(on, quiet){ this.topOpen = !!on; if(!quiet) store.set('mTopOpen', this.topOpen); const t = this.top; if(!t) return; t.classList.toggle('open', this.topOpen);
+    t.querySelectorAll('[data-a=more]').forEach(b => { b.setAttribute('aria-expanded', String(this.topOpen)); if(b.classList.contains('mt-more')) b.setAttribute('aria-label', this.topOpen ? '24시간 정보 접기' : '24시간 정보 펼치기') });
+    this.drawTop(true); this.fitCh() },
+  /* 차트 높이: 첫 화면에서 위 가격 줄 · 시간 단위 줄 · 지표 빠르게 켜기 줄 · 아래 탭을 뺀 만큼 */
+  fitCh(){ const root = document.querySelector('.app'); if(!root) return; if(!this.on){ if(this._ch){ this._ch = 0; root.style.removeProperty('--m-ch') } return }
+    const H = el => el ? el.offsetHeight : 0, mq = this.below && this.below.querySelector('.mq');
+    const ch = Math.max(300, Math.round(innerHeight - H(this.top) - H(document.getElementById('mbar')) - H(mq) - H(document.getElementById('mnav'))));
+    if(ch !== this._ch){ this._ch = ch; root.style.setProperty('--m-ch', ch + 'px') } },
+  /* 차트 위 손가락은 늘 차트가 받아요: 옆으로 밀면 시간, 위아래로 밀면 가격, 가격 칸을 끌면 세로 늘이기 · 줄이기 (트레이딩뷰처럼).
+     예전에는 보통 화면에서 위아래로 밀면 화면이 내려가서, 누른 자리(몸통 · 가격 칸 · 크게 보기)에 따라 다르게 움직였어요 */
+  touch(){ const A = this.app; if(!A || !A.views) return; const want = true;
     A.views.forEach(v => { if(!v.chart || v._vtd === want) return; try{ v.chart.applyOptions({ handleScroll: { vertTouchDrag: want } }); v._vtd = want }catch(e){} }) },
-  /* 오른쪽 가격 칸을 손가락으로 위아래로 끌면 세로로 늘이고 줄여요 (트레이딩뷰처럼, 두 번 누르면 자동 맞춤). 보통 화면은 차트 위 위아래 밀기를 화면 내리기에 주니까,
-     가격 칸에서 시작한 손가락만 그동안 차트가 받게 잠깐 켜고, 손을 떼면 되돌려요. 차트 몸통에서 밀면 전처럼 화면이 내려가요 */
-  axisTouch(e){ const A = this.app; if(!A || !A.views || e.touches.length !== 1) return; const t = e.touches[0], box = e.target && e.target.closest && e.target.closest('.cv'); if(!box) return;
-    const v = A.views.find(x => x.box === box); if(!v || !v.chart || v.chart.options().handleScroll.vertTouchDrag) return;
+  /* 오른쪽 가격 칸을 손가락으로 위아래로 끌면 세로로 늘이고 줄여요 (트레이딩뷰처럼, 두 번 누르면 자동 맞춤). 처음 한 번은 되돌리는 법을 알려 줘요 */
+  axisTouch(e){ const A = this.app; if(!A || !A.views || !A.isPhone || e.touches.length !== 1) return; const t = e.touches[0], box = e.target && e.target.closest && e.target.closest('.cv'); if(!box) return;
+    const v = A.views.find(x => x.box === box); if(!v || !v.chart) return;
     const el = v.box.querySelector('.cv-chart'); if(!el || !el.contains(e.target)) return; const r = el.getBoundingClientRect(); let pw = 0, th = 0;
     try{ pw = v.chart.priceScale('right').width(); th = v.chart.timeScale().height() }catch(x){ return }
     if(!(pw > 0) || t.clientX < r.right - pw || t.clientX > r.right || t.clientY < r.top || t.clientY > r.bottom - th) return;
-    this.axOn = true; this.touch();   /* 1초에 몇 번 도는 tick의 touch()가 도중에 되돌리지 않게 axOn으로 들고 있어요 */
-    const end = () => { document.removeEventListener('touchend', end, true); document.removeEventListener('touchcancel', end, true); this.axOn = false; this.touch();
+    const end = () => { document.removeEventListener('touchend', end, true); document.removeEventListener('touchcancel', end, true);
       try{ if(!store.get('axHint', false) && !v.chart.priceScale('right').options().autoScale){ store.set('axHint', true); LC.toast && LC.toast('가격 칸을 두 번 누르면 다시 자동으로 맞춰져요', '', 2600) } }catch(x){} };
     document.addEventListener('touchend', end, true); document.addEventListener('touchcancel', end, true) },
+  /* 차트 몸통을 위아래로 밀면 가격이 따라 움직여요. 자동 맞춤이 켜져 있으면 차트가 위아래 밀기를 무시하니까, 손가락이 위아래로 간다고 보이면
+     (옆보다 1.2배 넘게, 십자선이 뜨는 0.24초 안에) 그때 자동 맞춤을 꺼요. 차트는 그 손가락이 처음 닿은 곳부터 그대로 따라와요. 옆으로 밀 때는 자동 맞춤이 그대로예요.
+     가격 칸 · 시간 칸 · 아래 칸 지표, 그리는 중, 두 손가락은 빼요. 되돌리기: 오른쪽 아래 A, 가격 칸 두 번 누르기 */
+  vStart(e){ this.vg = null; const A = this.app; if(!A || !A.isPhone || !A.views || e.touches.length !== 1 || (A.tool && A.tool !== 'cross')) return;
+    const box = e.target && e.target.closest && e.target.closest('.cv'), v = box && A.views.find(x => x.box === box); if(!v || !v.chart) return;
+    const el = v.box.querySelector('.cv-chart'); if(!el || !el.contains(e.target)) return; const r = el.getBoundingClientRect(), t = e.touches[0]; let pw = 0, ph = 0;
+    try{ pw = v.chart.priceScale('right').width(); ph = v.chart.panes()[0].getHeight() }catch(x){ return }
+    if(t.clientX >= r.right - pw || t.clientY >= r.top + ph) return;
+    this.vg = { v, x: t.clientX, y: t.clientY, at: performance.now(), done: false } },
+  vMove(e){ const g = this.vg; if(!g || g.done) return; if(e.touches.length !== 1){ g.done = true; return } const t = e.touches[0], dx = t.clientX - g.x, dy = t.clientY - g.y;
+    if(Math.abs(dx) < 8 && Math.abs(dy) < 8) return; g.done = true;
+    if(performance.now() - g.at > 240 || Math.abs(dy) <= Math.abs(dx) * 1.2) return;   /* 0.24초 넘게 가만히 누르면 차트는 십자선으로 바뀌어요 */
+    const v = g.v; let ps = null; try{ ps = v.chart.priceScale('right'); if(ps.options().autoScale === false) return; ps.applyOptions({ autoScale: false }) }catch(x){ return }
+    LC.chartx && LC.chartx.sync(v);
+    if(!store.get('vHint', false)){ store.set('vHint', true); LC.toast && LC.toast('위아래로 밀면 가격이 움직여요. 다시 자동으로 맞추려면 오른쪽 아래 A', '', 3000) } },
   setBig(on){ on = !!on && this.on; if(on === !!this.big) return; this.big = on; const root = document.querySelector('.app'); root.classList.toggle('m-big', on);
     const b = document.querySelector('#mbar .mb-big'); if(b){ const t = on ? '차트 원래 크기로' : '차트 크게 보기'; b.innerHTML = SVG(on ? SHR : EXP); b.classList.toggle('on', on); b.setAttribute('aria-label', t); b.title = t }
     if(on) root.scrollTop = 0; this.fitBig(); this.touch(); this.miniSync(); this.sync();
-    if(this.on && LC.toast) LC.toast(on ? '차트를 크게 봐요. 위아래로 밀면 가격이 움직여요' : '원래대로예요. 차트 위에서 위아래로 밀면 화면이 내려가요', '', 1800) },
+    if(this.on && LC.toast) LC.toast(on ? '차트를 화면 가득 봐요' : '원래 크기예요', '', 1500) },
   fitBig(){ const root = document.querySelector('.app'); if(!root) return; if(!this.big){ root.style.removeProperty('--m-big'); return }
     const bar = document.getElementById('mbar'), nav = document.getElementById('mnav'); root.style.setProperty('--m-big', Math.max(300, innerHeight - (bar ? bar.offsetHeight : 46) - (nav ? nav.offsetHeight : 56)) + 'px') },
   /* 위 가격 줄: 차트가 거의 다 위로 지나가면 보여요 */
@@ -131,7 +159,7 @@ const MP = {
   boards(){ const A = this.app, v = A && A.v, el = this.bd; if(!v || !el) return; const h = LC.bdHTML(v); if(h === this.bdSig) return; this.bdSig = h; el.innerHTML = h; el.hidden = !h },
   vis(){ const A = this.app; return this.on && !!A && !A.mPn && !document.hidden },
   tick(){ if(!this.on) return; this.sync(); if(!this.vis()) return; const v = this.app.v; if(!v) return;
-    this.n = (this.n || 0) + 1; this.touch(); this.subH(); this.drawTop(); this.drawQuick(); this.boards(); this.drawMini(); if(this.n % 3 === 1) this.drawRet(); if(this.obIn) this.drawOb() },
+    this.n = (this.n || 0) + 1; this.touch(); this.subH(); if(this.n % 5 === 1) this.fitCh(); this.drawTop(); this.drawQuick(); this.boards(); this.drawMini(); if(this.n % 3 === 1) this.drawRet(); if(this.obIn) this.drawOb() },
   /* 연결 맞추기: 표시 가격(선물) · 호가 · 체결 */
   sync(){ const A = this.app, v = A && A.v, vis = this.vis() && !!v, now = Date.now();
     const keep = (name, want, open) => { const c = this[name];
@@ -163,6 +191,7 @@ const MP = {
     setT(el.querySelector('.mt-sym b'), kit().nmOf(v.sym, v.market)); setT(el.querySelector('.mt-tag'), v.market === 'futures' ? '무기한' : v.market === 'spot' ? '현물' : LC.hlm ? LC.hlm.label(v.sym) : 'HL');
     setT(el.querySelector('.mt-name'), nm && nm !== kit().nmOf(v.sym, v.market) ? nm : v.sym);
     const lb = el.querySelector('.mt-last'); setT(lb, last ? LC.fmtN(last, pr) : '-'); lb.className = 'mt-last num ' + cls(P);
+    const qp = el.querySelector('.mt-qp'), qc = el.querySelector('.mt-qc'); setT(qp, last ? LC.fmtN(last, pr) : '-'); qp.className = 'mt-qp num ' + cls(P); setT(qc, pct(P)); qc.className = 'mt-qc num ' + cls(P);
     setH(el.querySelector('.mt-sub'), P == null ? '' : `<span class="${cls(P)}">${pct(P)}</span> <span class="dim">24시간</span>`);
     const m = this.mk, f = A.fund && A.fund.sym === v.sym ? A.fund : null, mark = v.market === 'futures' ? (m && m.mark) || (f && f.mark) : 0;
     setH(el.querySelector('.mt-mark'), mark ? `표시 가격 <b>${LC.fmtN(mark, pr)}</b>` : '');
