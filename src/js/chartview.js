@@ -72,7 +72,7 @@ class ChartView {
     this.load();
   }
   cfg(){ return { sym:this.sym, market:this.market, tf:this.tf, type:this.type, inds:this.inds.map(i => ({key:i.key, params:i.params, color:i.color, hidden:i.hidden && !(this._indHid || []).includes(i.id), style:i.style})) } }
-  destroy(){ this.closeStreams(); this.replayExit(true); this.drawings.destroy(); this.peek && this.peek.destroy(); this.chart.remove(); this.box.remove() }
+  destroy(){ this.dead = true; this._indTok = null; this.closeStreams(); this.replayExit(true); this.drawings.destroy(); this.peek && this.peek.destroy(); this.chart.remove(); this.box.remove() }
 
   makeMain(){
     if(this.series) this.chart.removeSeries(this.series);
@@ -164,7 +164,7 @@ class ChartView {
       else { const r = await this.fetchK(); if(tok !== this.tok) return; this.candles = r }
       this.autoPrec = null; this.prec = this.app.precOf(this.sym, this.market) ?? LC.autoPrec(this.candles.length ? this.candles[this.candles.length-1].close : 1);
       this.applyPrec(); LC.chartStyle.apply(this);
-      this.shown = this.candles; this.renderAll();
+      this.shown = this.candles; this.renderAll(true);
       /* 종목이 바뀌면 가격 눈금을 새 종목에 맞추고 지금 봉이 보이게 해요 (시간 단위만 바뀌면 확대 정도는 그대로) */
       if(this._vSym !== this.sym + this.market) this.resetView(false); else { const ts = this.chart.timeScale(); if(ts.options().barSpacing < 1) ts.applyOptions({ barSpacing: 6 });   /* 봉이 점처럼 눌려 있으면 기본 굵기로 */
         this.scrollNow() } this._vSym = this.sym + this.market; this.loadedSym = this.sym; this._ck = ck;
@@ -275,11 +275,20 @@ class ChartView {
     this.updateInds(false);
     if(!this.hovering) this.setLegend(b);
   }
-  renderAll(){
+  renderAll(defer){
     /* 현재가 선은 새로 그리기 전에 꼭 떼요. 안 떼면 분봉을 바꿀 때마다 쌓여요 */
     if(this.lastPL){ try{ this.series.removePriceLine(this.lastPL) }catch(e){} this.lastPL = null }
     this.series.setData(this.toMain(this.shown)); this.lastLabel();
-    this.updateInds(true); if(this.drawings && this.drawings.poke) this.drawings.poke(1);
+    /* 분봉 · 종목을 바꿀 때 지표 계산이 무거우면(한 화면 시간인 16ms 넘게) 캔들부터 보여 주고, 지표는 그 화면이 나간 바로 뒤에 채워요.
+       예전 분봉의 지표 선이 새 캔들 위에 잘못 겹쳐 보이지 않게 먼저 비워 둬요. 가벼우면 지금처럼 한 번에 그려요 */
+    const late = defer && (this.fullCost || 0) > 16 && this.inds.some(i => !i.def.async && !i.hidden && !i.tfOff);
+    if(late){ const tok = this._indTok = Math.random();
+      this.inds.forEach(i => { if(i.def.async) return; i.def.series.forEach((sd, k) => { i.data[sd.key] = []; if(i.series[k]) i.series[k].setData([]) }) });
+      /* 이번 화면(캔들)이 그려진 다음 화면 차례에 바로 계산해요. 타이머로 미루면 다른 일 뒤로 밀려 늦게 나와요 */
+      requestAnimationFrame(() => requestAnimationFrame(() => { if(this._indTok !== tok || this.dead) return; this._indTok = null; this.updateInds(true);
+        if(this.drawings && this.drawings.poke) this.drawings.poke(1); this.setLegend(this.hoverBar || this.shown[this.shown.length-1]) })) }
+    else { this._indTok = null; this.updateInds(true) }
+    if(this.drawings && this.drawings.poke) this.drawings.poke(1);
     this.setLegend(this.shown[this.shown.length-1]);
   }
 
@@ -352,7 +361,9 @@ class ChartView {
       LC.notify(`${this.sym} · ${tfN}`, a.msg, { tag: ind.def.label + ' 알림', dir: a.up ? 'up' : 'down', dirText: a.up ? '▲ 상승' : '▼ 하락', tone: a.up ? 'up' : 'down' }) }
   }
   updateInds(full){
-    if(full){ this.inds.forEach(i => this.computeInd(i, true)); this.lastIndCalc = Date.now(); this.renderLegendInds(); return }
+    if(full){ const t0 = performance.now(); this.inds.forEach(i => this.computeInd(i, true)); const dt = performance.now() - t0;
+      this.fullCost = this.fullCost == null ? dt : this.fullCost * 0.5 + dt * 0.5; this.lastIndCalc = Date.now(); this.renderLegendInds(); return }
+    if(this._indTok) return;   /* 캔들부터 그리고 지표는 곧 채울 참이면 그때까지 기다려요 */
     /* 지표 계산이 가벼우면(4ms 미만) 0.1초마다, 무거우면 0.4초마다 다시 계산해요 */
     if(Date.now() - (this.lastIndCalc||0) < ((this.indCost || 0) < 4 ? 100 : 400)) return;
     const t0 = performance.now(); this.lastIndCalc = Date.now(); this.inds.forEach(i => this.computeInd(i, false));
@@ -504,12 +515,14 @@ class ChartView {
   onCross(p){
     this.plusMove(p); this.shapeTip(p);
     this.hovering = !!(p && p.time);
+    /* 휴대폰: 평소 범례는 종가만, 꾹 눌러 십자선을 띄우면 그 봉의 시가 · 고가 · 저가 · 종가를 다 보여요 */
+    if(this._xhC !== this.hovering){ this._xhC = this.hovering; this.box.classList.toggle('xh', this.hovering) }
     const b = p && p.time ? this.shown.find(x => x.time === p.time) : null;
     this.hoverBar = b; this.setLegend(b || this.shown[this.shown.length-1]);
   }
   setLegend(b){
     if(!b) return; const pr = this.prec, cls = b.close >= b.open ? 'up' : 'down', d = b.close - b.open;
-    this.q('.lg-o').innerHTML = ['시','고','저','종'].map((k, i) => `<i>${k}</i><span class="num ${cls}">${LC.fmtN([b.open,b.high,b.low,b.close][i], pr)}</span>`).join('')
+    this.q('.lg-o').innerHTML = ['시','고','저','종'].map((k, i) => `<i>${k}</i><span class="num ${cls}">${LC.fmtN([b.open,b.high,b.low,b.close][i], pr)}</span>`).join(' ')   /* 줄이 넘치면 '종'과 값 사이가 아니라 칸 사이에서 넘어가요 */
       + `<span class="num lg-chg ${cls}">${d>=0?'+':''}${LC.fmtN(d, pr)} (${LC.fmtPct(b.open ? d/b.open*100 : 0)})</span>`
       + `<span class="lg-v"><i>거래량</i><span class="num">${LC.fmtBig(b.volume || 0)}</span></span>`;
     this.box.querySelectorAll('.lgr').forEach(row => { const ind = this.inds.find(i => i.id === row.dataset.id); if(!ind) return;

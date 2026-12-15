@@ -19,6 +19,18 @@ test('분봉 바꾸기: 1시간·4시간·1일에서도 봉과 지표가 맞는�
   for(const tf of ['1h', '4h', '1d', '1m']){ await p.evaluate(tf => { LC.app.v.setTf(tf); LC.app.syncHeader() }, tf); await p.waitForTimeout(900);
     const r = await p.evaluate(() => { const v = LC.app.v; return { tf: v.tf, n: v.candles.length, bad: v.inds.filter(i => !i.def.async).some(i => Object.values(i.data).some(a => Array.isArray(a) && a.some(d => d.time < v.candles[0].time))) } });
     eq(r.tf, tf); ok(r.n > 100, tf + ' 봉 ' + r.n); ok(!r.bad, tf + ' 지표 시각이 봉 범위를 벗어남') } });
+test('분봉 바꾸기: 지표 계산이 무거우면 캔들부터 그리고 지표는 다음 화면에 채워요(예전 분봉 선은 먼저 비움), 가벼우면 한 번에', async p => {
+  const r = await p.evaluate(async () => { const v = LC.app.v, raf = () => new Promise(r => requestAnimationFrame(r)), w = ms => new Promise(r => setTimeout(r, ms)), out = {};
+    v.addInd('BB'); await w(300); v.backfill = async () => {};
+    const st = () => { const bb = v.inds.find(i => i.key === 'BB'), a = bb.series[0].data(); return { n: a.length, first: a.length ? a[0].time : null, tok: !!v._indTok } };
+    const until = async () => { for(let i = 0; i < 300 && !v.loadedSym; i++) await w(5) };
+    v.fullCost = 100; v.setTf('15m'); await until(); out.heavy0 = st(); out.c0 = v.candles[0].time; await raf(); await raf(); await raf(); await w(30); out.heavy1 = st(); out.fc = v.fullCost < 100;
+    v.fullCost = 1; v.setTf('5m'); await until(); out.light0 = st(); out.c1 = v.candles[0].time;
+    v.setTf('1m'); await w(900); v.removeInd(v.inds.find(i => i.key === 'BB')); delete v.backfill; return out });
+  ok(r.heavy0.tok && r.heavy0.n === 0, '무거우면 캔들 먼저, 지표 선은 비워 둠 ' + JSON.stringify(r.heavy0));
+  ok(!r.heavy1.tok && r.heavy1.n > 50 && r.heavy1.first >= r.c0 && r.fc, '다음 화면에 지표가 새 분봉 값으로 차요 ' + JSON.stringify(r.heavy1));
+  ok(!r.light0.tok && r.light0.n > 50 && r.light0.first >= r.c1, '가벼우면 캔들과 지표를 한 번에 ' + JSON.stringify(r.light0));
+});
 test('모든 지표: 넣고 계산해도 오류가 없다', async p => {
   const n = await p.evaluate(() => { const v = LC.app.v, D = LC.IND.DEFS; Object.keys(D).forEach(k => { if(!v.inds.some(i => i.key === k)) v.addInd(k) }); return v.inds.length });
   await p.waitForTimeout(1500); ok(n >= 40, '지표 수 ' + n);
@@ -1877,6 +1889,24 @@ test('휴대폰 홈 화면 앱: 위 노치 · 아래 홈 막대 여백이 있어
     ok(r.bar[0] >= 58, '위 줄은 노치 아래 (' + how + ') ' + JSON.stringify(r));
     ok(r.main[1] <= r.nav[0] + 1 && r.box[1] <= r.nav[0] + 1 && r.A[1] <= r.nav[0], '차트 아래 끝과 A 단추가 아래 탭 위에 ' + JSON.stringify(r));
     ok(r.main[1] - r.main[0] >= (r.nav[0] - r.bar[1]) - 2, '차트는 위 줄과 아래 탭 사이를 다 채워요 ' + JSON.stringify(r));
+  } finally { await ctx.close() }
+});
+
+test('휴대폰 범례 · 시간 단위: 평소엔 종가만, 꾹 눌러 십자선을 띄우면 시가 · 고가 · 저가 · 종가 다(이름과 값은 붙어서 줄바꿈), ▾는 밀지 않아도 오른쪽 끝에', async p => {
+  const ctx = await p.context().browser().newContext({ viewport: { width: 393, height: 760 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }), q = await ctx.newPage();
+  try{ await mock(q); await q.addInitScript(() => { try{ localStorage.setItem('lc_tourDone', 'true'); localStorage.setItem('lc_ncCard', 'false'); localStorage.setItem('lc_vHint', 'true'); localStorage.setItem('lc_briefDay', JSON.stringify(new Date(Date.now() + 9*36e5).toISOString().slice(0, 10))) }catch(e){} });
+    await q.goto(DIST + 'index.html'); await q.waitForTimeout(3500);
+    const lg = () => q.evaluate(() => { const o = document.querySelector('.lg-o'), I = [...o.querySelectorAll('i')], vis = I.filter(i => i.offsetParent).map(i => i.textContent).join('');
+      const pairs = I.filter(i => i.offsetParent).every(i => { const v = i.nextElementSibling; return v && Math.abs(v.getBoundingClientRect().top - i.getBoundingClientRect().top) < 4 });
+      return { vis, pairs, xh: LC.app.v.box.classList.contains('xh') } });
+    const a = await lg(); eq([a.vis, a.xh], ['종', false], '평소엔 종가만');
+    const cdp = await ctx.newCDPSession(q), box = await q.evaluate(() => { const r = LC.app.v.box.getBoundingClientRect(); return { x: r.left + r.width * .55, y: r.top + r.height * .45 } });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x, y: box.y }] }); await q.waitForTimeout(700);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: box.x + 4, y: box.y + 2 }] }); await q.waitForTimeout(300);
+    const b = await lg(); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    ok(b.vis === '시고저종' && b.xh && b.pairs, '꾹 누르면 시가 · 고가 · 저가 · 종가, 이름과 값은 같은 줄 ' + JSON.stringify(b));
+    const m = await q.evaluate(() => { const t = document.getElementById('tfs'); t.scrollLeft = 0; const T = t.getBoundingClientRect(), M = t.querySelector('.tf-more').getBoundingClientRect(); return { over: t.scrollWidth > t.clientWidth + 2, l: Math.round(M.left), r: Math.round(M.right), tl: Math.round(T.left), tr: Math.round(T.right) } });
+    ok(m.over && m.r <= m.tr + 1 && m.r >= m.tr - 2 && m.l > m.tl, '시간 단위 줄이 넘쳐도 ▾는 오른쪽 끝에 보여요 ' + JSON.stringify(m));
   } finally { await ctx.close() }
 });
 

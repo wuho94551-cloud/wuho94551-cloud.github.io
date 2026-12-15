@@ -664,7 +664,7 @@ kbd{font:inherit;font-size:12px;padding:1px 6px;border:1px solid var(--line2);bo
 .sb-jr.on{color:var(--accent)}
 @media(max-width:700px){.jf-g4{grid-template-columns:1fr 1fr}.jf-g3{grid-template-columns:1fr 1fr}}
 /* 범례 시·고·저·종 간격, 캔들 위에서도 읽히게 */
-.lg-o i{font-style:normal;color:var(--dim);margin:0 2px 0 7px}.lg{text-shadow:0 0 3px var(--bg),0 0 6px var(--bg)}
+.lg-o{word-break:keep-all}.lg-o i{font-style:normal;color:var(--dim);margin:0 2px 0 4px}.lg{text-shadow:0 0 3px var(--bg),0 0 6px var(--bg)}
 .jr-cam{display:inline-grid;color:var(--faint)}.jr-cam svg{width:13px;height:13px}
 .jf-risk{align-items:end}.jf-sug{grid-column:span 2;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border-radius:8px;border:1px dashed var(--line2);min-height:36px;box-sizing:border-box;font-size:12px}
 .jf-sug b{font-size:15px;color:var(--ink)}.jf-sug .jf-now{margin-left:auto;padding:5px 9px}
@@ -1003,6 +1003,8 @@ button.hchip{background:none;font-family:inherit}#hNorm[hidden]{display:none}#hN
   #mbar #tfs button.mt-dn::after{background:var(--down)}
   #mbar #tfs button.on{color:var(--ink);background:var(--hover);font-weight:600}
   #mbar #tfs .tf-more{min-width:28px;padding:0 5px;color:var(--faint)}
+  /* ▾(다른 시간 단위 · 즐겨찾기 바꾸기)는 줄을 밀지 않아도 늘 오른쪽 끝에 보여요 */
+  #mbar #tfs .tf-more{position:sticky;right:0;z-index:1;background:var(--panel);box-shadow:-12px 0 10px -4px var(--panel)}
   #mbar .mb-sym{flex:none;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;max-width:108px;height:40px;padding:0 8px 0 4px;border:0;border-radius:8px;background:none;color:var(--ink);text-align:left;touch-action:none;position:relative}
   #mbar .mb-sym .mb-l1{display:flex;align-items:baseline;gap:4px;max-width:100%;overflow:hidden;white-space:nowrap}
   #mbar .mb-sym b{font-size:13.5px;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.15}
@@ -1028,7 +1030,7 @@ button.hchip{background:none;font-family:inherit}#hNorm[hidden]{display:none}#hN
   html #alStrip{bottom:58px;max-width:calc(100% - 24px)}
   /* 범례: 휴대폰에선 종가·등락만, 지표는 이름만 짧게 */
   html .lg{max-width:calc(100% - 70px);font-size:11px;line-height:1.4}
-  html .lg-o > :nth-child(-n+6){display:none}
+  html .lg-o > :nth-child(-n+6){display:none}html .cv.xh .lg-o > :nth-child(-n+6){display:inline}
   html .lgr{height:18px;gap:5px}html .lgr .vals,html .lgr .act{display:none!important}
   html .lg-tg{height:22px;min-width:30px}
   html .app.m-pn[data-pn=list] #asideHead{display:none!important}
