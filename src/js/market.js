@@ -1,4 +1,4 @@
-/* 시장 자료 창: 김치 프리미엄, 히트맵, RSI 히트맵, 펀딩·OI 흐름, 시장 온도·공포 탐욕 지수 */
+/* 시장 자료 창: 김치 프리미엄, 히트맵, RSI 히트맵, 펀딩·OI 흐름, 시장 온도·공포 탐욕 지수 (탭은 market2.js에서 더 붙여요) */
 (() => {
 const { $, esc, getJSON } = LC;
 const TABS = [['kimp','김치 프리미엄'],['heat','히트맵'],['rsi','RSI 히트맵'],['flow','펀딩·OI 흐름'],['temp','시장 온도·공포 탐욕']];
@@ -11,9 +11,9 @@ const rsiOf = (c, n = 14) => { if(c.length < n + 2) return null; let g = 0, l = 
 const RSI_TF = [['15m','15분'],['1h','1시간'],['4h','4시간'],['1d','1일']];
 let timer = null;
 
-const M = LC.market = {
+const M = LC.market = { TABS, EVERY: {},
   open(tab){
-    LC.modal('시장 자료', `<div class="sub-tabs mk-tabs">${TABS.map(([k,n]) => `<button data-t="${k}">${n}</button>`).join('')}</div><div class="mk-body"></div>`, (mb, close) => {
+    LC.modal('시장 자료', `<div class="sub-tabs mk-tabs">${this.TABS.map(([k,n]) => `<button data-t="${k}">${n}</button>`).join('')}</div><div class="mk-body"></div>`, (mb, close) => {
       this.mb = mb; this.body = mb.querySelector('.mk-body');
       mb.querySelector('.mk-tabs').onclick = e => { const b = e.target.closest('button'); if(b) this.show(b.dataset.t) };
       this.show(tab || LC.store.get('mkTab', 'kimp'));
@@ -22,11 +22,13 @@ const M = LC.market = {
     }, true);
   },
   show(t){
+    if(typeof this[t] !== 'function' || !this.TABS.some(x => x[0] === t)) t = 'kimp';
     clearInterval(timer); LC.store.set('mkTab', t); this.tab = t;
     this.mb.querySelectorAll('.mk-tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+    const on = this.mb.querySelector('.mk-tabs button.on'), bar = on && on.parentNode; if(bar && bar.scrollWidth > bar.clientWidth) bar.scrollLeft = Math.max(0, on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2);
     this.body.innerHTML = LC.skel(8);
     const run = () => this[t]().catch(e => { if(this.tab === t) this.body.innerHTML = `<div class="empty">자료를 못 불러왔어요 (${esc(e.message)}). 잠시 뒤 다시 열어 주세요.</div>` });
-    run(); timer = setInterval(() => { if(!document.hidden) run() }, t === 'flow' || t === 'rsi' ? 60000 : t === 'kimp' ? 15000 : 10000);
+    run(); timer = setInterval(() => { if(!document.hidden) run() }, this.EVERY[t] || (t === 'flow' || t === 'rsi' ? 60000 : t === 'kimp' ? 15000 : 10000));
   },
   goto(sym){ LC.app.openSymbol(sym, 'futures'); document.querySelector('.modal-bg .x') && document.querySelector('.modal-bg .x').click() },
 

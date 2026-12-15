@@ -321,13 +321,13 @@ const CS = LC.chartStyle = {
       handleScale:{ mouseWheel: S.wheelZoom !== false }, kineticScroll:{ mouse: !!S.kinetic },
       rightPriceScale:{ borderColor:border, invertScale: !!S.invert, scaleMargins:{ top: Math.max(0, Math.min(40, +S.marginTop)) / 100, bottom: Math.max(0, Math.min(40, +S.marginBottom)) / 100 } },
       /* 끝없는 확대·축소를 켜 두면 봉 굵기에 끝을 둬요 (거기서 더 키우면 작은 분봉으로) */
-      timeScale:{ borderColor:border, maxBarSpacing: S.tfZoom !== false ? (LC.ZMAX || 50) : 0 } });
+      timeScale:{ borderColor:border, maxBarSpacing: S.tfZoom !== false ? (v.zmax ? v.zmax() : LC.ZMAX || 50) : 0 } });
     /* 오른쪽 여백은 바뀔 때만 (넣을 때마다 차트가 맨 오른쪽으로 튀어요) */
     const ro = Math.max(0, Math.min(60, +S.rightOffset || 0)); if(v._ro !== ro){ if(v._ro != null || ro !== 8) v.chart.timeScale().applyOptions({ rightOffset: ro }); v._ro = ro }
     /* 시간 글자: 24시간 / 오전·오후 */
-    if(v._t12 !== !!S.time12){ v._t12 = !!S.time12; const hm = d => S.time12 ? `${d.getHours() < 12 ? '오전' : '오후'} ${(d.getHours() % 12) || 12}:${LC.pad(d.getMinutes())}` : LC.pad(d.getHours()) + ':' + LC.pad(d.getMinutes());
-      v.chart.applyOptions({ timeScale:{ tickMarkFormatter:(t, type) => { const d = new Date(t*1000); return type===0 ? String(d.getFullYear()) : type===1 ? (d.getMonth()+1)+'월' : type===2 ? (d.getMonth()+1)+'/'+d.getDate() : hm(d) } },
-        localization:{ locale:'ko-KR', timeFormatter:t => { const d = new Date(t*1000); return `${d.getFullYear()}-${LC.pad(d.getMonth()+1)}-${LC.pad(d.getDate())} ${hm(d)}` } } }) }
+    if(v._t12 !== !!S.time12){ v._t12 = !!S.time12; const hm = (d, sec) => (S.time12 ? `${d.getHours() < 12 ? '오전' : '오후'} ${(d.getHours() % 12) || 12}:${LC.pad(d.getMinutes())}` : LC.pad(d.getHours()) + ':' + LC.pad(d.getMinutes())) + (sec ? ':' + LC.pad(d.getSeconds()) : '');
+      v.chart.applyOptions({ timeScale:{ tickMarkFormatter:(t, type) => { const d = new Date(t*1000); return type===0 ? String(d.getFullYear()) : type===1 ? (d.getMonth()+1)+'월' : type===2 ? (d.getMonth()+1)+'/'+d.getDate() : hm(d, type === 4) } },
+        localization:{ locale:'ko-KR', timeFormatter:t => { const d = new Date(t*1000); return `${d.getFullYear()}-${LC.pad(d.getMonth()+1)}-${LC.pad(d.getDate())} ${hm(d, !!(LC.secs && LC.secs.is(v.tf)))}` } } }) }
     /* 숨긴 지표 신호 점을 켜고 끄면 바로 다시 계산해요 */
     if(v._sk !== (S.sigKeep !== false)){ const was = v._sk; v._sk = S.sigKeep !== false; if(was != null && v.sigOnly) v.inds.forEach(i => { if(i.hidden) v.sigOnly(i, true) }) }
     v.setTitle && v.setTitle(); v.box.classList.toggle('lg-vol', !!S.legendVol);

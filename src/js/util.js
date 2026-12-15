@@ -37,13 +37,13 @@ const idb = (() => { let p;
     r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }));
   const run = (mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction('kv', mode), q = fn(t.objectStore('kv')); t.oncomplete = () => res(q && q.result); t.onerror = t.onabort = () => rej(t.error) }));
   return { get: k => run('readonly', s => s.get(k)), set: (k, v) => run('readwrite', s => s.put(v, k)), del: k => run('readwrite', s => s.delete(k)) } })();
-const TF = [['1m','1분'],['3m','3분'],['5m','5분'],['15m','15분'],['30m','30분'],['1h','1시간'],['2h','2시간'],['4h','4시간'],['6h','6시간'],['8h','8시간'],['12h','12시간'],['1d','1일'],['3d','3일'],['1w','1주'],['1M','1달']];
+const TF = [['5s','5초'],['15s','15초'],['1m','1분'],['3m','3분'],['5m','5분'],['15m','15분'],['30m','30분'],['1h','1시간'],['2h','2시간'],['4h','4시간'],['6h','6시간'],['8h','8시간'],['12h','12시간'],['1d','1일'],['3d','3일'],['1w','1주'],['1M','1달']];
 /* 1달은 날 수가 달마다 달라서 30일로 어림해요. 봉이 끝나는 시각은 tfEnd로 정확히 셈해요 */
-const TFMS = {'1m':6e4,'3m':18e4,'5m':3e5,'15m':9e5,'30m':18e5,'1h':36e5,'2h':72e5,'4h':144e5,'6h':216e5,'8h':288e5,'12h':432e5,'1d':864e5,'3d':2592e5,'1w':6048e5,'1M':2592e6};
+const TFMS = {'5s':5e3,'15s':15e3,'1m':6e4,'3m':18e4,'5m':3e5,'15m':9e5,'30m':18e5,'1h':36e5,'2h':72e5,'4h':144e5,'6h':216e5,'8h':288e5,'12h':432e5,'1d':864e5,'3d':2592e5,'1w':6048e5,'1M':2592e6};
 /* 봉 하나가 끝나는(다음 봉이 시작하는) 시각(ms). t = 그 봉의 시작 시각(초). 1달봉은 다음 달 1일 0시(UTC) */
 const tfEnd = (tf, t) => { if(tf === '1M'){ const d = new Date(t * 1000); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) } return t * 1000 + (TFMS[tf] || 6e4) };
 /* 거래소마다 없는 분봉: 하이퍼리퀴드는 6시간봉이 없어요 (바이비트 예비 시세는 8시간·3일봉이 없어서 그때는 예비 없이 바이낸스만 써요) */
-const tfOk = (market, tf) => !(market === 'hl' && tf === '6h');
+const tfOk = (market, tf) => !(market === 'hl' && (tf === '6h' || tf === '5s' || tf === '15s'));
 const EP = {
   futures:{ rest:'https://fapi.binance.com/fapi/v1', data:'https://fapi.binance.com/futures/data',
             ws:'wss://fstream.binance.com/market/ws', wsPub:'wss://fstream.binance.com/public/ws' },

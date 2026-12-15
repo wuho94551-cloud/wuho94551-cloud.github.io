@@ -2121,6 +2121,138 @@ test('숨긴 지표 신호: 눈 단추로 숨겨도 롱·숏 신호 자리는 �
   eq(r.all, 0, '지표 모두 숨기기면 삼각형도 숨겨요'); ok(r.off === null && r.on > 3, '설정에서 끄고 켜기 ' + JSON.stringify([r.off, r.on]));
 });
 
+/* 주문 흐름 시험용 가짜 체결: 번호 a → 시각(0.1초 간격) · 가격(천천히 출렁) · 크기(97번째마다 3.5개 = 약 20만 달러) */
+const tapeMock = async (p, o = {}) => { const N0 = 5e6, T0 = Date.now(), DT = 100, S = { reqs: [] };
+  const tr = a => { const t = T0 - (N0 - a) * DT, pr = 58000 + 40 * Math.sin(a / 400) + ((a * 7919) % 13 - 6) * 0.5, q = a % 97 === 0 ? 3.5 : ((a * 31) % 50 + 1) / 1000 * (a % 7 === 0 ? 40 : 1);
+    return { a, p: pr.toFixed(1), q: q.toFixed(3), f: a, l: a, T: t, m: (a * 13) % 5 < 2 } };
+  const J = (r, b) => r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(b) });
+  await p.route(/aggTrades\?/, r => { const u = new URL(r.request().url()); S.reqs.push(u.search); const from = u.searchParams.get('fromId'), lim = +u.searchParams.get('limit') || 500, last = N0 + Math.floor((Date.now() - T0) / DT);
+    const a0 = from != null ? +from : last - lim + 1, out = []; for(let a = a0; a < a0 + lim && a <= last; a++) out.push(tr(a)); J(r, out) });
+  await p.routeWebSocket(/@aggTrade$/, ws => { let a = N0 + Math.floor((Date.now() - T0) / DT) + 1; const t = setInterval(() => { const now = N0 + Math.floor((Date.now() - T0) / DT);
+      while(a <= now){ const x = tr(a++); if(S.drop > 0){ S.drop--; continue } try{ ws.send(JSON.stringify({ e: 'aggTrade', s: 'BTCUSDT', ...x })) }catch(_){} } }, 100); t.unref && t.unref(); ws.onClose(() => clearInterval(t)) });
+  return S };
+test('풋프린트 · 크기별 CVD: 최근 체결을 거꾸로 받아 채우고 실시간으로 쌓아요, 확대하면 칸마다 매도 × 매수 숫자, 덜 확대하면 막대, 빠진 체결은 다시 받아 메워요', async p => {
+  const S = p._tm; await p.evaluate(() => { const v = LC.app.v; v.addInd('FP'); v.addInd('CVDS') }); await p.waitForTimeout(3500);
+  const a = await p.evaluate(() => { const v = LC.app.v, st = LC.tape.S.get('futures|BTCUSDT'), cs = v.inds.find(i => i.key === 'CVDS'), ser = k => cs.series[k].data().filter(d => d.value != null);
+    return { phase: st.phase, step: st.step, pages: st.pages, mins: st.mins.size, cov: Math.round((Date.now() - st.cover) / 6e4), n: ser(0).length, l: ser(2).slice(-1)[0], s: ser(0).slice(-1)[0], mx: v.chart.timeScale().options().maxBarSpacing,
+      chip: [...v.box.querySelectorAll('.lgr .lg-chip')].map(c => c.textContent).join('|') } });
+  ok(a.phase === 'live' && a.step === 1 && a.pages === 6 && a.mins >= 9 && a.cov >= 8, '최근 체결 6장을 받아 채웠어요 ' + JSON.stringify(a));
+  ok(a.n >= 7 && a.l && a.l.value !== 0 && a.s && a.s.value !== 0, '크기별 CVD는 다 본 첫 봉부터 ' + JSON.stringify(a)); ok(a.mx === 160 && /분째 모음/.test(a.chip), '풋프린트를 켜면 봉을 더 키울 수 있어요 · 범례에 모은 시간 ' + JSON.stringify(a));
+  const spy = async bs => p.evaluate(async bs => { const v = LC.app.v, t = v.chart.timeScale(), fp = v.inds.find(i => i.key === 'FP').primP; t.applyOptions({ barSpacing: bs }); t.scrollToRealTime(); await new Promise(r => setTimeout(r, 300));
+    let txt = 0, rect = 0; const f = fp.draw.bind(fp); fp.draw = tg => { const u = tg.useBitmapCoordinateSpace.bind(tg); tg.useBitmapCoordinateSpace = cb => u(sc => { const c = sc.context, F = c.fillText, R = c.fillRect; c.fillText = (...x) => { txt++; return F.apply(c, x) }; c.fillRect = (...x) => { rect++; return R.apply(c, x) }; try{ return cb(sc) }finally{ delete c.fillText; delete c.fillRect } }); return f(tg) };
+    v.chart.applyOptions({}); await new Promise(r => setTimeout(r, 300)); fp.draw = f; return { txt, rect, bs: +t.options().barSpacing } }, bs);
+  const big = await spy(120), mid = await spy(24), small = await spy(6);
+  ok(big.bs === 120 && big.txt > 20, '확대하면 칸마다 숫자 ' + JSON.stringify(big)); ok(mid.txt === 0 && mid.rect > 20, '덜 확대하면 막대만 ' + JSON.stringify(mid)); ok(small.txt === 0 && small.rect === 0, '봉이 좁으면 캔들만 ' + JSON.stringify(small));
+  /* 체결 번호가 건너뛰면 빠진 만큼 다시 받아요 */
+  const g0 = await p.evaluate(() => { const st = LC.tape.S.get('futures|BTCUSDT'); return { fix: st.fixVer, cover: st.cover, n: 0 } }); S.drop = 15; await p.waitForTimeout(3000);
+  const g1 = await p.evaluate(() => { const st = LC.tape.S.get('futures|BTCUSDT'); return { fix: st.fixVer, cover: st.cover } });
+  ok(g1.fix > g0.fix && g1.cover === g0.cover && S.reqs.some(x => /fromId=/.test(x)), '빠진 체결을 메웠고 처음부터 끊김 없이 ' + JSON.stringify({ g0, g1, r: S.reqs.slice(-2) }));
+  const sv = await p.evaluate(async () => { const st = LC.tape.S.get('futures|BTCUSDT'); st.dirty = true; await LC.tape.save(st); const s = await LC.idb.get('tape:futures|BTCUSDT'); return { n: s && s.mins.length, full: s && s.mins.filter(m => m[1]).length, step: s && s.step } });
+  ok(sv.n >= 9 && sv.full >= 7 && sv.step === 1, '이 기기에 보관 ' + JSON.stringify(sv));
+  const rm = await p.evaluate(() => { const v = LC.app.v; v.removeInd(v.inds.find(i => i.key === 'FP')); return v.chart.timeScale().options().maxBarSpacing }); eq(rm, 50, '풋프린트를 지우면 봉 굵기 끝도 원래대로');
+}, { pre: async p => { p._tm = await tapeMock(p) } });
+test('호가 히트맵: 켜 두면 세 거래소 호가를 5초마다 합쳐 쌓고, 캔들 뒤에 시간 줄 그림으로 그려요 (호가 벽과 같은 받기를 같이 써요)', async p => {
+  await p.evaluate(() => LC.app.v.addInd('OBH')); await p.waitForTimeout(11500);
+  const a = await p.evaluate(async () => { const v = LC.app.v, st = LC.obheat.S.get('BTCUSDT|futures'), ind = v.inds.find(i => i.key === 'OBH'); let img = 0;
+    const f = ind.primP.draw.bind(ind.primP); ind.primP.draw = tg => { const u = tg.useBitmapCoordinateSpace.bind(tg); tg.useBitmapCoordinateSpace = cb => u(sc => { const D = sc.context.drawImage.bind(sc.context); sc.context.drawImage = (...x) => { img++; return D(...x) }; return cb(sc) }); return f(tg) };
+    v.chart.applyOptions({}); await new Promise(r => setTimeout(r, 300)); ind.primP.draw = f; const I = st && LC.obheat.image(st);
+    return { cols: st ? st.cols.length : 0, step: st && st.step, img, W: I && I.W, H: I && I.Hh, chip: [...v.box.querySelectorAll('.lgr .lg-chip')].map(c => c.textContent).join('|'), n: p_n() } }).catch(e => ({ e: e.message }));
+  ok(a.cols >= 2 && a.step === 10 && a.img >= 1 && a.H > 50, '호가가 쌓이고 그림으로 그려요 ' + JSON.stringify(a));
+  ok(p._n >= 2 && p._n <= 4, '11초 동안 호가는 5초마다 (호가 벽과 같이 써서 두 번 받지 않아요) ' + p._n);
+  const s = await p.evaluate(async () => { const st = LC.obheat.S.get('BTCUSDT|futures'); st.dirty = true; await LC.obheat.save(st); const o = await LC.idb.get('obh:BTCUSDT|futures'); return { n: o && o.cols.length, u8: o && o.cols[0].q instanceof Uint8Array } });
+  ok(s.n >= 2 && s.u8, '이 기기에 보관 ' + JSON.stringify(s));
+}, { pre: async p => { p._n = 0; await p.exposeFunction('p_n', () => p._n);
+  const J = (r, b) => r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(b) });
+  await p.route(/fapi\/v1\/depth\?/, r => { p._n++; const bids = [], asks = []; for(let i = 1; i <= 600; i++){ bids.push([(58000 - i * 0.5).toFixed(1), (i === 200 ? 60 : 0.5).toFixed(3)]); asks.push([(58000 + i * 0.5).toFixed(1), (i === 160 ? 90 : 0.6).toFixed(3)]) } J(r, { lastUpdateId: 1, bids, asks }) });
+  await p.route(/bybit\.com\/v5\/market\/orderbook/, r => J(r, { result: { b: [['57990', '3']], a: [['58010', '2']] } }));
+  await p.route(/okx\.com\/api\/v5\/(market\/books|public\/instruments)/, r => J(r, { data: [] })) } });
+test('거래소별 현물 CVD: 바이낸스 현물은 지난 기록까지, 코인베이스 · 바이비트는 실시간 체결(+최근 체결 조금)로 다 본 봉부터, 선마다 높이는 따로', async p => {
+  await p.evaluate(() => LC.app.v.addInd('CVDX')); await p.waitForTimeout(5000);
+  const a = await p.evaluate(() => { const v = LC.app.v, ind = v.inds.find(i => i.key === 'CVDX'), n = k => ind.series[k].data().filter(d => d.value != null).length, S = LC.xcvd.S;
+    return { b: n(0), c: n(1), y: n(2), sc: ind.series.map(s => s.options().priceScaleId), cbDelta: [...S.get('cb|BTC').mins.values()].reduce((x, y) => x + y, 0), chip: [...v.box.querySelectorAll('.lgr .lg-chip')].map(c => c.textContent).join('|') } });
+  ok(a.b >= 500, '바이낸스 현물은 지난 기록까지 ' + JSON.stringify(a)); ok(a.c >= 3 && a.y >= 1 && a.cbDelta > 0, '코인베이스 · 바이비트는 다 본 봉부터 ' + JSON.stringify(a));
+  eq([a.sc[0] || 'right', a.sc[1], a.sc[2]], ['right', 'cvx1', 'cvx2'], '선마다 높이 따로'); ok(/코인베이스 \d+분째/.test(a.chip) && /바이비트 \d+분째/.test(a.chip), '범례에 모은 시간 ' + a.chip);
+}, { pre: async p => { const J = (r, b) => r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(b) });
+  await p.route(/exchange\.coinbase\.com\/products\/BTC-USD\/trades/, r => J(r, Array.from({ length: 300 }, (_, i) => ({ time: new Date(Date.now() - (300 - i) * 1000).toISOString(), trade_id: 1000 + i, price: '58000', size: '0.05', side: i % 3 ? 'sell' : 'buy' }))));
+  await p.route(/api\.bybit\.com\/v5\/market\/recent-trade/, r => J(r, { result: { list: Array.from({ length: 60 }, (_, i) => ({ time: String(Date.now() - i * 2500), side: i % 2 ? 'Buy' : 'Sell', size: '0.02', price: '58000' })) } }));
+  await p.routeWebSocket(/ws-feed\.exchange\.coinbase\.com/, ws => ws.onMessage(m => { const d = JSON.parse(m); if(d.type !== 'subscribe') return; let n = 0;
+    const t = setInterval(() => { n++; try{ ws.send(JSON.stringify({ type: 'match', side: n % 4 ? 'sell' : 'buy', size: '0.08', price: '58000', product_id: 'BTC-USD', time: new Date().toISOString() })) }catch(_){} }, 150); t.unref && t.unref(); ws.onClose(() => clearInterval(t)) }));
+  await p.routeWebSocket(/stream\.bybit\.com\/v5\/public\/spot/, ws => ws.onMessage(m => { const d = JSON.parse(m); if(d.op !== 'subscribe') return; let n = 0;
+    const t = setInterval(() => { n++; try{ ws.send(JSON.stringify({ topic: d.args[0], type: 'snapshot', data: [{ T: Date.now(), S: n % 3 ? 'Sell' : 'Buy', v: '0.03', p: '58000' }] })) }catch(_){} }, 200); t.unref && t.unref(); ws.onClose(() => clearInterval(t)) })) } });
+
+test('5초 · 15초봉: 선물은 최근 체결을 묶어 만들고 실시간 체결로 이어 그려요, 왼쪽 끝에서는 그 앞 체결을 이어 받아요, 현물은 1초봉을 묶어요', async p => {
+  const S = p._tm; ok(await p.evaluate(() => LC.TF.slice(0, 2).map(x => x[1]).join() === '5초,15초'), '시간 단위 목록에 5초 · 15초');
+  await p.evaluate(() => { LC.app.v.setTf('5s'); LC.app.syncHeader && LC.app.syncHeader() }); await p.waitForTimeout(2500);
+  const st = () => p.evaluate(() => { const v = LC.app.v, c = v.candles; let bad = 0, gap = 0; for(let i = 1; i < c.length; i++){ if(c[i].time <= c[i - 1].time || c[i].time % 5) bad++; if(c[i].time - c[i - 1].time !== 5) gap++ }
+    return { tf: v.tf, n: c.length, bad, gap, first: c[0].time, last: c[c.length - 1].time, age: Date.now() / 1000 - c[c.length - 1].time, fid: v._secFid, vol: c[5].volume, lbl: v.chart.options().localization.timeFormatter(c[c.length - 1].time + 5) } });
+  const a = await st();
+  ok(a.tf === '5s' && a.n >= 140 && a.bad === 0 && a.gap === 0 && a.age < 12 && a.fid > 0 && a.vol > 0, '최근 체결 8장으로 5초봉 ' + JSON.stringify(a)); ok(/:\d\d:\d[05]$/.test(a.lbl), '십자선 시각에 초까지 ' + a.lbl);
+  await p.waitForTimeout(5600); const b = await st(); ok(b.last > a.last && b.n > a.n && b.bad === 0, '실시간 체결로 새 봉 (5초마다) ' + JSON.stringify([a.last, b.last]));
+  /* 봉이 적으면 왼쪽 끝이 가까워서 저절로 더 받기도 해요. 그게 끝난 뒤에 한 번 더 받아 봐요 */
+  await p.waitForFunction(() => !LC.app.v.loadingMore); const b2 = await st(), r0 = S.reqs.length;
+  await p.evaluate(() => LC.app.v.loadMore()); const m = await st(), r1 = S.reqs.length;
+  ok(m.n >= b2.n + 140 && m.first < b2.first && m.bad === 0 && m.gap === 0 && m.fid < b2.fid, '그 앞 체결을 이어 받아 빈 곳 없이 ' + JSON.stringify({ b2, m }));
+  ok(r1 - r0 <= 8, '과거 더 받기 한 번에 체결 8장 ' + (r1 - r0));
+  /* 현물 15초봉: 1초봉 10장 */
+  await p.evaluate(() => { LC.app.v.setTf('15s'); LC.app.openSymbol('BTCUSDT', 'spot') }); await p.waitForTimeout(2500);
+  const sp = await p.evaluate(() => { const v = LC.app.v, c = v.candles; let bad = 0; for(let i = 1; i < c.length; i++) if(c[i].time - c[i - 1].time !== 15) bad++; return { m: v.market, tf: v.tf, n: c.length, bad, o: c[3].open, h: c[3].high, v: c[3].volume } }); sp.k = p._k;
+  ok(sp.m === 'spot' && sp.tf === '15s' && sp.n >= 600 && sp.bad === 0 && sp.v === 15 && sp.h >= sp.o, '현물 1초봉을 묶어 15초봉 ' + JSON.stringify(sp)); ok(sp.k >= 10, '1초봉 10장 ' + sp.k);
+  const hl = await p.evaluate(() => LC.tfOk('hl', '5s')); eq(hl, false, '하이퍼리퀴드 종목은 초봉이 없어요');
+}, { pre: async p => { p._tm = await tapeMock(p); p._k = 0;
+  await p.route(/api\.binance\.com\/api\/v3\/klines\?symbol=\w+&interval=1s/, r => { p._k++; const u = new URL(r.request().url()), et = +u.searchParams.get('endTime') || 0, sti = +u.searchParams.get('startTime') || 0, now = Math.floor(Date.now() / 1000) * 1000;
+    const e = Math.min(et || now, now), s0 = sti ? Math.floor(sti / 1000) * 1000 : Math.floor(e / 1000) * 1000 - 999000, out = [];
+    for(let t = s0; t <= Math.min(e, s0 + 999000); t += 1000){ const px = 58000 + 30 * Math.sin(t / 6e5); out.push([t, px.toFixed(1), (px + 2).toFixed(1), (px - 2).toFixed(1), (px + 1).toFixed(1), '1', t + 999, '58000', 5, '0.6', '34800', '0']) }
+    r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(out) }) }) } });
+test('마켓 프로파일(TPO): 하루를 30분 칸으로 나눠 가격마다 머문 칸을 쌓고, POC · 가치 영역 · IB · 안 간 POC를 그려요. 봉을 키우면 글자, 줄이면 막대', async p => {
+  await p.evaluate(() => { const v = LC.app.v; v.setTf('15m'); LC.app.syncHeader && LC.app.syncHeader() }); await p.waitForTimeout(1500);
+  await p.evaluate(() => LC.app.v.addInd('TPO')); await p.waitForTimeout(2500);
+  const a = await p.evaluate(() => { const v = LC.app.v, ind = v.inds.find(i => i.key === 'TPO'); v.chart.applyOptions({}); const M = ind._tpo; if(!M) return null; let bad = [];
+    M.pr.forEach((f, i) => { let tot = 0, va = 0; for(let r = 0; r < f.n; r++){ tot += f.cnt[r]; if(r >= f.va[0] && r <= f.va[1]) va += f.cnt[r] } if(!(f.pocPx >= f.lo - M.step && f.pocPx <= f.hi + M.step) || va < tot * .7 || f.va[0] > f.poc || f.va[1] < f.poc) bad.push(i);
+      if(!f.part && f.end <= Date.now() && (!f.ib || f.lets.flat().length !== tot || Math.max(...f.lets.flat()) !== 47)) bad.push('s' + i) });
+    return { n: M.pr.length, bad, naked: M.naked.length, step: M.step0, chip: [...v.box.querySelectorAll('.lgr .lg-chip')].map(c => c.textContent).join('|') } });
+  ok(a && a.n >= 15 && !a.bad.length && a.naked <= 6 && a.step > 0, '세션마다 프로파일 ' + JSON.stringify(a)); ok(/POC .+ · 가치 .+~/.test(a.chip) && /IB /.test(a.chip), '범례에 POC · 가치 영역 · IB ' + a.chip);
+  const spy = async bs => p.evaluate(async bs => { const v = LC.app.v, t = v.chart.timeScale(), P = v.inds.find(i => i.key === 'TPO').primP; t.applyOptions({ barSpacing: bs }); t.scrollToRealTime(); await new Promise(r => setTimeout(r, 300));
+    let txt = 0, rect = 0, st = 0; const f = P.draw.bind(P); P.draw = tg => { const u = tg.useBitmapCoordinateSpace.bind(tg); tg.useBitmapCoordinateSpace = cb => u(sc => { const c = sc.context, F = c.fillText, R = c.fillRect, S = c.stroke; c.fillText = (...x) => { txt++; return F.apply(c, x) }; c.fillRect = (...x) => { rect++; return R.apply(c, x) }; c.stroke = (...x) => { st++; return S.apply(c, x) }; try{ return cb(sc) }finally{ delete c.fillText; delete c.fillRect; delete c.stroke } }); return f(tg) };
+    v.chart.applyOptions({}); await new Promise(r => setTimeout(r, 300)); P.draw = f; return { txt, rect, st, ...P.last } }, bs);
+  const big = await spy(40), mid = await spy(1), small = await spy(.5);
+  ok(big.mode === 'txt' && big.txt > 30 && big.st >= 3, '봉을 키우면 글자 ' + JSON.stringify(big)); ok(mid.mode !== 'txt' && mid.txt === 0 && mid.rect > 10, '줄이면 칸 ' + JSON.stringify(mid));
+  ok(small.mode === 'hist' && small.txt === 0 && small.rect > 10 && small.st >= 3, '더 줄이면 막대 ' + JSON.stringify(small));
+  await p.evaluate(() => { LC.app.v.setTf('1d'); LC.app.syncHeader && LC.app.syncHeader() }); await p.waitForTimeout(1500);
+  const d = await p.evaluate(() => [...LC.app.v.box.querySelectorAll('.lgr .lg-chip')].map(c => c.textContent).join('|')); ok(/4시간봉 이하/.test(d), '일봉에서는 안내만 ' + d);
+});
+
+test('시장 자료 새 탭: 알트 미결제 비중 · 스테이블코인 · 반감기 주기 · 폴리마켓이 열리고, 숫자 · 그래프 · 표가 맞게 나와요 (휴대폰은 탭 줄을 옆으로 밀어요)', async p => {
+  const txt = async t => { await p.evaluate(t => { document.querySelectorAll('.modal-bg .x').forEach(x => x.click()); LC.widgets.open('m:' + t) }, t); await p.waitForTimeout(1800);
+    return p.evaluate(() => { const b = document.querySelector('.mk-body'); return { t: b ? b.innerText : '', svg: b ? b.querySelectorAll('svg.mk2-svg').length : 0, rows: b ? b.querySelectorAll('tbody tr').length : 0, cards: b ? b.querySelectorAll('.pm-ev').length : 0, on: (document.querySelector('.mk-tabs button.on') || {}).textContent } }) };
+  const o = await txt('oish'); ok(o.on === '알트 미결제 비중' && /BTC 비중\s*\n?\s*60\.0%/.test(o.t) && /알트 비중 \(나머지 3개\)/.test(o.t) && o.svg === 1 && o.rows === 3, '알트 미결제 비중 ' + JSON.stringify({ ...o, t: o.t.slice(0, 200) }));
+  const r1 = await p.evaluate(() => [...document.querySelectorAll('.mk-body tbody tr:first-child td')].map(td => td.textContent)); ok(r1[0] === 'SOL' && /\+100\.0%/.test(r1[4]), '7일 동안 미결제약정이 많이 는 알트부터 ' + r1);
+  const s = await txt('stable'); ok(/스테이블코인 전체\s*\n?\s*\$1\.40B/.test(s.t) && /7일 순발행\s*\n?\s*\+\$7\.00M/.test(s.t) && s.svg === 2 && s.rows === 2, '스테이블코인 ' + JSON.stringify({ ...s, t: s.t.slice(0, 260) }));
+  const h = await txt('halv'); ok(/약 \d+일/.test(h.t) && /69,720/.test(h.t) && /2016년[\s\S]*2020년[\s\S]*2024년/.test(h.t) && h.svg === 1 && h.rows === 3, '반감기 ' + JSON.stringify({ ...h, t: h.t.slice(0, 300) }));
+  ok(/540일째 · 4\.0배/.test(h.t), '지난 주기 고점 ' + h.t.slice(300, 700));
+  const m = await txt('poly'); ok(m.cards === 2 && /12월 15일 비트코인, ___ 위에서 끝날까\?/.test(m.t) && /2026년 비트코인 도달 가격/.test(m.t), '폴리마켓 ' + JSON.stringify({ ...m, t: m.t.slice(0, 300) }));
+  const ord = await p.evaluate(() => [...document.querySelectorAll('.pm-ev')[0].querySelectorAll('.pm-m em')].map(e => e.textContent)); eq(ord, ['↑ 70,000', '↑ 65,000', '↓ 50,000'], '가격 사다리 순서 (2% 밖은 빼요)');
+  const lk = await p.evaluate(() => document.querySelector('.pm-ev').getAttribute('href')); eq(lk, 'https://polymarket.com/event/what-price-will-bitcoin-hit-in-2026', '누르면 폴리마켓');
+}, { pre: async p => { const J = (r, b) => r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: typeof b === 'string' ? b : JSON.stringify(b) }), DAY = 864e5;
+  const SY = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'USDC'];
+  await p.route(/fapi\/v1\/ticker\/24hr$/, r => J(r, SY.map((x, i) => ({ symbol: x + 'USDT', lastPrice: '1', priceChangePercent: '1', quoteVolume: String(1e10 / (i + 1)), highPrice: '1', lowPrice: '1' }))));
+  /* BTC 60 · ETH 30 · 알트 셋이 10 (SOL만 7일 동안 두 배) */
+  await p.route(/futures\/data\/openInterestHist\?/, r => { const sy = new URL(r.request().url()).searchParams.get('symbol'), now = Math.floor(Date.now() / 144e5) * 144e5;
+    J(r, Array.from({ length: 180 }, (_, k) => ({ symbol: sy, sumOpenInterest: '1', sumOpenInterestValue: String(sy === 'BTCUSDT' ? 6e9 : sy === 'ETHUSDT' ? 3e9 : sy === 'SOLUSDT' ? (k >= 140 ? 4e8 : 2e8) : sy === 'XRPUSDT' ? 3e8 : 3e8), timestamp: now - (179 - k) * 144e5 }))) });
+  await p.route(/stablecoins\.llama\.fi\/stablecoins\?/, r => J(r, { peggedAssets: [{ symbol: 'USDT', name: 'Tether', pegType: 'peggedUSD', circulating: { peggedUSD: 1e9 }, circulatingPrevDay: { peggedUSD: 9.99e8 }, circulatingPrevWeek: { peggedUSD: 9.95e8 }, circulatingPrevMonth: { peggedUSD: 9.8e8 } },
+    { symbol: 'USDC', name: 'USD Coin', pegType: 'peggedUSD', circulating: { peggedUSD: 4e8 }, circulatingPrevDay: { peggedUSD: 4e8 }, circulatingPrevWeek: { peggedUSD: 3.98e8 }, circulatingPrevMonth: { peggedUSD: 4.1e8 } }, { symbol: 'EURC', name: 'Euro', pegType: 'peggedEUR', circulating: { peggedEUR: 5e7 } }] }));
+  await p.route(/stablecoins\.llama\.fi\/stablecoincharts\/all/, r => { const d0 = Math.floor(Date.now() / DAY); J(r, Array.from({ length: 400 }, (_, i) => ({ date: String((d0 - 399 + i) * 86400), totalCirculatingUSD: { peggedUSD: 1e9 + i * 1e6, peggedEUR: 0 } }))) });
+  await p.route(/mempool\.space\/api\/blocks\/tip\/height/, r => J(r, '980280'));
+  await p.route(/mempool\.space\/api\/v1\/difficulty-adjustment/, r => J(r, { timeAvg: 6e5 }));
+  /* 비트코인 일봉: 반감기 날 1 → 540일째 4배 → 그 뒤 천천히 (주기마다 같은 모양) */
+  const H = [Date.UTC(2016, 6, 9), Date.UTC(2020, 4, 11), Date.UTC(2024, 3, 20)], px = d => { let i = 2; while(i > 0 && d * DAY < H[i]) i--; const x = d - H[i] / DAY; return 1000 * (i + 1) * (x <= 540 ? 1 + 3 * x / 540 : 4 - 2.5 * Math.min(1, (x - 540) / 400)) };
+  await p.route(/api\.binance\.com\/api\/v3\/klines\?symbol=BTCUSDT&interval=1d/, r => { const e = Math.floor((+new URL(r.request().url()).searchParams.get('endTime') || Date.now()) / DAY), f = Math.floor(Date.UTC(2017, 7, 17) / DAY), out = [];
+    for(let d = e - 999; d <= e; d++) if(d >= f) out.push([d * DAY, '1', '1', '1', px(d).toFixed(2), '1', d * DAY + DAY - 1, '1', 1, '1', '1', '0']); J(r, out) });
+  await p.route(/api\.exchange\.coinbase\.com\/products\/BTC-USD\/candles/, r => { const u = new URL(r.request().url()), a = Math.floor(Date.parse(u.searchParams.get('start')) / DAY), z = Math.floor(Date.parse(u.searchParams.get('end')) / DAY), out = [];
+    for(let d = z; d >= a; d--) out.push([d * 86400, 1, 1, 1, +px(d).toFixed(2), 1]); J(r, out) });
+  const mk = (t, pr, ch) => ({ groupItemTitle: t, outcomes: '["Yes","No"]', outcomePrices: JSON.stringify([String(pr), String(1 - pr)]), active: true, closed: false, oneDayPriceChange: ch || 0 });
+  await p.route(/gamma-api\.polymarket\.com\/events/, r => J(r, [{ title: 'What price will Bitcoin hit in 2026?', slug: 'what-price-will-bitcoin-hit-in-2026', endDate: '2027-01-01T05:00:00Z', volume24hr: 1.2e6, markets: [mk('↓ 50,000', .3, .05), mk('↑ 65,000', .2), mk('↑ 90,000', .01), mk('↑ 70,000', .1, -.03)] },
+    { title: 'Bitcoin above ___ on December 15?', slug: 'bitcoin-above-on-december-15', endDate: '2026-12-15T17:00:00Z', volume24hr: 7e5, markets: [mk('60,000', .4), mk('58,000', .7)] }])) } });
+
 (async () => {
   /* 바깥 주소는 모두 못 찾게 막아요. 깃허브 자동 테스트 컴퓨터는 인터넷이 열려 있어서, 가짜로 막지 않은 실시간 연결(시세·봉)로 진짜 가격이 섞여 들어와 결과가 흔들렸어요 */
   const b = await pw.chromium.launch({ args:['--no-sandbox', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost'] }); let fail = 0; const t0 = Date.now();

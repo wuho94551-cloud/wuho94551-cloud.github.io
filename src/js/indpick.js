@@ -2,7 +2,7 @@
    검색은 이름뿐 아니라 뜻으로도 찾아요 (예: 청산, 고래, 과매수) */
 (() => {
 const { esc, store } = LC;
-const ORDER = ['추세','모멘텀','변동성','거래량','선물 데이터','우호 전용'];
+const ORDER = ['추세','모멘텀','변동성','거래량','주문 흐름','선물 데이터','우호 전용'];
 /* 뜻으로 찾기: 낱말 → 지표 */
 const TAGS = {
   청산:['OI','LSR','TOPLSR','FUND','TAKER'], 고래:['TOPLSR','CVD','DELTA','VP','OI'], 세력:['TOPLSR','CVD','OBV','CMF','VP'],

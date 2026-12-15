@@ -193,7 +193,8 @@ window.addEventListener('DOMContentLoaded', () => setTimeout(() => LC.snap.run()
 /* ── ⑧ 종목 비교: 다른 종목을 선으로 겹치고, 눈금을 퍼센트로 바꿔 같은 출발점에서 견줘요 (이 탭을 닫으면 사라져요) ── */
 LC.compare = { COLS: ['#f0b90b', '#e05bd6', '#2ec4b6', '#ff9f43'],
   list(v){ return v._cmp = v._cmp || [] },
-  async fetch(v, sym, lim){ const rows = await LC.getJSON(`${LC.EP[v.market].rest}/klines?symbol=${sym}&interval=${v.tf}&limit=${lim || 1000}`); return rows.map(k => ({ time: Math.floor(k[0] / 1000), value: +k[4] })) },
+  async fetch(v, sym, lim){ if(LC.secs && LC.secs.is(v.tf)) return (await LC.secs.klines(v.market, sym, v.tf, { pages: 3 })).map(b => ({ time: b.time, value: b.close }));
+    const rows = await LC.getJSON(`${LC.EP[v.market].rest}/klines?symbol=${sym}&interval=${v.tf}&limit=${lim || 1000}`); return rows.map(k => ({ time: Math.floor(k[0] / 1000), value: +k[4] })) },
   async add(sym, v0, quiet){ const v = v0 || LC.app.v; if(!v) return; const say = (...a) => { if(!quiet) LC.toast(...a) }; if(v.market === 'hl') return say('하이퍼리퀴드 종목 차트에서는 아직 비교를 못 해요'); sym = sym.toUpperCase(); const L = this.list(v);
     if(sym === v.sym || L.some(x => x.sym === sym)) return say('이미 보고 있는 종목이에요'); if(L.length >= 4) return say('비교는 4개까지 돼요');
     let data; try{ data = await this.fetch(v, sym) }catch(e){ return say(sym + ' 봉을 못 받아왔어요. 종목 이름을 확인해 주세요') }

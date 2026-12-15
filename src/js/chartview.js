@@ -52,8 +52,8 @@ class ChartView {
       crosshair:{ mode:L.CrosshairMode.Normal },
       rightPriceScale:{ borderColor:'rgba(255,255,255,0.08)', scaleMargins:{top:0.12, bottom:0.14} },
       timeScale:{ borderColor:'rgba(255,255,255,0.08)', timeVisible:true, secondsVisible:false, rightOffset:8, barSpacing:4, minBarSpacing:0.5,
-        tickMarkFormatter:(t, type) => { const d = new Date(t*1000); return type===0 ? String(d.getFullYear()) : type===1 ? (d.getMonth()+1)+'월' : type===2 ? (d.getMonth()+1)+'/'+d.getDate() : LC.pad(d.getHours())+':'+LC.pad(d.getMinutes()) } },
-      localization:{ locale:'ko-KR', timeFormatter:t => { const d = new Date(t*1000); return `${d.getFullYear()}-${LC.pad(d.getMonth()+1)}-${LC.pad(d.getDate())} ${LC.pad(d.getHours())}:${LC.pad(d.getMinutes())}` }, tickmarksPriceFormatter: LC.tickFmt }
+        tickMarkFormatter:(t, type) => { const d = new Date(t*1000); return type===0 ? String(d.getFullYear()) : type===1 ? (d.getMonth()+1)+'월' : type===2 ? (d.getMonth()+1)+'/'+d.getDate() : LC.pad(d.getHours())+':'+LC.pad(d.getMinutes())+(type===4 ? ':'+LC.pad(d.getSeconds()) : '') } },
+      localization:{ locale:'ko-KR', timeFormatter:t => { const d = new Date(t*1000); return `${d.getFullYear()}-${LC.pad(d.getMonth()+1)}-${LC.pad(d.getDate())} ${LC.pad(d.getHours())}:${LC.pad(d.getMinutes())}${LC.secs && LC.secs.is(this.tf) ? ':' + LC.pad(d.getSeconds()) : ''}` }, tickmarksPriceFormatter: LC.tickFmt }
     });
     this.makeMain();
     this.bubbles = LC.Bubbles ? new LC.Bubbles() : null;
@@ -141,6 +141,7 @@ class ChartView {
   get rest(){ return LC.EP[this.market].rest }
   /* 거래소에서 봉 받기. since(초)를 주면 그 봉부터 지금까지만 */
   async fetchK(since){
+    if(LC.secs && LC.secs.is(this.tf)){ const r = await LC.secs.klines(this.market, this.sym, this.tf, { since, v: this }); if(!since) this._bk = false; return r }
     if(this.market === 'hl'){ const r = await LC.hlm.klines(this.sym, this.tf); return since ? r.filter(b => b.time >= since) : r }
     /* 페이지가 뜨자마자(스크립트를 받기도 전에) 미리 걸어 둔 요청이 있으면 그 결과를 써요 */
     const E = window.__early; if(E && E.k === `${this.sym}|${this.market}|${this.tf}` && Date.now() - E.t < 20000){ window.__early = null; const er = await E.p; if(er && er.length){ const m = er.map(k => ({time:Math.floor(k[0]/1000), open:+k[1], high:+k[2], low:+k[3], close:+k[4], volume:+k[5], tbv:+k[9]})); LC.earlyUsed = true; if(!since) return m; if(m[0].time <= since) return m.filter(b => b.time >= since) } }
@@ -153,13 +154,13 @@ class ChartView {
     const L = (d && d.result && d.result.list) || []; return L.map(k => ({ time: Math.floor(+k[0] / 1000), open:+k[1], high:+k[2], low:+k[3], close:+k[4], volume:+k[5] })).reverse() }
   /* 연결이 끊겼다 다시 붙거나 잠자기에서 깨면, 끊긴 동안의 봉을 받아 채워요. 마지막 봉도 다시 받아서 덜 반영된 값을 고쳐요 */
   /* 지금 봉 묶음을 기기에 저장해요 (최근 1500봉, 종목·분봉 조합 40개까지) */
-  saveDisk(){ if(!this.loadedSym || !this._ck || this.market === 'hl' || this.replay || this._bk || !this.candles || this.candles.length < 50) return;
+  saveDisk(){ if(!this.loadedSym || !this._ck || this.market === 'hl' || (LC.secs && LC.secs.is(this.tf)) || this.replay || this._bk || !this.candles || this.candles.length < 50) return;
     const ck = this._ck, c = this.candles.slice(-1500); LC.idb.set('kc:' + ck, { t: Date.now(), c, noMore: this.candles.length <= 1500 && !!this.noMore }).then(() => LC.idb.get('kcIdx')).then(ix => { ix = (ix || []).filter(k => k !== ck); ix.push(ck);
       const drop = ix.splice(0, Math.max(0, ix.length - 40)); drop.forEach(k => LC.idb.del('kc:' + k).catch(() => {})); return LC.idb.set('kcIdx', ix) }).catch(() => {}) }
   async backfill(tok = this.tok){
     if(this._bfBusy || !this.candles || !this.candles.length || !this.loadedSym) return; this._bfBusy = true;
-    try{ const last = this.candles[this.candles.length - 1], rows = await this.fetchK(last.time); if(tok !== this.tok || !rows.length) return;
-      if(this.market !== 'hl' && rows.length >= 1000){ KC.delete(this._ck); return this.load() }   /* 너무 오래 끊겼으면 통째로 다시 */
+    try{ const last = this.candles[this.candles.length - 1], rows = await this.fetchK(last.time); if(tok !== this.tok || (!rows.length && !rows.reload)) return;
+      if(rows.reload || (this.market !== 'hl' && rows.length >= 1000)){ KC.delete(this._ck); return this.load() }   /* 너무 오래 끊겼으면 통째로 다시 */
       const c = this.candles; let n = 0;
       rows.forEach(b => { const L = c[c.length - 1]; if(L.time === b.time){ c[c.length - 1] = b; n++ } else if(b.time > L.time){ c.push(b); n++ } });
       if(!n || this.replay) return; this.shown = c;
@@ -168,17 +169,17 @@ class ChartView {
     }catch(e){} finally{ this._bfBusy = false; if(tok === this.tok) this.saveDisk() } }
   /* 자주 쓰는 다른 분봉을 한가할 때 미리 받아 둬요. 분봉을 바꾸면 기다림 없이 바로 떠요 */
   prefetchTf(){ if(this.market === 'hl' || this.replay) return; const sym = this.sym, m = this.market; if(this._pfKey === sym + m) return; this._pfKey = sym + m; clearTimeout(this._pfT);
-    const favs = LC.store.get('tfFav', ['1m','5m','15m','1h','4h','1d']).filter(tf => tf !== this.tf).slice(0, 5); let i = 0;
+    const favs = LC.store.get('tfFav', ['1m','5m','15m','1h','4h','1d']).filter(tf => tf !== this.tf && !(LC.secs && LC.secs.is(tf))).slice(0, 5); let i = 0;
     const next = () => { if(this.dead || this.sym !== sym || this.market !== m || i >= favs.length) return; if(document.hidden || navigator.onLine === false){ this._pfT = setTimeout(next, 5000); return }
       const tf = favs[i++], ck = `${sym}|${m}|${tf}`; if(KC.has(ck)) return next();
       LC.getJSON(`${LC.EP[m].rest}/klines?symbol=${sym}&interval=${tf}&limit=1000`).then(rows => { if(!KC.has(ck) && rows && rows.length){ KC.set(ck, { t: Date.now(), c: rows.map(k => ({time:Math.floor(k[0]/1000), open:+k[1], high:+k[2], low:+k[3], close:+k[4], volume:+k[5], tbv:+k[9]})), noMore: false }); while(KC.size > 14) KC.delete(KC.keys().next().value) } }).catch(() => {}).finally(() => { this._pfT = setTimeout(next, 600) }) };
     this._pfT = setTimeout(next, 2500) }
   async load(){
     /* 그 거래소에 없는 분봉이면(하이퍼리퀴드 6시간봉) 가까운 4시간봉으로 열어요 */
-    if(!LC.tfOk(this.market, this.tf)){ this.tf = '4h'; LC.toast('하이퍼리퀴드에는 6시간봉이 없어서 4시간봉으로 열었어요'); setTimeout(() => { if(this.app){ this.app.syncHeader && this.app.syncHeader(); this.app.save() } }, 0) }
+    if(!LC.tfOk(this.market, this.tf)){ const sc = LC.secs && LC.secs.is(this.tf); this.tf = sc ? '1m' : '4h'; LC.toast(sc ? '하이퍼리퀴드 종목은 초봉이 없어서 1분봉으로 열었어요' : '하이퍼리퀴드에는 6시간봉이 없어서 4시간봉으로 열었어요'); setTimeout(() => { if(this.app){ this.app.syncHeader && this.app.syncHeader(); this.app.save() } }, 0) }
     /* 떠나는 봉 묶음은 잠깐 기억해 둬요 (분봉을 오갈 때 바로 보이게) */
     if(this.loadedSym && this._ck && this.candles && this.candles.length && !this.replay && !this._bk){ KC.delete(this._ck); KC.set(this._ck, { t: Date.now(), c: this.candles, noMore: this.noMore }); while(KC.size > 14) KC.delete(KC.keys().next().value); this.saveDisk() }
-    const tok = this.tok = Math.random(), ck = `${this.sym}|${this.market}|${this.tf}`; let hit = KC.get(ck), fresh = hit && Date.now() - hit.t < 30 * 6e4;
+    const tok = this.tok = Math.random(), ck = `${this.sym}|${this.market}|${this.tf}`; const sec = !!(LC.secs && LC.secs.is(this.tf)); let hit = KC.get(ck), fresh = hit && Date.now() - hit.t < (sec ? 5 : 30) * 6e4;
     this.closeStreams(); this.replayExit(true); this.noMore = false; this.loadedSym = null; this._lastMsg = 0; this._lag = null; this.inds.forEach(i => { i._alReady = false });
     const ld = this.q('.cv-load'); ld.hidden = false; ld.innerHTML = '<div class="cv-sk"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>';
     this.setTitle();
@@ -186,7 +187,7 @@ class ChartView {
     this.drawings.load(); if(this.bubbles) this.bubbles.items = []; if(this.wm) LC.chartStyle.apply(this);
     try{
       /* 기기에 저장해 둔 봉이 있으면 그걸 먼저 그리고, 빈 구간만 받아 채워요 (끊긴 구간이 900봉을 넘으면 통째로 다시 받아요) */
-      if(!fresh && this.market !== 'hl'){ const d = await LC.idb.get('kc:' + ck).catch(() => null); if(tok !== this.tok) return;
+      if(!fresh && this.market !== 'hl' && !sec){ const d = await LC.idb.get('kc:' + ck).catch(() => null); if(tok !== this.tok) return;
         const ms = LC.TFMS[this.tf] || 6e4; if(d && d.c && d.c.length > 50 && Date.now() - d.c[d.c.length - 1].time * 1000 < 900 * ms){ hit = d; fresh = true; this._fromDisk = true } }
       if(fresh){ this.candles = hit.c.slice(); this.noMore = !!hit.noMore }
       else { const r = await this.fetchK(); if(tok !== this.tok) return; this.candles = r }
@@ -210,7 +211,10 @@ class ChartView {
     this._loadTry = 0;
     this.prevPrice = this.last && this.last.close;
     this._down = false;
-    if(this.market === 'hl') this.kws = LC.hlm.stream(this.sym, this.tf, b => { if(tok === this.tok) this.onBar(b) }, ok => { this.app.setConn(this, ok); if(!ok) this._down = true; else if(this._down){ this._down = false; this.backfill(tok) } });
+    if(sec){ /* 초봉은 봉 스트림이 없어서 체결로 봉을 이어 그려요. 1분봉 스트림은 연결 상태만 봐요 (끊겼다 붙으면 빈 곳을 받아 채워요) */
+      this.kws = LC.openWS(`${LC.EP[this.market].ws}/${this.sym.toLowerCase()}@kline_1m`, () => {}, ok => { if(!ok) this._down = true; else if(this._down){ this._down = false; this.backfill(tok) } this.app.setConn(this, ok) }, null, { stale:20000 });
+      this.tws = LC.tradeHub(this.market, this.sym, m => { if(tok === this.tok && m && m.p) this.onTrade(+m.p, +m.q, +m.T, !!m.m) }) }
+    else if(this.market === 'hl') this.kws = LC.hlm.stream(this.sym, this.tf, b => { if(tok === this.tok) this.onBar(b) }, ok => { this.app.setConn(this, ok); if(!ok) this._down = true; else if(this._down){ this._down = false; this.backfill(tok) } });
     else { let bnOk = false;
       this.kws = LC.openWS(`${LC.EP[this.market].ws}/${this.sym.toLowerCase()}@kline_${this.tf}`, m => {
         if(tok !== this.tok || !m.k) return; const k = m.k;
@@ -231,7 +235,7 @@ class ChartView {
      보던 시간 범위는 그대로 두고, 고르는 분봉은 위 줄에 보이게 고른 분봉들이에요. PC는 Shift+휠로 바로 넘길 수 있어요 */
   bindTfZoom(){
     const box = this.box, T = () => this.chart.timeScale(), on = () => !this.replay && (!LC.chartStyle || LC.chartStyle.get().tfZoom !== false);
-    const bs = () => T().options().barSpacing, atMin = () => bs() <= 0.51, atMax = () => bs() >= ZMAX - 0.5;
+    const bs = () => T().options().barSpacing, atMin = () => bs() <= 0.51, atMax = () => bs() >= this.zmax() - 0.5;
     let acc = 0, accT = 0;
     const push = (dir, amt, need) => { const now = performance.now(); if(now - accT > 700 || Math.sign(acc) !== dir) acc = 0; accT = now; acc += dir * amt; if(Math.abs(acc) >= need){ acc = 0; this.tfStep(dir) } };
     box.addEventListener('wheel', e => {
@@ -268,7 +272,10 @@ class ChartView {
     this.zoomHint(`${nm(this.tf)} → ${nm(nx)}`);
     this.setTf(nx); if(this.app && this.app.v === this && this.app.syncHeader) this.app.syncHeader();
     return true }
-  async applyZr(tok){ const z = this._zr; this._zr = null; if(!z) return; const t = this.chart.timeScale(), sp = Math.max(0.5, Math.min(ZMAX, z.sp));
+  /* 봉 굵기 끝: 풋프린트를 켜 두면 숫자가 들어가게 더 크게 */
+  zmax(){ return this.inds.some(i => i.def.wide && !i.hidden) ? 160 : ZMAX }
+  applyZmax(){ try{ const S = LC.chartStyle.get(); this.chart.timeScale().applyOptions({ maxBarSpacing: S.tfZoom !== false ? this.zmax() : 0 }) }catch(e){} }
+  async applyZr(tok){ const z = this._zr; this._zr = null; if(!z) return; const t = this.chart.timeScale(), sp = Math.max(0.5, Math.min(this.zmax(), z.sp));
     const done = () => { clearTimeout(this._tzT); this._tzT = setTimeout(() => { this._tzBusy = false }, 280) };
     if(z.edge){ t.applyOptions({ barSpacing: sp }); t.scrollToRealTime(); return done() }
     /* 보던 시각이 아직 안 불러온 옛날이면 조금 더 불러와요 */
@@ -307,7 +314,8 @@ class ChartView {
       const end = this.candles[0].time*1000 - 1, ms = this.tf === '1M' ? 0 : (LC.TFMS[this.tf] || 0), lim = this.market === 'futures' ? 1500 : 1000;
       const one = e => LC.getJSON(`${this.rest}/klines?symbol=${this.sym}&interval=${this.tf}&limit=${lim}&endTime=${e}`, undefined, 1);
       let more;
-      if(this.market === 'hl') more = await LC.hlm.klines(this.sym, this.tf, end);
+      if(LC.secs && LC.secs.is(this.tf)) more = await LC.secs.klines(this.market, this.sym, this.tf, { end, v: this });
+      else if(this.market === 'hl') more = await LC.hlm.klines(this.sym, this.tf, end);
       else { const [a, b] = await Promise.all([one(end), ms ? one(end - lim * ms).catch(() => []) : []]), by = new Map();
         /* 거래소가 쉬었던 구간이 있으면 두 묶음이 겹칠 수 있어서 시각으로 한 번 걸러요. 앞 묶음이 꽉 차지 않았으면 그 앞은 없는 거라 뒷 묶음은 버려요 */
         (a.length >= lim ? b : []).concat(a).forEach(k => by.set(k[0], k));
@@ -394,14 +402,16 @@ class ChartView {
       let se;
       if(s.type === 'hist') se = this.chart.addSeries(L.HistogramSeries, {...base, priceScaleId: s.scale || 'right', priceFormat:{type: key==='VOL' ? 'volume' : 'price', precision:4, minMove:0.0001}, lastValueVisible:false}, pane);
       else if(s.type === 'area') se = this.chart.addSeries(L.AreaSeries, {...base, priceFormat:{type:'volume'}}, pane);
-      else se = this.chart.addSeries(L.LineSeries, {...base, crosshairMarkerVisible:!def.overlay, ...(s.type === 'dots' ? {lineVisible:false, pointMarkersVisible:true, pointMarkersRadius:s.r || 1.6} : s.type === 'step' ? {lineType:1} : {}),
+      else se = this.chart.addSeries(L.LineSeries, {...base, ...(s.scale ? { priceScaleId: s.scale } : {}), crosshairMarkerVisible:!def.overlay, ...(s.type === 'dots' ? {lineVisible:false, pointMarkersVisible:true, pointMarkersRadius:s.r || 1.6} : s.type === 'step' ? {lineType:1} : {}),
                  priceFormat: def.overlay ? {type:'price', precision:this.prec, minMove:1/10**this.prec} : {type:'price', precision:2, minMove:0.01}}, pane);
-      if(s.scale) se.priceScale().applyOptions({ scaleMargins:{top: s.scale === 'vol' ? 0.88 : 0.6, bottom:0} });
+      if(s.scale) se.priceScale().applyOptions({ scaleMargins: s.margins || {top: s.scale === 'vol' ? 0.88 : 0.6, bottom:0} });
       ind.series.push(se);
     });
     if(def.fill){ ind.fillP = new LC.IndFill(this, ind); ind.series[0].attachPrimitive(ind.fillP) }
+    /* 따로 그리는 층이 있는 지표(풋프린트 · 호가 히트맵 · TPO): 첫 선에 붙여요 (지표를 지우면 같이 떨어져요) */
+    if(def.prim){ try{ ind.primP = def.prim(this, ind); ind.series[0].attachPrimitive(ind.primP) }catch(e){} }
     this.applyIndStyle(ind);
-    this.inds.push(ind); this.layoutPanes();
+    this.inds.push(ind); this.layoutPanes(); if(def.wide) this.applyZmax();
     if(!silent){ this.computeInd(ind, true); if(def.async) this.fetchAsync(ind); this.renderLegendInds(); this.app.save() }
     return ind;
   }
@@ -420,7 +430,7 @@ class ChartView {
     ind.lines = st.levels.filter(l => l.show).map(l => ind.series[0].createPriceLine({ price:+l.v, color:l.color, lineWidth:1, lineStyle:+l.dash, axisLabelVisible:false }));
     if(this.chart) this.chart.applyOptions({});
   }
-  removeInd(ind){ ind.series.forEach(s => this.chart.removeSeries(s)); this.inds = this.inds.filter(i => i !== ind); this.layoutPanes(); this.renderLegendInds(); this.app.save() }
+  removeInd(ind){ ind.series.forEach(s => this.chart.removeSeries(s)); this.inds = this.inds.filter(i => i !== ind); if(ind.def.wide) this.applyZmax(); this.layoutPanes(); this.renderLegendInds(); this.app.save() }
   layoutPanes(){ try{ this.chart.panes().forEach((p, i) => p.setStretchFactor(i === 0 ? 4 : 1)) }catch(e){} }
   computeInd(ind, full){
     if(ind.def.async || !this.shown.length || ind.tfOff) return;
@@ -503,7 +513,7 @@ class ChartView {
   onLegendClick(e){
     const b = e.target.closest('button'); if(!b) return; const row = b.closest('.lgr'); if(!row) return; const ind = this.inds.find(i => i.id === row.dataset.id); if(!ind) return;
     if(b.dataset.a === 'chip'){ if(ind.def.chip) ind.def.chip(b.dataset.c, ind, this); return }
-    const eye = () => { ind.hidden = !ind.hidden; this.applyIndStyle(ind); if(!ind.hidden){ ind.def.async ? this.fetchAsync(ind) : this.computeInd(ind, true) } else this.sigOnly(ind, true); this.renderLegendInds(); this.app.save() };
+    const eye = () => { ind.hidden = !ind.hidden; this.applyIndStyle(ind); if(ind.def.wide) this.applyZmax(); if(!ind.hidden){ ind.def.async ? this.fetchAsync(ind) : this.computeInd(ind, true) } else this.sigOnly(ind, true); this.renderLegendInds(); this.app.save() };
     if(b.dataset.a === 'del') this.removeInd(ind);
     if(b.dataset.a === 'eye') eye();
     if(b.dataset.a === 'set') this.editInd(ind);

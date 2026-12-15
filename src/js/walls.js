@@ -14,7 +14,10 @@ const W = LC.walls = {
   key: '', active: [], hist: {}, mid: 0, step: 0, src: [], err: '',
   cfg,
   /* 지금 보고 있는 차트 종목의 호가를 세 거래소에서 받아 합쳐요 */
-  async books(sym, m){
+  /* 4초 안에 같은 종목을 또 부르면(호가 히트맵과 같이 쓸 때) 방금 받은 걸 그대로 줘요 */
+  books(sym, m){ const k = sym + '|' + m, c = this._bk; if(c && c.k === k && Date.now() - c.t < 4000) return c.p;
+    const p = this.books0(sym, m); this._bk = { k, t: Date.now(), p }; p.catch(() => { if(this._bk && this._bk.p === p) this._bk = null }); return p },
+  async books0(sym, m){
     const fut = m === 'futures', base = sym.replace(/USDT$/, ''), out = [], jobs = [];
     jobs.push(LC.getJSON(`${LC.EP[m].rest}/depth?symbol=${sym}&limit=${fut ? 1000 : 1000}`).then(d => out.push({ ex:'Binance', b:d.bids, a:d.asks, k:1 })).catch(() => {}));
     jobs.push(LC.getJSON(`https://api.bybit.com/v5/market/orderbook?category=${fut ? 'linear' : 'spot'}&symbol=${sym}&limit=${fut ? 500 : 200}`)
