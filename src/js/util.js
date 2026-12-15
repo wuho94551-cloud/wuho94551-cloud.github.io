@@ -239,7 +239,7 @@ function modal(title, html, onMount, wide, onClose){
   let shut = false; const close = () => { if(shut) return; shut = true; bg.remove(); document.removeEventListener('keydown', onKey); onClose && onClose() };
   const onKey = e => { if(e.key === 'Escape') close() };
   bg.addEventListener('mousedown', e => { if(e.target === bg) close() });
-  bg.querySelector('.x').onclick = close;
+  bg.querySelector('.x').onclick = close; bg._close = close;
   document.addEventListener('keydown', onKey);
   document.body.appendChild(bg);
   onMount && onMount(bg.querySelector('.mb'), close);

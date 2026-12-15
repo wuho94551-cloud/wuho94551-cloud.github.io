@@ -511,18 +511,30 @@ const app = LC.app = {
       ['al', '알림', '<path d="M6 16v-5a6 6 0 0112 0v5l2 2H4z"/><path d="M10 20.5a2 2 0 004 0"/>'],
       ['menu', '메뉴', '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>']];
     nav.innerHTML = NAV.map(([k, n, p]) => `<button data-n="${k}">${svg(p)}<span>${n}</span></button>`).join('');
-    nav.onclick = e => { const b = e.target.closest('[data-n]'); if(!b) return; const k = b.dataset.n;
-      document.querySelectorAll('.msheet').forEach(x => x.remove());
+    /* 아래 탭은 창이 떠 있어도 늘 위에 있어서 한 번에 넘어가요: 누르면 떠 있던 창 · 메뉴를 모두 닫고 그 탭을 열어요 (쌓이지 않게).
+       지금 열린 탭을 다시 누르면 닫기만 해요. 탭에서 연 창은 탭 위 화면을 채우는 한 장으로 보여요 (data-nav) */
+    nav.onclick = e => { const b = e.target.closest('[data-n]'); if(!b) return; const k = b.dataset.n, cur = this.mNavCur(), pop = !!document.querySelector('.msheet,.modal-bg');
+      this.mCloseAll();
       if(k === 'chart') return this.mPanel(false);
-      if(k === 'list') return this.mPn && this.panelId === 'list' ? this.mPanel(false) : this.mPanel('list');
-      if(k === 'ind') return this.indModal();
-      if(k === 'al') return $('btnAl').click();
+      if(k === 'list') return this.mPn && this.panelId === 'list' && !pop ? this.mPanel(false) : this.mPanel('list');
+      if(k === cur && pop) return this.mNavSync();
+      this._navAt = [k, Date.now()];
+      if(k === 'ind'){ if(this.mPn) this.mPanel(false); return this.indModal() }
+      if(k === 'al'){ if(this.mPn) this.mPanel(false); return $('btnAl').click() }
       if(k === 'menu') return this.mMenu() };
+    /* 창이 뜨고 닫힐 때 아래 탭 불 맞추기 · 탭(또는 메뉴)에서 바로 연 창에 표시 */
+    new MutationObserver(R => { let hit = false;
+      for(const r of R){ for(const n of r.addedNodes){ if(n.nodeType !== 1) continue; if(n.classList.contains('modal-bg')){ hit = true; const a = this._navAt; if(a && Date.now() - a[1] < 2500){ n.dataset.nav = a[0]; this._navAt = null } } else if(n.classList.contains('msheet')) hit = true }
+        for(const n of r.removedNodes) if(n.nodeType === 1 && (n.classList.contains('modal-bg') || n.classList.contains('msheet'))) hit = true }
+      if(hit && this.isPhone) this.mNavSync() }).observe(document.body, { childList: true });
+    const navH = () => document.documentElement.style.setProperty('--mnav-h', (this.isPhone && nav.offsetHeight ? nav.offsetHeight : 0) + 'px');
+    window.addEventListener('resize', navH);
     const dot = () => { const b = nav.querySelector('[data-n=al]'), d = b && b.querySelector('.al-dot'), on = store.get('alertUnseen', false); if(!b) return; if(on && !d) b.insertAdjacentHTML('beforeend', '<i class="al-dot"></i>'); else if(!on && d) d.remove() };
     window.addEventListener('lc-alert', dot); dot();
     const place = () => { const on = this.isPhone = mq.matches;
       if(on){ if(tfs.parentNode !== bar) bar.insertBefore(tfs, $('mSym').nextSibling); if(md && md.parentNode !== bar) bar.insertBefore(md, bar.querySelector('[data-m=undo]')) }
       else { if(tfs.parentNode === bar) home.parentNode.insertBefore(tfs, home.nextSibling); if(md && md.parentNode === bar) document.querySelector('.main').appendChild(md); if(this.mPn) this.mPanel(false) }
+      document.documentElement.classList.toggle('m-ph', on); navH();
       this.mNavSync(); this.mTfMarks(); this.mSymSync(); LC.mpage && LC.mpage.apply() };
     mq.addEventListener ? mq.addEventListener('change', place) : mq.addListener(place);
     LC.mpage && LC.mpage.init(this);
@@ -562,8 +574,14 @@ const app = LC.app = {
   mTfMarks(){ const D = this.isPhone && LC.mtf && LC.mtf.on ? LC.mtf.data || {} : {};
     document.querySelectorAll('#tfs [data-tf]').forEach(b => { const d = D[b.dataset.tf], up = !!d && d.tr > 0, dn = !!d && d.tr < 0; b.classList.toggle('mt-up', up); b.classList.toggle('mt-dn', dn);
       if(up || dn) b.title = b.textContent + ' 추세: ' + (up ? '위 방향' : '아래 방향') + (d.rsi != null ? ' · RSI ' + Math.round(d.rsi) : ''); else b.removeAttribute('title') }) },
-  mNavSync(){ const nav = $('mnav'); if(!nav) return; const k = !this.mPn ? 'chart' : this.panelId === 'list' ? 'list' : 'menu';
+  /* 지금 보이는 아래 탭: 메뉴 시트 > 탭에서 연 창(맨 위) > 오른쪽 창 > 차트 */
+  mNavCur(){ if(document.querySelector('.msheet')) return 'menu'; const M = document.querySelectorAll('.modal-bg[data-nav]'); if(M.length) return M[M.length - 1].dataset.nav;
+    return !this.mPn ? 'chart' : this.panelId === 'list' ? 'list' : 'menu' },
+  mNavSync(){ const nav = $('mnav'); if(!nav) return; const k = this.mNavCur();
     nav.querySelectorAll('[data-n]').forEach(b => b.classList.toggle('on', b.dataset.n === k)) },
+  /* 떠 있는 창 · 메뉴를 모두 닫아요 (창마다 닫을 때 할 일은 그대로) */
+  mCloseAll(){ document.querySelectorAll('.msheet').forEach(x => x.remove());
+    [...document.querySelectorAll('.modal-bg')].reverse().forEach(bg => { try{ bg._close ? bg._close() : bg.remove() }catch(e){ bg.remove() } }) },
   /* 휴대폰에서 오른쪽 창은 차트 자리를 덮는 한 화면이에요 (닫으면 다시 차트) */
   mPanel(id){ this.mPn = !!id; document.querySelector('.app').classList.toggle('m-pn', this.mPn); if(id) this.showPanel(id); this.mNavSync(); window.dispatchEvent(new Event('resize')); LC.mpage && LC.mpage.tick() },
   /* 휴대폰 메뉴: 위 메뉴·아래 줄·오른쪽 줄에 있던 나머지를 한 장에 모아요 */
@@ -606,7 +624,7 @@ const app = LC.app = {
       ${WI.length ? `<h6>위젯 · 시장 자료</h6><div class="ms-g">${WI.map(x => `<button data-w="${esc(x[0])}">${x[3]}<span>${esc(x[1])}</span></button>`).join('')}</div>` : ''}
       <div class="ms-f"><button data-a="close">닫기</button></div></div>`;
     document.body.appendChild(sh);
-    const go = f => { sh.remove(); f() };
+    const go = f => { sh.remove(); this._navAt = ['menu', Date.now()]; f(); setTimeout(() => { if(this._navAt && this._navAt[0] === 'menu') this._navAt = null }, 0) };
     sh.onchange = e => { if(e.target.dataset.a === 'type' && this.v){ this.v.setType(e.target.value); $('typeSel').value = e.target.value } };
     sh.onclick = e => { if(e.target === sh) return sh.remove(); const b = e.target.closest('button'); if(!b) return; const d = b.dataset;
       if(d.a === 'close') return sh.remove();

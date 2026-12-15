@@ -1224,6 +1224,13 @@ html .app.m-page.m-pn aside{position:fixed;top:env(safe-area-inset-top);left:0;r
 .md-s{margin-top:3px;font-size:11.5px;color:var(--dim)}.md-s b{font-weight:600}.md-s b.up{color:var(--up)}.md-s b.down{color:var(--down)}
 .md-cv{display:block;width:100%;height:56px;margin-top:6px}
 .flow-str{padding:6px 10px 0;font-size:12px;color:var(--dim)}.flow-str[hidden]{display:none}.flow-str b{color:var(--ink)}.flow-str b.up{color:var(--up)}.flow-str b.down{color:var(--down)}
+/* 휴대폰: 아래 탭은 창 · 메뉴가 떠 있어도 늘 보이고 한 번에 눌려요. 창 · 메뉴는 탭 위까지만 덮어요 */
+html.m-ph .modal-bg,html.m-ph .msheet{bottom:var(--mnav-h,calc(55px + env(safe-area-inset-bottom)))}
+html.m-ph .app #mnav{z-index:90}html.m-ph .app:not(.m-page) #mnav{position:relative}
+html.m-ph .ms-in{padding-bottom:14px}html.m-ph .msheet .mm{max-height:100%}
+/* 탭(또는 메뉴)에서 연 창은 떠 있는 상자 대신 탭 위 화면을 채우는 한 장: 탭을 넘기는 느낌으로 */
+html.m-ph .modal-bg[data-nav]{padding:0;background:var(--bg);place-items:stretch;grid-template:minmax(0,1fr)/minmax(0,1fr)}
+html.m-ph .modal-bg[data-nav]>.modal{width:100%;height:100%;max-height:none;border:0;border-radius:0;box-shadow:none;animation:none}
 </style>
 </head>
 <body>

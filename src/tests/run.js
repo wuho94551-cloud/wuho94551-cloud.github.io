@@ -1809,6 +1809,29 @@ test('휴대폰 세로 화면 v2: 차트 위에서 위아래로 밀면 화면이
   eq(await p.evaluate(() => [LC.mpage.on, LC.app.v.chart.options().handleScroll.vertTouchDrag]), [false, true], '넓은 화면');
 }, { viewport:{ width:393, height:760 } });
 
+test('휴대폰 아래 탭: 창이 떠 있어도 탭은 늘 위에 있어 한 번 누르면 넘어가고, 창은 쌓이지 않으며, 같은 탭을 다시 누르면 닫힌다', async p => {
+  const ctx = await p.context().browser().newContext({ viewport: { width: 393, height: 760 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }), q = await ctx.newPage();
+  try{ await mock(q); await q.addInitScript(() => { try{ localStorage.setItem('lc_tourDone', 'true'); localStorage.setItem('lc_ncCard', 'false'); localStorage.setItem('lc_briefDay', JSON.stringify(new Date(Date.now() + 9*36e5).toISOString().slice(0, 10))) }catch(e){} });
+    await q.goto(DIST + 'index.html'); await q.waitForTimeout(3000);
+    const st = () => q.evaluate(() => { const nav = document.getElementById('mnav').getBoundingClientRect(), M = [...document.querySelectorAll('.modal-bg')], sh = document.querySelector('.msheet'), top = M[M.length - 1];
+      const on = [...document.querySelectorAll('#mnav [data-n].on')].map(b => b.dataset.n).join(','), mr = top && top.querySelector('.modal').getBoundingClientRect();
+      return { on, modals: M.length, nav: M.map(m => m.dataset.nav || '').join(','), sheet: !!sh, pn: !!LC.app.mPn, pid: LC.app.panelId,
+        hit: document.elementFromPoint(nav.left + nav.width * 0.7, nav.top + nav.height / 2).closest('#mnav') ? 1 : 0, over: mr ? Math.round(mr.bottom - nav.top) : null, full: mr ? Math.round(mr.width) : null } });
+    const tap = async k => { await q.tap('#mnav [data-n=' + k + ']', { timeout: 1500 }); await q.waitForTimeout(350); return st() };
+    const a = await tap('ind'); ok(a.on === 'ind' && a.modals === 1 && a.nav === 'ind' && a.hit === 1 && a.over <= 0 && a.full >= 390, '지표 탭: 탭 위를 채우는 한 장 ' + JSON.stringify(a));
+    const b = await tap('al'); ok(b.on === 'al' && b.modals === 1 && b.nav === 'al', '지표 창이 떠 있어도 알림 탭이 한 번에 ' + JSON.stringify(b));
+    const c = await tap('menu'); ok(c.on === 'menu' && c.modals === 0 && c.sheet && c.hit === 1, '알림 창 위에서 메뉴 탭 ' + JSON.stringify(c));
+    const d = await tap('menu'); ok(d.on === 'chart' && !d.sheet && d.modals === 0, '메뉴 탭을 다시 누르면 닫혀요 ' + JSON.stringify(d));
+    const e = await tap('list'); ok(e.on === 'list' && e.pn && e.pid === 'list', '목록 탭 ' + JSON.stringify(e));
+    const f = await tap('ind'); ok(f.on === 'ind' && !f.pn && f.modals === 1, '목록에서 지표 탭 ' + JSON.stringify(f));
+    const g = await tap('ind'); ok(g.on === 'chart' && g.modals === 0, '지표 탭을 다시 누르면 차트로 ' + JSON.stringify(g));
+    await tap('menu'); await q.tap('.msheet [data-t=set]', { timeout: 1500 }); await q.waitForTimeout(500); const h = await st();
+    ok(h.on === 'menu' && h.modals === 1 && h.nav === 'menu' && h.over <= 0, '메뉴에서 연 차트 설정도 탭 위 한 장, 메뉴 탭 불 ' + JSON.stringify(h));
+    const i = await tap('list'); ok(i.on === 'list' && i.modals === 0 && i.pn, '설정 창 위에서 목록 탭 ' + JSON.stringify(i));
+    const j = await tap('chart'); ok(j.on === 'chart' && !j.pn && j.modals === 0, '차트 탭 ' + JSON.stringify(j));
+  } finally { await ctx.close() }
+});
+
 test('휴대폰 창들: 지표 창은 설명을 접어 목록을 길게, 설정 창 탭은 겹치지 않고, 메뉴에 자주 쓰는 것이 생기고, 첫 안내에 차트 아래 설명', async p => {
   const r = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), out = {};
     LC.app.indModal(); await w(500); const L = document.getElementById('ixL').getBoundingClientRect(); out.rc = document.querySelector('.ixn').classList.contains('rc');
