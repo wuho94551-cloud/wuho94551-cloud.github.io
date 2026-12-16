@@ -14,7 +14,7 @@
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
 html,body,button,a,label,input,select,textarea{touch-action:manipulation}
-body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.45 -apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,"Noto Sans KR","Malgun Gothic",sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+body{margin:0;background:var(--bg);color:var(--ink);word-break:keep-all;overflow-wrap:break-word;font:13px/1.45 -apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,"Noto Sans KR","Malgun Gothic",sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
 .num{font-family:-apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,"Noto Sans KR","Malgun Gothic",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
 .up{color:var(--up)}.down{color:var(--down)}.dim{color:var(--dim)}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
@@ -111,7 +111,7 @@ body{background:var(--gut)}
 .sbar{margin-top:6px;border:0;border-radius:var(--r);padding:0 12px}
 .tbar{white-space:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}.tbar>*,.stats>*,.topbar>*{flex:none}.tbar::-webkit-scrollbar{display:none}
 @media(max-width:900px){.tbar>.dim:nth-child(2),.tbar .sep{display:none}.stats .live .dim{display:none}.topbar{gap:8px}}
-@media(max-width:480px){#clock{display:none}}
+@media(max-width:480px){#clock{display:none}.stats .st:nth-child(n+5){display:none}.band.stats{gap:12px;padding:0 10px}.stats .st{gap:4px}.tbar>.dim,.tbar .right .dim,#split [data-n="3"],#split [data-n="4"]{display:none}.tbar{gap:8px}}
 </style>
 </head>
 <body>

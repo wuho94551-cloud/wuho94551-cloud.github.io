@@ -9,6 +9,12 @@
 (() => {
 const MIN = 6e4, KEEP = 720 * MIN, SZ = [1e4, 1e5], PAGES = { futures: 6, spot: 10 }, GAPMAX = 4;
 const UPC = '#5b9cf6', DNC = '#f0616d';
+/* 기기에 남기는 체결 기록은 최근에 연 8종목까지만: 오래 안 본 종목 것은 지워요 (종목마다 12시간치라 쌓이면 커져요) */
+const TKEEP = 8;
+const touch = async k => { try{ let ix = await LC.idb.get('tapeIdx');
+    if(!Array.isArray(ix)){ const all = await LC.idb.keys().catch(() => null); ix = (all || []).filter(x => typeof x === 'string' && x.startsWith('tape:')).map(x => x.slice(5)) }
+    const nx = ix.filter(x => x !== k); nx.push(k); const drop = nx.splice(0, Math.max(0, nx.length - TKEEP));
+    for(const d of drop) await LC.idb.del('tape:' + d).catch(() => {}); await LC.idb.set('tapeIdx', nx) }catch(e){} };
 const nice = x => { const e = 10 ** Math.floor(Math.log10(x)), f = x / e; return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * e };
 const minOf = ms => Math.floor(ms / MIN) * MIN;
 const S = new Map();
@@ -29,6 +35,7 @@ const T = LC.tape = {
     st.hub = LC.tradeHub(st.m, st.sym, x => { if(!x || x.a == null || S.get(st.k) !== st) return; const t = { a: +x.a, p: +x.p, q: +x.q, T: +x.T, m: !!x.m };
       if(st.phase !== 'live'){ if(st.buf.length < 2e5) st.buf.push(t) } else this.live(st, t) });
     let saved = null; try{ saved = await LC.idb.get('tape:' + st.k) }catch(e){}
+    touch(st.k);
     if(saved && saved.v === 1 && saved.step > 0 && Date.now() - saved.lastT < KEEP){ st.step = saved.step; this.restore(st, saved) }
     await this.backfill(st);
     if(S.get(st.k) !== st) return;

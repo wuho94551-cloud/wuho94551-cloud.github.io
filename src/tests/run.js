@@ -86,7 +86,7 @@ test('봉 저장: 다시 열면 기기에 저장한 봉을 먼저 쓰고 최신 
   const r = await p.evaluate(() => { const v = LC.app.v, c = v.candles; let gap = 0; for(let i = 1; i < c.length; i++) if(c[i].time - c[i-1].time !== 60) gap++; return { disk: !!v._fromDisk, n: c.length, gap, age: Date.now()/1000 - c[c.length-1].time } });
   ok(r.disk, '저장한 봉을 안 씀'); ok(r.n >= 500, '봉 ' + r.n); eq(r.gap, 0, '봉 사이 빈 칸'); ok(r.age < 120, '마지막 봉이 ' + Math.round(r.age) + '초 전') });
 test('상태줄: 연결 상태 칸이 있고 누르면 목록이 뜬다', async p => {
-  ok(/정상|느림|실패|연결/.test(await p.$eval('#hStat', e => e.textContent))); await p.click('#hStat'); await p.waitForTimeout(200);
+  ok(/정상|느림|실패|연결|보조/.test(await p.$eval('#hStat', e => e.textContent))); await p.click('#hStat'); await p.waitForTimeout(200);
   ok((await p.$$('.hs-r')).length >= 1, '데이터 목록이 비었어요'); await p.click('.modal .x') });
 test('무엇이든 찾기: Ctrl+K로 열고 일지·지표·종목을 찾아 실행한다', async p => {
   await p.keyboard.press('Control+k'); await p.waitForTimeout(200); ok(await p.$('.pal'), '찾기 창이 안 열려요');
@@ -1317,7 +1317,8 @@ test('내 스캐너 목록·새로고침: 칸 안에서 끝까지 내려가고, 
   ok(r.scroll.sh > r.scroll.h + 100 && r.scroll.top > 0 && r.scroll.lastIn, '목록 스크롤 ' + JSON.stringify(r.scroll));
   eq(r.same.calls, 0, '같은 봉이면 다시 계산하지 않아요'); ok(/새로 마감된 봉이 없어서/.test(r.same.toast), '알림: ' + r.same.toast);
   eq(r.btn, '받는 중…', '받는 중 단추'); ok(/지금 받는 중이에요/.test(r.busyToast), '받는 중 알림: ' + r.busyToast);
-  ok(r.after.calls >= r.n && r.after.btn === '새로고침' && r.after.toasts >= 2, '다 받은 뒤 한 번 더 ' + JSON.stringify(r.after));
+  /* 한 번 더 받을 때 마침 봉이 바뀌면(정각 등) 알림 대신 다시 계산해요. 그때는 처음 계산(종목 수만큼) 뒤에 더 계산했는지로 봐요 (18:00:00에 걸려 20종목 + 5번 다시 계산으로 흔들렸어요) */
+  ok(r.after.calls >= r.n && r.after.btn === '새로고침' && (r.after.toasts >= 2 || r.after.calls > r.n), '다 받은 뒤 한 번 더 ' + JSON.stringify({ ...r.after, n: r.n }));
   ok(r.fresh >= r.n, '새 봉이면 다시 계산 ' + r.fresh); eq(r.tbAgain, true, '추세 돌파 스캐너도 다시 받기를 기억');
 });
 test('내 스캐너 목록: 휴대폰에서도 칸 안에서 끝까지 내려간다', async p => {
@@ -2253,10 +2254,74 @@ test('시장 자료 새 탭: 알트 미결제 비중 · 스테이블코인 · �
   await p.route(/gamma-api\.polymarket\.com\/events/, r => J(r, [{ title: 'What price will Bitcoin hit in 2026?', slug: 'what-price-will-bitcoin-hit-in-2026', endDate: '2027-01-01T05:00:00Z', volume24hr: 1.2e6, markets: [mk('↓ 50,000', .3, .05), mk('↑ 65,000', .2), mk('↑ 90,000', .01), mk('↑ 70,000', .1, -.03)] },
     { title: 'Bitcoin above ___ on December 15?', slug: 'bitcoin-above-on-december-15', endDate: '2026-12-15T17:00:00Z', volume24hr: 7e5, markets: [mk('60,000', .4), mk('58,000', .7)] }])) } });
 
+test('월별 수익률 탭: 해마다 달마다 수익률 표 · 달마다 평균/중앙값/오른 해 · 요일별 (월→일), ETH로 바꾸기', async p => {
+  await p.evaluate(() => LC.widgets.open('m:season')); await p.waitForTimeout(2200);
+  const rd = () => p.evaluate(() => { const b = document.querySelector('.mk-body'), T = b && b.querySelector('.ss-t'); if(!T) return { t: b ? b.innerText.slice(0, 300) : '' };
+    const cells = tr => [...tr.querySelectorAll('td')].map(td => td.textContent);
+    return { on: (document.querySelector('.mk-tabs button.on') || {}).textContent, years: [...T.querySelectorAll('tbody tr')].map(tr => tr.querySelector('th').textContent), rows: Object.fromEntries([...T.querySelectorAll('tbody tr')].map(tr => [tr.querySelector('th').textContent, cells(tr)])),
+      foot: [...T.querySelectorAll('tfoot tr')].map(cells), now: T.querySelectorAll('td.now').length, svg: b.querySelectorAll('.mk2-ch svg').length,
+      wd: [...b.querySelectorAll('.tbl:not(.ss-t) tbody tr td:first-child')].map(td => td.textContent), kpi: b.querySelector('.kpis').innerText, coin: (b.querySelector('.ss-coins button.on') || {}).textContent } });
+  const Y = new Date().getUTCFullYear(), M0 = new Date().getUTCMonth();
+  /* BTC: 해마다 1월 1일에만 10% 올라요 → 1월은 늘 +10%, 나머지 달은 0% */
+  let a = await rd(); ok(a.on === '월별 수익률' && a.coin === 'BTC', '탭 ' + JSON.stringify(a).slice(0, 300));
+  eq(a.years[0], String(Y), '맨 위는 올해'); eq(a.years[a.years.length - 1], '2016', '맨 아래는 2016년 (그 앞은 코인베이스 일봉)');
+  eq(a.rows['2025'].slice(0, 3), ['+10.0%', '0.0%', '0.0%'], '2025년 1~3월'); eq(a.rows['2025'][12], '+10.0%', '2025년 한 해 = 전해 12월 종가 → 그해 12월 종가');
+  eq(a.foot[0], ['+10.0%', ...Array(11).fill('0.0%'), ''], '달마다 평균');
+  const nJan = Y - 2017 + (M0 > 0 ? 1 : 0); eq(a.foot[2][0], `${nJan}/${nJan}`, '1월 오른 해'); ok(/^0\/\d+$/.test(a.foot[2][5]), '6월 오른 해 ' + a.foot[2][5]);
+  ok(a.now === 1, '진행 중인 이번 달 칸 표시 ' + a.now); ok(a.svg === 1, '요일 막대 그래프');
+  eq(a.wd, ['월요일', '화요일', '수요일', '목요일', '금요일', '토요일', '일요일'], '요일 표는 월요일부터');
+  ok(/역대 평균/.test(a.kpi) && /요일 봉\) 평균/.test(a.kpi), '위 숫자 칸 ' + a.kpi);
+  /* ETH: 2019년부터, 해마다 3월 1일에만 20% */
+  await p.click('.ss-coins [data-c=ETH]'); await p.waitForTimeout(1500); a = await rd();
+  ok(a.coin === 'ETH' && a.years[a.years.length - 1] === '2019', 'ETH로 바뀜 ' + JSON.stringify(a.years));
+  eq(a.foot[0], ['0.0%', '0.0%', '+20.0%', ...Array(9).fill('0.0%'), ''], 'ETH 달마다 평균'); eq(a.rows['2020'][12], '+20.0%', 'ETH 2020년 한 해');
+  eq(await p.evaluate(() => LC.store.get('mkSsCoin')), 'ETH', '고른 코인은 기억해요');
+}, { pre: async p => { const J = (r, b) => r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(b) }), DAY = 864e5;
+  const ym = d => { const t = new Date(d * DAY); return [t.getUTCFullYear(), t.getUTCMonth()] };
+  const btc = d => 1000 * 1.1 ** (ym(d)[0] - 2016), eth = d => { const [y, m] = ym(d); return 100 * 1.2 ** (y - 2019 + (m >= 2 ? 1 : 0)) };
+  const kl = (from, f) => r => { const e = Math.floor((+new URL(r.request().url()).searchParams.get('endTime') || Date.now()) / DAY), out = [];
+    for(let d = e - 999; d <= e; d++) if(d >= from) out.push([d * DAY, '1', '1', '1', f(d).toFixed(4), '1', d * DAY + DAY - 1, '1', 1, '1', '1', '0']); J(r, out) };
+  await p.route(/api\.binance\.com\/api\/v3\/klines\?symbol=BTCUSDT&interval=1d/, kl(Math.floor(Date.UTC(2017, 7, 17) / DAY), btc));
+  await p.route(/api\.binance\.com\/api\/v3\/klines\?symbol=ETHUSDT&interval=1d/, kl(Math.floor(Date.UTC(2019, 0, 1) / DAY), eth));
+  await p.route(/api\.exchange\.coinbase\.com\/products\/BTC-USD\/candles/, r => { const u = new URL(r.request().url()), a = Math.floor(Date.parse(u.searchParams.get('start')) / DAY), z = Math.floor(Date.parse(u.searchParams.get('end')) / DAY), out = [];
+    for(let d = z; d >= a; d--) out.push([d * 86400, 1, 1, 1, +btc(d).toFixed(4), 1]); J(r, out) }) } });
+
+test('거래소 합산 미결제약정: 바이낸스 · 바이비트 · OKX를 더해 그리고 (거래소별로도), 한 곳이 안 되면 빼고 더해요. 큰 눈금은 8B처럼', async p => {
+  eq(await p.evaluate(() => [LC.tickFmt([2e9, 4e9, 6e9]), LC.tickFmt([15.25e9, 15.5e9]), LC.tickFmt([-2.5e7, 0, 2.5e7]), LC.tickFmt([57500, 57550.5])]), [['2B', '4B', '6B'], ['15.25B', '15.50B'], ['-25M', '0', '25M'], ['57500.0', '57550.5']], '눈금 숫자');
+  await p.evaluate(() => { LC.app.v.setTf('15m'); LC.app.syncHeader() }); await p.waitForTimeout(1500);
+  await p.evaluate(() => { window.__oixN = 0; LC.app.v.addInd('OIX') }); await p.waitForTimeout(3000);
+  const st = () => p.evaluate(() => { const v = LC.app.v, i = v.inds.find(x => x.key === 'OIX'), L = k => (i.data[k] || []), z = k => (L(k).slice(-1)[0] || {}).value;
+    return { o: L('o').length, bn: L('bn').length, by: L('by').length, ok: L('ok').length, last: { o: z('o'), bn: z('bn'), by: z('by'), ok: z('ok') }, chips: [...v.box.querySelectorAll('.lgr[data-id="' + i.id + '"] .lg-chip')].map(c => c.textContent) } });
+  let a = await st(); ok(a.o >= 450 && a.bn === 0, '합계 선 ' + JSON.stringify(a));
+  ok(Math.abs(a.last.o / 16.8e9 - 1) < .01, '합계 = 8.8B + 5B + 3B ' + a.last.o);
+  ok(/^합계 \$16\.\d\dB · 24시간 \+[3-7]\.\d%$/.test(a.chips[0]), '합계 칩 ' + a.chips); eq(a.chips[1], '바이낸스 52% · 바이비트 30% · OKX 18%', '거래소별 몫'); eq(a.chips[2], '하이퍼리퀴드 지금 $1.74B', '하이퍼리퀴드는 지금 값만');
+  /* 1분 뒤 새로 받을 땐 최근 몇 칸만 (세 곳에 한 번씩) */
+  const n0 = await p.evaluate(() => window.__oixN);
+  await p.evaluate(() => { const v = LC.app.v, i = v.inds.find(x => x.key === 'OIX'); i.params.view = '거래소별'; LC.oiagg.C.forEach(s => s.t = Date.now() - 5e4); v.fetchAsync(i) }); await p.waitForTimeout(2000);
+  a = await st(); ok(a.o === 0 && a.bn >= 450 && a.by >= 450 && a.ok >= 450, '거래소별 세 선 ' + JSON.stringify(a));
+  ok(Math.abs(a.last.bn / 8.8e9 - 1) < .01 && Math.abs(a.last.by / 5e9 - 1) < .01 && Math.abs(a.last.ok / 3e9 - 1) < .01, '거래소별 값 ' + JSON.stringify(a.last));
+  eq(await p.evaluate(() => window.__oixN) - n0, 3, '새로 받을 때 요청 수');
+  /* OKX가 안 되면 빼고 더하고, 칩으로 알려요 */
+  await p.evaluate(() => { window.__okFail = true; const v = LC.app.v, i = v.inds.find(x => x.key === 'OIX'); i.params.view = '합계'; LC.oiagg.C.clear(); v.fetchAsync(i) }); await p.waitForTimeout(2500);
+  a = await st(); ok(Math.abs(a.last.o / 13.8e9 - 1) < .01, 'OKX 빼고 합계 ' + a.last.o); eq(a.chips[1], '바이낸스 64% · 바이비트 36%', 'OKX 빼고 몫'); ok(a.chips.includes('OKX 못 받음'), '못 받은 거래소 칩 ' + a.chips);
+}, { pre: async p => { const J = (r, b) => r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(b) });
+  const PM = { '15m': 9e5, '15min': 9e5 }, NOW = Date.now(), cnt = () => p.evaluate(() => { window.__oixN = (window.__oixN || 0) + 1 }).catch(() => {});
+  /* 바이낸스는 최근 12시간에 8B → 8.8B, 바이비트 5B (코인 개수 × 차트 종가), OKX 3B */
+  const bn = t => t >= NOW - 432e5 ? 8.8e9 : 8e9;
+  await p.route(/fapi\.binance\.com\/futures\/data\/openInterestHist\?symbol=BTCUSDT&period=15m/, r => { cnt(); const u = new URL(r.request().url()), ms = 9e5, lim = +u.searchParams.get('limit'), now = Math.floor(Date.now() / ms) * ms;
+    J(r, Array.from({ length: lim }, (_, i) => { const t = now - (lim - 1 - i) * ms; return { symbol: 'BTCUSDT', sumOpenInterest: '1', sumOpenInterestValue: String(bn(t)), timestamp: t } })) });
+  await p.route(/api\.bybit\.com\/v5\/market\/open-interest\?/, r => { cnt(); const u = new URL(r.request().url()), ms = PM[u.searchParams.get('intervalTime')], lim = +u.searchParams.get('limit'), cur = +(u.searchParams.get('cursor') || 0), now = Math.floor(Date.now() / ms) * ms;
+    J(r, { retCode: 0, retMsg: 'OK', result: { symbol: 'BTCUSDT', category: 'linear', list: Array.from({ length: lim }, (_, i) => ({ openInterest: String(5e9 / 58020), timestamp: String(now - (cur + i) * ms) })), nextPageCursor: String(cur + lim) } }) });
+  await p.route(/www\.okx\.com\/api\/v5\/rubik\/stat\/contracts\/open-interest-history\?/, r => { cnt(); p.evaluate(() => !!window.__okFail).then(bad => { if(bad) return J(r, { code: '50011', msg: 'Too Many Requests', data: [] });
+    const u = new URL(r.request().url()), ms = PM[u.searchParams.get('period')], lim = +u.searchParams.get('limit'), end = +(u.searchParams.get('end') || 0), top = end ? end - ms : Math.floor(Date.now() / ms) * ms;
+    J(r, { code: '0', msg: '', data: Array.from({ length: lim }, (_, i) => { const t = top - i * ms; return [String(t), '1000', String(3e9 / 58000), String(3e9)] }) }) }) });
+  await p.route(/api\.hyperliquid\.xyz\/info/, r => { const q = JSON.parse(r.request().postData() || '{}'); if(q.type !== 'metaAndAssetCtxs') return r.fallback();
+    J(r, [{ universe: [{ name: 'BTC' }, { name: 'ETH' }] }, [{ openInterest: '30000', markPx: '58000' }, { openInterest: '1', markPx: '3000' }]]) }) } });
+
 (async () => {
   /* 바깥 주소는 모두 못 찾게 막아요. 깃허브 자동 테스트 컴퓨터는 인터넷이 열려 있어서, 가짜로 막지 않은 실시간 연결(시세·봉)로 진짜 가격이 섞여 들어와 결과가 흔들렸어요 */
   const b = await pw.chromium.launch({ args:['--no-sandbox', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost'] }); let fail = 0; const t0 = Date.now();
-  for(const t of T){ if(only && !t.name.includes(only)) continue;
+  for(const t of T){ if(only && !only.split('||').some(x => t.name.includes(x))) continue;
     const p = await b.newPage({ viewport: t.opt.viewport || { width:1400, height:850 } }); const errs = [];
     p.on('pageerror', e => errs.push('오류: ' + e.message + ' @ ' + ((e.stack || '').split('\n')[1] || '').trim()));
     p.on('console', m => { if(m.type() === 'error' && !/WebSocket|ERR_FAILED|ERR_INTERNET_DISCONNECTED|status of 4(18|29)/.test(m.text())) errs.push('콘솔: ' + m.text().slice(0, 200)) });

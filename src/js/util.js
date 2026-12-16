@@ -36,7 +36,7 @@ const idb = (() => { let p;
   const open = () => p || (p = new Promise((res, rej) => { if(!window.indexedDB) return rej(new Error('no idb')); const r = indexedDB.open('wuho', 1);
     r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }));
   const run = (mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction('kv', mode), q = fn(t.objectStore('kv')); t.oncomplete = () => res(q && q.result); t.onerror = t.onabort = () => rej(t.error) }));
-  return { get: k => run('readonly', s => s.get(k)), set: (k, v) => run('readwrite', s => s.put(v, k)), del: k => run('readwrite', s => s.delete(k)) } })();
+  return { get: k => run('readonly', s => s.get(k)), set: (k, v) => run('readwrite', s => s.put(v, k)), del: k => run('readwrite', s => s.delete(k)), keys: () => run('readonly', s => s.getAllKeys ? s.getAllKeys() : null) } })();
 const TF = [['5s','5초'],['15s','15초'],['1m','1분'],['3m','3분'],['5m','5분'],['15m','15분'],['30m','30분'],['1h','1시간'],['2h','2시간'],['4h','4시간'],['6h','6시간'],['8h','8시간'],['12h','12시간'],['1d','1일'],['3d','3일'],['1w','1주'],['1M','1달']];
 /* 1달은 날 수가 달마다 달라서 30일로 어림해요. 봉이 끝나는 시각은 tfEnd로 정확히 셈해요 */
 const TFMS = {'5s':5e3,'15s':15e3,'1m':6e4,'3m':18e4,'5m':3e5,'15m':9e5,'30m':18e5,'1h':36e5,'2h':72e5,'4h':144e5,'6h':216e5,'8h':288e5,'12h':432e5,'1d':864e5,'3d':2592e5,'1w':6048e5,'1M':2592e6};
@@ -51,7 +51,9 @@ const EP = {
   spot:{ rest:'https://api.binance.com/api/v3', ws:'wss://stream.binance.com:9443/ws', wsPub:'wss://stream.binance.com:9443/ws' }
 };
 const autoPrec = v => { v = Math.abs(v); return v>=1000?1 : v>=100?2 : v>=1?3 : v>=0.01?5 : 7 };
-const fmtN = (v, d) => (v==null || isNaN(v)) ? '-' : Number(v).toLocaleString('en-US',{minimumFractionDigits:d, maximumFractionDigits:d});
+/* 숫자 모양: 소수 자릿수마다 서식을 한 번만 만들어 다시 써요 (매번 새로 만들면 시세가 들어올 때 이 함수가 CPU를 가장 많이 썼어요) */
+const NFC = new Map();
+const fmtN = (v, d) => { if(v == null || isNaN(v)) return '-'; let f = NFC.get(d); if(!f){ f = new Intl.NumberFormat('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); if(NFC.size < 40) NFC.set(d, f) } return f.format(Number(v)) };
 const fmtPx = v => fmtN(v, autoPrec(v));
 const fmtBig = v => { v = Number(v); const a = Math.abs(v);
   return a>=1e9 ? (v/1e9).toFixed(2)+'B' : a>=1e6 ? (v/1e6).toFixed(2)+'M' : a>=1e3 ? (v/1e3).toFixed(1)+'K' : v.toFixed(a<10?2:0) };
@@ -233,7 +235,11 @@ function notify(title, body, o = {}){
   bigAlert({ tag: o.tag || '알림', title, sub: body, dir: o.dir || '', dirText: o.dirText || '', tone: o.tone || 'alert' });
 }
 /* 가격 눈금 숫자: 눈금끼리 필요한 만큼만 소수점을 써요 (58400.0 → 58400, 0.0012는 그대로). 한 눈금에 소수가 있으면 모두 같은 자리로 맞춰요 */
-function tickFmt(ps){ let d = 0; for(const p of ps){ if(!isFinite(p)) continue; let k = 0; while(k < 10 && Math.abs(Math.round(p * 10 ** k) / 10 ** k - p) > Math.max(1, Math.abs(p)) * 1e-9) k++; if(k > d) d = k }
+function tickFmt(ps){ let d = 0, mx = 0; for(const p of ps) if(isFinite(p)) mx = Math.max(mx, Math.abs(p));
+  /* 천만이 넘는 눈금(미결제약정 · 누적 거래량 같은 지표)은 8000000000 대신 8B · 25M처럼 줄여 써요. 코인 가격은 이만큼 크지 않아요 */
+  if(mx >= 1e7){ const u = mx >= 1e9 ? 1e9 : 1e6, sx = u === 1e9 ? 'B' : 'M'; for(const p of ps){ if(!isFinite(p)) continue; const q = p / u; let k = 0; while(k < 3 && Math.abs(Math.round(q * 10 ** k) / 10 ** k - q) > Math.max(1, Math.abs(q)) * 1e-9) k++; if(k > d) d = k }
+    return ps.map(p => !isFinite(p) ? '' : p === 0 ? '0' : (p / u).toFixed(d) + sx) }
+  for(const p of ps){ if(!isFinite(p)) continue; let k = 0; while(k < 10 && Math.abs(Math.round(p * 10 ** k) / 10 ** k - p) > Math.max(1, Math.abs(p)) * 1e-9) k++; if(k > d) d = k }
   return ps.map(p => isFinite(p) ? p.toFixed(d) : '') }
 /* 공용 모달 */
 function modal(title, html, onMount, wide, onClose){

@@ -16,7 +16,7 @@
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
 html,body,button,a,label,input,select,textarea,.frow{touch-action:manipulation}
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,"Noto Sans KR","Malgun Gothic",sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+body{margin:0;background:var(--bg);color:var(--ink);word-break:keep-all;overflow-wrap:break-word;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,"Noto Sans KR","Malgun Gothic",sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
 .num{font-family:-apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,"Noto Sans KR","Malgun Gothic",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
 .up{color:var(--up)}.down{color:var(--down)}.muted{color:var(--dim);font-size:13px;margin:0 0 12px}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
@@ -359,6 +359,7 @@ aside{grid-row:3/5;grid-column:3;position:relative;background:var(--panel);borde
 .spark{width:100%;height:70px;display:block}
 .mk2-ch{overflow:hidden;margin:2px 0 6px}.mk2-svg{display:block}.mk2-svg .ax{fill:var(--dim);font-size:10px;text-anchor:end}.mk2-svg .ax.c{text-anchor:middle}.mk2-svg .ax.l{text-anchor:start}.mk2-svg .g{stroke:var(--line);stroke-width:1}.mk2-svg .z{stroke:var(--line2);stroke-width:1}
 .mk2-h{font-size:12px;color:var(--dim);margin:8px 0 2px}.mk2-lg{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--dim);margin:2px 0 4px}.mk2-lg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.ss-coins{margin:0 0 10px}.ss-t tr>th:first-child{position:sticky;left:0;z-index:1;background:var(--panel)}.ss-t th,.ss-t td{padding:5px 6px;white-space:nowrap}.ss-t tbody th,.ss-t tfoot th{text-align:left;font-weight:600}.ss-c{text-align:right;font-size:12px}.ss-c.now{outline:1px dashed var(--line2);outline-offset:-2px;font-style:italic}.ss-y{font-weight:600}.ss-f th,.ss-f td{color:var(--dim)}.ss-t tfoot tr:first-child>*{border-top:2px solid var(--line)}.mk-body tr.on td{background:var(--panel2)}
 .mk2-bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin:0 0 10px}.mk2-bar i{display:block;height:100%;background:#f7931a}
 .pm-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px}.pm-ev{display:block;color:inherit;text-decoration:none}.pm-ev:hover{border-color:var(--line2)}
 .pm-h b{display:block;font-size:14px;font-weight:600;line-height:1.35}.pm-h small{display:block;font-size:11px;margin:2px 0 8px;line-height:1.35}
@@ -395,6 +396,7 @@ input[type=range]{accent-color:var(--accent);width:100%}
 .form{display:grid;gap:10px}.form label{display:grid;gap:4px;font-size:12px;color:var(--dim)}
 .row-end{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 .btn{padding:8px 14px;border-radius:6px;background:var(--panel2);border:1px solid var(--line)}
+a.btn{color:var(--ink);text-decoration:none}a.btn:hover{border-color:var(--accent)}
 .btn.pri{background:var(--accent);color:#111;border-color:var(--accent);font-weight:600}
 .ind-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
 .ind-add{text-align:left;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel2)}
@@ -816,7 +818,7 @@ header #btnWg,header #btnReplay,header #btnBt{display:none}
 .cmp-add{display:flex;gap:8px;margin:12px 0}.cmp-add .inp{flex:1}.cmp-sug{display:flex;flex-wrap:wrap;gap:6px}.cmp-sug button{padding:5px 10px;border-radius:7px;background:var(--panel2);font-size:12px}.cmp-sug button:hover{background:var(--hover)}
 .pn[data-p=tb],.pn[data-p=fs]{display:flex;flex-direction:column;height:100%}.pn[data-p=tb][hidden],.pn[data-p=fs][hidden]{display:none}.pn[data-p=fs] .frow.tb{grid-template-columns:62px 84px 1fr}.tb-feed{flex:1;overflow:auto}
 .tb-ctl .seg button{padding:3px 8px;font-size:12px}.tb-ctl .hb{margin-left:auto;font-size:12px;padding:3px 8px}
-.mysc-tabs{flex:none}.mysc-b{flex:1 1 0;min-height:0;display:flex;flex-direction:column}.mysc-b[hidden]{display:none}.mysc-b>:not(.tb-feed){flex:none}.mysc-b>.tb-feed{flex:1 1 0;min-height:0;overflow-y:auto}
+.mysc-tabs{flex:none;flex-wrap:wrap;row-gap:2px}.mysc-tabs button{flex:none;white-space:nowrap}.mysc-b{flex:1 1 0;min-height:0;display:flex;flex-direction:column}.mysc-b[hidden]{display:none}.mysc-b>:not(.tb-feed){flex:none}.mysc-b>.tb-feed{flex:1 1 0;min-height:0;overflow-y:auto}
 .tb-feed{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 .tb-sum{padding:8px 10px;font-size:12px;background:rgba(91,124,246,.16);display:flex;gap:8px;align-items:center;flex-wrap:wrap}.tb-sum.full{background:rgba(180,50,60,.28)}.tb-sum .tb-st{margin-left:auto;font-size:12px}
 .tb-mk{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 10px;font-size:12px;border-bottom:1px solid var(--line)}
@@ -1071,6 +1073,14 @@ button.hchip{background:none;font-family:inherit}#hNorm[hidden]{display:none}#hN
 }
 /* 가로로 눕힌 휴대폰: 위아래 줄을 얇게 해서 차트 높이를 더 줘요 */
 @media(max-height:500px) and (pointer:coarse){header{min-height:38px;padding:3px 10px}#mbar{min-height:40px}#mbar #tfs button,#mbar .mb-b,#mbar #mDraw{height:32px}#mnav button{min-height:40px;flex-direction:row;gap:6px;font-size:12px}#mnav svg{width:20px;height:20px}#mnav .al-dot{top:9px;left:calc(50% + 2px)}}
+/* 휴대폰 가로: 아래 두 줄(분봉 줄 · 탭)을 한 줄로 합쳐 차트를 더 높게. 탭은 글자 없이 아이콘만 오른쪽에 */
+@media(max-height:500px) and (pointer:coarse) and (min-width:600px){
+  .app,.app.aside-off{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:0 minmax(0,1fr) auto}
+  .main{grid-column:1/-1}.app.m-pn aside{grid-row:2/3;grid-column:1/-1}
+  #mbar{grid-row:3;grid-column:1;min-width:0}
+  #mnav{grid-row:3;grid-column:2;grid-template-columns:repeat(5,46px);border-left:1px solid var(--line)}
+  #mnav button{min-height:40px;padding:0}#mnav button span{display:none}#mnav .al-dot{top:7px;left:calc(50% + 6px)}
+}
 /* 내 목록: 꾹 눌러 순서 바꾸기 (들린 줄) */
 .wrow{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .list.dragging{cursor:grabbing}.list.dragging .wrow:hover{background:none}
@@ -1368,6 +1378,7 @@ window.addEventListener("unhandledrejection",function(e){var r=e.reason;show(Str
 <script src="js/tape.js"></script>
 <script src="js/obheat.js"></script>
 <script src="js/xcvd.js"></script>
+<script src="js/oiagg.js"></script>
 <script src="js/secs.js"></script>
 <script src="js/tpo.js"></script>
 <script src="js/tbscan.js"></script>

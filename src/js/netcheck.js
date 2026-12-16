@@ -53,6 +53,8 @@ const CHECKS = [
 ];
 /* 열 때마다 카드를 띄울 만한 주의: 서버 버전, 시계, 탭 수 */
 const LOUD = new Set(['srv', 'clock', 'tabs', 'live']);
+/* 휴대폰은 '모두 정상' 알림이 차트 아래를 가려서 기본으로 안 띄워요 (연결 상태 창에서 켤 수 있어요) */
+const PHONE = () => { try{ return LC.app && LC.app.isPhone != null ? !!LC.app.isPhone : matchMedia('(max-width:760px), (max-height:500px) and (pointer:coarse)').matches }catch(e){ return false } };
 const NC = LC.netCheck = {
   res: {}, at: 0, busy: null, shownSig: '',
   run(why = 'open'){
@@ -66,7 +68,7 @@ const NC = LC.netCheck = {
   bad(){ return this.list(2) },
   show(why){
     const bad = this.bad(), loud = this.list(1).filter(([k]) => LOUD.has(k)), rows = [...bad, ...loud];
-    if(!rows.length){ this.hide(); if(why === 'open' && store.get('ncOkToast', true)) LC.toast(`접속 점검: ${CHECKS.filter(([k]) => this.res[k] && this.res[k].st === 0).length}곳 모두 정상이에요`, '', 2600); this.shownSig = ''; return }
+    if(!rows.length){ this.hide(); if(why === 'open' && store.get('ncOkToast', !PHONE())) LC.toast(`접속 점검: ${CHECKS.filter(([k]) => this.res[k] && this.res[k].st === 0).length}곳 모두 정상이에요`, '', 2600); this.shownSig = ''; return }
     if(why !== 'manual' && store.get('ncCard', true) === false) return;
     const sig = rows.map(([k]) => k + ':' + this.res[k].txt).join('|'); if(why !== 'manual' && sig === this.shownSig && document.getElementById('ncCard')) return; this.shownSig = sig;
     this.hide(); const el = document.createElement('div'); el.id = 'ncCard'; el.className = 'nc-card' + (bad.length ? ' bad' : '');
@@ -84,7 +86,7 @@ const NC = LC.netCheck = {
     return `<div class="nc-box"><div class="nc-bh"><b>접속 점검</b><span class="dim">${t} · 열 때마다 저절로 해요</span><button class="btn sm ghost" data-a="again">다시 점검</button></div>
       <div class="nc-l">${CHECKS.map(([k, nm]) => this.row(k, nm)).join('')}</div>
       <label class="nc-opt"><input type="checkbox" data-a="card" ${store.get('ncCard', true) !== false ? 'checked' : ''}> 안 되는 곳이 있으면 왼쪽 아래 카드로 알려 주기</label>
-      <label class="nc-opt"><input type="checkbox" data-a="okToast" ${store.get('ncOkToast', true) ? 'checked' : ''}> 모두 정상일 때도 잠깐 알려 주기</label></div>` },
+      <label class="nc-opt"><input type="checkbox" data-a="okToast" ${store.get('ncOkToast', !PHONE()) ? 'checked' : ''}> 모두 정상일 때도 잠깐 알려 주기</label></div>` },
   bind(root){
     root.querySelectorAll('[data-act]').forEach(b => b.onclick = () => { const r = this.res[b.dataset.act]; r && r.act && r.act[1]() });
     root.querySelectorAll('[data-a="again"]').forEach(b => b.onclick = async () => { b.disabled = true; b.textContent = '점검 중…'; await this.run('manual');

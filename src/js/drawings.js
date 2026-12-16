@@ -70,20 +70,27 @@ class Drawings {
     this._tick = () => { this._raf = 0; if(this.dead) return; let drew = false; try{ if(this.due()){ this.render(); drew = true } }catch(e){ console.error(e) } if(drew || this._due > 0) this.kick() };
     try{ const ts = view.chart.timeScale(); ts.subscribeVisibleLogicalRangeChange(() => this.kick()); ts.subscribeSizeChange(() => this.kick()) }catch(e){}
     this._iv = setInterval(() => this.kick(), 1000);
+    /* 차트 칸 크기는 바뀔 때만 읽어요 (매 프레임 clientWidth 를 읽으면 막 바뀐 글자 때문에 브라우저가 배치를 다시 계산해요) */
+    this._bw = view.box.clientWidth; this._bh = view.box.clientHeight;
+    try{ this._ro = new ResizeObserver(() => { this._bw = view.box.clientWidth; this._bh = view.box.clientHeight; this.poke(2) }); this._ro.observe(view.box) }catch(e){ this._ro = null }
     this.kick();
   }
+  boxW(){ return this._ro ? this._bw : this.v.box.clientWidth }
+  boxH(){ return this._ro ? this._bh : this.v.box.clientHeight }
   kick(){ if(!this._raf && !this.dead) this._raf = requestAnimationFrame(this._tick) }
   poke(n = 3){ this._due = Math.max(this._due || 0, n); this.kick() }
   /* 이번 프레임에 그릴지: 입력 직후 몇 프레임, 화면에 영향을 주는 값이 바뀌었을 때, 아니면 1초에 한 번 (비동기로 오는 겹쳐 그리기 자료를 위해) */
   due(){ const now = performance.now();
     if(this._due > 0){ this._due--; this._sig = null; this._at = now; return true }
     let sig; try{ const ch = this.v.chart, r = ch.timeScale().getVisibleLogicalRange(), c = this.bars(), b = c[c.length - 1], AD = LC.autoDraw && LC.autoDraw.st;
-      sig = [this.v.box.clientWidth, this.v.box.clientHeight, window.devicePixelRatio, r ? r.from.toFixed(3) + ',' + r.to.toFixed(3) : '', c.length, b ? [b.time, b.open, b.high, b.low, b.close].join(',') : '',
-        b ? this.pToY(b.close) + ',' + this.pToY(b.close * 1.01) : '', this.items.length, this.v.loadedSym, !!this.v.replay, this.app && this.app.drawHidden, this.v.bubbles ? this.v.bubbles.items.length : 0,
+      /* 종가가 바뀔 때마다 그릴 필요는 포지션 도구 · 앵커 VWAP 이 있을 때뿐이에요 (나머지는 가격 눈금이 움직였는지만 봐요: 시가 기준) */
+      if(this._liveRef !== this.items || this._liveN !== this.items.length){ this._liveRef = this.items; this._liveN = this.items.length; this._live = this.items.some(i => i.type === 'pos' || i.type === 'avwap') }
+      sig = [this.boxW(), this.boxH(), window.devicePixelRatio, r ? r.from.toFixed(3) + ',' + r.to.toFixed(3) : '', c.length, b ? [b.time, b.open, b.high, b.low, this._live || this.draft || this.measure ? b.close : ''].join(',') : '',
+        b ? this.pToY(b.open) + ',' + this.pToY(b.open * 1.01) : '', this.items.length, this.v.loadedSym, !!this.v.replay, this.app && this.app.drawHidden, this.v.bubbles ? this.v.bubbles.items.length : 0,
         LC.drawVer || 0, AD ? (AD.done ? 'd' : now) : '', this.v.peek && this.v.peek.on ? 'pk' : ''].join('|') }catch(e){ sig = null }
     if(sig == null || sig !== this._sig || this.items !== this._iref || now - (this._at || 0) > 1000){ this._sig = sig; this._iref = this.items; this._at = now; return true }
     return false }
-  destroy(){ this.dead = true; clearInterval(this._iv); if(this._raf) cancelAnimationFrame(this._raf); (this._win || []).forEach(([t, f]) => window.removeEventListener(t, f)); this._win = []; this.cv.remove(); this.bar.remove() }
+  destroy(){ this.dead = true; clearInterval(this._iv); try{ this._ro && this._ro.disconnect() }catch(e){} if(this._raf) cancelAnimationFrame(this._raf); (this._win || []).forEach(([t, f]) => window.removeEventListener(t, f)); this._win = []; this.cv.remove(); this.bar.remove() }
   get app(){ return LC.app }
   key(){ return 'dr_' + this.v.sym }
   load(){ this.items = LC.store.get(this.key(), []); this.sel = null; this.msel = null; this.draft = null; this.undoStack = []; this.updateBar(); this.poke() }
@@ -471,7 +478,7 @@ class Drawings {
   /* 그리기 */
   render(){
     const cv = this.cv, ctx = this.ctx, dpr = window.devicePixelRatio || 1;
-    const W = this.v.box.clientWidth, H = this.v.box.clientHeight;
+    const W = this.boxW(), H = this.boxH();
     if(cv.width !== Math.round(W*dpr) || cv.height !== Math.round(H*dpr)){ cv.width = Math.round(W*dpr); cv.height = Math.round(H*dpr); cv.style.width = W+'px'; cv.style.height = H+'px' }
     ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,W,H);
     if(!this.bars().length) return;

@@ -1,8 +1,8 @@
-/* 시장 자료 창에 더하는 탭: 알트 미결제 비중 · 스테이블코인 · 반감기 주기 · 폴리마켓 */
+/* 시장 자료 창에 더하는 탭: 알트 미결제 비중 · 스테이블코인 · 반감기 주기 · 월별 수익률 · 폴리마켓 */
 (() => {
 const { esc, getJSON } = LC, M = LC.market;
-M.TABS.push(['oish', '알트 미결제 비중'], ['stable', '스테이블코인'], ['halv', '반감기 주기'], ['poly', '폴리마켓']);
-Object.assign(M.EVERY, { oish: 5 * 6e4, stable: 30 * 6e4, halv: 10 * 6e4, poly: 6e4 });
+M.TABS.push(['oish', '알트 미결제 비중'], ['stable', '스테이블코인'], ['halv', '반감기 주기'], ['season', '월별 수익률'], ['poly', '폴리마켓']);
+Object.assign(M.EVERY, { oish: 5 * 6e4, stable: 30 * 6e4, halv: 10 * 6e4, season: 10 * 6e4, poly: 6e4 });
 
 /* 받은 자료는 잠깐 기억하고 이 기기에도 둬요 (창을 다시 열면 바로 보여요). 새로 받기를 실패하면 지난 값을 써요 */
 const MEM = {};
@@ -99,16 +99,18 @@ M.stable = async function(){
 /* ── 반감기 주기: 다음 반감기까지 남은 블록 · 날짜, 지난 주기와 이번 주기를 "반감기 날 가격의 몇 배"로 겹쳐 봐요 ── */
 const HALV = [{ d: Date.UTC(2016, 6, 9), b: 420000, y: 2016, c: '#8d95a5' }, { d: Date.UTC(2020, 4, 11), b: 630000, y: 2020, c: '#5b9cf6' }, { d: Date.UTC(2024, 3, 20), b: 840000, y: 2024, c: '#f7931a' }];
 const NEXT = 1050000, DAY = 864e5;
-M.halv = async function(){
-  const [tip, px] = await Promise.all([
-    cached('tip', 5 * 6e4, async () => { const h = await getJSON('https://mempool.space/api/blocks/tip/height'); let avg = null; try{ const d = await getJSON('https://mempool.space/api/v1/difficulty-adjustment'); avg = d && +d.timeAvg }catch(e){} return { h: +h, avg } }),
-    cached('btcd', 12 * 36e5, async () => { const out = new Map();
+/* 비트코인 일봉 종가 [[날(UTC), 종가], …]: 반감기 주기 · 월별 수익률이 같이 써요 */
+const btcDaily = () => cached('btcd', 12 * 36e5, async () => { const out = new Map();
       /* 바이낸스 현물 일봉(2017년 8월부터) + 그 앞은 코인베이스 일봉 */
       const pages = await Promise.all([0, 1, 2, 3].map(i => getJSON(`${LC.EP.spot.rest}/klines?symbol=BTCUSDT&interval=1d&limit=1000&endTime=${Date.now() - i * 1000 * DAY}`).catch(() => [])));
       pages.forEach(r => (r || []).forEach(k => out.set(Math.floor(k[0] / DAY), +k[4])));
       const first = Math.min(...out.keys()), need = Math.floor(HALV[0].d / DAY) - 2;
       for(let a = need; a < first; a += 290){ const b = Math.min(first, a + 290); try{ const r = await getJSON(`https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=86400&start=${new Date(a * DAY).toISOString()}&end=${new Date(b * DAY).toISOString()}`); (r || []).forEach(k => { const d = Math.floor(k[0] * 1000 / DAY); if(!out.has(d)) out.set(d, +k[4]) }) }catch(e){} }
-      return [...out.entries()].sort((a, b) => a[0] - b[0]) })]);
+      return [...out.entries()].sort((a, b) => a[0] - b[0]) });
+M.halv = async function(){
+  const [tip, px] = await Promise.all([
+    cached('tip', 5 * 6e4, async () => { const h = await getJSON('https://mempool.space/api/blocks/tip/height'); let avg = null; try{ const d = await getJSON('https://mempool.space/api/v1/difficulty-adjustment'); avg = d && +d.timeAvg }catch(e){} return { h: +h, avg } }),
+    btcDaily()]);
   if(this.tab !== 'halv') return; if(!(tip.h > NEXT - 210000)) throw new Error('블록 높이를 못 받았어요');
   const P = new Map(px), today = Math.floor(Date.now() / DAY), live = LC.app && LC.app.v && LC.app.v.sym === 'BTCUSDT' && LC.app.v.last ? LC.app.v.last.close : null; if(live) P.set(today, live);
   const left = NEXT - tip.h, bt = tip.avg > 4e5 && tip.avg < 9e5 ? tip.avg : 6e5, eta = Date.now() + left * bt, prog = (tip.h - 840000) / 210000 * 100, cur = HALV[HALV.length - 1], dayNow = today - Math.floor(cur.d / DAY);
@@ -132,6 +134,67 @@ M.halv = async function(){
     ${legend(cyc.map(c => [c.c, `${c.y}년 반감기부터`]))}<div class="mk2-ch">${ch}</div>
     <p class="muted">가로는 반감기 뒤 날 수, 세로는 반감기 날 가격의 몇 배인지예요 (로그 눈금). 지난 두 주기는 반감기 뒤 약 1년 반(520~550일째)에 고점, 그 1년쯤 뒤에 바닥이었어요. 예가 두세 번뿐이라 참고로만 보세요. 블록은 mempool.space, 가격은 바이낸스(2017년 8월 전은 코인베이스) 일봉 종가예요. 남은 날은 최근 블록 간격으로 어림해요.</p>
     <div class="scroll"><table class="tbl"><thead><tr><th>주기</th><th>반감기 날 가격</th><th>고점</th><th>그 뒤 저점</th><th>오늘과 같은 날째</th></tr></thead><tbody>${cyc.map(row).join('')}</tbody></table></div>` };
+
+/* ── 월별 · 요일별 수익률: 일봉 종가로 달마다 · 요일마다 얼마나 올랐는지 (지난 결과일 뿐, 앞으로도 그렇다는 뜻은 아니에요) ── */
+/* 다른 코인 일봉: 바이낸스 현물(없으면 선물) 1000일씩 네 장 (2017년 8월 상장한 ETH도 처음부터) */
+const coinDaily = sym => cached('d1:' + sym, 12 * 36e5, async () => { const out = new Map();
+  for(const base of [LC.EP.spot.rest, LC.EP.futures.rest]){ const pages = await Promise.all([0, 1, 2, 3].map(i => getJSON(`${base}/klines?symbol=${sym}&interval=1d&limit=1000&endTime=${Date.now() - i * 1000 * DAY}`).catch(() => [])));
+    pages.forEach(r => (Array.isArray(r) ? r : []).forEach(k => out.set(Math.floor(k[0] / DAY), +k[4]))); if(out.size) break }
+  if(!out.size) throw new Error(sym + ' 일봉을 못 받았어요'); return [...out.entries()].sort((a, b) => a[0] - b[0]) });
+const MN = ['1월', '2월', '3월', '4월', '5월', '6월', '7월', '8월', '9월', '10월', '11월', '12월'], WD = ['일', '월', '화', '수', '목', '금', '토'];
+const med = a => { if(!a.length) return null; const b = [...a].sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2 };
+const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+/* 칸 바탕: 많이 오르거나 내릴수록 진하게 */
+const tint = v => { if(v == null || !isFinite(v)) return ''; const a = Math.abs(v), k = a < 3 ? 12 : a < 10 ? 22 : a < 20 ? 34 : 48; return ` style="background:color-mix(in srgb, var(${v >= 0 ? '--up' : '--down'}) ${k}%, transparent)"` };
+const pc = (v, d = 1) => v == null || !isFinite(v) ? '' : `${v > 0 ? '+' : ''}${v.toFixed(d)}%`;
+M.season = async function(){
+  const v = LC.app && LC.app.v, curB = v && v.market !== 'hl' && LC.assets ? LC.assets.base(v.sym).replace(/^1000+/, '') : null, coins = ['BTC', 'ETH'];
+  if(curB && /^[A-Z0-9]{2,12}$/.test(curB) && !coins.includes(curB)) coins.push(curB);
+  const c = coins.includes(this.ssCoin) ? this.ssCoin : 'BTC';
+  const px = c === 'BTC' ? await btcDaily() : await coinDaily(c + 'USDT');
+  if(this.tab !== 'season') return;
+  const P = new Map(px), today = Math.floor(Date.now() / DAY), live = v && v.market !== 'hl' && v.last && v.loadedSym === v.sym && LC.assets && LC.assets.base(v.sym).replace(/^1000+/, '') === c && !/^1000/.test(v.sym) ? v.last.close : null;
+  if(live) P.set(today, live);
+  const days = [...P.keys()].sort((a, b) => a - b); if(days.length < 40) throw new Error('일봉이 모자라요');
+  /* 달 끝 종가 (그달 마지막으로 있는 날) */
+  const ME = new Map(); days.forEach(d => { const t = new Date(d * DAY); ME.set(t.getUTCFullYear() * 12 + t.getUTCMonth(), P.get(d)) });
+  const mk = [...ME.keys()].sort((a, b) => a - b), now = new Date(today * DAY), curK = now.getUTCFullYear() * 12 + now.getUTCMonth(), R = new Map();
+  for(let i = 1; i < mk.length; i++) if(mk[i] === mk[i - 1] + 1) R.set(mk[i], (ME.get(mk[i]) / ME.get(mk[i - 1]) - 1) * 100);
+  const years = [...new Set([...R.keys()].map(k => Math.floor(k / 12)))].sort((a, b) => b - a);
+  /* 한 해: 그해 마지막 종가(올해는 지금) ÷ 전해 12월 마지막 종가 */
+  const yr = y => { const b = ME.get(y * 12 - 1), e = y === now.getUTCFullYear() ? ME.get(curK) : ME.get(y * 12 + 11); return b && e ? (e / b - 1) * 100 : null };
+  /* 달마다 모으기 (진행 중인 이번 달은 빼요) */
+  const col = m => years.map(y => y * 12 + m).filter(k => k !== curK && R.has(k)).map(k => R.get(k));
+  const S = MN.map((_, m) => { const a = col(m); return { avg: avg(a), med: med(a), up: a.filter(x => x > 0).length, n: a.length } });
+  /* 요일마다: 하루 = UTC 일봉 (한국 시각 오전 9시 ~ 다음 날 오전 9시). 오늘(아직 안 끝난 날)은 빼요 */
+  const W = WD.map(() => ({ all: [], y1: [] }));
+  for(let i = 1; i < days.length; i++){ const d = days[i]; if(d >= today || days[i - 1] !== d - 1) continue; const r = (P.get(d) / P.get(d - 1) - 1) * 100, w = new Date(d * DAY).getUTCDay(); W[w].all.push(r); if(d > today - 366) W[w].y1.push(r) }
+  const cm = now.getUTCMonth(), nm = (cm + 1) % 12, tw = now.getUTCDay(), Sc = S[cm], Sn = S[nm], Wt = W[tw];
+  const first = new Date(days[0] * DAY), src = c === 'BTC' ? '바이낸스 현물 일봉 (2017년 8월부터), 그 앞은 코인베이스 일봉' : '바이낸스 일봉';
+  const cell = (k, cls) => { const r = R.get(k); return `<td class="num ss-c${k === curK ? ' now' : ''}${cls || ''}"${tint(r)}${k === curK ? ' title="진행 중인 달 (지금까지)"' : ''}>${pc(r)}</td>` };
+  const rows = years.map(y => `<tr><th>${y}</th>${MN.map((_, m) => cell(y * 12 + m)).join('')}<td class="num ss-c ss-y"${tint(yr(y))}>${pc(yr(y))}</td></tr>`).join('');
+  const foot = `<tr class="ss-f"><th>평균</th>${S.map(x => `<td class="num ss-c"${tint(x.avg)}>${pc(x.avg)}</td>`).join('')}<td></td></tr>
+    <tr class="ss-f"><th>중앙값</th>${S.map(x => `<td class="num ss-c">${pc(x.med)}</td>`).join('')}<td></td></tr>
+    <tr class="ss-f"><th>오른 해</th>${S.map(x => `<td class="num ss-c">${x.n ? `${x.up}/${x.n}` : ''}</td>`).join('')}<td></td></tr>`;
+  const wa = WD.map((_, w) => avg(W[w].all)), wy = WD.map((_, w) => avg(W[w].y1)), ORD = [1, 2, 3, 4, 5, 6, 0];
+  const wmax = Math.max(.05, ...[...wa, ...wy].filter(x => x != null).map(Math.abs)) * 1.15, Wd = Math.min(560, width(this.body));
+  const ch = svg({ W: Wd, H: 170, x0: -.5, x1: 6.5, y0: -wmax, y1: wmax, zero: 0, yT: [[-wmax / 1.15, pc(-wmax / 1.15, 2)], [0, '0%'], [wmax / 1.15, pc(wmax / 1.15, 2)]], xT: ORD.map((w, i) => [i, WD[w]]),
+    bars: ORD.map((w, i) => ({ x: i, v: wa[w] || 0, color: (wa[w] || 0) >= 0 ? 'var(--up)' : 'var(--down)', tip: `${WD[w]}요일 평균 ${pc(wa[w], 2)} · 오른 날 ${W[w].all.filter(x => x > 0).length}/${W[w].all.length}` })) });
+  const wrow = w => { const A = W[w].all, Y = W[w].y1; return `<tr${w === tw ? ' class="on"' : ''}><td><b>${WD[w]}요일</b></td><td class="num">${pct(avg(A), 2)}</td><td class="num">${A.length ? Math.round(A.filter(x => x > 0).length / A.length * 100) + '%' : '-'}</td><td class="num">${pct(avg(Y), 2)}</td><td class="num">${Y.length ? Math.round(Y.filter(x => x > 0).length / Y.length * 100) + '%' : '-'}</td></tr>` };
+  this.body.innerHTML = `<div class="seg ss-coins">${coins.map(x => `<button data-c="${esc(x)}" class="${x === c ? 'on' : ''}">${esc(x)}</button>`).join('')}</div>
+    <div class="kpis">
+      <div><small>이번 달 (${MN[cm]}) 지금까지</small><b class="num">${pct(R.get(curK))}</b> <span class="dim">아직 안 끝났어요</span></div>
+      <div><small>${MN[cm]} 역대 평균</small><b class="num">${pct(Sc.avg)}</b> <span class="dim">오른 해 ${Sc.up}/${Sc.n} · 중앙값 ${pc(Sc.med) || '-'}</span></div>
+      <div><small>다음 달 (${MN[nm]}) 역대 평균</small><b class="num">${pct(Sn.avg)}</b> <span class="dim">오른 해 ${Sn.up}/${Sn.n} · 중앙값 ${pc(Sn.med) || '-'}</span></div>
+      <div><small>지금 일봉 (${WD[tw]}요일 봉) 평균</small><b class="num">${pct(avg(Wt.all), 2)}</b> <span class="dim">오른 날 ${Wt.all.length ? Math.round(Wt.all.filter(x => x > 0).length / Wt.all.length * 100) : 0}% · 최근 1년 ${pc(avg(Wt.y1), 2) || '-'}</span></div></div>
+    <div class="mk2-h">${esc(c)} 월별 수익률 (그달 마지막 날 종가 ÷ 전달 마지막 날 종가)</div>
+    <div class="scroll"><table class="tbl ss-t"><thead><tr><th></th>${MN.map(m => `<th>${m}</th>`).join('')}<th>한 해</th></tr></thead><tbody>${rows}</tbody><tfoot>${foot}</tfoot></table></div>
+    <div class="mk2-h">요일별 하루 등락 평균 (${first.getUTCFullYear()}년 ${first.getUTCMonth() + 1}월부터)</div><div class="mk2-ch">${ch}</div>
+    <div class="scroll"><table class="tbl"><thead><tr><th>요일</th><th>전체 평균</th><th>오른 날</th><th>최근 1년 평균</th><th>오른 날</th></tr></thead><tbody>${ORD.map(wrow).join('')}</tbody></table></div>
+    <p class="muted">하루는 한국 시각 오전 9시부터 다음 날 오전 9시까지(UTC 일봉)예요. 평균은 큰 달 하나에 끌려가기 쉬워서 중앙값 · 오른 해 수를 같이 보세요. 지난 결과일 뿐이라 앞으로도 그렇다는 뜻은 아니에요. 가격: ${src}.</p>`;
+  this.body.querySelector('.ss-coins').onclick = e => { const b = e.target.closest('[data-c]'); if(!b || b.dataset.c === this.ssCoin) return; this.ssCoin = b.dataset.c; LC.store.set('mkSsCoin', this.ssCoin);
+    this.body.querySelectorAll('.ss-coins button').forEach(x => x.classList.toggle('on', x === b)); this.season().catch(err => { if(this.tab === 'season') this.body.insertAdjacentHTML('beforeend', `<div class="empty">${esc(c)} 대신 ${esc(b.dataset.c)} 자료를 못 받았어요 (${esc(err.message)})</div>`) }) } };
+M.ssCoin = LC.store.get('mkSsCoin', 'BTC');
 
 /* ── 폴리마켓: 크립토 예측 시장을 24시간 거래액 순으로. 영어 제목은 자주 쓰는 꼴만 우리말로 ── */
 const MON = { January: 1, February: 2, March: 3, April: 4, May: 5, June: 6, July: 7, August: 8, September: 9, October: 10, November: 11, December: 12 }, MR = Object.keys(MON).join('|');

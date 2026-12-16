@@ -399,11 +399,14 @@ class ChartView {
     const pane = def.overlay ? 0 : this.chart.panes().length;
     def.series.forEach((s, i) => {
       const base = { priceLineVisible:false, lastValueVisible:!def.overlay };
+      /* 아주 큰 값(달러 미결제약정 등)은 눈금도 15.2B 꼴로 */
+      const bigF = def.big ? { priceFormat: { type: 'custom', minMove: 1, formatter: x => LC.fmtBig(x), tickmarksFormatter: xs => xs.map(x => LC.fmtBig(x)) } } : null;
       let se;
       if(s.type === 'hist') se = this.chart.addSeries(L.HistogramSeries, {...base, priceScaleId: s.scale || 'right', priceFormat:{type: key==='VOL' ? 'volume' : 'price', precision:4, minMove:0.0001}, lastValueVisible:false}, pane);
-      else if(s.type === 'area') se = this.chart.addSeries(L.AreaSeries, {...base, priceFormat:{type:'volume'}}, pane);
+      /* 아주 큰 값(달러 미결제약정 등)은 눈금도 15.2B 꼴로 */
+      else if(s.type === 'area') se = this.chart.addSeries(L.AreaSeries, {...base, priceFormat:{type:'volume'}, ...bigF}, pane);
       else se = this.chart.addSeries(L.LineSeries, {...base, ...(s.scale ? { priceScaleId: s.scale } : {}), crosshairMarkerVisible:!def.overlay, ...(s.type === 'dots' ? {lineVisible:false, pointMarkersVisible:true, pointMarkersRadius:s.r || 1.6} : s.type === 'step' ? {lineType:1} : {}),
-                 priceFormat: def.overlay ? {type:'price', precision:this.prec, minMove:1/10**this.prec} : {type:'price', precision:2, minMove:0.01}}, pane);
+                 priceFormat: def.overlay ? {type:'price', precision:this.prec, minMove:1/10**this.prec} : {type:'price', precision:2, minMove:0.01}, ...bigF}, pane);
       if(s.scale) se.priceScale().applyOptions({ scaleMargins: s.margins || {top: s.scale === 'vol' ? 0.88 : 0.6, bottom:0} });
       ind.series.push(se);
     });
@@ -474,7 +477,7 @@ class ChartView {
     if(ind.hidden || ind.tfOff) return;
     /* 받는 사이 종목이나 분봉을 바꿨으면 버려요 (예전 분봉 값이 섞이면 봉 간격이 깨져요) */
     const tok = this.tok, key = this.sym + '|' + this.market + '|' + this.tf;
-    try{ const r = await ind.def.fetch({sym:this.sym, tf:this.tf}); if(tok !== this.tok || key !== this.sym + '|' + this.market + '|' + this.tf || !this.inds.includes(ind)) return;
+    try{ const r = await ind.def.fetch({sym:this.sym, tf:this.tf, p:ind.params, v:this, ind}); if(tok !== this.tok || key !== this.sym + '|' + this.market + '|' + this.tf || !this.inds.includes(ind)) return;
       ind.def.series.forEach((s, i) => { r[s.key] = this.snapToBars(r[s.key] || []); ind.data[s.key] = r[s.key]; if(!ind.hidden) ind.series[i].setData(r[s.key]) }); if(this.drawings && this.drawings.poke) this.drawings.poke(1) }catch(e){}
   }
   /* 바깥 데이터(미결제약정 등)의 시각을 차트 봉 시각에 맞춰요. 봉 사이에 시각이 끼면 차트에 빈 칸이 생겨 봉이 띄엄띄엄 그려져요 */
@@ -628,7 +631,7 @@ class ChartView {
     this.box.querySelectorAll('.lgr').forEach(row => { const ind = this.inds.find(i => i.id === row.dataset.id); if(!ind) return;
       const vals = ind.def.series.map((s, si) => { const p = ind.style.plots[si]; if((p && !p.visible) || !(ind.data[s.key] || []).length || ind.key === 'EW') return ''; const arr = ind.data[s.key] || []; let v = null;
         for(let i = arr.length-1; i >= 0 && i >= arr.length-1500; i--) if(arr[i].time <= b.time){ if(arr[i].time === b.time || ind.def.async) v = arr[i].value; break }
-        const t = v == null ? '-' : ['VOL','OBV','OI','CVD'].includes(ind.key) ? LC.fmtBig(v) : ind.def.overlay ? LC.fmtN(v, pr) : LC.fmtN(v, 2);
+        const t = v == null ? '-' : ['VOL','OBV','OI','CVD'].includes(ind.key) || ind.def.big ? LC.fmtBig(v) : ind.def.overlay ? LC.fmtN(v, pr) : LC.fmtN(v, 2);
         return `<span style="color:${LC.color.parseColor(p ? p.color : ind.color || '#cccccc').hex}">${t}</span>` });
       row.querySelector('.vals').innerHTML = ind.hidden ? '' : vals.join('') });
   }

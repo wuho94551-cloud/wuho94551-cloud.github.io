@@ -28,6 +28,7 @@ const ITEMS = [
   ['m:oish', '알트 미결제 비중', 'BTC · ETH · 알트 미결제약정 비중과 7일 변화', I('<path d="M4 20h16"/><rect x="5" y="11" width="4" height="9"/><rect x="10" y="6" width="4" height="14"/><rect x="15" y="14" width="4" height="6"/>')],
   ['m:stable', '스테이블코인', '발행량과 주간 순발행 (매수 여력)', I('<circle cx="12" cy="12" r="8"/><path d="M12 7v10M9.5 9.5h4a1.5 1.5 0 0 1 0 3h-3a1.5 1.5 0 0 0 0 3h4"/>')],
   ['m:halv', '반감기 주기', '다음 반감기까지 · 지난 주기와 지금 견주기', I('<circle cx="12" cy="12" r="8"/><path d="M12 4v16"/><path d="M12 12h8"/>')],
+  ['m:season', '월별 수익률', '달마다 · 요일마다 얼마나 올랐는지 (BTC · ETH · 지금 종목)', I('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 4v16M13 4v16"/>')],
   ['m:poly', '폴리마켓', '예측 시장에서 매긴 크립토 확률', I('<path d="M4 18l5-6 4 3 7-9"/><circle cx="20" cy="6" r="1.5"/>')],
   ['scalp', '스캘핑 현황', '상위 종목 상대 강도 한눈에 (새 페이지)', I('<path d="M3 12h4l3-7 4 14 3-7h4"/>')]
 ];
