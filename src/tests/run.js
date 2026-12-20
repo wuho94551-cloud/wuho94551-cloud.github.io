@@ -96,6 +96,14 @@ test('무엇이든 찾기: Ctrl+K로 열고 일지·지표·종목을 찾아 실
   ok((await keys(p)).includes('ADX'), 'ADX가 안 켜졌어요'); await p.evaluate(() => LC.app.v.inds.filter(i => i.key === 'ADX').forEach(i => LC.app.v.removeInd(i)));
   await p.keyboard.press('Control+k'); await p.keyboard.type('15분'); await p.waitForTimeout(150); await p.keyboard.press('Enter'); await p.waitForTimeout(600); eq(await p.evaluate(() => LC.app.v.tf), '15m');
   await p.keyboard.press('Control+k'); await p.waitForTimeout(150); await p.keyboard.press('Escape'); await p.waitForTimeout(100); ok(!(await p.$('.pal')), 'Esc로 닫혀야 해요') });
+test('차트에서 그냥 치기: 숫자+Enter는 분봉, 글자는 종목 찾기, "eth 15"는 종목과 분봉 한 번에', async p => {
+  const st = () => p.evaluate(() => LC.app.v.sym + ' ' + LC.app.v.tf); await p.mouse.click(400, 300);
+  for(const [k, want] of [[['1', '5'], '15m'], [['6', '0'], '1h'], [['4', 'h'], '4h']]){ for(const x of k) await p.keyboard.press(x); ok(await p.$('.tfbox'), '분봉 칸이 안 떠요'); await p.keyboard.press('Enter'); await p.waitForTimeout(500); eq((await st()).split(' ')[1], want) }
+  await p.keyboard.press('7'); await p.keyboard.press('Enter'); await p.waitForTimeout(200); ok(await p.$('.tfbox'), '없는 분봉이면 칸이 남아야 해요'); await p.keyboard.press('Escape'); ok(!(await p.$('.tfbox')), 'Esc로 닫혀야 해요');
+  await p.keyboard.press('KeyE'); await p.waitForTimeout(300); eq(await p.$eval('#srQ', e => e.value), 'e'); await p.keyboard.type('th 15'); await p.waitForTimeout(250); await p.keyboard.press('Enter'); await p.waitForTimeout(800); eq(await st(), 'ETHUSDT 15m');
+  await p.keyboard.press('Slash'); await p.waitForTimeout(250); await p.keyboard.type('솔라나'); await p.waitForTimeout(250); ok(/SOL/.test(await p.$eval('.sr-row', e => e.textContent)), '한글 코인 이름으로 못 찾아요'); await p.keyboard.press('Escape');
+  await p.keyboard.press('Control+k'); for(const [w, re] of [['김프', /김치 프리미엄/], ['반감기', /반감기/], ['메모', /메모/], ['분할', /나눠 보기/], ['볼밴', /볼린저/], ['이더', /ETH/], ['btc 4시간', /BTC.*4시간봉으로/]]){ await p.keyboard.press('Control+a'); await p.keyboard.type(w); await p.waitForTimeout(150); ok(re.test(await p.$eval('.pal-i', e => e.textContent)), w + ' 맨 위가 ' + await p.$eval('.pal-i', e => e.textContent)) }
+  await p.keyboard.press('Enter'); await p.waitForTimeout(800); eq(await st(), 'BTCUSDT 4h'); await p.evaluate(() => { LC.app.v.setTf('1m') }); await p.waitForTimeout(500) });
 test('설명 풍선과 업데이트 내역, 차트 탭 줄', async p => {
   await p.hover('#btnInd'); await p.waitForTimeout(100); await p.hover('#btnSet'); await p.waitForTimeout(600);
   ok(await p.$eval('#tip', e => e.classList.contains('on') && /차트 설정/.test(e.textContent)), '풍선이 안 떠요');

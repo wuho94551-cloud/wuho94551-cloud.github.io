@@ -43,6 +43,14 @@ const TFMS = {'5s':5e3,'15s':15e3,'1m':6e4,'3m':18e4,'5m':3e5,'15m':9e5,'30m':18
 /* 봉 하나가 끝나는(다음 봉이 시작하는) 시각(ms). t = 그 봉의 시작 시각(초). 1달봉은 다음 달 1일 0시(UTC) */
 const tfEnd = (tf, t) => { if(tf === '1M'){ const d = new Date(t * 1000); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) } return t * 1000 + (TFMS[tf] || 6e4) };
 /* 거래소마다 없는 분봉: 하이퍼리퀴드는 6시간봉이 없어요 (바이비트 예비 시세는 8시간·3일봉이 없어서 그때는 예비 없이 바이낸스만 써요) */
+/* 사람이 친 분봉 글자를 분봉 열쇠로: "15" → 15m, "60" → 1h, "240" → 4h, "4h" · "4시간" → 4h, "1d" · "d" · "일봉" → 1d, "1M" · "월봉" → 1M, "5s" · "5초" → 5s. 모르면 null */
+const parseTf = raw => { let t = String(raw || '').trim().replace(/\s+/g, '').replace(/봉$/, ''); if(!t) return null;
+  if(/^\d+$/.test(t)){ const n = +t, M = { 1:'1m', 3:'3m', 5:'5m', 15:'15m', 30:'30m', 60:'1h', 120:'2h', 240:'4h', 360:'6h', 480:'8h', 720:'12h', 1440:'1d' }; return M[n] || null }
+  if(/^(1?M|월|1?달|1?개월)$/.test(t)) return '1M';
+  const m = t.toLowerCase().match(/^(\d*)(s|초|m|min|분|h|시간|시|d|일|w|주)$/); if(!m) return null;
+  const n = m[1] === '' ? 1 : +m[1], u = { s:'s', 초:'s', m:'m', min:'m', 분:'m', h:'h', 시간:'h', 시:'h', d:'d', 일:'d', w:'w', 주:'w' }[m[2]];
+  const k = n + u, alt = u === 'm' && n % 60 === 0 ? (n / 60) + 'h' : u === 'h' && n === 24 ? '1d' : u === 'd' && n === 7 ? '1w' : k;
+  return TFMS[k] ? k : TFMS[alt] ? alt : null };
 const tfOk = (market, tf) => !(market === 'hl' && (tf === '6h' || tf === '5s' || tf === '15s'));
 const EP = {
   futures:{ rest:'https://fapi.binance.com/fapi/v1', data:'https://fapi.binance.com/futures/data',
@@ -265,5 +273,5 @@ LC.LG_ICON = { eye: ic('<path d="M1.5 9S4.3 4 9 4s7.5 5 7.5 5-2.8 5-7.5 5S1.5 9 
   up: ic('<path d="M5 11l4-4 4 4"/>'), down: ic('<path d="M5 7l4 4 4-4"/>') };
 /* 불러오는 동안 보여 줄 회색 줄 */
 const skel = (n = 6, cls = '') => `<div class="skel-wrap ${cls}">${'<div class="skel-row"></div>'.repeat(n)}</div>`;
-Object.assign(LC, { tickFmt, health, hmark, clockSkew, tradeHub, tStr, tStrTxt, idb, fetchT, bigAlert, chime, skel, $, esc, store, TF, TFMS, tfEnd, tfOk, EP, autoPrec, fmtN, fmtPx, fmtBig, fmtPct, fmtChg, pad, fmtClock, fmtDur, getJSON, netCool, netUsed, openWS, beep, toast, notify, modal, download });
+Object.assign(LC, { tickFmt, health, hmark, clockSkew, tradeHub, tStr, tStrTxt, idb, fetchT, bigAlert, chime, skel, $, esc, store, TF, TFMS, tfEnd, tfOk, parseTf, EP, autoPrec, fmtN, fmtPx, fmtBig, fmtPct, fmtChg, pad, fmtClock, fmtDur, getJSON, netCool, netUsed, openWS, beep, toast, notify, modal, download });
 })();

@@ -216,24 +216,28 @@ const app = LC.app = {
     if(v.tf !== t.tf){ v.tf = t.tf; v.inds.forEach(x => v.applyIndStyle(x)); v.renderLegendInds() } this.openSymbol(t.sym, t.market) },
   tabSync(){ const t = this.ctabs[this.ctabOn], v = this.v; if(!t || !v) return; if(t.sym !== v.sym || t.market !== v.market || t.tf !== v.tf){ Object.assign(t, { sym:v.sym, market:v.market, tf:v.tf }); this.saveTabs() } },
   /* 종목 찾기 창 */
-  symSearch(){
+  /* 종목과 분봉을 한 번에 (찾기에서 "eth 15"처럼 쳤을 때) */
+  openSymTf(sym, market, tf){ const v = this.active; if(v && tf && tf !== v.tf && LC.tfOk(market || v.market, tf)){ v.tf = tf; v.inds.forEach(x => v.applyIndStyle(x)); v.renderLegendInds() } this.openSymbol(sym, market) },
+  /* pre: 처음부터 칸에 넣어 둘 글자 (차트에서 그냥 글자를 치면 그 글자로 열려요) */
+  symSearch(pre){
     const v = this.v; if(!v) return; const A = LC.assets; LC.hlm.start();
     let cat = store.get('srCat', 'all');
     const CATS = [['all','전체'],['coin','코인 선물'],['spot','코인 현물'],['stock','주식·지수'],['cmd','원자재·외환']];
     const html = `<div class="sr-cats" id="srM">${CATS.map(c => `<button data-c="${c[0]}">${c[1]}</button>`).join('')}</div>
       <input class="sr-in" id="srQ" placeholder="종목 이름 (예: BTC, 삼성전자, 금, NVDA)" autocomplete="off"><div class="sr-list" id="srL"></div>`;
     LC.modal('종목 찾기', html, (mb, close) => {
-      const q = mb.querySelector('#srQ'), L = mb.querySelector('#srL'); let sel = 0, rows = [];
+      const q = mb.querySelector('#srQ'), L = mb.querySelector('#srL'); let sel = 0, rows = [], wantTf = null; if(pre) q.value = pre;
       const favOf = m => this.favOf(m), toggleFav = (sy, m) => this.favToggle(sy, m);
       const loadSpot = async () => { if(Object.keys(this.tickers.spot || {}).length || this.spotBusy) return; this.spotBusy = true;
         try{ const r = await LC.getJSON(`${LC.EP.spot.rest}/ticker/24hr`); const T = this.tickers.spot = {}; r.forEach(x => { if(x.symbol.endsWith('USDT') && +x.quoteVolume > 0) T[x.symbol] = { c:+x.lastPrice, P:+x.priceChangePercent, q:+x.quoteVolume, h:+x.highPrice, l:+x.lowPrice } }) }catch(e){}
         this.spotBusy = false; if(document.body.contains(L)) draw() };
       const draw = () => { mb.querySelectorAll('#srM button').forEach(b => b.classList.toggle('on', b.dataset.c === cat));
-        const k = q.value.trim().toUpperCase(), all = [];
+        /* "eth 15", "btc 4시간"처럼 끝에 분봉을 붙이면 그 분봉으로 열어요 */
+        let k = q.value.trim().toUpperCase(); wantTf = null; { const m = q.value.trim().match(/^(.+?)\s+(\S+)$/), t = m && LC.parseTf(m[2]); if(t){ k = m[1].trim().toUpperCase(); wantTf = t } } const all = [];
         const push = (m, T) => Object.keys(T || {}).forEach(s => { const g = A.group(s, m), c = m === 'spot' ? 'spot' : g === 'coin' ? 'coin' : (g === 'cmd' || g === 'fx') ? 'cmd' : 'stock';
           if(cat !== 'all' && cat !== c) return; if(cat === 'all' && m === 'spot' && !k) return;
-          const base = A.base(s).toUpperCase(), nm = (A.info(s, m)[0] || '').toUpperCase(), key = A.key(s).toUpperCase();
-          let sc = 0; if(k){ if(base === k || key === k || nm === k) sc = 3; else if(base.startsWith(k) || nm.startsWith(k) || key.startsWith(k)) sc = 2; else if(base.includes(k) || nm.includes(k) || s.toUpperCase().includes(k)) sc = 1; else return }
+          const base = A.base(s).toUpperCase(), nm = (A.info(s, m)[0] || '').toUpperCase(), key = A.key(s).toUpperCase(), ko = ' ' + A.ko(s) + ' ';
+          let sc = 0; if(k){ if(base === k || key === k || nm === k || ko.includes(' ' + k + ' ')) sc = 3; else if(base.startsWith(k) || nm.startsWith(k) || key.startsWith(k) || ko.includes(' ' + k)) sc = 2; else if(base.includes(k) || nm.includes(k) || s.toUpperCase().includes(k) || (k.length > 1 && ko.includes(k))) sc = 1; else return }
           all.push({ s, m, sc, q:(T[s] || {}).q || 0 }) });
         push('futures', this.tickers.futures); push('hl', this.tickers.hl); push('spot', this.tickers.spot);
         rows = all.sort((x, y) => y.sc - x.sc || y.q - x.q).slice(0, 80);
@@ -247,11 +251,11 @@ const app = LC.app = {
         L.innerHTML = rows.map((r, i) => { const t = (this.tickers[r.m] || {})[r.s] || {}, [nm] = A.info(r.s, r.m), g = A.group(r.s, r.m), fv = favOf(r.m).includes(r.s);
           const ex = r.m === 'hl' ? LC.hlm.label(r.s) : r.m === 'spot' ? 'BINANCE 현물' : 'BINANCE 무기한';
           const head = r.sec && (i === 0 || rows[i - 1].sec !== r.sec) ? `<div class="sr-sec"><span>${r.sec}</span>${r.sec === '최근 검색' ? '<button data-clr title="최근 검색 기록 지우기">지우기</button>' : ''}</div>` : '';
-          return `${head}<div class="sr-row ${i === sel ? 'on' : ''}" data-i="${i}">${A.icon(r.s, r.m, 22)}<div class="sr-nm"><b>${esc(g === 'kr' || g === 'cmd' || g === 'fx' ? nm : A.base(r.s))}</b><small>${esc(g === 'kr' || g === 'cmd' || g === 'fx' ? A.base(r.s) : nm)} · ${ex}</small></div>
+          return `${head}<div class="sr-row ${i === sel ? 'on' : ''}" data-i="${i}">${A.icon(r.s, r.m, 22)}<div class="sr-nm"><b>${esc(g === 'kr' || g === 'cmd' || g === 'fx' ? nm : A.base(r.s))}</b><small>${esc(g === 'kr' || g === 'cmd' || g === 'fx' ? A.base(r.s) : (/[가-힣]/.test(k) && A.ko(r.s) ? A.ko(r.s).split(' ')[0] + ' · ' : '') + nm)} · ${ex}${wantTf && k ? ' · ' + LC.TF.find(x => x[0] === wantTf)[1] + '봉으로' : ''}</small></div>
           <span class="num">${t.c ? LC.fmtPx(t.c) : '-'}</span><span class="num ${(t.P||0) >= 0 ? 'up' : 'down'}">${t.P != null ? LC.fmtChg(t.P) : ''}</span><span class="num dim">${t.q ? LC.fmtBig(t.q) : ''}</span><button class="sr-fav ${fv ? 'on' : ''}" data-f="${i}" title="${fv ? '관심 항목에서 빼기' : '관심 항목(내 목록)에 넣기'}" aria-label="관심 항목">${fv ? '★' : '☆'}</button></div>` }).join('')
           || (k ? '<div class="empty">찾는 종목이 없어요</div>' : LC.skel(8));
         const on = L.querySelector('.sr-row.on'); on && on.scrollIntoView({ block:'nearest' }) };
-      const pick = r => { store.set('srRecent', [{ s: r.s, m: r.m }, ...store.get('srRecent', []).filter(x => !(x.s === r.s && x.m === r.m))].slice(0, 12)); close(); this.openSymbol(r.s, r.m) };
+      const pick = r => { store.set('srRecent', [{ s: r.s, m: r.m }, ...store.get('srRecent', []).filter(x => !(x.s === r.s && x.m === r.m))].slice(0, 12)); close(); if(wantTf) this.openSymTf(r.s, r.m, wantTf); else this.openSymbol(r.s, r.m) };
       q.oninput = () => { sel = 0; draw() };
       q.onkeydown = e => { if(e.key === 'ArrowDown'){ sel = Math.min(sel + 1, rows.length - 1); draw(); e.preventDefault() } else if(e.key === 'ArrowUp'){ sel = Math.max(sel - 1, 0); draw(); e.preventDefault() } else if(e.key === 'Enter' && rows[sel]) pick(rows[sel]) };
       L.onclick = e => { if(e.target.closest('[data-clr]')){ store.set('srRecent', []); draw(); q.focus(); return }
@@ -399,9 +403,25 @@ const app = LC.app = {
     else if(e.shiftKey && e.key === 'ArrowRight' && v && v.replay){ v.replayStep(); e.preventDefault() }
     else if(e.key === '/' && !e.ctrlKey){ this.symSearch(); e.preventDefault() }
     else if(e.key === '?' && !e.ctrlKey && !document.querySelector('.modal-bg')){ this.keysHelp(); e.preventDefault() }
-    else if(/^[1-9]$/.test(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey && v && !document.querySelector('.modal-bg')){
-      const f = store.get('tfFav', ['1m','5m','15m','1h','4h','1d']), tf = f[+e.key - 1]; if(tf){ v.setTf(tf); this.syncHeader(); e.preventDefault() } }
+    /* 차트에서 그냥 치기: 숫자는 분봉 칸(15 → 15분, 60 → 1시간, 4h, 1d · Enter), 글자는 그 글자로 종목 찾기. I는 지표 창 그대로 */
+    else if(!e.ctrlKey && !e.altKey && !e.metaKey && v && !e.repeat && !document.querySelector('.modal-bg,.pal-bg,.tfbox')){
+      if(/^[0-9]$/.test(e.key) && !e.shiftKey){ this.tfType(e.key); e.preventDefault() }
+      else if(/^Key[A-HJ-Z]$/.test(e.code || '')){ this.symSearch(e.code.slice(3).toLowerCase()); e.preventDefault() } }
   },
+  /* 분봉 칸: 숫자와 단위(s·m·h·d·w, 달은 M)를 치고 Enter. 칸 밖을 누르거나 Esc면 닫혀요 */
+  tfType(first){ const v = this.v; if(!v) return; let txt = first;
+    const box = document.createElement('div'); box.className = 'tfbox'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', '분봉 바꾸기'); document.body.appendChild(box);
+    const name = tf => (LC.TF.find(x => x[0] === tf) || [, tf])[1];
+    const draw = () => { const tf = LC.parseTf(txt), ok = tf && LC.tfOk(v.market, tf);
+      box.innerHTML = `<b class="num">${esc(txt)}</b><span>${ok ? name(tf) + '봉 · <kbd>Enter</kbd>' : tf ? '이 시장엔 없는 분봉이에요' : '분봉: 15 · 60 · 240 · 4h · 1d · 1w'}</span>` };
+    const close = () => { box.remove(); document.removeEventListener('keydown', key, true); document.removeEventListener('pointerdown', out, true) };
+    const go = () => { const tf = LC.parseTf(txt); if(tf && LC.tfOk(v.market, tf)){ close(); if(tf !== v.tf){ v.setTf(tf); this.syncHeader() } } else { box.classList.remove('bad'); void box.offsetWidth; box.classList.add('bad') } };
+    const key = e => { if(e.ctrlKey || e.metaKey || e.altKey) return; if(e.key.length > 1 && !/^(Escape|Enter|Backspace|Process|Shift)$/.test(e.key)){ close(); return } e.preventDefault(); e.stopPropagation(); if(e.key === 'Shift') return;
+      if(e.key === 'Escape') return close(); if(e.key === 'Enter') return go();
+      if(e.key === 'Backspace'){ txt = txt.slice(0, -1); return txt ? draw() : close() }
+      if(txt.length < 6 && /^[0-9smhdwM]$/.test(e.key)) txt += e.key; else if(txt.length < 6 && /^Key[SMHDW]$/.test(e.code || '')) txt += e.shiftKey && e.code === 'KeyM' ? 'M' : e.code.slice(3).toLowerCase(); draw() };
+    const out = e => { if(!box.contains(e.target)) close() };
+    document.addEventListener('keydown', key, true); document.addEventListener('pointerdown', out, true); draw() },
   /* Ctrl+C·X: 고른 그림이 있고 글자를 고르지 않았을 때. Ctrl+V·A: 마지막으로 누른 곳이 차트일 때만 (다른 곳의 기본 동작은 그대로) */
   drawKey(k, v){ if(document.querySelector('.modal-bg,.pal-bg')) return false; const D = v.drawings, txtSel = window.getSelection ? String(window.getSelection()) : '';
     if(k === 'c' || k === 'x') return !txtSel && D.sels().length > 0 && D.copy(k === 'x');
@@ -410,7 +430,7 @@ const app = LC.app = {
     if(k === 'a') return D.selectAll();
     return false },
   keysHelp(){
-    const K = [['Ctrl + K', '무엇이든 찾기 (기능·종목·지표·설정)'], ['/', '종목 찾기'], ['I', '지표 넣기·빼기'], ['?', '이 단축키 안내'], ['Esc', '그리기 취소 · 선택 풀기 · 창 닫기'], ['1 ~ 9', '위에 보이는 시간 단위 차례로 (1분, 5분…)'], ['Del', '고른 그림 지우기'], ['Ctrl + Z', '그리기 되돌리기'], ['Ctrl + 클릭', '그림 여러 개 고르기 (Shift + 클릭도 돼요)'], ['Ctrl + A', '이 차트 그림 모두 고르기'], ['Ctrl + C', '고른 그림 복사'], ['Ctrl + X', '고른 그림 잘라내기'], ['Ctrl + V', '붙여넣기 (다른 칸·다른 종목에도 돼요)'],
+    const K = [['Ctrl + K', '무엇이든 찾기 (기능·종목·지표·설정)'], ['/', '종목 찾기'], ['I', '지표 넣기·빼기'], ['?', '이 단축키 안내'], ['Esc', '그리기 취소 · 선택 풀기 · 창 닫기'], ['숫자 + Enter', '그 분봉으로 (15 → 15분, 60 → 1시간, 4h, 1d, 1w)'], ['아무 글자', '그 글자로 종목 찾기 (eth 15처럼 분봉까지 한 줄로)'], ['Del', '고른 그림 지우기'], ['Ctrl + Z', '그리기 되돌리기'], ['Ctrl + 클릭', '그림 여러 개 고르기 (Shift + 클릭도 돼요)'], ['Ctrl + A', '이 차트 그림 모두 고르기'], ['Ctrl + C', '고른 그림 복사'], ['Ctrl + X', '고른 그림 잘라내기'], ['Ctrl + V', '붙여넣기 (다른 칸·다른 종목에도 돼요)'],
       ['Alt + T', '추세선'], ['Alt + H', '수평선'], ['Alt + V', '수직선'], ['Alt + R', '네모'], ['Alt + F', '피보나치'], ['Alt + A', '가격 알림선'],
       ['Shift + →', '리플레이에서 한 봉 앞으로'], ['마우스 휠', '차트 확대·축소'], ['왼쪽 버튼 꾹 누르기', '누른 가격까지 거리(%)와 근처 사건(스윕·거래량 몇 배·돌파·장악형·다이버전스) 이름표 보기'], ['오른쪽 클릭', '차트 설정']];
     LC.modal('단축키', `<div class="kh">${K.map(([k, d]) => `<div><span>${k.split(' + ').map(x => `<kbd>${esc(x)}</kbd>`).join(' + ')}</span><em>${d}</em></div>`).join('')}</div>`);

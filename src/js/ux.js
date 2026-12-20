@@ -10,11 +10,15 @@ const palette = {
     app.panels.forEach(p => add('창', p.label + ' 열기', () => { app.toggleAside(false); app.showPanel(p.id) }, '오른쪽 창', p.id === 'journal' ? '일지 기록 매매일지' : ''));
     add('기능', '지표 넣기·빼기', () => app.indModal(), 'I', '지표 인디케이터');
     add('기능', '지금 차트를 탭으로 담기', () => $('ctabAdd').click(), '', '차트 탭 추가');
-    add('기능', '종목 찾기', () => app.symSearch(), '/');
-    add('설정', '알림 설정: 소리 · 팝업 위치 · 종류별 켜고 끄기 · 기록', () => LC.alertHub(), '', '알림 음량 조용히 방해 금지');
+    add('기능', '종목 찾기', () => app.symSearch(), '/', '코인 검색 심볼');
+    add('기능', '종목 메모: 이 종목에 적어 두기', () => app.memo(), '', '메모 노트 기록 계획');
+    [['1', '1칸'], ['2h', '좌우 2칸'], ['2v', '위아래 2칸'], ['4', '4칸']].forEach(([k, n]) => add('보기', '차트 나눠 보기: ' + n, () => { const s = $('laySel'); if(s){ s.value = k; s.dispatchEvent(new Event('change')) } }, '', '분할 레이아웃 여러 차트 화면 나누기 멀티'));
+    add('기능', '연결 상태 자세히 보기', () => $('hStat') && $('hStat').click(), '', '연결 끊김 느림 점검 서버 인터넷');
+    add('기능', '이 종목 작도 모두 지우기', () => v && v.drawings.clear(), '', '그림 선 지우기 삭제 전부 지우개');
+    add('설정', '알림 설정: 소리 · 팝업 위치 · 종류별 켜고 끄기 · 기록', () => LC.alertHub(), '', '알림 음량 조용히 방해 금지 소리 크기 팝업 바탕화면');
     add('기능', '종목 비교: 다른 종목을 같은 차트에 겹쳐 보기', () => LC.compare.open(), '', '비교 겹치기 상대 강도');
     add('기능', '지금 화면 링크 복사 (종목 · 분봉 · 지표 · 그림)', () => LC.shareLink(), '', '공유 주소');
-    add('기능', '날짜로 이동', () => LC.gotoDate(), '', '과거 그날 봉으로 가기');
+    add('기능', '날짜로 이동', () => LC.gotoDate(), '', '과거 그날 봉으로 가기 날짜 이동 시점 점프');
     add('기능', '평소와 다른 점: 최근 30일과 견주기', () => LC.norm.open(), '', '이상 평소 거래량 펀딩 미결제약정 롱숏');
     add('기능', '비슷한 상황 찾기: 지금과 닮은 과거', () => LC.similar.open(), '', '닮은 과거 패턴 유사');
     add('기능', '레이더: 거래대금 큰 선물 종목 비교표', () => LC.radar.open('radar'), '', '스캐너 순위 미결제약정 펀딩 상대 강도');
@@ -26,21 +30,27 @@ const palette = {
     add('기능', '백테스트', () => LC.bt && LC.bt.open(), '', '전략 시험 승률');
     add('기능', '차트 그림 저장', () => v && v.screenshot(), '', '스크린샷 캡처');
     add('기능', '아침 브리핑 보기', () => LC.brief && LC.brief.open && LC.brief.open(), '', '요약');
-    add('기능', '위젯 · 시장 자료', () => LC.widgets.menu($('btnWg')), '', '청산 히트맵 김치 프리미엄');
+    add('기능', '위젯 · 시장 자료 (모두 보기)', () => LC.widgets.menu($('btnWg')), '', '위젯 시장 자료');
+    /* 위젯은 하나씩 따로 찾아요 (흔히 쓰는 줄임말도 같이) */
+    const WA = { 'm:kimp':'김프 김치프리미엄 업비트 빗썸 원화', 'm:temp':'공포 탐욕 공탐 온도 심리 분위기', 'm:halv':'반감기 사이클 주기', 'm:season':'월별 요일별 계절 수익률 시즌', 'm:stable':'스테이블 테더 usdt usdc 발행',
+      'm:oish':'알트 도미넌스 비중 미결제 oi', 'm:heat':'히트맵 등락 지도', 'm:rsi':'rsi 과매수 과매도', 'm:flow':'펀딩 oi 미결제 롱숏', 'm:poly':'폴리마켓 예측 확률 베팅', 'of:gex':'옵션 감마 gex 맥스페인 행사가',
+      'of:prem':'코베 코인베이스 프리미엄 미국', 'of:basis':'베이시스 현선 현물 선물', 'of:info':'코인 정보 시총 fdv 유통량', liq:'청산 맵 청산가 히트맵 고래', pos:'포지션 고래 하이퍼리퀴드', coins:'고래 쏠림 롱숏',
+      clock:'시계 마감 타이머 펀딩 시간 만기', brief:'브리핑 요약 아침', norm:'평소 이상', sim:'비슷한 유사 닮은', scout:'스카우트 자막 패턴 이름표', radar:'레이더 비교 순위', scalp:'스캘핑 상대 강도' };
+    (LC.widgets ? LC.widgets.items : []).forEach(it => { if(it === '-') return; add('위젯', it[1], () => LC.widgets.open(it[0]), '', it[2] + ' ' + (WA[it[0]] || '')) });
     add('기능', '경제 일정', () => $('calChip').click(), '', '달력 CPI FOMC');
     add('기능', '여러 분봉 요약 켜기/끄기', () => LC.mtf && LC.mtf.toggle && LC.mtf.toggle(), '', 'mtf 멀티 타임프레임');
     add('보기', '스캘핑 화면', () => { location.href = 'scalp.html' + (v ? '?s=' + encodeURIComponent(v.sym) : '') });
     add('보기', '뉴스 화면', () => { location.href = 'news.html' });
-    add('보기', '밝은/어두운 화면 바꾸기', () => app.setTheme(app.theme === 'light' ? 'dark' : 'light'), '', '테마 다크 라이트');
+    add('보기', '밝은/어두운 화면 바꾸기', () => app.setTheme(app.theme === 'light' ? 'dark' : 'light'), '', '테마 다크 라이트 색');
     add('보기', '전체 화면', () => $('btnFull').click());
     add('보기', '오른쪽 창 접기/펴기', () => app.toggleAside(app.isPhone ? !!app.mPn : !app.asideHidden));
-    add('설정', '차트 설정 (색·배경·격자)', () => LC.chartStyle.modal(), '오른쪽 클릭');
-    add('설정', '내 서버 · 텔레그램 · 동기화 · 백업', () => LC.srv.open(), '', '파일 백업 복원 내보내기');
-    add('설정', '위험 설정: 1R을 금액으로 (계좌 · 한 번에 잃을 %)', () => LC.riskModal(), '', '리스크 손절 금액 R 달러');
+    add('설정', '차트 설정 (색·배경·격자·글자 크기)', () => LC.chartStyle.modal(), '오른쪽 클릭', '글자 크기 폰트 눈금 캔들 색 소리 여백 템플릿');
+    add('설정', '내 서버 · 텔레그램 · 동기화 · 백업', () => LC.srv.open(), '', '파일 백업 복원 내보내기 휴대폰 폰 연동 연결 qr 푸시 웹푸시 알림 받기 코드 기기');
+    add('설정', '위험 설정: 1R을 금액으로 (계좌 · 한 번에 잃을 %)', () => LC.riskModal(), '', '리스크 손절 금액 R 달러 계산기 포지션 크기 수량');
     add('설정', '자동 백업 · 예전 설정으로 되돌리기', () => LC.snap.open(), '', '복원 복구 실수 되돌리기');
-    add('설정', '단축키 보기', () => app.keysHelp(), '?');
-    add('설정', '업데이트 내역', () => changelog.open(), '', '새 기능 변경 버전');
-    add('설정', '처음 안내 다시 보기', () => app.tour(true));
+    add('설정', '단축키 보기', () => app.keysHelp(), '?', '단축키 키보드 도움말 사용법');
+    add('설정', '업데이트 내역', () => changelog.open(), '', '새 기능 변경 버전 공지 소식');
+    add('설정', '처음 안내 다시 보기', () => app.tour(true), '', '사용법 도움말 안내 튜토리얼 처음');
     ['m', 'l', 'xl'].forEach(s => add('설정', '아이콘 크기: ' + ({ m:'보통', l:'크게', xl:'아주 크게' })[s], () => { store.set('iconSize', s); document.documentElement.dataset.ic = s; app.drawRail && app.drawRail() }));
     /* 그리기 도구 */
     Object.entries(LC.DRAW_TOOLS.NAMES).forEach(([k, n]) => add('도구', n + ' 그리기', () => app.setTool(k), ({ trend:'Alt T', hline:'Alt H', vline:'Alt V', fib:'Alt F', alert:'Alt A', rect:'Alt R' })[k], k === 'pos' ? '손절 익절 롱 숏' : ''));
@@ -48,22 +58,28 @@ const palette = {
     LC.TF.forEach(([k, n]) => add('분봉', n + '봉으로', () => { v.setTf(k); app.syncHeader() }, '', k));
     /* 지표 묶음과 지표 */
     (LC.indPick ? LC.indPick.PRESETS : []).forEach(s => add('묶음', '지표 묶음: ' + s.name, () => { [...v.inds].forEach(i => v.removeInd(i)); s.inds.forEach(x => { const d = D[x.key]; if(d && !(d.futuresOnly && v.market !== 'futures')) v.addInd(x.key) }); LC.toast('"' + s.name + '" 묶음으로 바꿨어요', 'ok') }, '바꾸기'));
-    Object.keys(D).forEach(k => add('지표', D[k].label + (v && v.inds.some(i => i.key === k) ? ' 끄기' : ' 켜기'), () => { const on = v.inds.filter(i => i.key === k); if(on.length) on.forEach(i => v.removeInd(i)); else if(D[k].futuresOnly && v.market !== 'futures') LC.toast('선물 차트에서만 쓸 수 있는 지표예요'); else v.addInd(k) }, D[k].cat, k + ' ' + (D[k].desc || '') + ' ' + ((LC.indPick && Object.keys(LC.indPick.TAGS).filter(t => LC.indPick.TAGS[t].includes(k)).join(' ')) || '')));
+    const IA = { BB:'볼밴 bb 밴드', BBW:'볼밴 폭', BBP:'볼밴 %b', MA:'이평 이평선 sma', MAS:'이평 이평선', RIBBON:'이평 ema 리본', ICHI:'일목 구름', PSAR:'sar', ST:'슈트', VP:'매물대 볼륨 프로파일 vp', VPVR:'매물대 볼륨 프로파일 vpvr', OI:'미결제 oi 오픈 인터레스트', FUND:'펀비 펀딩', LSR:'롱숏', TOPLSR:'롱숏 탑트레이더', STOCHRSI:'스토캐 스토캐스틱', STOCH:'스토캐', VOL:'볼륨 거래량', OBV:'거래량', CVD:'체결 델타', DELTA:'체결 델타' };
+    Object.keys(D).forEach(k => add('지표', D[k].label + (v && v.inds.some(i => i.key === k) ? ' 끄기' : ' 켜기'), () => { const on = v.inds.filter(i => i.key === k); if(on.length) on.forEach(i => v.removeInd(i)); else if(D[k].futuresOnly && v.market !== 'futures') LC.toast('선물 차트에서만 쓸 수 있는 지표예요'); else v.addInd(k) }, D[k].cat, k + ' ' + (IA[k] || '') + ' ' + (D[k].desc || '') + ' ' + ((LC.indPick && Object.keys(LC.indPick.TAGS).filter(t => LC.indPick.TAGS[t].includes(k)).join(' ')) || '')));
     /* 종목 */
     ['futures', 'spot', 'hl'].forEach(m => Object.keys(app.tickers[m] || {}).forEach(s => { const t = app.tickers[m][s], nm = LC.assets.info(s, m)[0] || '';
-      out.push({ kind: m === 'spot' ? '현물' : m === 'hl' ? 'HL' : '선물', name: LC.assets.base(s) + (nm ? ' · ' + nm : ''), run: () => app.openSymbol(s, m), hint: t && t.c ? LC.fmtPx(t.c) : '', key: (s + ' ' + nm).toLowerCase(), q: (t && t.q) || 0, sym: true, s, m }) }));
+      out.push({ kind: m === 'spot' ? '현물' : m === 'hl' ? 'HL' : '선물', name: LC.assets.base(s) + (nm ? ' · ' + nm : ''), run: () => app.openSymbol(s, m), hint: t && t.c ? LC.fmtPx(t.c) : '', key: (s + ' ' + nm + ' ' + LC.assets.ko(s)).toLowerCase(), q: (t && t.q) || 0, sym: true, s, m }) }));
     return out;
   },
   open(){
     if(document.querySelector('.pal-bg')) return; const all = this.items(), recent = store.get('palRecent', []);
     const bg = document.createElement('div'); bg.className = 'pal-bg';
-    bg.innerHTML = `<div class="pal" role="dialog" aria-label="무엇이든 찾기"><div class="pal-q"><svg viewBox="0 0 18 18"><circle cx="8" cy="8" r="5"/><path d="M12 12l4 4"/></svg><input id="palQ" placeholder="기능, 종목, 지표, 설정 찾기 · 예: 일지, 피보나치, eth, 15분" autocomplete="off" spellcheck="false"></div><div class="pal-l" id="palL"></div><div class="pal-f"><span><kbd>↑</kbd><kbd>↓</kbd> 고르기</span><span><kbd>Enter</kbd> 실행</span><span><kbd>Esc</kbd> 닫기</span></div></div>`;
+    bg.innerHTML = `<div class="pal" role="dialog" aria-label="무엇이든 찾기"><div class="pal-q"><svg viewBox="0 0 18 18"><circle cx="8" cy="8" r="5"/><path d="M12 12l4 4"/></svg><input id="palQ" placeholder="기능, 종목, 지표, 위젯 찾기 · 예: 김프, 피보나치, 이더리움, eth 15" autocomplete="off" spellcheck="false"></div><div class="pal-l" id="palL"></div><div class="pal-f"><span><kbd>↑</kbd><kbd>↓</kbd> 고르기</span><span><kbd>Enter</kbd> 실행</span><span><kbd>Esc</kbd> 닫기</span></div></div>`;
     document.body.appendChild(bg); const q = bg.querySelector('#palQ'), L = bg.querySelector('#palL'); let sel = 0, shown = [];
     const close = () => { bg.remove(); document.removeEventListener('keydown', onKey, true) };
     const score = (it, words) => { let s = 0; for(const w of words){ const i = it.key.indexOf(w); if(i < 0) return -1; s += i === 0 ? 30 : it.key[i - 1] === ' ' ? 20 : 8 } if(it.sym) s += Math.min(12, Math.log10((it.q || 1) + 1)); else s += 6; return s };
     const draw = () => { const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-      if(!words.length){ const rc = recent.map(n => all.find(i => i.name === n)).filter(Boolean); shown = [...rc, ...all.filter(i => !i.sym && i.kind !== '지표' && i.kind !== '분봉' && !rc.includes(i))].slice(0, 40) }
-      else shown = all.map(it => [score(it, words), it]).filter(x => x[0] >= 0).sort((a, b) => b[0] - a[0]).slice(0, 40).map(x => x[1]);
+      if(!words.length){ const rc = recent.map(n => all.find(i => i.name === n)).filter(Boolean); shown = [...rc, ...all.filter(i => !i.sym && i.kind !== '지표' && i.kind !== '분봉' && i.kind !== '위젯' && !rc.includes(i))].slice(0, 40) }
+      else { shown = all.map(it => [score(it, words), it]).filter(x => x[0] >= 0).sort((a, b) => b[0] - a[0]).slice(0, 40).map(x => x[1]);
+        /* "eth 15", "btc 4시간"처럼 종목 뒤에 분봉을 붙이면: 그 종목을 그 분봉으로 여는 줄을 맨 위에 */
+        const raw = q.value.trim().split(/\s+/), tf = raw.length > 1 && LC.parseTf(raw[raw.length - 1]);
+        if(tf){ const sw = words.slice(0, -1), best = all.filter(it => it.sym).map(it => [score(it, sw), it]).filter(x => x[0] >= 0).sort((a, b) => b[0] - a[0])[0];
+          if(best){ const it = best[1], tn = (LC.TF.find(x => x[0] === tf) || [, tf])[1];
+            shown = [{ kind: it.kind, name: it.name + ' · ' + tn + '봉으로 열기', hint: it.hint, sym: true, s: it.s, m: it.m, run: () => LC.app.openSymTf(it.s, it.m, tf) }, ...shown.filter(x => x !== it)].slice(0, 40) } } }
       sel = Math.max(0, Math.min(sel, shown.length - 1));
       L.innerHTML = shown.map((it, i) => `<div class="pal-i ${i === sel ? 'on' : ''}" data-i="${i}"><em>${esc(it.kind)}</em><span>${esc(it.name)}</span><small>${esc(it.hint)}</small></div>`).join('') || `<div class="empty">"${esc(q.value)}"에 맞는 것이 없어요</div>`;
       const on = L.querySelector('.on'); if(on) on.scrollIntoView({ block:'nearest' }) };

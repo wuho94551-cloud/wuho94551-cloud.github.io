@@ -25,6 +25,14 @@ CMD.GOLD = CMD.XAU; Object.assign(CMD, { URANIUM:['우라늄','#7bb661'], ALUMIN
   JPY:['엔/달러','#f0616d'], EUR:['유로/달러','#5b9cf6'], GBP:['파운드/달러','#c38bff'], KRW:['원/달러','#5b9cf6'], DXY:['달러 인덱스','#2f9e6b'] });
 Object.assign(US, { SP500:'S&P 500 지수', XYZ100:'나스닥 100 지수', SMALL2000:'러셀 2000', JP225:'닛케이 225', NIFTY:'인도 니프티 50', IBOV:'브라질 보베스파', VIX:'VIX 변동성', KR200:'코스피 200' });
 KR.KR200 = ['코스피 200','']; HK.SOFTBANK = ['소프트뱅크','9984.T']; HK.KIOXIA = ['키옥시아','285A.T']; HK.CATL = ['CATL','300750.SZ']; HK.RELIANCE = ['릴라이언스','RELIANCE.NS'];
+/* 코인 한글 이름: 종목 찾기 · 무엇이든 찾기에서 "이더리움", "솔라나", "도지"처럼 쳐도 찾게 (띄어 쓴 말은 다 같은 코인) */
+const KO = { BTC:'비트코인 비트 비코', ETH:'이더리움 이더 이더리움', SOL:'솔라나 솔', XRP:'리플 엑스알피', DOGE:'도지코인 도지', ADA:'에이다 카르다노', BNB:'바이낸스코인 비앤비', TRX:'트론',
+  AVAX:'아발란체 아발', LINK:'체인링크 링크', DOT:'폴카닷', TON:'톤코인 톤', SHIB:'시바이누 시바', LTC:'라이트코인', BCH:'비트코인캐시 비캐', SUI:'수이', NEAR:'니어', APT:'앱토스',
+  UNI:'유니스왑', PEPE:'페페', ETC:'이더리움클래식 이클', XLM:'스텔라루멘 스텔라', HBAR:'헤데라', ICP:'인터넷컴퓨터', FIL:'파일코인', ARB:'아비트럼', OP:'옵티미즘', ATOM:'코스모스',
+  AAVE:'에이브', INJ:'인젝티브', SEI:'세이', TIA:'셀레스티아', WLD:'월드코인', ONDO:'온도', ENA:'에테나', HYPE:'하이퍼리퀴드 하이프', TAO:'비텐서', RENDER:'렌더', FET:'페치',
+  JUP:'주피터', WIF:'도그위프햇 위프', BONK:'봉크', FLOKI:'플로키', TRUMP:'트럼프', XMR:'모네로', ALGO:'알고랜드', VET:'비체인', SAND:'샌드박스', MANA:'디센트럴랜드',
+  AXS:'엑시인피니티', CRV:'커브', MKR:'메이커', LDO:'리도', STX:'스택스', IMX:'이뮤터블', GRT:'더그래프', EOS:'이오스', XTZ:'테조스', KAIA:'카이아', KLAY:'클레이튼',
+  EIGEN:'아이겐레이어', PENGU:'펏지펭귄 펭구', VIRTUAL:'버추얼' };
 const COL = ['#f0b90b','#5b9cf6','#26c6a0','#e05bd6','#ff9f43','#2ec4b6','#c38bff','#f0616d'];
 const hash = s => { let h = 0; for(const ch of s) h = (h*31 + ch.charCodeAt(0)) | 0; return Math.abs(h) };
 
@@ -46,6 +54,8 @@ const A = LC.assets = {
       const m = {}; pages.flat().forEach(c => { const k = c.symbol.toUpperCase(); if(!m[k]) m[k] = [c.name, (c.image || '').replace('/large/', '/small/'), c.market_cap || 0] });
       this.cg = { at:Date.now(), m }; store.set('cgMeta', this.cg); LC.bus && LC.bus.emit('assets') }catch(e){}
   },
+  /* 검색에 쓸 한글 이름 (코인만, 없으면 '') */
+  ko(sym){ return KO[this.coinBase(sym).replace(/^k(?=[A-Z])/, '')] || '' },
   /* [이름, 시총] */
   info(sym, market){ const g = this.group(sym, market), b = this.key(sym);
     if(g === 'kr') return [(KR[b] || [b])[0], null]; if(g === 'hk') return [(HK[b] || [b])[0] || b, null];
