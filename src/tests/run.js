@@ -672,6 +672,34 @@ test('스탠스 보드: 12코인 30일 스탠스 · 단계 · 크기 표, 전환
   ok(!/김봉찬|Bong|kintaro|백원좌|100WON|아서|Arthur|몽타|mongta|와이코프스케/i.test(r.name), '이름에 사람·채널 이름이 없어야 해요');
 });
 
+test('통합 타점 v3: 1시간봉에 켜면 탑다운 상황판(방향 · 자리 · 방아쇠)과 타점이 계산되고, 와이코프 Spring→SOS · 구조 CHoCH 엔진이 맞다', async p => {
+  const r = await p.evaluate(async () => { const v = LC.app.v, D = LC.IND.DEFS.UNI3, w = ms => new Promise(r => setTimeout(r, ms)); v.setTf('1h'); await w(1500);
+    v.addInd('UNI3', { ...D.params, useTD: 1, useL: 1, useS: 1, useEF: 1, onlyVal: 0, showStat: 1 }); await w(4000);
+    const ind = v.inds.find(i => i.key === 'UNI3'), S = ind.data._sh, txt = JSON.stringify(S.panel);
+    /* 목업 봉은 매끈한 파도라 구조가 안 바뀌어요: 흔들리는 봉을 만들어 직접 계산해요 */
+    let sd = 7; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647, now = Math.floor(Date.now() / 3600000) * 3600, rw = []; let px0 = 50000;
+    for(let i = 0; i < 1500; i++){ const o = px0, c2 = o * (1 + (rnd() - 0.48) * 0.02 + Math.sin(i / 40) * 0.004); rw.push({ time: now - (1499 - i) * 3600, open: o, high: Math.max(o, c2) * (1 + rnd() * 0.006), low: Math.min(o, c2) * (1 - rnd() * 0.006), close: c2, volume: 50 + rnd() * 200 * (rnd() < 0.1 ? 4 : 1) }); px0 = c2 }
+    const RW = D.calc(rw, { ...D.params, useTD: 1, needBox: 0, useL: 1, useS: 1, onlyVal: 0, showStat: 1 }, {}, { tf: '1h', market: 'futures', sym: 'BTCUSDT', prec: 1 });
+    const tr = RW._trades || [], kinds = [...new Set(tr.map(x => x.si))].sort(), S2 = RW._sh, stat = S2.panel.filter(x => /^성적/.test(x[0])).map(x => x[0]);
+    /* 와이코프: 40봉 박스 → 아래로 빠졌다 거래량 크게 복귀(Spring) → 박스 중간 위로 마감(SOS) */
+    const U = LC.IND.UNI3_, B = []; let t = 0; const bar = (o, h, l, c2, vol) => B.push({ time: (t += 3600), open: o, high: h, low: l, close: c2, volume: vol });
+    for(let i = 0; i < 160; i++){ const x = 100 + Math.sin(i / 3) * 4; bar(x, x + 1.5, x - 1.5, x + 0.3, 100) }
+    bar(97, 97.5, 93, 94, 300); bar(94, 98, 93.5, 97.5, 320); for(let i = 0; i < 3; i++) bar(98, 100, 97.5, 99.5, 150); bar(100, 104, 99.8, 103.8, 200);
+    const W = U.wy(B), sp = W.spr.lastIndexOf(true), so = W.sos.lastIndexOf(true);
+    /* 구조: 하락 구조에서 직전 피벗 고점을 종가로 넘으면 CHoCH */
+    const C2 = []; t = 0; const px = [10, 9, 8, 9, 10, 9, 8, 7, 6, 7, 8, 7, 6, 5, 4, 5, 6, 7, 6, 5, 6, 7, 8, 9, 10];
+    px.forEach(x => C2.push({ time: (t += 3600), open: x, high: x + 0.2, low: x - 0.2, close: x, volume: 1 }));
+    const BS = U.bstruct(C2, 2), chU = BS.chU.indexOf(true), chD = BS.bsD.indexOf(true);
+    return { n2: S2.panel.length, stat, t2: S2.texts.length, n: S.panel.length, bad: /undefined|NaN|Infinity|null/.test(txt), head: S.panel.slice(0, 4).map(x => x[0]), paths: S.pl.paths.length, texts: S.texts.length, tr: tr.length, kinds, sp, so, nB: B.length, chU, chD,
+      tip: (S2.texts.find(x => x.tip && / ▲| ▼/.test(x.text)) || {}).tip || '', name: D.label + D.desc + JSON.stringify(LC.IND.GUIDE.UNI3) + JSON.stringify(D.labels) + txt + JSON.stringify(S2.panel) + S2.texts.map(x => (x.text || '') + (x.tip || '')).join('') } });
+  ok(r.n >= 15 && !r.bad && /큰 프레임 방향/.test(r.head[1]) && /큰 프레임 자리/.test(r.head[2]) && /방아쇠/.test(r.head[3]), '상황판 ' + JSON.stringify({ ...r, name: undefined, tip: undefined }));
+  ok(r.paths > 5 && r.t2 > 10 && r.tr > 3 && r.kinds.includes(8) && r.stat.length >= 2, '차트 표시 · 거래 ' + JSON.stringify({ p: r.paths, t: r.t2, tr: r.tr, k: r.kinds, stat: r.stat }));
+  ok(r.sp === 161 && r.so === r.nB - 1, '와이코프 Spring/SOS ' + JSON.stringify([r.sp, r.so, r.nB]));
+  ok(r.chD > 0 && r.chU > r.chD, '구조: 처음 이탈은 BOS, 하락 구조에서 고점 돌파는 CHoCH ' + JSON.stringify([r.chD, r.chU]));
+  ok(!r.tip || (/진입: /.test(r.tip) && /손절: /.test(r.tip) && /자리 등급/.test(r.tip)), '라벨 설명 ' + r.tip.slice(0, 200));
+  ok(!/김봉찬|Bong|kintaro|백원좌|100WON|Arthur|몽타|mongta|와이코프스케|bwj/i.test(r.name), '이름에 사람·채널 이름이 없어야 해요');
+});
+
 test('종목 찾기: 검색어가 없으면 최근 검색 → 관심 항목 → 거래 많은 순, ☆로 바로 관심 등록', async p => {
   await p.evaluate(() => { LC.store.set('srRecent', []); LC.store.set('srCat', 'all'); LC.app.symSearch() }); await p.waitForTimeout(400);
   const a = await p.evaluate(() => { const secs = [...document.querySelectorAll('#srL .sr-sec span')].map(e => e.textContent); return { secs, n: document.querySelectorAll('#srL .sr-row').length, stars: document.querySelectorAll('#srL .sr-fav.on').length } });
