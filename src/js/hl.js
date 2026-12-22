@@ -8,38 +8,55 @@ const toCoin = sym => { const b = sym.replace(/USDT$/, ''); return /^1000/.test(
 const toSym = coin => (/^k[A-Z]/.test(coin) ? '1000' + coin.slice(1) : coin) + 'USDT';
 const short = a => a.slice(0, 6) + '…' + a.slice(-4);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+/* 순위표는 통째로 40MB예요. 최근 한 달 거래가 많은 순서로 적혀 있어서 앞 1MB(계정 1,100여 개)만 받아요. 통째로 받아 고를 때와 고래 포지션 금액이 비슷하게 잡혀요.
+   부분 받기(Range)를 못 하는 브라우저에서는 그냥 받다가 1MB에서 끊어요 */
+const LB = 'https://stats-data.hyperliquid.xyz/Mainnet/leaderboard', LB_MAX = 1e6, LB_KEEP = 24*36e5;
+const lbGet = async headers => { const c = new AbortController(), t = setTimeout(() => c.abort(), 30000);
+  try{ const r = await fetch(LB, { headers, signal:c.signal }); if(!r.ok) throw new Error(r.status);
+    const rd = r.body.getReader(), dec = new TextDecoder(); let s = '', n = 0;
+    while(n < LB_MAX){ const { done, value } = await rd.read(); if(done) break; n += value.length; s += dec.decode(value, { stream:true }) }
+    return s.slice(0, LB_MAX) }
+  finally{ clearTimeout(t); c.abort() } };
+/* 중간에서 끊긴 글이면 마지막으로 온전한 계정까지만 읽어요 */
+const lbRows = s => { try{ return JSON.parse(s).leaderboardRows }catch(e){}
+  const k = s.lastIndexOf('"ethAddress"'), o = s.lastIndexOf('{', k), c = s.lastIndexOf(',', o); return JSON.parse(s.slice(0, c) + ']}').leaderboardRows };
 
 const HL = LC.hl = {
   whales: [], pos: {}, marks: {}, moves: [], liqs: [], ready: false, lastPoll: 0,
   async start(){
     if(this.started) return; this.started = true;
     try{ await this.loadWhales() }catch(e){ this.err = '하이퍼리퀴드 순위표를 못 불러왔어요'; LC.bus.emit('hl', 'err'); return }
-    this.loadMarks(); setInterval(() => { if(!document.hidden) this.loadMarks() }, 15000);
-    /* 고래 패널을 보고 있을 때만 45초마다, 패널이 닫혔거나 탭을 안 볼 땐 6분에 한 번 (청산 지도·알림용) */
-    this.poll(); setInterval(() => { const P = LC.panels && LC.panels.find(p => p.id === 'whale'), open = P && P.el && !P.el.hidden && !document.hidden;
-      if(open || Date.now() - (this.lastPoll || 0) > 360000) this.poll() }, POLL_MS);
+    /* 고래 창이나 고래 위젯을 보고 있을 때만 시세는 15초, 포지션은 45초마다. 닫혔거나 탭을 안 볼 땐 6분에 한 번 (청산 지도·알림용, 시세는 그때 같이) */
+    setInterval(() => { if(this.watching()) this.loadMarks() }, 15000);
+    this.poll(); setInterval(() => { if(this.watching() || Date.now() - (this.lastPoll || 0) > 360000) this.poll() }, POLL_MS);
     /* 탭을 다시 보면 밀린 조회를 바로 해요 */
-    document.addEventListener('visibilitychange', () => { if(!document.hidden){ this.loadMarks(); if(Date.now() - this.lastPoll > POLL_MS) this.poll() } });
+    document.addEventListener('visibilitychange', () => { if(!document.hidden && Date.now() - this.lastPoll > (this.watching() ? POLL_MS : 360000)) this.poll() });
   },
-  /* 순위표에서 계좌 규모가 큰 활동 계정 120개를 골라요 (6시간마다 새로) */
+  /* 오른쪽 고래 창이나 고래 위젯(청산 차트 · 포지션 맵 · 고래 쏠림)을 지금 보고 있나 */
+  watching(){ const P = LC.panels && LC.panels.find(p => p.id === 'whale'); return !document.hidden && (!!(P && P.el && !P.el.hidden) || !!document.querySelector('.modal .wg-st')) },
+  /* 순위표 앞부분에서 계좌가 100만 달러를 넘는 큰 계정 120개를 골라요 (하루에 한 번. 못 받으면 지난번 목록을 그대로 써요) */
   async loadWhales(){
-    const c = store.get('hlWhales', null);
-    if(c && Date.now() - c.t < 6*36e5 && c.list.length){ this.whales = c.list; return }
-    const lb = await LC.getJSON('https://stats-data.hyperliquid.xyz/Mainnet/leaderboard');
-    const perf = (r, w) => { const x = r.windowPerformances.find(p => p[0] === w); return x ? x[1] : {pnl:0, vlm:0} };
-    this.whales = lb.leaderboardRows.filter(r => +r.accountValue > 1e6 && +perf(r, 'month').vlm > 0)
-      .sort((a, b) => b.accountValue - a.accountValue).slice(0, N_WHALES)
-      .map(r => ({ a:r.ethAddress, av:+r.accountValue, mp:+perf(r, 'month').pnl, name:r.displayName || '' }));
-    store.set('hlWhales', { t:Date.now(), list:this.whales });
+    const c = store.get('hlWhales', null), has = c && Array.isArray(c.list) && c.list.length;
+    if(has && Date.now() - c.t < LB_KEEP){ this.whales = c.list; return }
+    try{
+      let s; try{ s = await lbGet({ Range:`bytes=0-${LB_MAX - 1}` }) }catch(e){ s = await lbGet({}) }
+      const perf = (r, w) => { const x = r.windowPerformances.find(p => p[0] === w); return x ? x[1] : {pnl:0, vlm:0} };
+      const list = lbRows(s).filter(r => +r.accountValue > 1e6 && +perf(r, 'month').vlm > 0)
+        .sort((a, b) => b.accountValue - a.accountValue).slice(0, N_WHALES)
+        .map(r => ({ a:r.ethAddress, av:+r.accountValue, mp:+perf(r, 'month').pnl, name:r.displayName || '' }));
+      if(!list.length) throw new Error('순위표가 비었어요');
+      this.whales = list; store.set('hlWhales', { t:Date.now(), list });
+    }catch(e){ if(!has) throw e; this.whales = c.list }
   },
   async loadMarks(){
     try{ const [meta, ctx] = await post({type:'metaAndAssetCtxs'}); meta.universe.forEach((u, i) => { this.marks[u.name] = +ctx[i].markPx }) }catch(e){}
   },
   async poll(){
     if(this.polling) return; this.polling = true;
+    await this.loadMarks();
     const list = [...this.whales]; let i = 0;
     /* 고래 창을 보고 있으면 4줄로 빨리, 아니면 2줄로 천천히 (뒤에서 도는 조회가 시세 연결을 방해하지 않게) */
-    const P = LC.panels && LC.panels.find(p => p.id === 'whale'), open = P && P.el && !P.el.hidden, gap = open ? 120 : 400;
+    const open = this.watching(), gap = open ? 120 : 400;
     const worker = async () => { while(i < list.length){ const w = list[i++]; try{ await this.check(w) }catch(e){} await sleep(gap) } };
     await Promise.all(open ? [worker(), worker(), worker(), worker()] : [worker(), worker()]);
     this.polling = false; this.ready = true; this.lastPoll = Date.now(); LC.bus.emit('hl', 'poll');
@@ -71,11 +88,11 @@ const HL = LC.hl = {
     }
   },
   addMove(m){ this.moves.unshift(m); this.moves = this.moves.slice(0, 200); LC.bus.emit('hl', 'move');
-    if(m.usd >= 1e6) LC.toast(`고래 ${m.long ? '롱' : '숏'} ${m.kind} · ${m.coin} $${LC.fmtBig(m.usd)}`, m.long ? 'up' : 'down', 6000) },
+    if(m.usd >= 1e6 && !LC.alertHush()) LC.toast(`고래 ${m.long ? '롱' : '숏'} ${m.kind} · ${m.coin} $${LC.fmtBig(m.usd)}`, m.long ? 'up' : 'down', 6000) },
   addLiq(l){
     this.liqs.unshift(l); this.liqs = this.liqs.slice(0, 200); LC.bus.emit('hl', 'liq');
     const F = LC.panels.find(p => p.id === 'flow'); if(F && F.onLiq) F.onLiq({ ex:'Hyperliquid', s:toSym(l.coin), long:l.long, p:l.px, usd:l.usd, T:l.T });
-    LC.toast(`하이퍼리퀴드 고래 ${l.long ? '롱' : '숏'} 청산 · ${l.coin} $${LC.fmtBig(l.usd)}`, 'alert', 8000); LC.beep(l.long ? 300 : 900, 0.2);
+    if(!LC.alertHush()) LC.toast(`하이퍼리퀴드 고래 ${l.long ? '롱' : '숏'} 청산 · ${l.coin} $${LC.fmtBig(l.usd)}`, 'alert', 8000); LC.ping(l.long ? 300 : 900, 0.2, 0.15);
   },
   /* 한 코인의 고래 포지션 전체 */
   positions(coin){
@@ -147,7 +164,7 @@ const W = {
       const L = list.filter(p => p.szi > 0), S = list.filter(p => p.szi < 0), sv = a => a.reduce((s, p) => s + p.val, 0);
       const avg = a => { const q = a.reduce((s, p) => s + Math.abs(p.szi), 0); return q ? a.reduce((s, p) => s + p.entry*Math.abs(p.szi), 0) / q : null };
       const lv = sv(L), svv = sv(S), r = lv + svv ? lv / (lv + svv) * 100 : 50;
-      sum.innerHTML = this.tab === 'coin' ? `<div class="wh-head"><b>${esc(coin)}</b> 고래 ${list.length}명 <span class="dim">(하이퍼리퀴드 계좌 상위 ${HL.whales.length}명 중)</span></div>
+      sum.innerHTML = this.tab === 'coin' ? `<div class="wh-head"><b>${esc(coin)}</b> 고래 ${list.length}명 <span class="dim">(하이퍼리퀴드에서 거래가 많은 큰 계좌 ${HL.whales.length}개 중)</span></div>
         <div class="imb"><div class="imb-bar"><i style="width:${r.toFixed(1)}%"></i></div><div class="imb-t num"><span class="up">롱 $${LC.fmtBig(lv)} · 평단 ${avg(L) ? LC.fmtPx(avg(L)) : '-'}</span><span class="down">숏 $${LC.fmtBig(svv)} · 평단 ${avg(S) ? LC.fmtPx(avg(S)) : '-'}</span></div></div>` : '<div class="wh-head">모든 코인에서 가장 큰 고래 포지션</div>';
       feed.innerHTML = list.length ? list.map(p => this.row(p)).join('') : '<div class="empty">이 코인에 포지션을 가진 고래가 없어요</div>';
     } else if(this.tab === 'moves'){

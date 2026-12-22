@@ -210,7 +210,8 @@ const tko = t => { let m;
   return null };
 const jp = s => { try{ return typeof s === 'string' ? JSON.parse(s) : s || [] }catch(e){ return [] } };
 M.poly = async function(){
-  const ev = await cached('poly', 6e4, () => getJSON('https://gamma-api.polymarket.com/events?closed=false&active=true&tag_slug=crypto&order=volume24hr&ascending=false&limit=12'));
+  const get = () => getJSON('https://gamma-api.polymarket.com/events?closed=false&active=true&tag_slug=crypto&order=volume24hr&ascending=false&limit=12');
+  const ev = await cached('poly', 6e4, () => get().catch(e => { if(e && e.cool) throw e; return new Promise(r => setTimeout(r, 1200)).then(get) }));   /* 가끔 첫 연결이 끊겨서 한 번 더 */
   if(this.tab !== 'poly') return; if(!Array.isArray(ev) || !ev.length) throw new Error('예측 시장 목록이 비었어요');
   const card = e => { const ko = tko(e.title || ''), ms = (e.markets || []).filter(m => m.active !== false && !m.closed).map(m => { const o = jp(m.outcomes), p = jp(m.outcomePrices).map(Number), yes = o[0] === 'Yes';
       return { t: dko(m.groupItemTitle || (yes ? '예' : o[0] || '')), p: p[0], o: yes ? '' : o[0], d: +m.oneDayPriceChange || 0 } }).filter(m => isFinite(m.p));

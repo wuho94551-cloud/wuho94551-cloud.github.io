@@ -15,9 +15,9 @@ const W = LC.watch = {
       h.push([now, t.c]); while(h.length && now - h[0][0] > 185000) h.shift(); if(h.length < 6 || now - h[0][0] < 60000) return;
       const pct = (t.c / h[0][1] - 1) * 100; if(Math.abs(pct) < c.movePct || (this.cool[s] || 0) > now) return; this.cool[s] = now + 15 * 6e4; this.hist[s] = [];
       const up = pct > 0, mins = Math.max(1, Math.round((now - h[0][0]) / 6e4));
-      LC.bigAlert({ tag:'급등락', title:`${LC.assets.base(s)} ${up ? '+' : ''}${pct.toFixed(1)}%`, sub:`${mins}분 만에 · 지금 ${LC.fmtPx(t.c)} · 눌러서 닫기`, dir: up ? 'up' : 'down', dirText: up ? '▲ 급등' : '▼ 급락', tone: up ? 'up' : 'down', sym:s }) }) },
+      LC.bigAlert({ tag:'급등락', title:`${LC.assets.base(s)} ${up ? '+' : ''}${pct.toFixed(1)}%`, sub:`${mins}분 만에 · 지금 ${LC.fmtPx(t.c)}`, dir: up ? 'up' : 'down', dirText: up ? '▲ 급등' : '▼ 급락', tone: up ? 'up' : 'down', sym:s }) }) },
   onLiq(m){ const o = m && m.o, c = this.cfg(); if(!o || !c.liq) return; const p = +o.ap || +o.p, usd = p * +(o.z || o.q); if(!(usd >= c.liqUsd)) return; const long = o.S === 'SELL';
-    LC.bigAlert({ tag:'청산', title:`${LC.assets.base(o.s)} ${long ? '롱' : '숏'} 청산 ${this.usd(usd)}`, sub:`가격 ${LC.fmtPx(p)} · 바이낸스 선물`, dir: long ? 'down' : 'up', dirText: long ? '▼ 롱이 털렸어요' : '▲ 숏이 털렸어요', tone: long ? 'down' : 'up' }) },
+    LC.bigAlert({ tag:'청산', title:`${LC.assets.base(o.s)} ${long ? '롱' : '숏'} 청산 ${this.usd(usd)}`, sub:`가격 ${LC.fmtPx(p)} · 바이낸스 선물`, dir: long ? 'down' : 'up', dirText: long ? '▼ 롱이 털렸어요' : '▲ 숏이 털렸어요', tone: long ? 'down' : 'up', sym: o.s }) },
   /* 김프: 5분마다 업비트 BTC 원화 가격 ÷ (바이낸스 BTC × 환율). 최근 1시간 평균에서 정한 폭 이상 벗어나면 알려요 */
   async tickKimp(){ const c = this.cfg(); if(!c.kimp || document.hidden || navigator.onLine === false) return;
     try{ if(!this.fx || Date.now() - this.fxAt > 6e5){ const f = await LC.getJSON('https://open.er-api.com/v6/latest/USD'); this.fx = f.rates.KRW; this.fxAt = Date.now() }

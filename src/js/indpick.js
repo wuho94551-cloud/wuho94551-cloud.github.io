@@ -2,7 +2,9 @@
    검색은 이름뿐 아니라 뜻으로도 찾아요 (예: 청산, 고래, 과매수) */
 (() => {
 const { esc, store } = LC;
-const ORDER = ['추세','모멘텀','변동성','거래량','주문 흐름','선물 데이터','우호 전용'];
+const ORDER = ['내 지표','추세','모멘텀','변동성','거래량','주문 흐름','선물 데이터','ICT·스마트머니','단타','커뮤니티 인기','우호 전용'];
+/* 전체 탭에 보일 분류: ORDER 순서 뒤에, 거기 없는 새 분류도 빠지지 않게 이어 붙여요 */
+const catsOf = D => [...ORDER, ...new Set(Object.values(D).filter(d => !d.noPick && d.cat && !ORDER.includes(d.cat)).map(d => d.cat))];
 /* 뜻으로 찾기: 낱말 → 지표 */
 const TAGS = {
   청산:['OI','LSR','TOPLSR','FUND','TAKER'], 고래:['TOPLSR','CVD','DELTA','VP','OI'], 세력:['TOPLSR','CVD','OBV','CMF','VP'],
@@ -157,10 +159,13 @@ function open(app){
         h += mine.length ? mine.map(s => { const r = setRow(s, rows.length); rows.push({ set:s }); return r }).join('') : '<div class="empty sm">지표를 켠 뒤 위에서 이름을 붙여 저장하세요</div>';
       } else {
         const show = showAllSets ? S : S.slice(0, narrow ? 0 : 4);
+        /* 내 지표가 맨 위 (최근에 넣은 것부터), 그다음 묶음, 그다음 나머지 분류 */
+        const catSec = cat => { const ks = Object.keys(D).filter(k => D[k].cat === cat && !D[k].noPick); if(!ks.length) return; if(cat === '내 지표') ks.reverse(); h += sec(cat, ks.length);
+          ks.forEach(k => { h += row(k, rows.length); rows.push({ k }) }) };
+        catSec('내 지표');
         if(show.length) h += sec('묶음', '한 번에 켜기'); show.forEach(s => { h += setRow(s, rows.length); rows.push({ set:s }) });
         if(S.length > show.length && !showAllSets) h += `<button class="ixn-more" data-x="sets">묶음 ${S.length}개 ${narrow ? '보기' : '모두 보기'} ›</button>`;
-        ORDER.forEach(cat => { const ks = Object.keys(D).filter(k => D[k].cat === cat && !D[k].noPick); if(!ks.length) return; h += sec(cat, ks.length);
-          ks.forEach(k => { h += row(k, rows.length); rows.push({ k }) }) });
+        catsOf(D).filter(c => c !== '내 지표').forEach(catSec);
       }
       /* 오른쪽에 보이는 지표·묶음과 왼쪽 강조 줄을 맞춰요 */
       const at = rows.findIndex(r => selSet != null ? r.set && r.set.name === selSet : selKey && r.k === selKey);
@@ -227,7 +232,7 @@ function open(app){
       draw() };
     U.onclick = e => { if(e.target.closest('[data-x=undo]')) app.indUndo() };
     if(tab === '켠 것' && !v.inds.length) tab = '전체';
-    draw(); q.focus();
+    draw(); if(!narrow) q.focus();   /* 휴대폰에서는 자판이 바로 올라와 목록을 가리지 않게 */
   }, true);
 }
 LC.indPick = { open, PRESETS, TAGS, HELP };

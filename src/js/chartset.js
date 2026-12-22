@@ -112,7 +112,7 @@ CS.modal = function(){
     ['알림', I('<path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 004 0"/>'), '가격 알림 소리 팝업', [
       grp('가격 알림', [row('차트에 알림 선 보이기', chk('alertLines', S.alertLines !== false)), row('새 알림 선 색', col('@alertColor', dd.color || '#ff9f1c')),
         row('가격 눈금 옆 + 단추 (누르면 그 가격에 알림)', chk('alertPlus', S.alertPlus !== false), '플러스 버튼'),
-        note('알림은 왼쪽 도구 막대의 종 모양, Alt+A, 가격 눈금 옆 + 단추로 만들어요. 알림 선을 끌면 가격이 옮겨지고, 두 번 누르면 고치거나 지울 수 있어요.')]),
+        note((LC.app && LC.app.isPhone ? '알림은 아래 알림 탭에서 가격을 적어 추가하거나, 그리기 도구의 종 모양으로 만들어요.' : '알림은 왼쪽 도구 막대의 종 모양, Alt+A, 가격 눈금 옆 + 단추로 만들어요.') + ' 알림 선을 끌면 가격이 옮겨지고, 두 번 누르면 고치거나 지울 수 있어요.')]),
       grp('울릴 때', [row('소리', sel('@alertTone', store.get('alertTone', 'auto'), TONE_OPTS) + '<button type="button" class="cs-chip" data-act="tone">▶ 들어 보기</button>', '사운드'),
         row('소리 크기', `<input type="range" min="0" max="1" step="0.05" data-sk="@alertVol" value="${vol}"><b class="num cs-vol">${vol ? Math.round(vol * 100) + '%' : '끔'}</b>`, '볼륨'),
         row('차트 위에 큰 알림 띄우기', chk('@alertBig', store.get('alertBig', true) !== false), '팝업'),

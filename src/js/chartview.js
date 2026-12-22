@@ -461,7 +461,7 @@ class ChartView {
     let a = null; try{ a = ind.def.alert(r, ind.params, this.shown) }catch(e){} const lt = this.shown.length > 1 ? this.shown[this.shown.length-2].time : null;
     if(!ind._alReady){ ind._alReady = true; ind._alT = a ? a.t : null; return }
     if(a && a.t === lt && a.t !== ind._alT){ ind._alT = a.t; const tfN = (LC.TF.find(x => x[0] === this.tf) || [,''])[1];
-      LC.notify(`${this.sym} · ${tfN}`, a.msg, { tag: ind.def.label + ' 알림', dir: a.up ? 'up' : 'down', dirText: a.up ? '▲ 상승' : '▼ 하락', tone: a.up ? 'up' : 'down' }) }
+      LC.notify(`${this.sym} · ${tfN}`, a.msg, { tag: ind.def.label + ' 알림', dir: a.up ? 'up' : 'down', dirText: a.up ? '▲ 상승' : '▼ 하락', tone: a.up ? 'up' : 'down', sym: this.sym, m: this.market }) }
   }
   updateInds(full){
     if(full){ const t0 = performance.now(); this.inds.forEach(i => this.computeInd(i, true)); const dt = performance.now() - t0;
@@ -654,10 +654,10 @@ class ChartView {
     this.drawings.items.forEach(it => { if(!it.alarm || it.alarmFired || it.hidden) return; let lv = this.linePrice(it, now); if(lv == null) return;
       (Array.isArray(lv) ? lv : [lv]).some(l => { if(!((prev < l && price >= l) || (prev > l && price <= l))) return false;
         it.alarmFired = true; changed = true; const up = price >= l, nm = { trend:'추세선', ray:'반직선', ext:'연장선', hline:'수평선', hray:'수평 반직선', channel:'평행 채널' }[it.type] || '선';
-        LC.notify(`${this.sym} ${nm} 알림`, `${nm} ${up ? '위로 돌파' : '아래로 이탈'} · 선 ${LC.fmtN(l, this.prec)} · 지금 ${LC.fmtN(price, this.prec)}`, { tag:'추세선 알림', dir: up ? 'up' : 'down', dirText: up ? '▲ 돌파' : '▼ 이탈', tone: up ? 'up' : 'down' }); return true }) });
+        LC.notify(`${this.sym} ${nm} 알림`, `${nm} ${up ? '위로 돌파' : '아래로 이탈'} · 선 ${LC.fmtN(l, this.prec)} · 지금 ${LC.fmtN(price, this.prec)}`, { tag:'추세선 알림', dir: up ? 'up' : 'down', dirText: up ? '▲ 돌파' : '▼ 이탈', tone: up ? 'up' : 'down', sym: this.sym, m: this.market }); return true }) });
     this.drawings.items.forEach(it => { if(it.type !== 'alert' || it.fired) return; const lv = it.pts[0].p;
       if((prev < lv && price >= lv) || (prev > lv && price <= lv)){ it.fired = true; changed = true;
-        LC.notify(`${this.sym} 가격 알림`, `${LC.fmtN(lv, this.prec)} ${price >= lv ? '위로 돌파' : '아래로 이탈'} · 지금 ${LC.fmtN(price, this.prec)}`) } });
+        LC.notify(`${this.sym} 가격 알림`, `${LC.fmtN(lv, this.prec)} ${price >= lv ? '위로 돌파' : '아래로 이탈'} · 지금 ${LC.fmtN(price, this.prec)}`, { sym: this.sym, m: this.market }) } });
     if(changed) this.drawings.save();
   }
 

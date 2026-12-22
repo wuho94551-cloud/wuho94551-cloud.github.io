@@ -89,12 +89,15 @@ const RL = { 'fapi.binance.com': [1400, 2000], 'api.binance.com': [3500, 5000] }
 const lsJ = (k, d) => { try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d }catch(e){ return d } };
 const lsS = (k, v) => { try{ localStorage.setItem(k, JSON.stringify(v)) }catch(e){} };
 const coolUntil = {}, coolMsg = {};
+/* 안내에 쓰는 이름: 주소 대신 거래소 · 자료 이름으로. 받침이 있으면 "이", 없으면 "가" */
+const HOSTS = [[/binance/, '바이낸스'], [/upbit/, '업비트'], [/bithumb/, '빗썸'], [/bybit/, '바이비트'], [/okx/, 'OKX'], [/bitget/, '비트겟'], [/gate/, '게이트'], [/hyperliquid/, '하이퍼리퀴드'], [/coingecko/, '코인게코'], [/coinbase/, '코인베이스'], [/polymarket/, '폴리마켓'], [/llama/, '디파이라마'], [/mempool/, '멤풀'], [/etherscan/, '이더스캔'], [/deribit/, '데리비트']];
+const hostNm = h => (HOSTS.find(([r]) => r.test(h)) || [0, h])[1], iga = w => { const c = w.charCodeAt(w.length - 1) - 0xAC00; return c >= 0 && c < 11172 && c % 28 ? '이' : '가' };
 const coolOf = host => Math.max(coolUntil[host] || 0, +lsJ('lcx:cool:' + host, 0) || 0);
 function setCool(host, until, why){ until = Math.min(until, Date.now() + 3 * 864e5); coolUntil[host] = Math.max(coolUntil[host] || 0, until);
   if(until > (+lsJ('lcx:cool:' + host, 0) || 0)) lsS('lcx:cool:' + host, until);
   const mk = 'lcx:coolMsg:' + host, last = Math.max(coolMsg[host] || 0, +lsJ(mk, 0) || 0);
-  if(Date.now() - last > 5 * 6e4){ coolMsg[host] = Date.now(); lsS(mk, Date.now()); const d = new Date(until), hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`, who = /binance/.test(host) ? '바이낸스' : host;
-    setTimeout(() => LC.toast && LC.toast(`${who}가 ${why === 418 ? '요청이 너무 많다고 잠깐 막아서' : '요청이 많다고 해서'} ${hm}까지 새 요청을 쉬어요. 가격은 실시간 연결로 계속 들어와요.`, 'alert', 9000)) }
+  if(Date.now() - last > 5 * 6e4){ coolMsg[host] = Date.now(); lsS(mk, Date.now()); const d = new Date(until), hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`, who = hostNm(host);
+    setTimeout(() => LC.toast && LC.toast(`${who}${iga(who)} ${why === 418 ? '요청이 너무 많다고 잠깐 막아서' : '요청이 많다고 해서'} ${hm}까지 새 요청을 쉬어요. ${who === '바이낸스' ? '가격은 실시간 연결로 계속 들어와요.' : '그동안 이곳 자료만 예전 값으로 보일 수 있어요.'}`, 'alert', 9000)) }
   LC.bus && LC.bus.emit('netCool', { host, until }) }
 /* 요청 하나의 무게 (바이낸스 안내 기준, 모르는 건 1~2) */
 const wOf = url => { const p = url.pathname, q = url.searchParams, lim = +q.get('limit') || 500, one = q.has('symbol'), spot = url.host === 'api.binance.com';
@@ -218,13 +221,17 @@ function chime(tone = 'alert', force){ const v = Math.max(0, Math.min(1, +(store
   /* 차트 설정 → 알림 → 울릴 때 소리: auto(오르면 오르는 소리, 내리면 내리는 소리) / 한 가지로 고정 / 끔 */
   const pref = force ? tone : store.get('alertTone', 'auto'); if(pref === 'off') return; if(pref !== 'auto' && TONES[pref]) tone = pref;
   (TONES[tone] || TONES.alert).forEach(([f, d]) => { setTimeout(() => beep(f, d + .05, .22 * v), t * 1000); t += d + .04 }) }
+/* 알림 설정의 "잠깐 조용히" 중인지. 목록에 쌓는 건 그대로 하고 팝업과 소리만 쉬어요 */
+const alertHush = () => +store.get('alertQuiet', 0) > Date.now();
+/* 짧은 한 번 소리도 알림 설정의 소리 크기 · 소리 끔 · "잠깐 조용히"를 따라요 (소리 크기 60%일 때 vol 그대로) */
+function ping(freq, dur = .15, vol = .12){ const v = Math.max(0, Math.min(1, +store.get('alertVol', 0.6))); if(!v || alertHush() || store.get('alertTone', 'auto') === 'off') return; beep(freq, dur, vol * v / .6) }
 let bigQ = [], bigOn = false;
 /* 알림 종류: 가격·작도선 / 지표 / 호가 벽. 종류별로 끄거나, 잠깐 조용히 해 둘 수 있고, 울린 건 기록에 남아요 */
 const alKind = o => o.tag === '호가 벽' ? 'wall' : o.tag === '급등락' ? 'move' : o.tag === '청산' ? 'liq' : o.tag === '김프' ? 'kimp' : o.tag && o.tag !== '알림' && / 알림$/.test(o.tag) ? 'ind' : 'price';
 function bigAlert(o){
-  const kind = alKind(o), mute = store.get('alertMute', {}), quiet = +store.get('alertQuiet', 0) > Date.now();
+  const kind = alKind(o), mute = store.get('alertMute', {}), quiet = alertHush();
   if(o._test){ bigQ.push(o); if(!bigOn) bigNext(); return }
-  try{ const L = store.get('alertLog', []); L.unshift({ t: Date.now(), k: kind, tag: o.tag || '알림', title: o.title, sub: o.sub || '' }); store.set('alertLog', L.slice(0, 60)); store.set('alertUnseen', true); window.dispatchEvent(new Event('lc-alert')) }catch(e){}
+  try{ const L = store.get('alertLog', []); L.unshift({ t: Date.now(), k: kind, tag: o.tag || '알림', title: o.title, sub: o.sub || '', ...(o.sym ? { s: o.sym, m: o.m || 'futures' } : {}) }); store.set('alertLog', L.slice(0, 60)); store.set('alertUnseen', true); window.dispatchEvent(new Event('lc-alert')) }catch(e){}
   if(mute[kind] || quiet) return;
   chime(o.tone || 'alert');
   try{ if(document.hidden && store.get('alertDesk', true) && 'Notification' in window && Notification.permission === 'granted') new Notification(`${o.tag ? '[' + o.tag + '] ' : ''}${o.title}`, { body: `${o.dirText ? o.dirText + ' · ' : ''}${o.sub || ''}`, tag: 'wuho-' + (o.tag || 'a'), renotify: true }) }catch(e){}
@@ -240,7 +247,7 @@ function bigNext(){
 /* 브라우저는 사용자가 한 번 누른 뒤에야 소리를 허락해요. 첫 클릭 때 소리 장치를 깨워 두면, 다른 탭을 볼 때도 알림 소리가 나요 */
 ['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { try{ actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if(actx.state === 'suspended') actx.resume() }catch(e){} }, { capture:true, passive:true }));
 function notify(title, body, o = {}){
-  bigAlert({ tag: o.tag || '알림', title, sub: body, dir: o.dir || '', dirText: o.dirText || '', tone: o.tone || 'alert' });
+  bigAlert({ tag: o.tag || '알림', title, sub: body, dir: o.dir || '', dirText: o.dirText || '', tone: o.tone || 'alert', sym: o.sym, m: o.m });
 }
 /* 가격 눈금 숫자: 눈금끼리 필요한 만큼만 소수점을 써요 (58400.0 → 58400, 0.0012는 그대로). 한 눈금에 소수가 있으면 모두 같은 자리로 맞춰요 */
 function tickFmt(ps){ let d = 0, mx = 0; for(const p of ps) if(isFinite(p)) mx = Math.max(mx, Math.abs(p));
@@ -273,5 +280,5 @@ LC.LG_ICON = { eye: ic('<path d="M1.5 9S4.3 4 9 4s7.5 5 7.5 5-2.8 5-7.5 5S1.5 9 
   up: ic('<path d="M5 11l4-4 4 4"/>'), down: ic('<path d="M5 7l4 4 4-4"/>') };
 /* 불러오는 동안 보여 줄 회색 줄 */
 const skel = (n = 6, cls = '') => `<div class="skel-wrap ${cls}">${'<div class="skel-row"></div>'.repeat(n)}</div>`;
-Object.assign(LC, { tickFmt, health, hmark, clockSkew, tradeHub, tStr, tStrTxt, idb, fetchT, bigAlert, chime, skel, $, esc, store, TF, TFMS, tfEnd, tfOk, parseTf, EP, autoPrec, fmtN, fmtPx, fmtBig, fmtPct, fmtChg, pad, fmtClock, fmtDur, getJSON, netCool, netUsed, openWS, beep, toast, notify, modal, download });
+Object.assign(LC, { alertHush, ping, tickFmt, health, hmark, clockSkew, tradeHub, tStr, tStrTxt, idb, fetchT, bigAlert, chime, skel, $, esc, store, TF, TFMS, tfEnd, tfOk, parseTf, EP, autoPrec, fmtN, fmtPx, fmtBig, fmtPct, fmtChg, pad, fmtClock, fmtDur, getJSON, netCool, netUsed, openWS, beep, toast, notify, modal, download });
 })();

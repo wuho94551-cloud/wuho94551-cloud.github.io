@@ -69,7 +69,7 @@ const W = LC.walls = {
     const ask = a.side === 'ask', name = ask ? '매도벽' : '매수벽', d = (a.p / r.mid - 1) * 100;
     const title = kind === 'near' ? `${name} ${fmtU(a.usd)} 가까이` : kind === 'new' ? `${name} ${fmtU(a.usd)} 생김` : `${name} ${fmtU(a.peak)} 빠짐`;
     const sub = `${r.src.join('·')} 합산 · ${kind === 'pull' ? '가격이 닿기 전에 사라졌어요' : kind === 'new' ? '방금 생겼어요' : ago(Date.now() - a.t0) + ' 그대로'} · 지금가에서 ${d > 0 ? '+' : ''}${d.toFixed(2)}%`;
-    LC.bigAlert({ tag:'호가 벽', title, sub, dir: ask ? 'down' : 'up', dirText: ask ? '▼ 하락 쪽' : '▲ 상승 쪽', tone: kind === 'pull' ? 'pull' : ask ? 'down' : 'up' });
+    LC.bigAlert({ tag:'호가 벽', title, sub, dir: ask ? 'down' : 'up', dirText: ask ? '▼ 하락 쪽' : '▲ 상승 쪽', tone: kind === 'pull' ? 'pull' : ask ? 'down' : 'up', sym: r.sym || (LC.app && LC.app.v && LC.app.v.sym), m: LC.app && LC.app.v && LC.app.v.market });
   },
   /* 차트 그리기 */
   drawOn(ctx, d, A){

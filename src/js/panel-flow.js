@@ -60,7 +60,7 @@ const FLOW = {
       if(usd >= this.cfg.bubbleMin) this.app.views.forEach(x => { if(x.sym === sym && x.market === mkt) x.bubbles.add({t:Math.floor(T/1000), p, usd, buy}) });
       if(usd < this.cfg.tradeMin) return;
       this.trades.unshift({T, p, usd, buy, s:sym}); if(this.trades.length > 300) this.trades.pop();
-      if(this.cfg.sound && usd >= Math.max(this.cfg.tradeMin, 5e4)) LC.beep(buy ? 660 : 440, 0.05, 0.08);
+      if(this.cfg.sound && usd >= Math.max(this.cfg.tradeMin, 5e4)) LC.ping(buy ? 660 : 440, 0.05, 0.08);
       this.dirty = true };
     /* 하이퍼리퀴드 종목: 하이퍼리퀴드 실시간 체결 */
     if(mkt === 'hl'){ this.ws = LC.openWS('wss://api.hyperliquid.xyz/ws', m => { if(m.channel !== 'trades' || !Array.isArray(m.data)) return;
@@ -71,7 +71,7 @@ const FLOW = {
       if(usd >= this.cfg.bubbleMin) this.app.views.forEach(x => { if(x.sym === sym && x.market === mkt) x.bubbles.add({t:Math.floor(m.T/1000), p, usd, buy}) });
       if(usd < this.cfg.tradeMin) return;
       this.trades.unshift({T:m.T, p, usd, buy, s:sym}); if(this.trades.length > 300) this.trades.pop();
-      if(this.cfg.sound && usd >= Math.max(this.cfg.tradeMin, 5e4)) LC.beep(buy ? 660 : 440, 0.05, 0.08);
+      if(this.cfg.sound && usd >= Math.max(this.cfg.tradeMin, 5e4)) LC.ping(buy ? 660 : 440, 0.05, 0.08);
       this.dirty = true;
     });
     if(mkt === 'futures'){
@@ -92,7 +92,7 @@ const FLOW = {
     k[l.long ? 'long' : 'short'] += l.usd;
     if(this.app.v && l.s === this.app.v.sym){
       this.app.views.forEach(x => { if(x.sym === l.s && x.market === 'futures' && x.bubbles) x.bubbles.add({t:Math.floor(l.T/1000), p:l.p, usd:l.usd, liq:true}) });
-      if(this.cfg.sound && l.usd >= Math.max(this.cfg.liqMin, 1e4)) LC.beep(l.long ? 300 : 900, 0.12, 0.1);
+      if(this.cfg.sound && l.usd >= Math.max(this.cfg.liqMin, 1e4)) LC.ping(l.long ? 300 : 900, 0.12, 0.1);
     }
     this.dirty = true;
   },
@@ -275,7 +275,7 @@ const BOOK = {
 /* 휴대폰 세로 화면(mpage.js)의 차트 아래 호가·깊이·체결도 같은 연결·묶음 함수를 써요 */
 LC.bookKit = { openBook, aggOf, bestOf, cumOf, qtyTxt, nmOf, MULT, book: BOOK };
 
-/* 급등락 알림: 전체 종목 시세 흐름에서 1분·5분 사이 크게 움직인 종목 */
+/* 급등락 알림: 전체 종목 시세 흐름에서 1분·5분 사이 크게 움직인 종목. 목록에는 늘 쌓고, 팝업과 소리는 알림 설정을 같이 따라요 */
 const MOVE = {
   id:'move', label:'급등락', events:[], hist:{}, last:{},
   cfg: Object.assign({ th1:1.5, th5:3, sound:true, toast:true }, store.get('moveCfg', {})),
@@ -284,17 +284,18 @@ const MOVE = {
     el.innerHTML = `<div class="flow-ctl"><label>1분 <input type="number" step="0.1" min="0.2" data-c="th1" value="${this.cfg.th1}">%</label>
       <label>5분 <input type="number" step="0.1" min="0.5" data-c="th5" value="${this.cfg.th5}">%</label>
       <label class="chk"><input type="checkbox" data-c="sound" ${this.cfg.sound?'checked':''}>소리</label>
-      <label class="chk"><input type="checkbox" data-c="toast" ${this.cfg.toast?'checked':''}>팝업</label><span class="qmark" title="지금 보고 있는 시장(선물/현물)의 모든 USDT 종목을 지켜보다가 1분·5분 사이 기준보다 크게 움직이면 알려 줘요. 같은 종목은 5분에 한 번만 알려요.">?</span></div>
+      <label class="chk"><input type="checkbox" data-c="toast" ${this.cfg.toast?'checked':''}>팝업</label><span class="qmark" title="지금 보고 있는 시장(선물/현물)의 모든 USDT 종목을 지켜보다가 1분·5분 사이 기준보다 크게 움직이면 알려 줘요. 같은 종목은 5분에 한 번만 알려요. 알림 설정에서 급등 · 급락을 끄거나 잠깐 조용히를 누르면 목록에만 쌓이고 팝업과 소리는 쉬어요.">?</span></div>
       <div class="feed"></div>`;
     this.feed = el.querySelector('.feed');
     el.querySelector('.flow-ctl').onchange = e => { const k = e.target.dataset.c; if(!k) return;
-      this.cfg[k] = e.target.type === 'checkbox' ? e.target.checked : Math.max(0.1, +e.target.value || this.cfg[k]); store.set('moveCfg', this.cfg) };
+      this.set(k, e.target.type === 'checkbox' ? e.target.checked : Math.max(0.1, +e.target.value || this.cfg[k])) };
     this.feed.onclick = e => { const r = e.target.closest('[data-s]'); if(r) app.openSymbol(r.dataset.s, r.dataset.m) };
     LC.bus.on('tickers', d => this.onTickers(d));
     this.render();
   },
+  set(k, v){ this.cfg[k] = v; store.set('moveCfg', this.cfg); const i = this.el && this.el.querySelector(`[data-c="${k}"]`); if(i){ if(i.type === 'checkbox') i.checked = !!v; else i.value = v } },
   onTickers({market, arr}){
-    const now = Date.now(), sec = Math.floor(now / 5000);
+    const now = Date.now(), sec = Math.floor(now / 5000), hits = [];
     if(this.market !== market){ this.market = market; this.hist = {} }
     arr.forEach(r => {
       const s = r.s; if(!s.endsWith('USDT')) return; const c = +r.c; const h = this.hist[s] = this.hist[s] || [];
@@ -308,12 +309,19 @@ const MOVE = {
       if(Math.abs(c1) >= this.cfg.th1) hit = {w:'1분', ch:c1}; else if(Math.abs(c5) >= this.cfg.th5 && h[0][0] <= sec - 55) hit = {w:'5분', ch:c5};
       if(hit && (!this.last[s] || now - this.last[s] > 3e5)){
         this.last[s] = now; const ev = { s, m:market, ...hit, p:c, T:now };
-        this.events.unshift(ev); if(this.events.length > 200) this.events.pop();
-        if(this.cfg.sound) LC.beep(hit.ch > 0 ? 1046 : 330, 0.15, 0.12);
-        if(this.cfg.toast) LC.toast(`${s.replace(/USDT$/,'')} ${hit.w} ${LC.fmtPct(hit.ch)} · ${LC.fmtPx(c)}`, hit.ch > 0 ? 'up' : 'down', 6000);
-        this.render();
+        this.events.unshift(ev); if(this.events.length > 200) this.events.pop(); hits.push(ev);
       }
     });
+    if(hits.length){ this.render(); this.tell(hits) }
+  },
+  /* 팝업과 소리: 알림 설정에서 급등 · 급락을 껐거나 "잠깐 조용히"면 쉬어요. 한꺼번에 여럿이 움직이면 하나로 묶어서 한 번만 알려요 */
+  tell(hits){
+    if((LC.watch && !LC.watch.cfg().move) || LC.alertHush()) return;
+    const nm = s => s.replace(/USDT$/, ''), up = hits.filter(h => h.ch > 0).length, dn = hits.length - up;
+    if(this.cfg.sound) LC.ping(up >= dn ? 1046 : 330);
+    if(!this.cfg.toast) return;
+    if(hits.length < 3) hits.forEach(h => LC.toast(`${nm(h.s)} ${h.w} ${LC.fmtPct(h.ch)} · ${LC.fmtPx(h.p)}`, h.ch > 0 ? 'up' : 'down', 6000));
+    else LC.toast(`한꺼번에 ${[up ? `급등 ${up}개` : '', dn ? `급락 ${dn}개` : ''].filter(Boolean).join(' · ')} · ${[...hits].sort((a, b) => Math.abs(b.ch) - Math.abs(a.ch)).slice(0, 3).map(h => `${nm(h.s)} ${LC.fmtPct(h.ch)}`).join(', ')}`, up >= dn ? 'up' : 'down', 6000);
   },
   render(){
     this.feed.innerHTML = this.events.length ? this.events.map(e => `<div class="frow mv" data-s="${esc(e.s)}" data-m="${e.m}"><span><b>${esc(e.s.replace(/USDT$/,''))}</b> <small class="dim">${e.w}</small></span>

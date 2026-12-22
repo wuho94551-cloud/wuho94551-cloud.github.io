@@ -175,15 +175,19 @@ const S = LC.similar = {
 /* ───────── 알림 한 줄 띠: 방금 울린 알림을 차트 아래에 한 줄로 (10분 뒤 저절로 사라져요) ───────── */
 const T = LC.alStrip = {
   KEEP: 10 * 6e4, timer: 0,
+  /* 날짜 눈금을 가리지 않게 눈금 바로 위에 띄워요 (눈금 자리는 화면 크기 · 글자 크기 · 분할에 따라 달라요) */
+  place(){ const el = $('alStrip'), host = el && el.parentNode, v = LC.app && LC.app.v; if(!host || !v || !v.chart || !v.box) return;
+    try{ const h = host.getBoundingClientRect(), r = v.chart.chartElement().getBoundingClientRect(), w = v.chart.timeScale().width(), S = { bottom: Math.max(8, Math.round(h.bottom - r.bottom + v.chart.timeScale().height() + 6)) + 'px', left: Math.round(r.left - h.left + w / 2) + 'px', maxWidth: Math.round(Math.min(680, w - 16)) + 'px' };
+      Object.keys(S).forEach(k => { if(el.style[k] !== S[k]) el.style[k] = S[k] }) }catch(e){} },
   draw(){
     const host = document.querySelector('.main'); if(!host) return; let el = $('alStrip');
     const L = store.get('alertLog', []), a = L[0], on = store.get('alStrip', true) && a && Date.now() - a.t < this.KEEP && a.t > +store.get('alStripHide', 0);
     if(!on){ if(el) el.remove(); return }
     if(!el){ el = document.createElement('div'); el.id = 'alStrip'; host.appendChild(el);
-      el.onclick = e => { if(e.target.closest('.as-x')){ store.set('alStripHide', Date.now()); this.draw() } else LC.alertHub && LC.alertHub() } }
+      el.onclick = e => { if(e.target.closest('.as-x')){ store.set('alStripHide', Date.now()); this.draw() } else LC.srv && LC.srv.alerts ? LC.srv.alerts() : LC.alertHub && LC.alertHub() } }
     const hm = new Date(a.t).toLocaleTimeString('ko-KR', { timeZone:'Asia/Seoul', hour:'2-digit', minute:'2-digit', hour12:false }), more = L.filter(x => Date.now() - x.t < this.KEEP).length - 1;
     el.innerHTML = `<time class="num">${hm}</time><em>${esc(a.tag)}</em><b>${esc(a.title)}</b><span>${esc(a.sub)}</span>${more > 0 ? `<i class="as-n">외 ${more}건</i>` : ''}<button class="as-x" aria-label="이 알림 줄 닫기" title="닫기">✕</button>`;
-    el.title = '누르면 알림 설정과 기록이 열려요';
+    el.title = '누르면 울린 알림을 모두 볼 수 있어요'; this.place(); clearInterval(this.pt); this.pt = setInterval(() => { if($('alStrip')) this.place(); else clearInterval(this.pt) }, 1500);
     clearTimeout(this.timer); this.timer = setTimeout(() => this.draw(), Math.max(1000, a.t + this.KEEP - Date.now() + 500));
   }
 };

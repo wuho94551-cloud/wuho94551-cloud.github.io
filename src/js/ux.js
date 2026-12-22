@@ -138,9 +138,19 @@ LC.riskModal = () => { const c = Object.assign({ acct:'', pct:1 }, store.get('ri
       q('#rkO').innerHTML = r ? [['-1R (손절)', -r], ['+1R', r], ['+2R', 2 * r], ['-0.05R (거의 본전)', -.05 * r]].map(([n, x]) => `<span>${n}</span><b class="${x < 0 ? 'down' : 'up'}">${f(x)}</b>`).join('') : '<span>계좌 금액을 넣으면</span><b>R이 얼마인지 보여 줘요</b>';
       store.set('riskCfg', { acct: a || null, pct: p || 1 }) };
     q('#rkA').oninput = q('#rkP').oninput = draw; draw() }) };
+/* 울린 알림 줄: 날이 바뀌는 곳마다 작은 제목(오늘 · 어제 · 12월 20일)을 붙여요. 종목을 아는 줄은 누르면 그 차트로 가요 */
+const K9 = 9 * 36e5, dayOf = t => Math.floor((t + K9) / 864e5), hmK = t => new Date(t + K9).toISOString().slice(11, 16);
+const dayNm = t => { const k = dayOf(Date.now()) - dayOf(t), d = new Date(t + K9); return k <= 0 ? '오늘' : k === 1 ? '어제' : `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 (${'일월화수목금토'[d.getUTCDay()]})` };
+LC.alertRows = L => { let day = ''; const base = l => { if(!l.s) return ''; const b = l.m === 'hl' ? l.s.split(':')[1] || l.s : LC.assets.base(l.s); return String(l.title).toUpperCase().includes(String(b).toUpperCase()) ? '' : b + ' ' };
+  return L.map(l => { const d = dayNm(l.t), h = d !== day ? `<h6>${d}</h6>` : ''; day = d;
+    return h + `<div${l.s ? ` class="go" data-s="${esc(l.s)}" data-m="${esc(l.m || 'futures')}" title="누르면 이 종목 차트로 가요"` : ''}><time>${hmK(l.t)}</time><em>${esc(l.tag)}</em><b>${esc(base(l) + l.title)}</b><span>${esc(l.sub || '')}</span></div>` }).join('') };
+/* 이 사이트에서 울린 것과 서버가 텔레그램 · 웹 푸시로 보낸 것을 한 목록으로 (새 것부터) */
+LC.alertHist = () => [...store.get('alertLog', []), ...store.get('srvHist', []).map(h => ({ t: h.t, tag: '서버', title: [h.name, h.text].filter(Boolean).join(' '), sub: h.info || '', s: h.sym, m: h.m }))].sort((a, b) => b.t - a.t).slice(0, 80);
+/* 지난번에 알림 창을 연 뒤로 울린 것. 부르면 본 것으로 적어 두고 빨간 점도 지워요 */
+LC.alertFresh = () => { const seen = store.get('alertSeen', 0) || Date.now() - 36e5, L = store.get('alertLog', []).filter(l => l.t > seen); store.set('alertSeen', Date.now()); store.set('alertUnseen', false); window.dispatchEvent(new Event('lc-alert')); return L };
 /* ── ⑤ 알림 설정: 한눈에 보기 · 공통 설정 · 최근 기록 ── */
-LC.alertHub = () => { const KIND = [['price', '가격 · 작도선 알림', () => { const n = LC.srv && LC.srv.lineAlerts ? LC.srv.lineAlerts().length : 0; return n ? `걸어 둔 것 ${n}개` : '걸어 둔 것 없음 · 차트에서 Alt+A로 선을 그어요' }],
-    ['ind', '지표 알림', () => { const n = LC.app.views.reduce((s, v) => s + v.inds.filter(i => i.style.alert).length, 0); return n ? `켜 둔 지표 ${n}개` : '지표 ⚙ 설정에서 켜요 (VWT · 슈퍼트렌드 · RSI)' }],
+LC.alertHub = () => { const KIND = [['price', '가격 · 작도선 알림', () => { const n = LC.srv && LC.srv.lineAlerts ? LC.srv.lineAlerts().length : 0; return n ? `걸어 둔 것 ${n}개` : LC.app && LC.app.isPhone ? '걸어 둔 것 없음 · 알림 탭에서 가격을 적어 추가해요' : '걸어 둔 것 없음 · 차트에서 Alt+A로 선을 그어요' }],
+    ['ind', '지표 알림', () => { const n = LC.app.views.reduce((s, v) => s + v.inds.filter(i => i.style.alert).length, 0); const a = Object.values(LC.IND.DEFS).filter(d => d.alert && !d.noPick).length; return n ? `켜 둔 지표 ${n}개` : `차트에 넣은 지표의 ⚙ 설정에서 켜요 (알림이 되는 지표 ${a}개)` }],
     ['wall', '호가 벽 알림', () => '큰 매수벽 · 매도벽이 가까이 생기거나 사라질 때']];
   const POS = [['tc', '위 가운데'], ['tr', '오른쪽 위'], ['tl', '왼쪽 위'], ['br', '오른쪽 아래']], hm = t => new Date(t).toLocaleTimeString('ko-KR', { timeZone:'Asia/Seoul', hour:'2-digit', minute:'2-digit', hour12:false });
   LC.modal('알림 설정', '<div class="ah" id="ahB"></div>', mb => { const B = mb.querySelector('#ahB');
@@ -148,8 +158,9 @@ LC.alertHub = () => { const KIND = [['price', '가격 · 작도선 알림', () =
       B.innerHTML = `<h5>한눈에 보기</h5>${KIND.map(([k, n, d]) => `<div class="ah-r"><b>${n}</b><span>${esc(d())}</span><button class="ah-sw ${mute[k] ? '' : 'on'}" data-mute="${k}" title="${mute[k] ? '꺼짐: 기록에만 남아요' : '켜짐'}" aria-label="${n} 켜고 끄기"></button></div>`).join('')}
         <div class="ah-r"><b>잠깐 조용히</b><span>${quiet ? hm(q) + '까지 소리와 팝업 없이 기록만 남겨요' : '집중할 때 잠시 꺼 둬요. 기록에는 남아요'}</span><div class="ah-seg">${[[0, '끔'], [30, '30분'], [60, '1시간'], [240, '4시간']].map(([m, n]) => `<button data-quiet="${m}" class="${(!quiet && !m) ? 'on' : ''}">${n}</button>`).join('')}</div></div>
         <h5>시장 알림 <small style="font-weight:400">사이트가 열려 있는 동안 지켜봐요</small></h5>
-        ${(() => { const c = LC.watch.cfg(), seg = (k, opts) => `<div class="ah-seg">${opts.map(([v, n]) => `<button data-wk="${k}" data-wv="${v}" class="${String(c[k]) === String(v) ? 'on' : ''}">${n}</button>`).join('')}</div>`, sw = k => `<button class="ah-sw ${c[k] ? 'on' : ''}" data-wsw="${k}" aria-label="켜고 끄기"></button>`;
+        ${(() => { const c = LC.watch.cfg(), mv = (LC.panels || []).find(p => p.id === 'move'), seg = (k, opts) => `<div class="ah-seg">${opts.map(([v, n]) => `<button data-wk="${k}" data-wv="${v}" class="${String(c[k]) === String(v) ? 'on' : ''}">${n}</button>`).join('')}</div>`, sw = k => `<button class="ah-sw ${c[k] ? 'on' : ''}" data-wsw="${k}" aria-label="켜고 끄기"></button>`;
           return `<div class="ah-r"><b>급등 · 급락</b><span>3분 안에 이만큼 움직이면 (거래대금 큰 선물 종목)</span>${seg('movePct', [[3, '3%'], [5, '5%'], [10, '10%']])}${seg('moveScope', [['all', '전체'], ['fav', '내 목록']])}${sw('move')}</div>
+            ${mv ? `<div class="ah-r ah-sub ${c.move ? '' : 'off'}"><b>작은 팝업도</b><span title="기준은 급등락 창에서 바꿔요">1분 ${mv.cfg.th1}% · 5분 ${mv.cfg.th5}%를 넘으면 구석에 작게</span><div class="ah-seg"><button data-mv="sound" class="${mv.cfg.sound ? 'on' : ''}">소리</button></div><button class="ah-sw ${mv.cfg.toast ? 'on' : ''}" data-mv="toast" aria-label="급등락 작은 팝업 켜고 끄기"></button></div>` : ''}
             <div class="ah-r"><b>큰 청산</b><span>한 번에 이 금액 이상 청산되면</span>${seg('liqUsd', [[5e5, '$50만'], [1e6, '$100만'], [5e6, '$500만']])}${sw('liq')}</div>
             <div class="ah-r"><b>김프 변화</b><span>BTC 김프가 최근 평균에서 이만큼 벗어나면${LC.watch.kpNow != null ? ' · 지금 ' + LC.watch.kpNow.toFixed(2) + '%' : ''}</span>${seg('kimpPp', [[1, '1%p'], [1.5, '1.5%p'], [3, '3%p']])}${sw('kimp')}</div>` })()}
         <h5>공통 설정</h5>
@@ -157,19 +168,20 @@ LC.alertHub = () => { const KIND = [['price', '가격 · 작도선 알림', () =
         <div class="ah-r"><b>팝업 자리</b><span>차트 위에 뜨는 알림의 위치</span><div class="ah-seg">${POS.map(([k, n]) => `<button data-pos="${k}" class="${pos === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
         <div class="ah-r"><b>알림 한 줄 띠</b><span>방금 울린 알림을 차트 아래에 10분 동안 한 줄로 보여 줘요</span><button class="ah-sw ${store.get('alStrip', true) ? 'on' : ''}" id="ahStrip" aria-label="알림 한 줄 띠 켜고 끄기"></button></div>
         <div class="ah-r"><b>바탕화면 알림</b><span>${perm === 'granted' ? '다른 탭이나 창을 볼 때 알려 줘요' : perm === 'denied' ? '브라우저에서 막혀 있어요. 주소창 왼쪽 자물쇠에서 알림을 허용해 주세요' : perm === 'none' ? '이 브라우저는 지원하지 않아요' : '허용하면 다른 창을 볼 때도 알려 줘요'}</span>${perm === 'default' ? '<button class="btn" id="ahPerm">허용하기</button>' : perm === 'granted' ? `<button class="ah-sw ${store.get('alertDesk', true) ? 'on' : ''}" id="ahDesk" aria-label="바탕화면 알림 켜고 끄기"></button>` : ''}</div>
-        <div class="ah-r"><b>창을 닫아도 받기</b><span>${LC.srv && LC.srv.on && store.get('srvTg', false) ? '텔레그램 연결됨' : '텔레그램을 연결하면 사이트를 꺼 둬도 와요'}</span><button class="btn" id="ahTg">텔레그램 설정</button></div>
+        <div class="ah-r"><b>창을 닫아도 받기</b><span>${(() => { const w = LC.srv && LC.srv.on ? [store.get('srvTg', false) ? '텔레그램' : '', store.get('srvWp', false) ? '휴대폰 · PC 알림' : ''].filter(Boolean) : []; return w.length ? w.join(' · ') + ' 켜 둠' : '휴대폰 · PC 알림이나 텔레그램을 켜면 사이트를 꺼 둬도 와요' })()}</span><button class="btn" id="ahTg">설정</button></div>
         <h5>최근 울린 알림 ${log.length ? `<button class="btn" id="ahClr" style="float:right;margin-top:-6px">기록 지우기</button>` : ''}</h5>
-        <div class="ah-log">${log.length ? log.map(l => `<div><time>${hm(l.t)}</time><em>${esc(l.tag)}</em><b>${esc(l.title)}</b><span>${esc(l.sub)}</span></div>`).join('') : '<div class="empty" style="justify-content:center;border:0">아직 울린 알림이 없어요</div>'}</div>
+        <div class="ah-log">${log.length ? LC.alertRows(log) : '<div class="empty" style="justify-content:center;border:0">아직 울린 알림이 없어요</div>'}</div>
         <div class="row-end" style="margin-top:14px"><button class="btn pri" id="ahList">알림 만들기 · 걸어 둔 목록</button></div>` };
-    B.onclick = e => { const t = e.target.closest('button'); if(!t) return;
-      if(t.dataset.wsw){ LC.watch.set(t.dataset.wsw, !LC.watch.cfg()[t.dataset.wsw]); draw() } else if(t.dataset.wk){ LC.watch.set(t.dataset.wk, isNaN(+t.dataset.wv) ? t.dataset.wv : +t.dataset.wv); draw() }
+    B.onclick = e => { const go = e.target.closest('.ah-log .go'); if(go){ document.querySelectorAll('.modal-bg').forEach(x => x._close && x._close()); LC.app.openSymbol(go.dataset.s, go.dataset.m); return }
+      const t = e.target.closest('button'); if(!t) return;
+      if(t.dataset.mv){ const M = LC.panels.find(p => p.id === 'move'); M.set(t.dataset.mv, !M.cfg[t.dataset.mv]); draw() } else if(t.dataset.wsw){ LC.watch.set(t.dataset.wsw, !LC.watch.cfg()[t.dataset.wsw]); draw() } else if(t.dataset.wk){ LC.watch.set(t.dataset.wk, isNaN(+t.dataset.wv) ? t.dataset.wv : +t.dataset.wv); draw() }
       else if(t.dataset.mute){ const m = store.get('alertMute', {}); m[t.dataset.mute] = !m[t.dataset.mute]; store.set('alertMute', m); draw() }
       else if(t.dataset.quiet != null){ store.set('alertQuiet', +t.dataset.quiet ? Date.now() + t.dataset.quiet * 6e4 : 0); draw() }
       else if(t.dataset.pos){ store.set('alertPos', t.dataset.pos); draw(); LC.bigAlert({ tag:'미리 보기', title:'알림이 여기에 떠요', sub:'누르면 닫혀요', ms:2500, _test:true }) }
       else if(t.id === 'ahStrip'){ store.set('alStrip', !store.get('alStrip', true)); store.set('alStripHide', 0); LC.alStrip && LC.alStrip.draw(); draw() } else if(t.id === 'ahTest') LC.chime('alert'); else if(t.id === 'ahDesk'){ store.set('alertDesk', !store.get('alertDesk', true)); draw() }
       else if(t.id === 'ahPerm'){ try{ Notification.requestPermission().then(draw) }catch(_){} } else if(t.id === 'ahTg') LC.srv.open(); else if(t.id === 'ahClr'){ store.set('alertLog', []); draw() } else if(t.id === 'ahList') LC.srv.alerts() };
     B.oninput = e => { if(e.target.id === 'ahVol'){ const v = +e.target.value; store.set('alertVol', v); B.querySelector('#ahVolN').textContent = v ? Math.round(v * 100) + '%' : '끔' } };
-    store.set('alertUnseen', false); window.dispatchEvent(new Event('lc-alert')); draw() }, 'mid') };
+    LC.alertFresh(); draw() }, 'mid') };
 const alDot = () => { const b = $('btnAl'); if(!b) return; const d = b.querySelector('.al-dot'), on = store.get('alertUnseen', false); if(on && !d) b.insertAdjacentHTML('beforeend', '<i class="al-dot"></i>'); else if(!on && d) d.remove() };
 window.addEventListener('lc-alert', alDot); window.addEventListener('DOMContentLoaded', alDot);
 

@@ -1,9 +1,10 @@
 /* 우호 자동 테스트. 쓰는 법: python3 tools/build.py && node tests/run.js   (하나만: node tests/run.js 정렬)
+   여럿으로 나눠 동시에 돌리기: SHARD=1/3 node tests/run.js (2/3, 3/3도 같이)
    dist/ 를 가짜 거래소(tests/mock.js)에 붙여 열고, 자주 깨졌던 것들을 하나씩 확인해요. 하나라도 틀리면 종료 코드 1 */
 let pw; try{ pw = require('playwright') }catch(e){ pw = require('/opt/node22/lib/node_modules/playwright') }
 const path = require('path'), mock = require('./mock.js');
 const DIST = 'file://' + path.join(__dirname, '..', 'dist') + '/';
-const only = process.argv[2];
+const only = process.argv[2], [shA, shN] = (process.env.SHARD || '1/1').split('/').map(Number);
 const T = [];
 const test = (name, fn, opt = {}) => T.push({ name, fn, opt });
 const eq = (a, b, msg) => { if(JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${msg || '값이 달라요'}: ${JSON.stringify(a)} ≠ ${JSON.stringify(b)}`) };
@@ -37,6 +38,9 @@ test('모든 지표: 넣고 계산해도 오류가 없다', async p => {
   await p.evaluate(() => { const v = LC.app.v; [...v.inds].forEach(i => { if(i.key !== 'VOL') v.removeInd(i) }) }) });
 test('지표 창: 뜻으로 찾기, 묶음 바꾸기, 되돌리기', async p => {
   await p.click('#btnInd'); await p.waitForTimeout(300);
+  /* 전체 탭에는 지표가 하나도 빠지지 않고, 내 지표가 맨 위 (분류가 빠져서 85개 중 51개만 보이던 적이 있어요) */
+  const all = await p.evaluate(() => { const D = LC.IND.DEFS, rows = [...document.querySelectorAll('.ixn-list .ixn-row[data-k]')].map(x => x.dataset.k); return { miss: Object.keys(D).filter(k => !D[k].noPick && !rows.includes(k)), dup: rows.length - new Set(rows).size, sec: document.querySelector('.ixn-list .ixn-sec').textContent, first: D[rows[0]].cat, focus: document.activeElement.id } });
+  ok(!all.miss.length && !all.dup && /^내 지표/.test(all.sec) && all.first === '내 지표' && all.focus === 'ixQ', '전체 탭 ' + JSON.stringify(all));
   await p.fill('#ixQ', '청산'); await p.waitForTimeout(150);
   ok((await p.$$eval('.ixn-row', r => r.map(x => x.dataset.k))).includes('OI'), '"청산"으로 미결제약정이 안 나옴');
   await p.fill('#ixQ', ''); const before = await keys(p);
@@ -134,6 +138,36 @@ test('알림 설정: 종류별 끄기·조용히·팝업 자리·기록, 날짜�
   await p.evaluate(() => { LC.store.set('alertMute', {}); LC.store.set('alertPos', 'tc'); LC.gotoDate() }); await p.waitForTimeout(200);
   const t = await p.evaluate(() => { const c = LC.app.v.candles, b = c[Math.floor(c.length / 3)], d = new Date(b.time * 1000 + 9 * 36e5), z = n => String(n).padStart(2, '0'); document.querySelector('#gdT').value = `${d.getUTCFullYear()}-${z(d.getUTCMonth() + 1)}-${z(d.getUTCDate())}T${z(d.getUTCHours())}:${z(d.getUTCMinutes())}`; return Math.floor(c.length / 3) });
   await p.click('#gdGo'); await p.waitForTimeout(400); const r = await p.evaluate(() => LC.app.v.chart.timeScale().getVisibleLogicalRange()); ok(!(await p.$('#gdT')) && r.from < t && r.to > t, '그 봉이 화면 안에 와야 해요 ' + JSON.stringify(r) + ' ' + t) });
+test('알림 창: 빨간 점을 누르면 새로 울린 알림이 맨 위에, 울린 기록은 날짜별로 서버 것과 함께, 누르면 그 차트로. 한 줄 띠는 날짜 눈금 위', async p => {
+  await p.evaluate(() => { const n = Date.now(); LC.store.set('alertSeen', n - 36e5); LC.store.set('alertLog', [{ t: n - 30 * 36e5, k: 'price', tag: '알림', title: '옛날 알림', sub: 'x' }]); LC.store.set('srvHist', [{ t: n - 50 * 36e5, sym: 'ETHUSDT', m: 'futures', name: 'ETH', text: '3,000 위로 돌파', info: '지금 3,001' }]);
+    LC.bigAlert({ tag:'급등락', title:'SOL +5.3%', sub:'3분 만에', sym:'SOLUSDT' }); LC.bigAlert({ tag:'호가 벽', title:'매수벽 $12M 가까이', sub:'합산', sym:'BTCUSDT', m:'futures' }) }); await p.waitForTimeout(400);
+  const st = await p.evaluate(() => { const s = document.getElementById('alStrip').getBoundingClientRect(), v = LC.app.v, c = v.chart.chartElement().getBoundingClientRect(); return { b: s.bottom, axis: c.bottom - v.chart.timeScale().height(), r: s.right, w: c.left + v.chart.timeScale().width() } });
+  ok(st.b <= st.axis && st.b > st.axis - 20 && st.r <= st.w, '띠는 날짜 눈금 바로 위, 가격 칸 앞까지 ' + JSON.stringify(st));
+  ok(await p.$('#btnAl .al-dot'), '빨간 점'); await p.click('#btnAl'); await p.waitForTimeout(400);
+  const r = await p.evaluate(() => ({ nw: document.querySelector('.al-new').innerText.replace(/\s+/g, ' '), top: document.querySelector('.al').firstElementChild.className, h: [...document.querySelectorAll('#al-hist h6')].map(x => x.textContent), rows: [...document.querySelectorAll('#al-hist > div')].map(x => x.innerText.replace(/\s+/g, ' ')), dot: !!document.querySelector('#btnAl .al-dot') }));
+  ok(/^새로 울린 알림 2개/.test(r.nw) && r.nw.includes('SOL +5.3%') && r.nw.includes('BTC 매수벽 $12M 가까이') && !r.nw.includes('옛날') && r.top === 'al-new' && !r.dot, '새로 울린 알림 ' + JSON.stringify(r));
+  ok(r.rows.length === 4 && r.h.length >= 3 && r.h[0] === '오늘' && /월 .*일 \(.\)$/.test(r.h[r.h.length - 1]) && /서버 ETH 3,000 위로 돌파/.test(r.rows[3]), '날짜별 기록 ' + JSON.stringify([r.h, r.rows]));
+  await p.click('.al-new .go[data-s=SOLUSDT]'); await p.waitForTimeout(900); eq(await p.evaluate(() => [LC.app.v.sym, document.querySelectorAll('.modal').length]), ['SOLUSDT', 0], '누르면 그 차트로');
+  await p.click('#alStrip b'); await p.waitForTimeout(300); ok(await p.evaluate(() => !document.querySelector('.al-new') && document.querySelectorAll('#al-hist > div').length === 4), '띠를 누르면 알림 창 · 본 것은 새 알림이 아님'); await p.click('.modal .x');
+  await p.evaluate(() => { LC.store.set('alertLog', []); LC.store.set('srvHist', []); LC.alStrip.draw(); LC.app.openSymbol('BTCUSDT', 'futures') }) });
+test('위젯 메뉴: 화면이 낮아도 잘리지 않고 끝까지 눌러져요', async p => {
+  const at = async h => { await p.setViewportSize({ width: 1400, height: h }); await p.waitForTimeout(200); await p.evaluate(() => document.getElementById('btnWg').click()); await p.waitForTimeout(150);
+    return p.evaluate(() => { const m = document.querySelector('.wmenu'), r = m.getBoundingClientRect(), B = [...m.querySelectorAll('[data-w]')]; B[B.length - 1].scrollIntoView({ block:'nearest' }); const b = B[B.length - 1].getBoundingClientRect(), e = document.elementFromPoint(b.left + 20, (b.top + b.bottom) / 2);
+      const o = { top: r.top, bot: innerHeight - r.bottom, last: !!(e && e.closest('[data-w]') === B[B.length - 1]), n: B.length, scroll: m.scrollHeight > m.clientHeight + 1 }; m.remove(); return o }) };
+  const a = await at(900), b = await at(520); ok(a.top >= 0 && a.bot >= 0 && a.last && !a.scroll && a.n >= 20, '900px: 밀지 않고 한눈에 ' + JSON.stringify(a)); ok(b.top >= 0 && b.bot >= 0 && b.last && b.scroll, '520px: 안에서 밀어 끝까지 ' + JSON.stringify(b)) });
+test('고래 순위표: 통째로(40MB) 받지 않고 앞 1MB만 받아 큰 계좌를 고르고, 하루 동안 다시 안 받아요. 못 받으면 지난 목록을 그대로 써요', async p => {
+  const r = await p.evaluate(async () => { const H = LC.hl, S = LC.store, o = {}, k = async () => { H.whales = []; await H.loadWhales(); return H.whales };
+    S.set('hlWhales', null); const a = await k(); o.n = a.length; o.sort = a.every((w, i) => !i || a[i - 1].av >= w.av); o.max = Math.max(...a.map(w => parseInt(w.a.slice(2), 16))); o.min = Math.min(...a.map(w => w.av)); o.shape = Object.keys(a[0]).join(); o.q1 = await window.lbLog();
+    const b = await k(); o.same = JSON.stringify(a) === JSON.stringify(b); o.q2 = await window.lbLog();
+    S.set('hlWhales', { ...S.get('hlWhales'), t: Date.now() - 25 * 36e5 }); await window.lbMode('noRange'); const c = await k(); o.noRange = JSON.stringify(c) === JSON.stringify(a); o.fresh = Date.now() - S.get('hlWhales').t < 6e4; o.q3 = await window.lbLog();
+    S.set('hlWhales', { t: Date.now() - 25 * 36e5, list: a.slice(0, 5) }); await window.lbMode('down'); o.stale = (await k()).length; S.set('hlWhales', null); o.err = await k().then(() => '', () => 'x'); return o });
+  eq([r.n, r.sort, r.shape, r.same, r.noRange, r.fresh, r.stale, r.err], [120, true, 'a,av,mp,name', true, true, true, 5, 'x'], '고래 목록'); ok(r.max < 1400 && r.min > 1e6, '앞 1MB 안의 100만 달러 넘는 계좌만 ' + JSON.stringify([r.max, r.min]));
+  eq([r.q1, r.q2, r.q3], [['bytes=0-999999'], ['bytes=0-999999'], ['bytes=0-999999', 'bytes=0-999999', '']], '요청은 앞 1MB 한 번, 하루 안엔 다시 안 받음, 부분 받기가 안 되면 그냥 받아 앞부분만');
+}, { pre: async p => { let mode = '', log = []; await p.exposeFunction('lbMode', m => { mode = m }); await p.exposeFunction('lbLog', () => log.slice());
+  /* 실제처럼 줄을 바꿔 적은 순위표 4,000줄 (약 3MB). 계정 주소 = 줄 번호, 세 번에 한 번은 작은 계좌 */
+  const body = JSON.stringify({ leaderboardRows: Array.from({ length: 4000 }, (_, i) => ({ ethAddress: '0x' + i.toString(16).padStart(40, '0'), accountValue: String(i % 3 ? 1.1e6 + ((i * 7919) % 4000) * 1e4 : 5e5), windowPerformances: ['day', 'week', 'month', 'allTime'].map(w => [w, { pnl: '1000.5', roi: '0.01', vlm: String(9e9 - i * 1e6) }]), prize: 0, displayName: i % 5 ? null : 'a"},{b' + i })) }, null, 2);
+  await p.route(/stats-data\.hyperliquid\.xyz\/Mainnet\/leaderboard/, r => { const g = r.request().headers().range || ''; log.push(g); if(mode === 'down' || (mode === 'noRange' && g)) return r.abort(); const m = /bytes=0-(\d+)/.exec(g);
+    r.fulfill({ status: m ? 206 : 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: m ? body.slice(0, +m[1] + 1) : body }) }) } });
 test('빠른 불러오기: 먼저 걸어 둔 요청을 쓰고, 다른 분봉을 미리 받아 둔다', async p => {
   ok(await p.evaluate(() => LC.earlyUsed === true), '먼저 받기가 안 쓰였어요');
   await p.waitForTimeout(6500); const n0 = await p.evaluate(() => performance.getEntriesByType('resource').filter(r => /klines/.test(r.name)).length);
@@ -145,6 +179,17 @@ test('시장 알림: 급등락을 잡아 알리고, 설정 창에서 켜고 끈�
   await p.evaluate(() => { delete LC.app.tickers.futures.TESTUSDT; document.querySelectorAll('.bigal').forEach(e => e.remove()); LC.alertHub() }); await p.waitForTimeout(250);
   await p.click('[data-wsw=move]'); eq(await p.evaluate(() => LC.watch.cfg().move), false); await p.click('[data-wsw=move]'); await p.click('[data-wk=movePct][data-wv="10"]'); eq(await p.evaluate(() => LC.watch.cfg().movePct), 10);
   await p.evaluate(() => LC.watch.set('movePct', 5)); await p.click('.modal .x');
+  /* 구석의 작은 급등락 팝업도 같은 설정을 따라요: 목록에는 늘 쌓이고, 급등 · 급락을 끄거나 잠깐 조용히면 팝업 · 소리는 쉬고, 여럿이 한꺼번에 움직이면 하나로 묶어요 */
+  const mv = await p.evaluate(() => { const M = LC.panels.find(x => x.id === 'move'), toast = LC.toast, ping = LC.ping, out = {}; let T = [], P = 0; LC.toast = m => T.push(m); LC.ping = () => P++;
+    let k = 0; const run = L => { T = []; P = 0; const n0 = M.events.length, sec = Math.floor(Date.now() / 5000); M.market = 'futures'; M.hist = {}; L.forEach(([s, ch]) => { M.hist[s] = [[sec - 10, 100]]; delete M.last[s] }); M.onTickers({ market:'futures', arr: L.map(([s, ch]) => ({ s, c: 100 + ch, q: 1e7 })) }); return [M.events.length - n0, T.slice(), P] };
+    const one = () => run([['MV' + (++k) + 'USDT', 2]]);
+    try{ out.on = one(); LC.watch.set('move', false); out.off = one(); LC.watch.set('move', true); LC.store.set('alertQuiet', Date.now() + 6e5); out.quiet = one(); LC.store.set('alertQuiet', 0);
+      out.many = run([['M1USDT', 2], ['M2USDT', -9], ['M3USDT', 3], ['M4USDT', 4]]); LC.alertHub(); document.querySelector('[data-mv=toast]').click(); out.tOff = one(); out.box = M.el.querySelector('[data-c=toast]').checked; document.querySelector('[data-mv=toast]').click(); out.cfg = M.cfg.toast; document.querySelector('.modal .x').click() }
+    finally{ LC.toast = toast; LC.ping = ping; M.events = []; M.render() } return out });
+  ok(mv.on[0] === 1 && /^MV1 1분 \+2/.test(mv.on[1][0]) && mv.on[2] === 1, '켜져 있으면 팝업 · 소리 ' + JSON.stringify(mv.on));
+  eq([mv.off, mv.quiet], [[1, [], 0], [1, [], 0]], '끄거나 잠깐 조용히면 목록에만');
+  ok(mv.many[0] === 4 && mv.many[1].length === 1 && /^한꺼번에 급등 3개 · 급락 1개 · M2 -9/.test(mv.many[1][0]) && mv.many[2] === 1, '한꺼번에 여럿이면 하나로 ' + JSON.stringify(mv.many));
+  ok(mv.tOff[0] === 1 && !mv.tOff[1].length && mv.box === false && mv.cfg === true, '설정 창에서 작은 팝업만 끄기 ' + JSON.stringify([mv.tOff, mv.box, mv.cfg]));
   const a = await p.evaluate(() => { const D = LC.IND.DEFS, c = LC.app.v.shown, r = { _sig: c.map((_, i) => i === c.length - 2 ? 1 : 0) }; return [D.UT.alert(r, D.UT.params, c), D.SQZ.alert(r, D.SQZ.params, c).msg, D.OB.alert == null] });
   ok(a[0] && a[0].up && /스퀴즈/.test(a[1]) && a[2], '지표 알림 ' + JSON.stringify(a)) });
 test('자동 백업: 담아 두고, 바꾼 설정을 되돌린다', async p => {
@@ -429,6 +474,14 @@ test('휴대폰 구조: 세로면 맨 위 시간 단위·그리기 줄, 차트, 
       page: document.querySelector('.app').classList.contains('m-page'), top: getComputedStyle(document.querySelector('#mtop')).display }));
     ok(l.phone && l.nav !== 'none' && l.main >= 240 && l.sw <= l.iw && l.sh <= l.ih && !l.page && l.top === 'none', '가로 휴대폰은 예전 배치 ' + JSON.stringify(l)) } finally { await ctx.close() }
 }, { viewport:{ width:393, height:662 } });
+test('휴대폰 시간 단위 줄: 지금 시간 단위가 늘 보이고(1시간 · 4시간 · 1일), 지표 창을 열어도 자판이 안 뜨고, 알림 설정이 옆으로 안 잘린다', async p => {
+  for(const tf of ['1d', '1h', '4h', '1m']){ await p.evaluate(t => { LC.app.v.setTf(t); LC.app.syncHeader() }, tf); await p.waitForTimeout(400);
+    const r = await p.evaluate(() => { const x = document.getElementById('tfs'), b = x.querySelector('[data-tf].on').getBoundingClientRect(), a = x.getBoundingClientRect(), m = x.querySelector('.tf-more').getBoundingClientRect(); return [b.left - a.left, m.left - b.right] });
+    ok(r[0] >= -1 && r[1] >= -1, tf + ' 단추가 줄 밖 ' + JSON.stringify(r)) }
+  await p.click('#mnav [data-n=ind]'); await p.waitForTimeout(400); eq(await p.evaluate(() => [!!document.querySelector('.ixn-list'), document.activeElement.id]), [true, ''], '지표 창 · 찾기 칸에 저절로 안 들어감');
+  await p.click('#mnav [data-n=al]'); await p.waitForTimeout(400); ok(!/Alt\+A/.test(await p.$eval('.al', e => e.innerText)), '휴대폰에는 키보드 단축키 안내가 없음'); await p.click('#al-hub'); await p.waitForTimeout(300);
+  const h = await p.evaluate(() => { const B = document.querySelector('#ahB'), w = B.getBoundingClientRect(); return { over: [...B.querySelectorAll('.ah-r *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.right > w.right + 1 || r.left < w.left - 1) }).length, tall: [...B.querySelectorAll('.ah-r b')].filter(e => e.getBoundingClientRect().height > 30).length, alt: /Alt\+A/.test(B.innerText) } });
+  eq(h, { over: 0, tall: 0, alt: false }, '알림 설정 줄이 안 잘리고 이름이 세로로 안 접힘') }, { viewport: { width: 375, height: 812 } });
 test('내 목록 순서: 꾹 눌러 끌면 옮겨지고 저장되며, 짧게 누르면 예전처럼 차트가 열린다', async p => {
   const order = () => p.evaluate(() => [...document.querySelectorAll('.pn[data-p=list] .list .wrow')].map(r => r.dataset.s.replace('USDT', '')).join(','));
   const box = i => p.evaluate(k => { const b = document.querySelectorAll('.pn[data-p=list] .list .wrow')[k].getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, h: b.height } }, i);
@@ -2380,7 +2433,7 @@ test('거래소 합산 미결제약정: 바이낸스 · 바이비트 · OKX를 �
 (async () => {
   /* 바깥 주소는 모두 못 찾게 막아요. 깃허브 자동 테스트 컴퓨터는 인터넷이 열려 있어서, 가짜로 막지 않은 실시간 연결(시세·봉)로 진짜 가격이 섞여 들어와 결과가 흔들렸어요 */
   const b = await pw.chromium.launch({ args:['--no-sandbox', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost'] }); let fail = 0; const t0 = Date.now();
-  for(const t of T){ if(only && !only.split('||').some(x => t.name.includes(x))) continue;
+  for(const [ti, t] of T.entries()){ if(ti % shN !== shA - 1 || only && !only.split('||').some(x => t.name.includes(x))) continue;
     const p = await b.newPage({ viewport: t.opt.viewport || { width:1400, height:850 } }); const errs = [];
     p.on('pageerror', e => errs.push('오류: ' + e.message + ' @ ' + ((e.stack || '').split('\n')[1] || '').trim()));
     p.on('console', m => { if(m.type() === 'error' && !/WebSocket|ERR_FAILED|ERR_INTERNET_DISCONNECTED|status of 4(18|29)/.test(m.text())) errs.push('콘솔: ' + m.text().slice(0, 200)) });

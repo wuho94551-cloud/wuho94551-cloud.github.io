@@ -159,13 +159,14 @@ const S = LC.srv = {
     const A = LC.assets, app = LC.app, v = app && app.active;
     const KIND = { price: '가격', move: '변동률', fund: '펀딩비', vol: '거래대금 급증' };
     const desc = a => a.kind === 'move' ? `${a.win}분 ${a.dir === 'up' ? '+' : a.dir === 'dn' ? '-' : '±'}${a.pct}% 변동` : a.kind === 'fund' ? `펀딩비 ${a.dir === 'dn' ? '≤ -' : a.dir === 'up' ? '≥ ' : '절댓값 ≥ '}${a.lv}%` : a.kind === 'vol' ? `5분 거래대금 ${a.x}배 급증` : `${LC.fmtN(a.lv, app ? app.precOf(a.sym, a.m) : undefined)} ${a.dir === 'up' ? '위로 돌파' : a.dir === 'dn' ? '아래로 이탈' : ''}`;
-    const ago = t => { const s = (Date.now() - t) / 1000; return s < 3600 ? Math.max(1, Math.floor(s / 60)) + '분 전' : s < 86400 ? Math.floor(s / 3600) + '시간 전' : Math.floor(s / 86400) + '일 전' };
+    const fresh = LC.alertFresh ? LC.alertFresh() : [];   /* 지난번에 이 창을 연 뒤로 울린 것 (빨간 점의 까닭) */
     LC.modal('알림', `<div class="al">
+      ${fresh.length ? `<div class="al-new"><div class="al-h"><b>새로 울린 알림 ${fresh.length}개</b></div><div class="ah-log">${LC.alertRows(fresh.slice(0, 5))}</div>${fresh.length > 5 ? '<span class="dim al-nmore">나머지는 아래 울린 기록에 있어요</span>' : ''}</div>` : ''}
       <div class="al-add"><div class="al-sym">${v ? A.icon(v.sym, v.market, 22) : ''}<b>${v ? esc(A.base(v.sym)) : '-'}</b><span class="dim">${v ? esc(A.info(v.sym, v.market)[0]) : ''}</span><span class="dim al-hint">다른 종목은 차트에서 바꾼 뒤 추가해요</span></div>
         <div class="al-f"><select id="al-k"><option value="price">가격 도달</option><option value="move">급등락 (변동률)</option><option value="fund">펀딩비</option><option value="vol">거래대금 급증</option></select>
           <span id="al-ps"></span><button class="btn pri" id="al-go">추가</button></div><div class="st" id="al-st"></div></div>
       <div class="al-h"><b>걸어 둔 알림</b><span class="dim" id="al-srv"></span><button class="btn" id="al-hub" style="margin-left:auto">소리 · 팝업 · 종류별 설정</button></div><div id="al-list"></div>
-      <div class="al-h"><b>울린 기록</b></div><div id="al-hist"></div></div>`, (mb, close) => {
+      <div class="al-h"><b>울린 기록</b><span class="dim">이 사이트에서 울린 것과 서버가 보낸 것</span></div><div id="al-hist" class="ah-log"></div></div>`, (mb, close) => {
       const $ = s => mb.querySelector(s), say = (t, bad) => { $('#al-st').textContent = t; $('#al-st').classList.toggle('bad', !!bad) };
       $('#al-hub').onclick = () => LC.alertHub && LC.alertHub();
       const params = () => { const k = $('#al-k').value, px = v && v.last ? v.last.close : 0;
@@ -182,9 +183,8 @@ const S = LC.srv = {
             ${A.icon(a.sym, a.m, 20)}<b>${esc(A.base(a.sym))}</b><span class="kd">${KIND[a.kind]}</span><span class="ds">${esc(desc(a))}</span>
             <span class="sv">${a.fired ? '울림' : a.on === false ? '꺼짐' : onSrv.has(a.id) ? '📨 서버' : a.line ? '화면' : '대기'}</span>
             <button data-a="go" title="차트로">차트</button>${a.cond ? `<button data-a="tg" title="켜기/끄기">${a.on === false ? '켜기' : '끄기'}</button>` : a.fired ? '<button data-a="re" title="다시 걸기">다시</button>' : ''}<button data-a="del" title="지우기">✕</button></div>`).join('')
-          : '<div class="empty">아직 알림이 없어요. 위에서 추가하거나 차트에서 Alt+A로 선을 그어 보세요</div>';
-        const H = store.get('srvHist', []);
-        $('#al-hist').innerHTML = H.length ? H.map(h => `<div class="al-r" data-s="${esc(h.sym)}" data-m="${h.m}">${A.icon(h.sym, h.m, 20)}<b>${esc(h.name)}</b><span class="ds">${esc(h.text)} · ${esc(h.info || '')}</span><span class="sv">${ago(h.t)}</span><button data-a="go">차트</button></div>`).join('') : '<div class="empty">텔레그램으로 울린 알림이 여기에 쌓여요</div>';
+          : `<div class="empty">아직 알림이 없어요. ${app && app.isPhone ? '위에 가격을 적고 추가를 눌러 보세요' : '위에서 추가하거나 차트에서 Alt+A로 선을 그어 보세요'}</div>`;
+        const H = LC.alertHist(); $('#al-hist').innerHTML = H.length ? LC.alertRows(H) : '<div class="empty">알림이 울리면 여기에 쌓여요</div>';
       };
       const editLine = (sym, id, fn) => { const k = 'dr_' + sym, items = store.get(k, []); fn(items, items.findIndex(x => x.id === id)); store.set(k, items); app && app.views.forEach(o => o.sym === sym && o.drawings.load()) };
       $('#al-k').onchange = params;
@@ -195,7 +195,8 @@ const S = LC.srv = {
           const c = { id: this.newId(), sym: v.sym, m: v.market, alt: this.altOf(v.sym, v.market), name: A.base(v.sym), kind: k, dir: ($('#al-d') || {}).value || 'both', win: +(($('#al-w') || {}).value || 15), pct: p, lv: p, x: p, on: true };
           this.conds = [...this.conds, c]; say('추가했어요. 서버가 1분마다 확인해요') }
         render() };
-      $('#al-list').onclick = $('#al-hist').onclick = e => { const b = e.target.closest('button'), r = e.target.closest('.al-r'); if(!b || !r) return; const { id, s: sym, m } = r.dataset, isCond = this.conds.some(c => c.id === id);
+      mb.addEventListener('click', e => { const g = e.target.closest('.ah-log .go'); if(!g) return; close(); app && app.openSymbol(g.dataset.s, g.dataset.m) });
+      $('#al-list').onclick = e => { const b = e.target.closest('button'), r = e.target.closest('.al-r'); if(!b || !r) return; const { id, s: sym, m } = r.dataset, isCond = this.conds.some(c => c.id === id);
         if(b.dataset.a === 'go'){ close(); app && app.openSymbol(sym, m); return }
         if(b.dataset.a === 'del'){ if(isCond) this.conds = this.conds.filter(c => c.id !== id); else { editLine(sym, id, (items, i) => i >= 0 && items.splice(i, 1)); this.pushAlerts() } }
         if(b.dataset.a === 'tg') this.conds = this.conds.map(c => c.id === id ? { ...c, on: c.on === false } : c);
@@ -236,7 +237,7 @@ const S = LC.srv = {
       <section><h4>파일로 백업</h4><p class="dim">서버 없이 이 기기의 즐겨찾기·지표·지표 묶음·그림·알림선·레이아웃·일지를 파일 하나로 내려받아요. 다른 브라우저에서 불러오면 그대로 옮겨져요.</p>
         <div class="row"><button class="btn" id="bk-out">파일로 내보내기</button><label><input type="checkbox" id="bk-img" checked> 일지 차트 그림도 넣기</label></div>
         <div class="row"><button class="btn" id="bk-in">파일에서 불러오기…</button><input type="file" id="bk-file" accept=".json,application/json" hidden><span id="bk-st" class="st"></span></div></section>
-      <section><h4>서버 알림 · 텔레그램 · 휴대폰·PC 알림</h4><p class="dim">차트에 그은 가격 알림선(Alt+A)이 서버로 올라가서, 사이트를 꺼 둬도 1분마다 확인하고 텔레그램이나 이 기기 알림(웹 푸시)으로 알려 줘요.</p>
+      <section><h4>서버 알림 · 텔레그램 · 휴대폰·PC 알림</h4><p class="dim">차트에 그은 가격 알림선이 서버로 올라가서, 사이트를 꺼 둬도 1분마다 확인하고 텔레그램이나 이 기기 알림(웹 푸시)으로 알려 줘요.</p>
         <div class="row"><label><input type="checkbox" id="sv-tg" ${store.get('srvTg', false) ? 'checked' : ''}> 알림선을 서버로 보내기</label><label title="내 지표 스캐너에서 '새 타점 알림'을 켠 탭의 알림을 텔레그램으로도 보내요. 스캐너 계산은 사이트에서 하니까 사이트가 열려 있어야 해요. 서버 v1.6부터"><input type="checkbox" id="sv-push" ${store.get('srvPush', false) ? 'checked' : ''}> 내 지표 스캐너 알림도 텔레그램·웹 푸시로</label></div>
         <div class="row"><label><input type="checkbox" id="sv-up1"> 업비트 상장·유의 공지</label><label><input type="checkbox" id="sv-nw"> ★★★ 중요 뉴스</label><label title="매주 월요일 오전 9시, 지난 7일 매매 일지 요약"><input type="checkbox" id="sv-wk"> 주간 복기</label><label title="FOMC·CPI 같은 큰 발표 30분 전"><input type="checkbox" id="sv-cal"> 경제 발표 30분 전</label><label title="사이트를 닫아도 와요. 일봉 34코인에 추세 돌파 v5 규칙(기본값)을 돌려 매수 확정·1차 익절·손절·청산을 알려요. 서버 v1.4부터"><input type="checkbox" id="sv-tb"> 추세 돌파 신호 (일봉 34코인)</label><label title="사이트를 닫아도 와요. 15분봉 주요 20코인에 박스 스윕 실패 숏 기본값을 돌려, 봉이 마감될 때마다 새 숏 신호(진입·손절·목표)를 알려요. 서버 v1.6부터"><input type="checkbox" id="sv-bs"> 박스 스윕 실패 숏 (15분봉 20코인)</label><label title="사이트를 닫아도 와요. 4시간봉 주요 20코인에 박스 스윕 실패 롱 v2 기본값(4시간 EMA200 위에서만)을 돌려, 4시간봉이 마감될 때마다 새 롱 신호(진입·손절·목표)를 알려요. 서버 v2.0부터"><input type="checkbox" id="sv-bl"> 박스 스윕 실패 롱 (4시간봉 20코인)</label><label title="사이트를 닫아도 와요. 비트코인 선물로 시장 투매(24시간 -7% 이하 또는 4시간 RSI 25 이하)를 판단해 켜지면 알리고, 2시간 넘게 이어지면 거래대금 상위 120코인의 15분봉에서 투매 반등 A(롱)를 찾아 알려요 (과매도 반등 올인원 v3 기본값). 서버 v2.0부터"><input type="checkbox" id="sv-fl"> 시장 투매 · 투매 반등 A (15분봉 상위 120코인)</label><label title="사이트를 닫아도 와요. 장세가 회복장·상승장이고 알트가 비트코인보다 뒤처진 날(A급 구간)에만, 거래대금 상위 30코인의 4시간봉에서 엘리엇 타점 v3.0 A급 롱(① 돌파 · ② 눌림)을 찾아 알려요. 한 코인은 30분에 한 번 봐요. 서버 v2.0부터"><input type="checkbox" id="sv-ew"> 엘리엇 A급 롱 (4시간봉 상위 30코인)</label><button class="btn" id="sv-al">알림 목록 열기</button></div>
         <div class="row"><a class="btn" id="sv-link" target="_blank" rel="noopener">텔레그램 연결하기 ↗</a><button class="btn" id="sv-test">시험 알림</button><span id="sv-tgst" class="st"></span></div>

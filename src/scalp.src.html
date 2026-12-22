@@ -79,6 +79,8 @@ input[type=checkbox]:hover{border-color:var(--accent)}
 input[type=checkbox]:checked{background:var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3L9.5 3.8' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/11px no-repeat;border-color:var(--accent)}
 .ctxm{background:var(--panel2);border:1px solid var(--line2);border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.45)}.ctxm button{font-size:12px;border-radius:5px}.ctxm button:hover{background:var(--hover)}.ctxm small{color:var(--faint)}
 .modal{background:var(--panel);border:1px solid var(--line2);border-radius:12px}
+:root{color-scheme:dark}:root[data-theme=light]{color-scheme:light}
+@supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:rgba(128,134,148,.45) transparent}}
 ::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-thumb{background:rgba(255,255,255,.08);border-radius:4px}::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.16)}::-webkit-scrollbar-track{background:transparent}
 :root[data-theme=light] ::-webkit-scrollbar-thumb{background:rgba(0,0,0,.12)}
 /* 보완: 자리표시 · 아이콘 버튼 */

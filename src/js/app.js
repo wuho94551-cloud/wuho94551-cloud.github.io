@@ -165,7 +165,11 @@ const app = LC.app = {
     /* 시간 단위: 자주 쓰는 것만 보이고 나머지는 ▾ 안에 */
     this.drawTfs = () => { const fav = store.get('tfFav', ['1m','5m','15m','1h','4h','1d']), cur = this.v && this.v.tf;
       const show = LC.TF.filter(([k]) => fav.includes(k) || k === cur);
-      $('tfs').innerHTML = show.map(([k,n]) => `<button data-tf="${k}" class="${k === cur ? 'on' : ''}">${n}</button>`).join('') + '<button data-x="more" class="tf-more" title="다른 시간 단위">▾</button>'; this.mTfMarks && this.mTfMarks() };
+      $('tfs').innerHTML = show.map(([k,n]) => `<button data-tf="${k}" class="${k === cur ? 'on' : ''}">${n}</button>`).join('') + '<button data-x="more" class="tf-more" title="다른 시간 단위">▾</button>'; this.mTfMarks && this.mTfMarks(); this.tfInView() };
+    /* 줄이 좁아서(휴대폰) 지금 시간 단위가 가려져 있으면, 양옆 단위도 같이 보이게 가운데로 밀어요 */
+    this.tfInView = () => { const box = $('tfs'), b = box && box.querySelector('[data-tf].on'); if(!b || box.scrollWidth <= box.clientWidth + 1) return;
+      const m = box.querySelector('.tf-more'), w = box.clientWidth - (m ? m.offsetWidth : 0), l = b.getBoundingClientRect().left - box.getBoundingClientRect().left + box.scrollLeft;
+      if(l < box.scrollLeft || l + b.offsetWidth > box.scrollLeft + w) box.scrollLeft = l - (w - b.offsetWidth) / 2 };
     this.drawTfs();
     $('tfs').onclick = e => { const b = e.target.closest('button'); if(!b || !this.v) return;
       if(b.dataset.x === 'more'){ const r = b.getBoundingClientRect(), fav = store.get('tfFav', ['1m','5m','15m','1h','4h','1d']);
@@ -185,7 +189,7 @@ const app = LC.app = {
     setInterval(() => { this.v && ($('hMk').innerHTML = LC.session.badge(this.v.sym, this.v.market)); this.views.forEach(v => { const e = v.q('.lg-mk'); if(e) e.innerHTML = LC.session.badge(v.sym, v.market) }) }, 30000);
     $('btnInd').onclick = () => this.indModal();
     $('btnWg').onclick = e => LC.widgets.menu(e.currentTarget);
-    $('btnAl').onclick = () => { LC.store.set('alertUnseen', false); window.dispatchEvent(new Event('lc-alert')); LC.srv.alerts() };
+    $('btnAl').onclick = () => LC.srv.alerts();
     $('btnReplay').onclick = () => this.v && (this.v.replay ? this.v.replayExit() : this.v.replayBegin());
     $('btnLog').onclick = () => { if(!this.v) return; this.v.setLog(!this.v.log); $('btnLog').classList.toggle('on', this.v.log); $('btnPct').classList.remove('on') };
     $('btnPct').onclick = () => { if(!this.v) return; const on = !$('btnPct').classList.contains('on'); this.v.setPercent(on); this.v.log = false; $('btnPct').classList.toggle('on', on); $('btnLog').classList.remove('on') };
@@ -556,7 +560,7 @@ const app = LC.app = {
       if(on){ if(tfs.parentNode !== bar) bar.insertBefore(tfs, $('mSym').nextSibling); if(md && md.parentNode !== bar) bar.insertBefore(md, bar.querySelector('[data-m=undo]')) }
       else { if(tfs.parentNode === bar) home.parentNode.insertBefore(tfs, home.nextSibling); if(md && md.parentNode === bar) document.querySelector('.main').appendChild(md); if(this.mPn) this.mPanel(false) }
       document.documentElement.classList.toggle('m-ph', on); navH();
-      this.mNavSync(); this.mTfMarks(); this.mSymSync(); LC.mpage && LC.mpage.apply() };
+      this.mNavSync(); this.mTfMarks(); this.mSymSync(); LC.mpage && LC.mpage.apply(); this.tfInView && this.tfInView() };
     mq.addEventListener ? mq.addEventListener('change', place) : mq.addListener(place);
     LC.mpage && LC.mpage.init(this);
     place();

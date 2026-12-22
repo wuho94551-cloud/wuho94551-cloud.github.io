@@ -67,7 +67,7 @@ const W = LC.widgets = {
       const cv = mb.querySelector('canvas'), inp = mb.querySelector('.wg-coin'); let coin = toCoin(LC.app.v ? LC.app.v.sym : 'BTCUSDT');
       if(inp){ inp.value = coin; inp.onchange = () => { coin = inp.value.trim().toUpperCase() || 'BTC'; draw() } }
       const draw = () => { if(!document.body.contains(cv)) return clearInterval(t);
-        const st = mb.querySelector('.wg-st'); st.textContent = LC.hl.ready ? `계좌 상위 ${LC.hl.whales.length}명 · ${Math.round((Date.now() - LC.hl.lastPoll)/1000)}초 전 갱신 · 45초마다 새로` : '고래 포지션을 모으는 중이에요 (처음엔 1분쯤)';
+        const st = mb.querySelector('.wg-st'); st.textContent = LC.hl.ready ? `큰 계좌 ${LC.hl.whales.length}개 · ${Math.round((Date.now() - LC.hl.lastPoll)/1000)}초 전 갱신 · 45초마다 새로` : '고래 포지션을 모으는 중이에요 (처음엔 1분쯤)';
         try{ this[w](cv, coin, mb) }catch(e){ console.error(e) } };
       const t = setInterval(draw, 3000); setTimeout(draw, 50);
       LC.bus.on('hl', () => draw());
