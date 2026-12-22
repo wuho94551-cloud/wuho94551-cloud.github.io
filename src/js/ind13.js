@@ -8,11 +8,12 @@
    2026-12-21판: 간단 보기(기본 켜짐)는 분석 표시를 숨기고 타점 라벨 · 손절·익절 선 · 짧은 상황판만 남겨요. 강한 타점(T · EW · MG-A · BW)은 진한 큰 라벨,
    보통 타점(TD · L · S · EF · MG-B)은 흐린 작은 라벨. TD · L · S · EF도 기본으로 켜져요.
    준비 구간: 지그재그 · 박스 · ATR은 앞 봉에 기대서, 차트 첫 봉보다 앞선 1,000봉을 따로 받아 같이 계산하고 차트 구간만 보여 줘요.
-   그래서 과거 봉을 더 불러와도 이미 보이던 타점이 바뀌지 않아요. 앞 봉을 받는 동안은 왼쪽 앞부분 표시를 숨겨요. */
+   그래서 과거 봉을 더 불러와도 이미 보이던 타점이 바뀌지 않아요. 앞 봉을 받는 동안은 왼쪽 앞부분 표시를 숨겨요.
+   EW(시간 제한 없이 들고 가는 타점)는 4,500봉을 더 거슬러 올라가 이미 들고 있던 포지션까지 이어받아요 (ewSeed). */
 (() => {
 const { DEFS, sma, ema, rsiCalc } = LC.IND;
 const hist = (...a) => LC.IND.ewHist ? LC.IND.ewHist(...a) : null;
-const WARM = 1000, HIDE = 500;   /* 앞에 붙이는 봉 수 · 앞 봉이 없을 때 숨기는 봉 수 */
+const WARM = 1000, HIDE = 500, DEEP = 4500;   /* 앞에 붙이는 봉 수 · 앞 봉이 없을 때 숨기는 봉 수 · 오래 들고 있는 EW 포지션을 찾으려고 더 거슬러 올라가는 봉 수 */
 const GY = '#787b86', LG = '#26a69a', SG = '#ef5350', CL = '#089981', CS = '#f23645', AQ = '#00bcd4', FU = '#e040fb', OR = '#ff9800', YL = '#f2c94c', LI = '#76ff03', SV = '#b2b5be', WH = '#e9ecf2', BL = '#42a5f5', PU = '#9c27b0';
 const SH = { kind:'shapes', key:'_sh', color: CL, color2: CS, name:'롱 색 / 숏 색' };
 const SEC = { '1m':60, '3m':180, '5m':300, '15m':900, '30m':1800, '1h':3600, '2h':7200, '4h':14400, '6h':21600, '8h':28800, '12h':43200, '1d':86400, '3d':259200, '1w':604800 };
@@ -21,6 +22,7 @@ const nf = (x, d) => { if(!fin(x)) return '-'; const s = String(+(+x).toFixed(d)
 const fR = x => (x >= 0 ? '+' : '') + nf(x, 2) + 'R';
 const sg = x => x >= 0 ? '+' : '';
 const pctOf = (a, b) => sg(a - b) + nf((a / b - 1) * 100, 2) + '%';
+const kd = t => new Date((t + 32400) * 1000).toISOString().slice(2, 10).replace(/-/g, '/');   /* 한국 날짜 25/10/12 */
 const dirT = d => d === 1 ? '상승' : d === -1 ? '하락' : '중립';
 const arw = d => d > 0 ? '▲' : '▼';
 const gTxt = s => s >= 1 ? '좋음 ◎' : s === 0 ? '보통' : '주의 ⚠';
@@ -157,8 +159,22 @@ function bwRun(P, filt, fee, h, from){
   return out.join() }
 const BWH = [[0, 0], [1, 1], [1, 2], [-1, 1], [-1, 2]];   /* 처음 상태로 가능한 다섯 가지 */
 
-/* c = 준비 구간 w봉 + 차트 봉. hide = 차트 앞쪽에서 숨길 봉 수, pre = 앞 봉 상태('ok' · 'wait' · 'bad', 차트가 아니면 '') */
-function core(c, p, v, w = 0, hide = 0, pre = ''){
+/* EW 타점은 시간 제한이 없어서 1년 넘게 들고 가기도 하고, 그동안 같은 규칙의 새 진입을 막아요 (예: 2025년 10월 급락 뒤에 잡은 ④ 숏).
+   그래서 첫 봉보다 DEEP봉 앞에서부터 EW만 따로 돌려, j번째 봉에서 이미 들고 있던 포지션을 구해요.
+   돌려주는 값: [①, ②, ④, ⑦] 포지션(없으면 null) · 'wait' 받는 중 · null 더 옛날 봉을 못 받음 */
+const EWK = new Map();
+function ewSeed(c, p, v, mk, sym, cSec, j, day0){
+  const t0 = c[0].time, f = t0 - DEEP * cSec, key = [mk, sym, v.tf, t0, j, JSON.stringify(p)].join('|'), hit = EWK.get(key), span = LC.IND.span; if(hit) return hit;
+  let wait = false, lost = false; const ask = (m, s, tf, lim, from, need) => { const r = span(m, s, tf, v, lim, from, need); if(r == null) wait = true; else if(r.length && span.miss(m, s, tf, from)){ if(span.fail(m, s, tf)) lost = true; else wait = true } return r };
+  const O = ask(mk, sym, v.tf, 1500, f); ask(mk, sym, '1d', v.lite ? 499 : 1000, f - 250 * 86400, day0); ask('futures', 'BTCUSDT', '1d', 1000, f - 250 * 86400, day0); ALTS.forEach(a => ask('futures', a + 'USDT', '1d', 500, f - 40 * 86400, day0));
+  if(wait) return 'wait'; if(lost || !O.length) return null;
+  const old = O.filter(b => b.time < t0), L = old.length, S = L ? core(old.concat(c.slice(0, j + 1)), { ...p, simple:1, showTbl:0, showStat:0, useTD:0, useT:0, useL:0, useS:0, useBW:0, useMG:0, useEF:0 }, v, 0, 0, 'deep')._ew : [];
+  if(!S) return null; const out = [0, 1, 2, 3].map(k => S[k] ? { ...S[k], bar: S[k].bar - L } : null);
+  EWK.set(key, out); while(EWK.size > 60) EWK.delete(EWK.keys().next().value); return out }
+
+/* c = 준비 구간 w봉 + 차트 봉. hide = 차트 앞쪽에서 숨길 봉 수, pre = 앞 봉 상태('ok' · 'wait' · 'bad', 차트가 아니면 '', EW 포지션만 구할 때 'deep').
+   sd = 옛날에 잡은 EW 포지션까지 따질지 (차트는 늘, 스캐너는 최근에 EW 자리가 있을 때만) */
+function core(c, p, v, w = 0, hide = 0, pre = '', sd = !!pre){
   const n = c.length, R = Math.round, cSec = (v && SEC[v.tf]) || (n > 1 ? c[1].time - c[0].time : 3600);
   const px = x => !fin(x) ? '-' : LC.fmtN ? LC.fmtN(x, v && v.prec != null ? v.prec : LC.autoPrec(x)) : String(x);
   if(n < 60) return { x: [], _sh:{ panel:[['통합 타점 v3', '봉이 모자라요', GY]] } };
@@ -187,7 +203,7 @@ function core(c, p, v, w = 0, hide = 0, pre = ''){
   const AL0 = ewOn || (showTbl && !simple) ? ALTS.map(a => span('futures', a + 'USDT', '1d', 500, t0 - 40 * 86400, day0)) : [];
   const B15 = mgOn ? span('futures', 'BTCUSDT', '15m', 1500, t0 - 96 * 900, tL) : null, B4 = mgOn ? span('futures', 'BTCUSDT', '4h', 500, t0 - 100 * 14400) : null, B1 = efOn ? span('futures', 'BTCUSDT', '1h', 1500, t0 - 720 * 3600, tL) : null;
   if(!D || !BD) return { x: [], _sh:{ panel:[['통합 타점 v3', '일봉 자료 받는 중…', GY]] }, _st:{ wait: true } };
-  if(pre && miss && !hide){ hide = Math.min(HIDE, (n - w) >> 1); pre = 'wait' }
+  if(pre && pre !== 'deep' && miss && !hide){ hide = Math.min(HIDE, (n - w) >> 1); pre = 'wait' }
   if(D.length < 40 || BD.length < 40){ const why = v && v.market === 'hl' ? '하이퍼리퀴드 종목은 일봉 자료가 없어서 쓸 수 없어요' : D.length > 0 && D.length < 40 && BD.length >= 40 ? '일봉이 40개가 안 돼서 아직 쓸 수 없어요' : '일봉 자료를 못 받았어요. 잠시 뒤 다시 받아요';
     return { x: [], _sh:{ panel:[['통합 타점 v3', why, GY]] }, _st:{ bad: why } } }
   const I = LC.IND.ict3, H4 = cSec === 14400 ? c : cSec < 14400 ? (() => { const g = I.htfBars(c, '4h', cSec, null, 0).bars; if(!h4R.length || !g.length) return h4R.length ? h4R : g; const a = t0 % 14400 === 0 ? g[0].time : g[1] ? g[1].time : Infinity; return h4R.filter(b => b.time < a).concat(g.filter(b => b.time >= a)) })() : h4R;
@@ -257,7 +273,7 @@ function core(c, p, v, w = 0, hide = 0, pre = ''){
   const lbl = (i, d, short, tip, bgc, weak) => texts.push({ time: T[i], price: d > 0 ? Ll[i] : Hh[i], up: d < 0, text: short, col: '#ffffff', bgc: bgc || (d > 0 ? LG : SG), bga: weak ? .45 : .95, sz: weak ? 9 : 12, tip });
   const ev = (i, up, msg) => evs.push({ i, up, msg });
   /* 포지션: 3단계 분할 익절 · 끝 라벨 · 성적 */
-  const open = (d, i, e, s, t1, t2, t3, f1, f2, maxB, si, nm, k, brk) => { const j = i - k; return { d, e, s, rk: Math.max(Math.abs(e - s), 1e-12), t1, t2, t3, f1, f2, st: 0, real: 0, rem: 1, bar: i, maxBars: maxB, si, nm, trail: e, loc: locOf(d, brk, j), vd: vdOk(d, j, i) } };
+  const open = (d, i, e, s, t1, t2, t3, f1, f2, maxB, si, nm, k, brk) => { const j = i - k; return { t: T[i], d, e, s, rk: Math.max(Math.abs(e - s), 1e-12), t1, t2, t3, f1, f2, st: 0, real: 0, rem: 1, bar: i, maxBars: maxB, si, nm, trail: e, loc: locOf(d, brk, j), vd: vdOk(d, j, i) } };
   const closeR = (q, pr) => q.real + q.rem * (pr - q.e) * q.d / q.rk;
   const mgr3 = (q, i) => { let r = null; const adv = q.d > 0 ? Ll[i] : Hh[i], fav = q.d > 0 ? Hh[i] : Ll[i];
     if((adv - q.s) * q.d <= 0) r = closeR(q, q.d > 0 ? Math.min(q.s, O[i]) : Math.max(q.s, O[i]));
@@ -313,6 +329,10 @@ function core(c, p, v, w = 0, hide = 0, pre = ''){
       const old = O.filter(b => b.time < t0), S = old.concat(c), d2 = D2.map(b => b.close), K = prevK(D2, 86400, S), r = K.map(j => j >= 30 ? d2[j] / d2[j - 30] - 1 : null), wk = S.map(b => { const d = dowUTC(b.time + cSec); return d === 6 || d === 0 });
       const A = all(bwPrep(S, r, wk)); if(one(A) || !O.length || O[0].time > f || k === 8) s = BWH[Math.max(0, A0.indexOf(A[0]))] }
     if(s){ bwLossDir = s[0]; bwLossStrk = s[1] } }
+  /* EW: 첫 봉보다 훨씬 전에 잡아 아직 들고 있는 포지션을 ewJ번째 봉에서 이어받아요 (상장 첫 봉부터 다 있으면 필요 없어요) */
+  const ewJ = Math.min(HIDE, pre ? w + hide : n >> 1); let ewHold = false, ewSd = null, ewC = -1;
+  if(pre === 'wait') ewHold = true;
+  else if(ewOn && sd && pre !== 'deep' && v && v.sym && LC.IND.span && !(pre === 'ok' && w < WARM)){ const s = ewSeed(c, p, v, mk, sym, cSec, ewJ, day0); if(s === 'wait'){ ewHold = true; miss = true } else ewSd = s }
   /* T: 몇 주씩 들고 가기도 해서, 첫 봉 앞의 일봉으로 먼저 돌려 이미 보유 중인지부터 맞춰요 (15분봉처럼 짧은 봉에서도 같은 T가 나와요) */
   let tT = null;
   if(useT && tOk){ const d0 = Math.floor(T[0] / 86400) * 86400, end0 = T[0] === d0 ? d0 : d0 + 86400;
@@ -448,13 +468,13 @@ function core(c, p, v, w = 0, hide = 0, pre = ''){
     const [ewNew, ewPp, ewPb, ewPh] = zzStep(ewZ, b, i, fin(ats) ? ats * ewMult : null);
     for(const key of ['ewP1', 'ewP2', 'ewP4', 'ewP7']){ const q = key === 'ewP1' ? ewP1 : key === 'ewP2' ? ewP2 : key === 'ewP4' ? ewP4 : ewP7; if(q && i > q.bar){ const r = mgr3(q, i); if(r != null){ end(q, r, i); if(key === 'ewP1') ewP1 = null; else if(key === 'ewP2') ewP2 = null; else if(key === 'ewP4') ewP4 = null; else ewP7 = null } } }
     if(ewOn){ const rg = regime(i), lag = altLag(i), ar = altRelA[i];
-      if(ewO1){ if(b.low <= ewO1.x || i - ewO1.bar > 150) ewO1 = null; else if(b.high > ewO1.e){ if(ewPass(1, ewO1, i) && !ewP1){ ewP1 = open(1, i, Math.max(ewO1.e, b.open), ewO1.s, ewO1.t1, ewO1.t2, ewO1.t3, 1 / 3, 1 / 3, 0, 3, 'EW①', 1, true);
+      if(ewO1){ if(b.low <= ewO1.x || i - ewO1.bar > 150) ewO1 = null; else if(b.high > ewO1.e){ if(ewPass(1, ewO1, i) && (ewC = i, !ewP1 && !ewHold)){ ewP1 = open(1, i, Math.max(ewO1.e, b.open), ewO1.s, ewO1.t1, ewO1.t2, ewO1.t3, 1 / 3, 1 / 3, 0, 3, 'EW①', 1, true);
         lblIn(ewP1, i, '엘리엇 ① 1파 고점 돌파 롱 · ' + (lag ? 'A급' : 'B급'), `얕은 2파(50% 미만) 뒤 1파 고점 돌파. 장세 ${regTxt(rg)}, 알트가 BTC보다 ${nf((ar || 0) * 100, 1)}%`, ewValA, 1, true, HV('E1')) } ewO1 = null } }
-      if(ewO2){ if(b.high > ewO2.x || i - ewO2.bar > 100) ewO2 = null; else if(b.low <= ewO2.e){ if(ewPass(2, ewO2, i) && !ewP2){ ewP2 = open(1, i, Math.min(ewO2.e, b.open), ewO2.s, ewO2.t1, ewO2.t2, ewO2.t3, 1 / 3, 1 / 3, 0, 3, 'EW②', 1, false);
+      if(ewO2){ if(b.high > ewO2.x || i - ewO2.bar > 100) ewO2 = null; else if(b.low <= ewO2.e){ if(ewPass(2, ewO2, i) && (ewC = i, !ewP2 && !ewHold)){ ewP2 = open(1, i, Math.min(ewO2.e, b.open), ewO2.s, ewO2.t1, ewO2.t2, ewO2.t3, 1 / 3, 1 / 3, 0, 3, 'EW②', 1, false);
         lblIn(ewP2, i, '엘리엇 ② 큰 하락 뒤 첫 임펄스 0.382 눌림 롱 · ' + (lag ? 'A급' : 'B급'), '300봉 최저점에서 나온 첫 상승의 0.382 되돌림 지정가. 장세 ' + regTxt(rg), ewValA, 1, false, HV('E2')) } ewO2 = null } }
-      if(ewO4){ if(b.low < ewO4.x || i - ewO4.bar > 100) ewO4 = null; else if(b.high >= ewO4.e){ if(ewPass(4, ewO4, i) && !ewP4){ ewP4 = open(-1, i, Math.max(ewO4.e, b.open), ewO4.s, ewO4.t1, ewO4.t2, ewO4.t3, 1 / 3, 1 / 3, 0, 4, 'EW④', 1, false);
+      if(ewO4){ if(b.low < ewO4.x || i - ewO4.bar > 100) ewO4 = null; else if(b.high >= ewO4.e){ if(ewPass(4, ewO4, i) && (ewC = i, !ewP4 && !ewHold)){ ewP4 = open(-1, i, Math.max(ewO4.e, b.open), ewO4.s, ewO4.t1, ewO4.t2, ewO4.t3, 1 / 3, 1 / 3, 0, 4, 'EW④', 1, false);
         lblIn(ewP4, i, '엘리엇 ④ 큰 하락 레그의 0.618 반등 숏', 'ATR 8배 이상 하락 레그의 0.618 되돌림 지정가. 장세 ' + regTxt(rg), ewValS, 1, false, HV('E4')) } ewO4 = null } }
-      if(ewO7){ if(b.low < ewO7.x || i - ewO7.bar > 100) ewO7 = null; else if(b.high >= ewO7.e){ if(ewPass(7, ewO7, i) && !ewP7){ ewP7 = open(-1, i, Math.max(ewO7.e, b.open), ewO7.s, ewO7.t1, ewO7.t2, ewO7.t3, 1 / 3, 1 / 3, 0, 4, 'EW⑦', 1, false);
+      if(ewO7){ if(b.low < ewO7.x || i - ewO7.bar > 100) ewO7 = null; else if(b.high >= ewO7.e){ if(ewPass(7, ewO7, i) && (ewC = i, !ewP7 && !ewHold)){ ewP7 = open(-1, i, Math.max(ewO7.e, b.open), ewO7.s, ewO7.t1, ewO7.t2, ewO7.t3, 1 / 3, 1 / 3, 0, 4, 'EW⑦', 1, false);
         lblIn(ewP7, i, '엘리엇 ⑦ 상승 ABC 조정의 C = A 숏', '하락 임펄스 뒤 반등 조정이 A파 길이만큼 올라온 자리. 장세 ' + regTxt(rg), ewValS, 1, false, HV('E7')) } ewO7 = null } } }
     if(ewNew){ pA = pB; pB = pC; pC = ewPp; iA = iB; iB = iC; iC = ewPb; ewPv.push(pC); if(ewPv.length > 6) ewPv.shift();
       if(ewOn){ const vBase = iB == null || iB < 2 || i - Math.max(0, iB - 101) > 1900 ? null : vm(Math.max(0, iB - 101), iB - 1), vBC = vBase == null || vBase <= 0 ? null : vm(iB, iC) / vBase;
@@ -469,6 +489,7 @@ function core(c, p, v, w = 0, hide = 0, pre = ''){
         else if(ewLowCtx && pB != null && pC > pB){ const lgU = pC - pB, eU = pC - 0.382 * lgU;
           ewO2 = b.close > eU ? { e: eU, x: pC, s: Math.max(eU - 1.5 * ats, pB - 0.1 * ats), t1: pC + 0.618 * lgU, t2: pC + lgU, t3: pC + 1.618 * lgU, bar: i, vok: vBC == null || vBC >= 1 } : null } } }
     if(ewOn){ if(ewO1 && ewPass(1, ewO1, i)) ew1[i] = ewO1.e; if(ewO2 && ewPass(2, ewO2, i)) ew2[i] = ewO2.e; if(ewO4 && ewPass(4, ewO4, i)) ew4[i] = ewO4.e; if(ewO7 && ewPass(7, ewO7, i)) ew7[i] = ewO7.e }
+    if(i === ewJ && ewSd) [ewP1, ewP2, ewP4, ewP7] = ewSd.map(q => q && { ...q });   /* 옛날에 잡아 아직 들고 있는 포지션을 이어받기 */
     /* ═ BW: 파동 스윙 A (4시간봉) ═ */
     if(i > 0 && new Date(T[i] * 1000).getUTCDate() !== new Date(T[i - 1] * 1000).getUTCDate()) bwLossToday = 0;
     if(bwPos && i > bwPos.bar){ let r = null; const adv = bwPos.d > 0 ? b.low : b.high;
@@ -513,10 +534,12 @@ function core(c, p, v, w = 0, hide = 0, pre = ''){
         const pF = pFail(x), d = s > 0 ? -1 : 1, fOk = pF >= 50 && (efB30[i] || 0) * d > -10 && fin(efAtrp[i]) && efAtrp[i] > 1.11 && r2 <= 0.9 && (b.close - q1) * d > 0 && (q0 - b.close) * d > 0, Lp = b.close - 0.5 * ats * d;
         if(r2 < 1 && fOk && (q1 - Lp) * d < 0){ efLd = d; efL = Lp; efP0 = q0; efP1 = q1; efExp = i + 24; efPF = pF } } }
     if(efOn && efLd !== 0) efA[i] = efL;
-    const vP = efPos || mgPos || bwPos || ewP7 || ewP4 || ewP2 || ewP1;
+    const vP = efPos || mgPos || bwPos || [ewP7, ewP4, ewP2, ewP1].find(q => q && q.bar >= w) || null;   /* 차트에 안 보이는 옛날 자리에서 잡은 EW는 선 · 할 일에서 빼고 상황판 EW 줄에만 적어요 */
     if(vP){ vEa[i] = vP.e; vSa[i] = vP.s; vTa[i] = fin(vP.t1) && vP.st < 1 ? vP.t1 : fin(vP.t2) && vP.st < 2 ? vP.t2 : vP.t3 }
-    if(i === n - 1) last = Object.assign(last, { vP, tIn, tE, tSp, tTk, tRk, lIn, lSp, lTg, lPh, lExt, sIn, sSp, sTg, sPh, sExt, txPos, txD, ewP: ewP1 || ewP2 || ewP4 || ewP7, ewPend: ew1[i] != null || ew2[i] != null || ew4[i] != null || ew7[i] != null, bwPos, mgPos, mgGate, bR24, efPos, efLd, efL, efPF, txGo, txLocOk, bullOk, bearOkS, vdOkSb, ma4h, wNow, relNow, r30, gateReg, dHiNow: at(dHH, k), regime: regime(i) });
+    if(i === n - 1) last = Object.assign(last, { vP, tIn, tE, tSp, tTk, tRk, lIn, lSp, lTg, lPh, lExt, sIn, sSp, sTg, sPh, sExt, txPos, txD, ewP: [ewP1, ewP2, ewP4, ewP7].filter(Boolean), ewPend: ew1[i] != null || ew2[i] != null || ew4[i] != null || ew7[i] != null, bwPos, mgPos, mgGate, bR24, efPos, efLd, efL, efPF, txGo, txLocOk, bullOk, bearOkS, vdOkSb, ma4h, wNow, relNow, r30, gateReg, dHiNow: at(dHH, k), regime: regime(i) });
   }
+  if(pre === 'deep') return { _ew: [ewP1, ewP2, ewP4, ewP7] };
+  if(!sd && ewC >= n - 40 && v && v.sym && LC.IND.span) return core(c, p, v, w, hide, pre, true);   /* 스캐너: 최근에 EW 자리가 나왔으면 옛날 포지션까지 따져서 다시 */
   /* ── 그리기 ── */
   const paths = [], ribs = [], K0 = arr => Int8Array.from(arr.map(x => x ? 0 : -1));
   const zone = (E, S2, Tg) => { if(!showZone) return; ribs.push({ a: E, b: S2, k: K0(E.map((x, i) => x != null && S2[i] != null)), cols:[['#ef5350', .12]] }); ribs.push({ a: E, b: Tg, k: K0(E.map((x, i) => x != null && Tg[i] != null)), cols:[['#26a69a', .1]] }) };
@@ -585,7 +608,7 @@ function core(c, p, v, w = 0, hide = 0, pre = ''){
   const sRest = (skipWkS && isWk[i]) || !L.bearOkS || !L.vdOkSb;
   row('S', 'S 박스 숏', useS, sTfOk, '1시간', L.sIn || (!sRest && L.sPh > 0), sRest, !useS ? '꺼짐' : !sTfOk ? '1시간봉에서 표시' : L.sIn ? `보유 중 · 손절 ${px(L.sSp)} · 목표 ${px(L.sTg)}` : (skipWkS && isWk[i]) ? '주말: 쉬기' : !L.bearOkS ? 'BTC 상승장: 쉬기' : !L.vdOkSb ? '큰 프레임 숏 아님: 쉬기' : L.sPh === 1 ? '박스 하단 스윕 중' : L.sPh === 2 ? `복귀 확인 · ${px(L.sExt)} 아래로 마감하면 진입` : '대기', L.sIn ? AQ : WH);
   const rgN = L.regime, ar = altRelA[i];
-  row('EW', `EW 엘리엇 (${regTxt(rgN)})`, useEW || useEWs, ewTfOk, '4시간', L.ewP || L.ewPend, !(rgN === 3 ? useEWs : (rgN === 1 || rgN === 2) && useEW && (!ewAOnly || altLag(i))), (!(useEW || useEWs) ? '꺼짐' : !ewTfOk ? '4시간봉에서 표시' : L.ewP ? '보유 중' : L.ewPend ? '대기 주문 있음 (점선)' : rgN === 1 || rgN === 2 ? (altLag(i) ? '롱 A급 구간: 대기' : '알트가 안 뒤처짐: 롱 쉼') : rgN === 3 ? '조정장: ④⑦ 숏 대기' : '하락장: 쉼') + (fin(ar) ? ` · 알트 vs BTC ${sg(ar)}${nf(ar * 100, 1)}%` : ''), altLag(i) && (rgN === 1 || rgN === 2) ? LG : WH);
+  row('EW', `EW 엘리엇 (${regTxt(rgN)})`, useEW || useEWs, ewTfOk, '4시간', L.ewP.length || L.ewPend, !(rgN === 3 ? useEWs : (rgN === 1 || rgN === 2) && useEW && (!ewAOnly || altLag(i))), (!(useEW || useEWs) ? '꺼짐' : !ewTfOk ? '4시간봉에서 표시' : L.ewP.length ? L.ewP.map(q => `${q.nm} ${q.d > 0 ? '롱' : '숏'} 보유 중 (${kd(q.t)} 진입) · 손절 ${px(q.s)}`).join(' / ') : L.ewPend ? '대기 주문 있음 (점선)' : rgN === 1 || rgN === 2 ? (altLag(i) ? '롱 A급 구간: 대기' : '알트가 안 뒤처짐: 롱 쉼') : rgN === 3 ? '조정장: ④⑦ 숏 대기' : '하락장: 쉼') + (fin(ar) ? ` · 알트 vs BTC ${sg(ar)}${nf(ar * 100, 1)}%` : ''), altLag(i) && (rgN === 1 || rgN === 2) ? LG : WH);
   row('BW', 'BW 파동 스윙', useBW, bwTfOk, '4시간', L.bwPos, bwFilt && isWk[i], !useBW ? '꺼짐' : !bwTfOk ? '4시간봉에서 표시' : L.bwPos ? `보유 중 · 손절 ${px(L.bwPos.s)}` : bwFilt ? ((L.r30 || 0) >= 0 ? '롱 쪽만 대기' : '숏 쪽만 대기') + (isWk[i] ? ' · 주말 쉼' : '') : '양방향 대기', L.bwPos ? AQ : WH);
   row('MG', 'MG 투매 반등', useMG, mgTfOk, '15분', L.mgPos || L.mgGate, true, !useMG ? '꺼짐' : !mgTfOk ? '15분봉에서 표시' : L.mgPos ? '보유 중' : L.mgGate ? 'BTC 급락 구간: 반등 신호 대기' : `평소: 신호 없음 (BTC 24시간 ${fin(L.bR24) ? nf(L.bR24, 1) + '%' : '-'})`, L.mgGate ? OR : WH);
   row('EF', 'EF 되돌림 실패', useEF, efTfOk, base === 'BTC' ? '' : '1시간', L.efPos || L.efLd !== 0, false, !useEF ? '꺼짐' : !efTfOk ? '알트 1시간봉에서 표시' : L.efPos ? `보유 중 · 손절 ${px(L.efPos.s)}` : L.efLd !== 0 ? `지정가 대기 ${px(L.efL)} (실패 확률 ${nf(L.efPF, 0)}%)` : '다음 파동 대기', L.efLd !== 0 ? OR : WH);
@@ -609,6 +632,7 @@ function core(c, p, v, w = 0, hide = 0, pre = ''){
     if(!done.length) panel.push(['성적', '이 차트 구간에서 끝난 거래가 아직 없어요', GY]) }
   if(!showTbl) panel.length = Math.min(4, panel.length);
   if(hide) panel.push(['과거 봉', pre === 'bad' ? '앞 봉을 못 받아서 왼쪽 앞부분 타점은 숨겼어요 (1분 뒤 다시 받아요)' : '받는 중이라 왼쪽 앞부분 타점은 곧 보여요', GY]);
+  else if(ewHold || bwHold) panel.push(['과거 봉', '더 옛날 봉을 받는 중이라 EW · BW 타점은 곧 보여요', GY]);
   /* 알림: 방금 마감한 봉의 진입 · 종료 */
   const evN = evs.filter(e => e.i === n - 2), nW = done.filter(x => x.R > 0).length;
   /* 준비 구간과 숨길 앞부분을 잘라 내고 차트 구간만 내보내요 (앞에서 시작해 차트로 이어지는 상자 · 선은 차트 첫 봉부터) */
@@ -619,7 +643,7 @@ function core(c, p, v, w = 0, hide = 0, pre = ''){
     _st: { vd: vdN, txGo: L.txGo, ctx: ctxTf, ents: ents.filter(x => x.i >= w + hide).map(x => ({ ...x, i: x.i - w })), wait: miss, nT: done.length, nW, sumR: done.reduce((a, x) => a + x.R, 0), warm: w, hide } };
 }
 const KEEP = new WeakMap();
-/* 차트에 켠 지표(다시 계산을 부를 수 있는 화면)만 앞 봉을 받아요. 스캐너와 시험은 받은 봉만으로 계산해요 */
+/* 차트에 켠 지표(다시 계산을 부를 수 있는 화면)만 앞 봉을 받아요. 스캐너와 시험은 받은 봉만으로 계산하고, 최근에 EW 자리가 나온 코인만 옛 봉을 더 받아요 */
 function uni(c, p, st, v){
   const live = !!(v && v.updateInds && v.candles && SEC[v.tf] && (v.market === 'spot' || v.market === 'futures') && LC.IND.before && c.length > 1);
   if(!live) return core(c, p, v);
@@ -674,7 +698,7 @@ Object.assign(LC.IND.GUIDE, {
   UNI3:{ tf:'타점마다 검증된 봉이 달라요: TD = 1시간봉 · 4시간봉, T = 일봉 이하 아무 차트, L · EW · BW = 4시간봉, S · EF = 1시간봉, MG = 15분봉. 1시간봉 차트면 큰 프레임은 4시간봉, 4시간봉 차트면 일봉이에요.',
     col:[[LG, '초록 배경 = 큰 프레임 롱 (롱 방아쇠만 받음)'], [SG, '빨강 배경 = 큰 프레임 숏 (숏 방아쇠만 받음)'], [OR, '주황 띠 = 큰 프레임 와이코프 박스 (자리)'], [WH, '흰 계단선 = 큰 프레임 EMA101'], [AQ, '하늘색 = 다음 익절선 · 상승 CHoCH · 롱 눌림 상자'], ['#ff1744', '빨간 선 = 손절선 (익절하면 따라 올라가요)'], [LI, '연두 = T 돌파선 · Spring · EW 롱 대기선']],
     sig:'읽는 순서: ① 큰 프레임 방향(30일 방향 + 큰 프레임 EMA101 + 일봉 장세가 같은 쪽) → ② 큰 프레임 자리(와이코프 박스 안) → ③ 차트 봉 방아쇠(구조 CHoCH · ICT 스윕 뒤 CHoCH · 와이코프 SOS/SOW 봉 종가 진입) → ④ 손절 = 구조 끝 바깥 ATR×0.25 (최소 ATR×0.5), 익절 1.5R · 3R · 5R에서 1/3씩, 1차 뒤 본절. 원본 백테스트(바이낸스 USDT 선물 34개 코인, 2020-01~2026-11, 왕복 0.11% 차감): TD 1시간봉 +0.11R(6,138건) · 4시간봉 +0.16R(1,655건), 강한 타점 묶음(T · EW · MG-A · BW) 1,439건 평균 +0.87R. 강한 타점은 진한 큰 라벨, 보통 타점(TD · L · S · EF · MG-B)은 흐린 작은 라벨로 그려요. 간단 보기(기본 켜짐)는 분석 표시를 숨기고 타점 · 손절 · 익절과 짧은 상황판만 남겨요. 평균이 작고 같은 자료에서 고른 규칙이라 실제 성과는 더 낮을 수 있다고 적혀 있어요. 라벨에 마우스를 올리면 진입 · 손절 · 익절 · 수량 · 자리 · 판정 설명이 떠요. 과거 수치이며 투자 조언이 아니에요.',
-    by:'업로드한 파인 스크립트 "통합 타점 v3"을 옮긴 것. 원본의 미결제약정 · VWAP · ADX · 밴드 폭 · 세션 참고 줄과 52개 꼬리표 검증 표는 빼고, 검증 표는 이 차트에서 끝난 거래의 타점별 성적(판정 맞음/아님 · 자리 등급별)으로 대신했어요. 진입은 마감된 봉에서만 잡아요 (T의 시가 진입은 그대로). 차트 첫 봉 앞의 봉 1,000개를 미리 받아 같이 계산해서, 과거 봉을 더 불러와도 이미 보이던 타점은 바뀌지 않아요.' } });
+    by:'업로드한 파인 스크립트 "통합 타점 v3"을 옮긴 것. 원본의 미결제약정 · VWAP · ADX · 밴드 폭 · 세션 참고 줄과 52개 꼬리표 검증 표는 빼고, 검증 표는 이 차트에서 끝난 거래의 타점별 성적(판정 맞음/아님 · 자리 등급별)으로 대신했어요. 진입은 마감된 봉에서만 잡아요 (T의 시가 진입은 그대로). 차트 첫 봉 앞의 봉 1,000개를 미리 받아 같이 계산해서, 과거 봉을 더 불러와도 이미 보이던 타점은 바뀌지 않아요. EW는 시간 제한이 없어서 몇 달 전에 잡은 포지션이 남아 있으면 같은 규칙의 새 자리에 들어가지 않고, 언제 잡았는지 상태 카드에 적혀요.' } });
 if(LC.indPick){ LC.indPick.PRESETS.push({ name:'내 지표 · 통합 타점 v3', desc:'1시간봉이나 4시간봉에 켜세요. 큰 프레임 방향 · 자리 → 하위 봉 방아쇠, 타점 8종과 상황판.', builtin:true, inds:[{ key:'UNI3' }] });
   const TG = LC.indPick.TAGS; ['내 지표', '타점', '탑다운', 'ICT', '와이코프', '엘리엇', '추세', '통합'].forEach(k => { TG[k] = [...(TG[k] || []), 'UNI3'] }) }
 })();

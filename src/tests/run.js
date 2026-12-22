@@ -770,8 +770,8 @@ const uniMkt = (() => { let memo = null; return () => { if(memo) return memo; le
       const r = i ? o.beta * br + N() * .0088 * o.vol + o.dr : br, a = o.p, c = a * Math.exp(r), w = () => Math.abs(N()) * .0052 * (i ? o.vol : bv), b = [t, a, Math.max(a, c) * (1 + w()), Math.min(a, c) * (1 - w()), c, (50 + U() * 100) * (.4 + Math.abs(r) * 100)]; o.p = c; o.h4.push(b);
       const d0 = Math.floor(t / 86400) * 86400, d = o.d[o.d.length - 1]; if(!d || d[0] !== d0) o.d.push([d0, ...b.slice(1)]); else { d[2] = Math.max(d[2], b[2]); d[3] = Math.min(d[3], b[3]); d[4] = b[4]; d[5] += b[5] } }) }
   memo = {}; UNI_SY.forEach((x, i) => { memo[x] = { '4h': st[i].h4, '1d': st[i].d } }); return memo } })();
-const uniRoute = p => p.route(/binance\.com\/(fapi\/v1|api\/v3)\/klines/, r => { const q = new URL(r.request().url()).searchParams, A = (uniMkt()[q.get('symbol')] || {})[q.get('interval')]; if(!A) return r.fallback();
-  const e = +(q.get('endTime') || 0) / 1000, B = e ? A.filter(b => b[0] <= e) : A; r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(B.slice(-(+q.get('limit') || 500)).map(b => [b[0] * 1000, ...b.slice(1).map(String), 0, '1', 1, '1', '1', '0'])) }) });
+const mktRoute = mkt => p => p.route(/binance\.com\/(fapi\/v1|api\/v3)\/klines/, r => { const q = new URL(r.request().url()).searchParams, A = (mkt()[q.get('symbol')] || {})[q.get('interval')]; if(!A) return r.fallback();
+  const e = +(q.get('endTime') || 0) / 1000, B = e ? A.filter(b => b[0] <= e) : A; r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(B.slice(-(+q.get('limit') || 500)).map(b => [b[0] * 1000, ...b.slice(1).map(String), 0, '1', 1, '1', '1', '0'])) }) }), uniRoute = mktRoute(uniMkt);
 test('통합 타점 v3: 과거 봉을 더 불러와도 이미 보이던 타점이 바뀌지 않는다 (앞 봉 1,000개를 미리 받아 준비, 받는 동안은 왼쪽 앞부분을 숨겨요)', async p => {
   const r = await p.evaluate(async () => { const v = LC.app.v, w = ms => new Promise(r => setTimeout(r, ms)), D = LC.IND.DEFS.UNI3, K = ['T', 'L', 'S', 'EWL', 'EWS', 'BW', 'MG', 'EF', 'TD'];
     const calm = async f => { let same = 0; for(let k = 0; k < 200 && same < 3; k++){ const h = LC.IND.histVer(); f && f(); await w(30); same = !LC.IND.histBusy() && h === LC.IND.histVer() ? same + 1 : 0 } };
@@ -791,6 +791,34 @@ test('통합 타점 v3: 과거 봉을 더 불러와도 이미 보이던 타점�
   ok(r.a.length + M.reduce((q, [, x]) => q + x[0].length, 0) >= 15, '비교한 타점 수 ' + JSON.stringify([r.a.length, ...M.map(([s, x]) => s + ' ' + x[0].length)]));
   ok(r.bad.row[0] === '과거 봉' && /못 받아서/.test(r.bad.row[1]) && r.bad.h === 500 && r.bad.first && !r.bad.sig, '앞 봉을 못 받았을 때 ' + JSON.stringify(r.bad));
 }, { pre: uniRoute });
+/* 오래 들고 있는 EW④ 시험용 시장: 비트코인은 천천히 오르다 두 번(3,000봉 전 · 500봉 전) 조정장. 코인은 3,000봉 전에 급락한 뒤 반등해서 ④ 숏에 들어가고, 그 뒤 손절도 목표도 안 닿은 채 옆으로 가다가
+   500봉 전에 두 번째 ④ 자리가 나와요 (먼저 잡은 숏이 있으니 들어가면 안 되는 자리). NEW는 첫 급락만 없는 같은 코인이라 두 번째 자리에 들어가야 해요 */
+const oldMkt = (() => { let memo = null; return () => { if(memo) return memo; let s = 7; const U = () => (s = (s * 48271) % 2147483647) / 2147483647, H = 14400, now = Math.floor(Date.now() / 1000 / H) * H, N = 7700, t0 = Math.floor((now - N * H) / 86400) * 86400, last = Math.round((now - t0) / H);
+  /* 꺾이는 점 [끝에서 몇 봉 전, 가격]을 곧게 잇고 봉마다 조금씩 흔들어요 */
+  const path = pts => { const X = pts.map(([b, p]) => [last - b, p]); return k => { let j = X.findIndex(x => x[0] >= k); if(j < 0) return X[X.length - 1][1]; if(!j) return X[0][1]; const [a, pa] = X[j - 1], [b, pb] = X[j]; return pa * Math.pow(pb / pa, (k - a) / (b - a)) } };
+  const btcF = k => 20000 * Math.exp(k * .00025) * (1 - [3100, 600].reduce((q, b) => { const d = k - (last - b); return q + (d < 0 ? 0 : d < 60 ? d / 60 * .09 : d < 260 ? .09 : d < 320 ? (320 - d) / 60 * .09 : 0) }, 0));
+  const tail = [[2400, 74], [1800, 56], [1200, 70], [520, 78], [510, 50], [470, 69], [440, 76], [380, 60], [0, 64]], oldF = path([[9000, 90], [3030, 100], [3020, 60], [2960, 87], [2900, 66], ...tail]), newF = path([[9000, 70], ...tail]), out = {};
+  [['BTCUSDT', btcF, .004], ['OLDUSDT', oldF, .006], ['NEWUSDT', newF, .006], ...['ETH', 'BNB', 'XRP', 'ADA', 'DOGE', 'SOL', 'LTC', 'LINK', 'TRX', 'BCH', 'AVAX', 'DOT'].map((x, i) => [x + 'USDT', k => btcF(k) / (50 + i), .005])].forEach(([sym, f, nz]) => { const h4 = [], d = []; let a = f(0);
+    for(let k = 0; k <= last; k++){ const t = t0 + k * H, c = f(k + 1) * (1 + (U() - .5) * nz), w = () => U() * nz, b = [t, a, Math.max(a, c) * (1 + w()), Math.min(a, c) * (1 - w()), c, 100 + U() * 50]; a = c; h4.push(b); const d0 = Math.floor(t / 86400) * 86400, q = d[d.length - 1]; if(!q || q[0] !== d0) d.push([d0, ...b.slice(1)]); else { q[2] = Math.max(q[2], b[2]); q[3] = Math.min(q[3], b[3]); q[4] = b[4]; q[5] += b[5] } }
+    out[sym] = { '4h': h4, '1d': d } }); return memo = out } })();
+test('통합 타점 v3: 화면보다 훨씬 전에 잡아 아직 들고 있는 엘리엇 숏을 이어받아서, 그동안 나온 같은 규칙 자리는 차트에도 스캐너에도 띄우지 않는다', async p => {
+  const r = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), D = LC.IND.DEFS.UNI3, I = LC.IND, P = { ...D.params }, out = {}, H = 14400;
+    const get = async sym => (await LC.getJSON(`${LC.EP.futures.rest}/klines?symbol=${sym}&interval=4h&limit=5000`)).map(x => ({ time: x[0] / 1000, open: +x[1], high: +x[2], low: +x[3], close: +x[4], volume: +x[5] }));
+    const calm = async f => { let R, ok = 0; for(let k = 0; k < 200 && ok < 3; k++){ const h = I.histVer(); R = f(); await w(30); ok = !I.histBusy() && !R._st.wait && !R._st.hide && h === I.histVer() ? ok + 1 : 0 } return R };
+    for(const sym of ['OLDUSDT', 'NEWUSDT']){ const all = await get(sym), T1 = all[all.length - 1].time, from = all[all.length - 1000].time, o = out[sym] = { waits: 0, sig: 0 };
+      /* 스캐너처럼: 두 번째 자리가 막 나왔을 때의 1,000봉만 주고, 모자란 자료를 다 받을 때까지 다시 */
+      const j = all.findIndex(b => b.time >= T1 - 500 * H); for(let i = j; i < j + 60; i += 4){ const c = all.slice(i - 999, i + 1), v = { market: 'futures', sym, tf: '4h', prec: 3, candles: c, lite: true }; let R = D.calc(c, P, {}, v); for(let g = 0; g < 5 && R._st.wait; g++){ o.waits++; await I.histPending(); R = D.calc(c, P, {}, v) } if(R._st.wait) o.stuck = true;
+        if(R._sig.slice(-13, -1).some(x => x < 0) && R._st.ents.some(x => x.nm === 'EW④' && x.i >= c.length - 13)) o.sig++ }
+      /* 차트: 1,000봉과 5,000봉 */
+      for(const n of [1000, 5000]){ const c = all.slice(-n), v = { market: 'futures', sym, tf: '4h', prec: 3, candles: c, updateInds(){}, dead: false }, R = await calm(() => D.calc(c, P, {}, v)), pl = R._sh.pl;
+        o[n] = { all: R._trades.filter(x => x.t >= from).map(x => [x.t, x.si, x.R.toFixed(3)].join(' ')), ew: R._trades.filter(x => x.si === 4 && x.t >= from).length, row: (R._sh.panel.find(x => /^EW/.test(x[0])) || ['', ''])[1], todo: R._sh.panel[0][1], line: pl.paths.some(q => q.kind === 'step' && q.v.some(x => x > 80)) } } }
+    return out });
+  const O = r.OLDUSDT, N = r.NEWUSDT; eq(O[1000].all, O[5000].all, '먼저 잡은 숏이 있는 코인: 1,000봉과 5,000봉'); eq(N[1000].all, N[5000].all, '없는 코인: 1,000봉과 5,000봉');
+  ok(O[1000].ew === 0 && N[1000].ew === 1, '두 번째 자리는 먼저 잡은 숏이 없는 코인에서만 거래가 돼요 ' + JSON.stringify([O[1000].ew, N[1000].ew]));
+  ok(/^EW④ 숏 보유 중 \(\d\d\/\d\d\/\d\d 진입\) · 손절 9\d/.test(O[1000].row) && !/보유 중/.test(N[1000].row), '상황판에 언제 잡았는지 ' + JSON.stringify([O[1000].row, N[1000].row]));
+  ok(!/EW④/.test(O[1000].todo) && !O[1000].line && /EW④ 보유 중/.test(O[5000].todo) && O[5000].line, '화면 밖에서 잡았으면 선과 할 일에는 안 나오고, 진입 봉까지 불러오면 나와요 ' + JSON.stringify([O[1000].todo, O[1000].line, O[5000].todo, O[5000].line]));
+  ok(O.sig === 0 && N.sig > 0 && O.waits > 0 && !O.stuck && !N.stuck, '스캐너 ' + JSON.stringify([O.sig, N.sig, O.waits, N.waits, O.stuck, N.stuck]));
+}, { pre: mktRoute(oldMkt) });
 test('통합 타점 스캐너: 1시간봉 · 4시간봉을 바꿔 보고, 타점 이름 · 진입 · 손절 · 목표가 나오며, 자료가 모자라면 다 받을 때까지 기다렸다 계산한다', async p => {
   await p.evaluate(() => { LC.app.asideHidden && LC.app.toggleAside(false); LC.panels.find(x => x.id === 'mysc').open('sc_uni') });
   const r = await p.evaluate(async () => { const P = LC.sigScan.uni, D = LC.IND.DEFS.UNI3, keep = D.calc, w = ms => new Promise(r => setTimeout(r, ms)), idle = async () => { await w(60); for(let i = 0; i < 400 && (P.busy || !P.rows); i++) await w(50) }, calls = [], ba = LC.bigAlert, ps = LC.srv.pushSig, el = P.el, n = {}, out = {};

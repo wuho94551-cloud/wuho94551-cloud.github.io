@@ -31,6 +31,8 @@ const span = (market, sym, tf, v, lim, from, need = 0) => { const R = hist(marke
       if(by.size) B.rows = [...by.values()].sort((a, b) => a[0] - b[0]).map(toBar).concat(B.rows); bump(sym); if(v && !v.dead && v.updateInds) v.updateInds(true) }).catch(() => { OLDB[k].busy = null; OLDB[k].bad = Date.now(); bump(sym) }) }
   return A.rows };
 /* from까지 있어야 할 옛 봉이 아직 없는지 (받는 중이거나 못 받음). 상장이 늦어 원래 없는 봉은 빼요 */
+/* 옛 봉 받기가 방금(1분 안) 실패했는지: 기다려도 안 오니까 있는 자료로 보여 줄 때 봐요 */
+span.fail = (market, sym, tf) => { const A = OLDB[market + '|' + sym + '|' + tf]; return !!(A && !A.busy && A.bad && Date.now() - A.bad < 6e4) };
 span.miss = (market, sym, tf, from) => { const A = OLDB[market + '|' + sym + '|' + tf]; return !A || (A.rows[0].time > from && !A.none) };
 /* 차트 첫 봉(t0, 초) 바로 앞의 봉 n개: 지난 표시가 앞 봉에 기대는 지표의 준비 구간. 마감된 봉이라 한 번만 받아요.
    { rows, wait: 받는 중, bad: 못 받음 (1분 뒤 다시), none: 상장 첫 봉까지 다 있음 } */
