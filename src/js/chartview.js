@@ -503,9 +503,11 @@ class ChartView {
     this.q('.lg-i').innerHTML = (this.lgCol ? '' : main.map(row).join(''))
       + (main.length ? `<button class="lg-tg" title="${this.lgCol ? '지표 이름 펼치기' : '지표 이름 접기'}">${this.lgCol ? I.down + `<span class="num">${main.length}</span>` : I.up}</button>` : '');
     this.q('.lg-p').innerHTML = Object.keys(by).filter(k => +k > 0).map(k => `<div class="lgp" data-pane="${k}">${by[k].map(row).join('')}</div>`).join('');
-    this.lgSig = null; this.placePaneLegends();
+    this.lgSig = null; this.placePaneLegends(); this.lgDup();
     this.setLegend(this.hoverBar || this.shown[this.shown.length-1]);
   }
+  /* 상태 카드가 펴져 있는 지표는 이름 줄의 같은 단추를 숨겨요 (카드를 접으면 다시 나와요) */
+  lgDup(){ const on = this._bdOpen || ''; this.box.querySelectorAll('.lg-i .lgr').forEach(r => r.classList.toggle('dup', on.includes('|' + r.dataset.id + '|'))) }
   placePaneLegends(){
     if(!this.box.isConnected){ clearInterval(this.lgTimer); return }
     let panes; try{ panes = this.chart.panes() }catch(e){ return }
@@ -697,6 +699,7 @@ class ChartView {
       d.addEventListener('click', e => { const b = e.detail === 0 && e.target.closest('[data-bd]'); if(b) act(b) });   /* 키보드 Enter·Space */
       d.addEventListener('wheel', e => { if(d.scrollHeight <= d.clientHeight + 1) return; e.stopPropagation() }, { passive: true }) }
     const fold = LC.store.get('cbdFold', []), C = this._bdC, seen = new Set();
+    const open = L.filter(b => !fold.includes(b.key) && b.chips.length).map(b => '|' + b.id + '|').join(''); if(open !== this._bdOpen){ this._bdOpen = open; this.lgDup() }
     L.forEach((b, n) => { let c = C.get(b.id); const f = fold.includes(b.key), s = b.rows[0];
       if(!c){ c = document.createElement('div'); c.className = 'mbd-c'; c.dataset.id = b.id; C.set(b.id, c);
         c.innerHTML = '<button type="button" class="mbd-t" data-bd="fold"><i class="cv"></i><b></b><em></em></button><div class="mbd-g"></div><div class="mbd-x"></div>' }

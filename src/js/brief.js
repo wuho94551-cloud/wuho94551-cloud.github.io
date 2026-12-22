@@ -1,11 +1,14 @@
-/* 아침 브리핑: 밤사이 큰 움직임, 많이 오르고 내린 코인, 펀딩 쏠림, 지금 보는 코인의 호가 벽·고래, 오늘 경제 일정, 공포 탐욕을 한 화면에.
-   하루 처음 열 때(오전 6시 이후) 한 번 저절로 떠요. 위젯 메뉴에서 언제든 다시 열 수 있어요 */
+/* 브리핑: 최근 12시간의 큰 움직임, 많이 오르고 내린 코인, 펀딩 쏠림, 지금 보는 코인의 호가 벽·고래, 오늘 경제 일정, 공포 탐욕을 한 화면에.
+   하루 처음 열 때(오전 6시 이후) 한 번 저절로 떠요. 위젯 메뉴에서 언제든 다시 열 수 있고, 제목은 여는 시간에 맞춰 아침 · 낮 · 저녁 · 밤으로 바뀌어요 */
 (() => {
 const { esc, store, getJSON, fmtBig, fmtPct } = LC;
 const kday = () => new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10);          /* 한국 날짜 */
 const khour = () => new Date(Date.now() + 9 * 36e5).getUTCHours();
 const pctCls = v => v >= 0 ? 'up' : 'down';
+/* 여는 시간(한국)에 맞는 이름: [창 제목, 움직임 칸 제목] */
+const partOf = h => h >= 5 && h < 11 ? ['아침 브리핑', '밤사이 (최근 12시간)'] : h >= 11 && h < 17 ? ['낮 브리핑', '최근 12시간'] : h >= 17 && h < 22 ? ['저녁 브리핑', '최근 12시간'] : ['밤 브리핑', '최근 12시간'];
 const B = LC.brief = {
+  partOf,
   auto(){ /* 하루 한 번 자동으로 */
     if(!store.get('briefAuto', true) || !store.get('tourDone', false) || khour() < 6 || store.get('briefDay', '') === kday()) return;   /* 처음 온 사람은 안내가 먼저 */
     store.set('briefDay', kday()); setTimeout(() => this.open(), 2500);
@@ -25,7 +28,7 @@ const B = LC.brief = {
       fHi:F2.filter(x => x.f > 0.01).slice(0, 3), fLo:F2.filter(x => x.f < 0).slice(-3).reverse(), fng: fng && fng.data ? fng.data : null, v };
   },
   async open(){
-    const close = LC.modal('아침 브리핑', '<div class="brf"><div class="dim">불러오는 중…</div></div>', null, true);
+    const part = partOf(khour()), close = LC.modal(part[0], '<div class="brf"><div class="dim">불러오는 중…</div></div>', null, true);
     let d; try{ d = await this.data() }catch(e){ d = null }
     const box = document.querySelector('.brf'); if(!box) return;
     if(!d || !d.btc){ box.innerHTML = '<div class="dim">거래소 자료를 못 받았어요. 잠시 뒤 다시 열어 주세요.</div>'; return }
@@ -41,7 +44,7 @@ const B = LC.brief = {
       const L = P.filter(p => p.szi > 0).reduce((s, p) => s + p.val, 0), S = P.filter(p => p.szi < 0).reduce((s, p) => s + p.val, 0);
       if(L + S > 0) whale = `<li>하이퍼리퀴드 고래 ${P.length}건: 롱 $${fmtBig(L)} · 숏 $${fmtBig(S)} → <b class="${L >= S ? 'up' : 'down'}">${L >= S ? '롱' : '숏'} 쪽으로 ${Math.round(Math.max(L, S) / (L + S) * 100)}%</b></li>` } }catch(e){}
     /* 오늘 경제 일정 (한국 시간 오늘 6시 ~ 내일 6시) */
-    let cal = []; try{ const L = LC.cal ? await LC.cal.load() : []; const s = Date.parse(kday() + 'T06:00:00+09:00'), e = s + 864e5; cal = L.filter(x => x.t >= s && x.t < e && x.imp >= 2) }catch(e){}
+    let cal = [], calOk = false; try{ const L = LC.cal ? await LC.cal.load() : []; calOk = L.length > 0 && Date.now() - LC.cal.at < 864e5; const s = Date.parse(kday() + 'T06:00:00+09:00'), e = s + 864e5; cal = L.filter(x => x.t >= s && x.t < e && x.imp >= 2) }catch(e){}
     const fg = d.fng && d.fng[0], fg1 = d.fng && d.fng[1];
     /* 지금 장세에서 켜 둘 내 지표 (시장 상황판과 같은 판단). 자료를 받는 동안은 "받는 중"으로 먼저 그리고 받은 뒤 다시 채워요 */
     const I = LC.IND, pickOf = () => { try{ return I && I.regimePick ? I.regimePick(v, d.btc.p) : null }catch(e){ return null } };
@@ -51,14 +54,14 @@ const B = LC.brief = {
     let pk = pickOf();
     box.innerHTML = `
       <div class="brf-top">${coin(d.btc, 'BTC')}${coin(d.eth, 'ETH')}${fg ? `<div class="brf-c"><b>공포·탐욕</b><span class="num">${esc(fg.value)}</span><span class="dim">${fg1 ? (fg.value - fg1.value >= 0 ? '어제보다 +' : '어제보다 ') + (fg.value - fg1.value) : ''}</span></div>` : ''}</div>
-      <section><h4>밤사이 (최근 12시간)</h4><ul>${night(d.nb, 'BTC')}${night(d.ne, 'ETH')}</ul></section>
+      <section><h4>${part[1]}</h4><ul>${night(d.nb, 'BTC')}${night(d.ne, 'ETH')}</ul></section>
       <section><h4>지금 장세에서 켜 둘 내 지표${pk && pk.reg ? ` (BTC ${esc(pk.reg)})` : ''}</h4><ul class="brf-l brf-pk" id="brfPick">${pickLi(pk)}</ul></section>
       <div class="brf-2"><section><h4>많이 오른 코인 (24시간 · 거래대금 2천만$ 이상)</h4><ul class="brf-l">${list(d.up, mv)}</ul></section>
         <section><h4>많이 내린 코인</h4><ul class="brf-l">${list(d.dn, mv)}</ul></section></div>
       <div class="brf-2"><section><h4>펀딩비 높은 코인 (롱이 과열)</h4><ul class="brf-l">${list(d.fHi, fd) || '<li class="dim">기본(0.01%)보다 높은 코인이 없어요</li>'}</ul></section>
         <section><h4>펀딩비 낮은 코인 (숏이 과열)</h4><ul class="brf-l">${list(d.fLo, fd) || '<li class="dim">마이너스 펀딩 코인이 없어요</li>'}</ul></section></div>
       <section><h4>${esc(sym.replace(/USDT$/, ''))} 지금</h4><ul>${walls.length ? walls.map(w => `<li>${w.side === 'ask' ? '매도벽' : '매수벽'} $${fmtBig(w.usd)} · ${LC.fmtPx(w.p)} · ${Math.round((Date.now() - w.t0) / 6e4)}분째</li>`).join('') : '<li class="dim">지금 눈에 띄는 호가 벽은 없어요</li>'}${whale}</ul></section>
-      <section><h4>오늘 경제 일정 (한국 시간)</h4><ul>${cal.length ? cal.map(x => `<li><span class="num">${LC.cal.kst(x.t, { hour:'2-digit', minute:'2-digit' })}</span> ${x.imp >= 3 ? '★★★' : '★★'} ${esc(x.ko)}${x.fc ? ` <small class="dim">예상 ${esc(x.fc)}</small>` : ''}</li>`).join('') : '<li class="dim">오늘은 큰 발표가 없어요 (또는 일정을 아직 못 받았어요)</li>'}</ul></section>
+      <section><h4>오늘 경제 일정 (한국 시간)</h4><ul>${cal.length ? cal.map(x => `<li><span class="num">${LC.cal.kst(x.t, { hour:'2-digit', minute:'2-digit' })}</span> ${x.imp >= 3 ? '★★★' : '★★'} ${esc(x.ko)}${x.fc ? ` <small class="dim">예상 ${esc(x.fc)}</small>` : ''}</li>`).join('') : `<li class="dim">${calOk ? '오늘은 큰 발표가 없어요' : '경제 일정을 못 받았어요. 우호 서버에 연결되면 보여요'}</li>`}</ul></section>
       <div class="row-end"><label class="dim" style="margin-right:auto"><input type="checkbox" id="brfAuto" ${store.get('briefAuto', true) ? 'checked' : ''}> 하루 처음 열 때 자동으로 보기</label></div>`;
     box.querySelector('#brfAuto').onchange = e => store.set('briefAuto', e.target.checked);
     const refill = () => { const u = box.querySelector('#brfPick'); if(!u) return; u.innerHTML = pickLi(pk); const h = u.previousElementSibling; if(h) h.textContent = '지금 장세에서 켜 둘 내 지표' + (pk && pk.reg ? ` (BTC ${pk.reg})` : '') };

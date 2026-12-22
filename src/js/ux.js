@@ -29,7 +29,7 @@ const palette = {
     add('기능', '리플레이 (과거 봉 다시 보기)', () => $('btnReplay').click(), '', '복기');
     add('기능', '백테스트', () => LC.bt && LC.bt.open(), '', '전략 시험 승률');
     add('기능', '차트 그림 저장', () => v && v.screenshot(), '', '스크린샷 캡처');
-    add('기능', '아침 브리핑 보기', () => LC.brief && LC.brief.open && LC.brief.open(), '', '요약');
+    add('기능', '브리핑 보기', () => LC.brief && LC.brief.open && LC.brief.open(), '', '요약 아침 브리핑 밤사이');
     add('기능', '위젯 · 시장 자료 (모두 보기)', () => LC.widgets.menu($('btnWg')), '', '위젯 시장 자료');
     /* 위젯은 하나씩 따로 찾아요 (흔히 쓰는 줄임말도 같이) */
     const WA = { 'm:kimp':'김프 김치프리미엄 업비트 빗썸 원화', 'm:temp':'공포 탐욕 공탐 온도 심리 분위기', 'm:halv':'반감기 사이클 주기', 'm:season':'월별 요일별 계절 수익률 시즌', 'm:stable':'스테이블 테더 usdt usdc 발행',

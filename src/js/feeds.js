@@ -18,8 +18,10 @@ const IND = {
     setInterval(() => { if(!el.hidden) this.render() }, 2000) },
   onSymbol(){ if(!this.el.hidden) this.render() }, onShow(on){ if(on) this.render() },
   render(){ const v = this.app.v, L = this.el.querySelector('.ind-list'); if(!v) return;
-    const sig = v.inds.map(i => i.id + i.hidden + i.color + JSON.stringify(i.params)).join('|'); if(sig === this.sig) return; this.sig = sig;
-    L.innerHTML = v.inds.length ? v.inds.map(i => `<div class="ind-row ${i.hidden ? 'off' : ''}" data-id="${i.id}"><i style="background:${LC.color.parseColor(i.color || '#888888').hex}"></i>
+    /* 선이 없는 지표는 대표 색이 투명이라 까만 점으로 보였어요: 그때는 상자 · 라벨 색을 써요 */
+    const dot = i => { const f = i.style && i.style.fill, c = LC.color.parseColor(i.color || '#888888'); return c.a === 0 && f && f.color ? LC.color.parseColor(f.color).hex : c.hex };
+    const sig = v.inds.map(i => i.id + i.hidden + dot(i) + JSON.stringify(i.params)).join('|'); if(sig === this.sig) return; this.sig = sig;
+    L.innerHTML = v.inds.length ? v.inds.map(i => `<div class="ind-row ${i.hidden ? 'off' : ''}" data-id="${i.id}"><i style="background:${dot(i)}"></i>
       <div><b>${esc(i.def.title ? i.def.title(i.params) : i.def.label)}</b><small class="dim">${esc(i.def.cat || '')} · ${i.def.overlay ? '차트 위' : '아래 칸'}</small></div>
       <span class="ix-act"><button data-a="eye" title="보이기/숨기기">${i.hidden ? '◌' : '◉'}</button><button data-a="set" title="설정">⚙</button><button data-a="del" title="지우기">✕</button></span></div>`).join('')
       : '<div class="empty">아직 지표가 없어요. 위의 "지표 추가"를 눌러 보세요.</div>' }

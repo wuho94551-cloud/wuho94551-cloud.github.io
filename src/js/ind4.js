@@ -10,11 +10,36 @@ const px = (x, v) => LC.fmtN ? LC.fmtN(x, v && v.prec != null ? v.prec : LC.auto
 const trueRange = c => c.map((b, i) => i === 0 ? b.high - b.low : Math.max(b.high - b.low, Math.abs(b.high - c[i - 1].close), Math.abs(b.low - c[i - 1].close)));
 /* 다른 종목·다른 분봉 봉을 따로 받아 둬요 (10분마다 새로). 받는 중이면 null.
    need: 이 시각에 시작한 봉까지 있어야 하면(봉이 막 마감된 값이 필요할 때) 20초 뒤부터 다시 받아요 */
-const HIST = {};
+const HIST = {}, HV = { n: 0, s: {} }, bump = sym => { HV.n++; HV.s[sym] = (HV.s[sym] || 0) + 1 };   /* 받은 자료가 바뀔 때마다 하나씩 커지는 번호: 전체 · 코인마다 (계산을 잠깐 다시 쓰는 지표가 봐요) */
 const hist = (market, sym, tf, v, lim = 1000, need = 0) => { const ep = LC.EP[market]; if(!ep || !ep.rest || !sym) return null; const k = market + '|' + sym + '|' + tf, d = HIST[k], age = d ? Date.now() - d.t : 0;
   if(!d || (!d.busy && (age > 6e5 || (need && age > 2e4 && d.rows && d.rows.length && d.rows[d.rows.length - 1].time < need)))){ HIST[k] = { t: Date.now(), rows: d ? d.rows : null, busy: true };
-    HIST[k].pr = LC.getJSON(`${ep.rest}/klines?symbol=${sym}&interval=${tf}&limit=${lim}`).then(r => { HIST[k] = { t: Date.now(), rows: r.map(x => ({ time: Math.floor(x[0] / 1000), open: +x[1], high: +x[2], low: +x[3], close: +x[4], volume: +x[5] })) }; if(v && !v.dead && v.updateInds) v.updateInds(true) }).catch(() => { HIST[k] = { t: Date.now(), rows: d ? d.rows : [] } }) }
+    HIST[k].pr = LC.getJSON(`${ep.rest}/klines?symbol=${sym}&interval=${tf}&limit=${lim}`).then(r => { HIST[k] = { t: Date.now(), rows: r.map(x => ({ time: Math.floor(x[0] / 1000), open: +x[1], high: +x[2], low: +x[3], close: +x[4], volume: +x[5] })) }; bump(sym); if(v && !v.dead && v.updateInds) v.updateInds(true) }).catch(() => { HIST[k] = { t: Date.now(), rows: d ? d.rows : [] }; bump(sym) }) }
   return HIST[k] && HIST[k].rows ? HIST[k].rows : null };
+const BSEC = { '1m':60, '3m':180, '5m':300, '15m':900, '30m':1800, '1h':3600, '2h':7200, '4h':14400, '6h':21600, '8h':28800, '12h':43200, '1d':86400, '3d':259200, '1w':604800 };
+const toBar = x => ({ time: Math.floor(x[0] / 1000), open: +x[1], high: +x[2], low: +x[3], close: +x[4], volume: +x[5] });
+/* hist보다 더 옛날 봉까지 이어 두기: from(초)에서 지금까지 빈틈없이. 최신 쪽은 hist 그대로, 그보다 옛 봉은 한 번만 받아 계속 붙여 둬요.
+   첫 묶음도 아직이면 null. 옛 봉을 받는 동안은 있는 만큼만 돌려주고 span.miss가 true예요 (다 받으면 차트가 다시 계산해요) */
+const OLDB = {};
+const span = (market, sym, tf, v, lim, from, need = 0) => { const R = hist(market, sym, tf, v, lim, need), k = market + '|' + sym + '|' + tf, s = BSEC[tf]; if(!R || !R.length || !s) return R;
+  let A = OLDB[k];
+  if(!A || A.src !== R){ const old = A && A.rows[A.rows.length - 1].time >= R[0].time - s ? A.rows.filter(b => b.time < R[0].time) : [];
+    A = OLDB[k] = old.length ? { ...A, src: R, rows: old.concat(R) } : { src: R, rows: R, none: false, busy: null, bad: 0 } }
+  const t0 = A.rows[0].time;
+  if(t0 > from && !A.none && !A.busy && Date.now() - A.bad > 6e4 && A.rows.length < 15000){ const n = market === 'futures' ? 1500 : 1000, cnt = Math.min(4, Math.ceil((t0 - from) / s / n));
+    A.busy = Promise.all(Array.from({ length: cnt }, (_, i) => LC.getJSON(`${LC.EP[market].rest}/klines?symbol=${sym}&interval=${tf}&limit=${n}&endTime=${(t0 - i * n * s) * 1000 - 1}`))).then(P => { const B = OLDB[k], by = new Map(); B.busy = null;
+      P.forEach(r => r.forEach(x => { if(x[0] < B.rows[0].time * 1000) by.set(x[0], x) })); if(P[P.length - 1].length < n) B.none = true;
+      if(by.size) B.rows = [...by.values()].sort((a, b) => a[0] - b[0]).map(toBar).concat(B.rows); bump(sym); if(v && !v.dead && v.updateInds) v.updateInds(true) }).catch(() => { OLDB[k].busy = null; OLDB[k].bad = Date.now(); bump(sym) }) }
+  return A.rows };
+/* from까지 있어야 할 옛 봉이 아직 없는지 (받는 중이거나 못 받음). 상장이 늦어 원래 없는 봉은 빼요 */
+span.miss = (market, sym, tf, from) => { const A = OLDB[market + '|' + sym + '|' + tf]; return !A || (A.rows[0].time > from && !A.none) };
+/* 차트 첫 봉(t0, 초) 바로 앞의 봉 n개: 지난 표시가 앞 봉에 기대는 지표의 준비 구간. 마감된 봉이라 한 번만 받아요.
+   { rows, wait: 받는 중, bad: 못 받음 (1분 뒤 다시), none: 상장 첫 봉까지 다 있음 } */
+const PREB = new Map(), NOPRE = { rows: [], none: true };
+const before = (market, sym, tf, t0, v, n = 1000) => { const ep = LC.EP[market], s = BSEC[tf]; if(!ep || !ep.rest || !sym || !s || !t0) return NOPRE; const k = market + '|' + sym + '|' + tf, d = PREB.get(k);
+  if(d && d.t0 === t0 && (d.wait || !d.bad || Date.now() - d.bad < 6e4)) return d;
+  const o = { t0, rows: [], wait: true }; PREB.delete(k); PREB.set(k, o); while(PREB.size > 24) PREB.delete(PREB.keys().next().value);
+  o.pr = LC.getJSON(`${ep.rest}/klines?symbol=${sym}&interval=${tf}&limit=${n}&endTime=${t0 * 1000 - 1}`).then(r => { o.wait = false; o.rows = r.map(toBar).filter(b => b.time < t0); o.none = r.length < n }, () => { o.wait = false; o.bad = Date.now() }).then(() => { bump(sym); if(v && !v.dead && v.updateInds) v.updateInds(true) });
+  return o };
 /* 일봉 종가가 N일 평균 위인지: { 날짜 번호: true/false } */
 const aboveMa = (rows, n) => { const o = {}; if(!rows) return o; let s = 0; rows.forEach((r, i) => { s += r.close; if(i >= n) s -= rows[i - n].close; if(i >= n - 1) o[Math.floor(r.time / 86400)] = r.close > s / n }); return o };
 const dayOf = t => Math.floor(t / 86400);
@@ -337,7 +362,7 @@ const dailyPack = (rows, entN, exN) => { const m = {}; if(!rows) return m; const
     if(i >= 20){ let s = 0; for(let k = i - 19; k <= i; k++) s += tr[k]; a[i] = s / 20 } brk[i] = i > 0 && hh[i - 1] != null && b.close > hh[i - 1];
     m[dayOf(b.time)] = { i, close: b.close, hh: hh[i], ll: ll[i], atr: a[i], brk: brk[i], lvl: i > 0 ? hh[i - 1] : null } }); return m };
 
-/* ───────── 지금 장세에서 켜 둘 내 지표 (시장 상황판 · 아침 브리핑이 같이 써요) ─────────
+/* ───────── 지금 장세에서 켜 둘 내 지표 (시장 상황판 · 브리핑이 같이 써요) ─────────
    지표마다 원본이 검증한 장세와 지금을 맞춰 봐요. 장세 = BTC 현물 일봉의 50일 · 200일 평균(엘리엇 타점과 같게, 전일 확정),
    추세 돌파 = BTC 100일 평균 위, 시장 투매 = BTC 24시간 −7% 이하 또는 4시간 마감 RSI 25 이하(과매도 반등 v3와 같은 기준),
    박스 스윕 롱 = 이 코인 4시간 종가가 EMA200 위(마감된 봉), 박스 스윕 숏 = BTC가 50일 평균 아래(원본이 검증한 하락 쪽 장세).
@@ -356,14 +381,18 @@ function pickCore(o){
   let e200 = null, short = false; if(cs && C){ const cc = C.filter(b => b.time + 14400 <= now); if(cc.length > 200){ const e = emaW(cc.map(b => b.close), 200); e200 = cc[cc.length - 1].close > e[e.length - 1] } else short = cc.length > 0 }
   const fp = x => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(1) + '%', mk = `BTC 24시간 ${ret != null ? fp(ret) : '-'} · 4시간 RSI ${r4 != null ? r4.toFixed(0) : '-'}`, L = [];
   const wt = rows => rows == null ? '자료를 받는 중…' : '자료를 못 받았어요', wait = wt(B);
-  /* s = 상태판에 붙는 짧은 꼬리표, why = 브리핑에 쓰는 이유 */
+  /* s = 상태판에 붙는 짧은 꼬리표, why = 브리핑에 쓰는 이유, all = 장세와 상관없이 켜 두는 지표 (브리핑에만 나와요) */
+  /* 통합 타점은 안에 여덟 가지 타점이 있어 늘 켜 두고, 장세 조건이 있는 넷(T · EW · L · MG) 중 지금 맞는 것을 적어요 (EW 롱은 A급 구간에서만, L은 이 코인 EMA200 위에서만) */
+  const fit = [m100 && 'T 추세돌파', rg != null && rg <= 2 && alt && alt.lag && 'EW 롱', rg === 3 && 'EW 숏', e200 && 'L 박스 롱', flush && 'MG 투매 반등'].filter(Boolean);
+  if(cs) L.push({ k: 'UNI3', nm: '통합 타점 v3', tf: '1시간 · 4시간', all: true, on: rg == null || m100 == null ? null : true, s: '', why: rg == null || m100 == null ? wait : `${fit.length ? '장세 조건이 맞는 타점: ' + fit.join(' · ') : '지금은 T · EW · L · MG가 쉬는 장세'}. TD · S · BW · EF는 코인마다 큰 프레임 방향을 따라요` });
   L.push({ k: 'EWS', nm: '엘리엇 타점', tf: '4시간', on: rg == null ? null : rg !== 4, s: rg === 1 ? '①② 롱' : rg === 2 ? '② 롱' : rg === 3 ? '④⑦ 숏' : '',
     why: rg == null ? wait : rg === 4 ? '하락장이라 쉬어요 (원본이 하락장 타점을 빼요)' : rg === 3 ? '조정장: ④ 반등 숏 · ⑦ ABC 끝 숏' : `${RG[rg]}: ${rg === 1 ? '① 돌파 롱 · ② 눌림 롱' : '② 눌림 롱'}${alt ? (alt.lag ? ' · 알트가 뒤처진 A급 구간' : ' · 지금은 B급 (실데이터 검증에서 약했어요)') : ''}` });
-  if(rg != null && rg <= 2 && alt) L[0].s += alt.lag ? ' · A급' : ' · B급';
+  if(rg != null && rg <= 2 && alt) L[L.length - 1].s += alt.lag ? ' · A급' : ' · B급';
   L.push({ k: 'TBREAK', nm: '추세 돌파', tf: '일봉', on: m100, s: '', why: m100 == null ? wait : m100 ? 'BTC가 100일 평균 위' : 'BTC가 100일 평균 아래라 새 돌파는 쉬어요' });
   if(cs) L.push({ k: 'BSFL', nm: '박스 스윕 실패 롱', tf: '4시간', on: e200, s: '', why: e200 == null ? (short ? '4시간봉이 아직 200개가 안 돼요' : wt(C)) : `${coin} 4시간 종가가 EMA200 ${e200 ? '위' : '아래'}${e200 ? '' : ' (MA 필터가 롱을 막아요)'}` });
   L.push({ k: 'BSFS', nm: '박스 스윕 실패 숏', tf: '15분 · 1시간', on: rg == null ? null : rg >= 3, s: '', why: rg == null ? wait : rg >= 3 ? 'BTC가 50일 평균 아래 (원본 검증이 하락장 위주)' : 'BTC가 50일 평균 위 (원본 검증이 하락장 위주라 쉬어요)' });
   L.push({ k: 'OSB2', nm: '과매도 반등', tf: '15분', on: flush, s: flush ? '투매 중' : '', why: flush == null ? wt(B4) : flush ? `시장 투매 중 (${mk})` : `시장 투매 때만 써요 (지금 ${mk})` });
+  L.push({ k: 'STB', nm: '추세 스탠스 보드', tf: '아무 봉', all: true, on: true, s: '', why: '12코인의 30일 추세 방향표라 장세와 상관없이 볼 수 있어요' });
   return { rg, reg: rg ? RG[rg] : null, m100, alt, ret, r4, flush, e200, coin, list: L };
 }
 /* 지금 차트 기준으로 자료를 모아 계산 (받는 중이면 받은 뒤 v가 다시 계산해요) */
@@ -434,7 +463,7 @@ function board(c, p, st, v){
   if(lastSweep && n - 1 - lastSweep.i <= 20) panel.push(['최근 스윕', `${n - 1 - lastSweep.i}봉 전 · ${lastSweep.up ? '저점 쪽' : '고점 쪽'} (참고 정보)`, GY]);
   /* 지금 장세에서 켜 둘 내 지표 */
   const PK = +p.pick !== 0 && ok ? regimePick(v) : null;
-  if(PK){ const on = PK.list.filter(x => x.on === true), off = PK.list.filter(x => x.on === false), wt = PK.list.some(x => x.on == null);   /* 큰 추세 바로 아래에 */
+  if(PK){ const L8 = PK.list.filter(x => !x.all), on = L8.filter(x => x.on === true), off = L8.filter(x => x.on === false), wt = L8.some(x => x.on == null);   /* 큰 추세 바로 아래에 */
     panel.splice(1, 0, ['켤 지표', on.length ? on.map(x => `${x.nm} ${x.tf}${x.s ? ` (${x.s})` : ''}`).join(' · ') : wt ? '장세 자료를 받는 중…' : '없음 (지금은 쉬는 장세)', on.length ? CL : GY], ...(off.length ? [['쉴 지표', off.map(x => x.nm).join(' · '), GY]] : [])) }
   if(+p.mini) panel.length = 1;
   const x = ev[n - 2];
@@ -457,7 +486,7 @@ DEFS.EWS = { label:'엘리엇 타점 표시기 v3.0', overlay:true, params:{ mul
       ['화면', ['view', 'struct', 'forming', 'map', 'pend', 'track', 'levels', 'band', 'bars'], '간단 보기는 타점, 손절·익절 상자, 대기 주문 미리보기, 진행 상태, 장세만 남겨요']], hide:['mini'] }, chips, chip };
 DEFS.MKTB = { label:'② 시장 상황판 (장세 · 세션 · 스윕 · 레인지)', overlay:true, params:{ btcLen:100, maLen:50, n:20, x:10, atrK:2, tpR:5, lines:1, showSig:1, maxW:12, sweep:1, swing:5, dropN:20, dropAtr:6, volX:1.5, arMax:20, wMin:3, wMax:15, life:150, rng:1, ses:1, pick:1, mini:0 },
   colors:['#00e676', '#ff9800'], series:[{ key:'h', type:'line', name:'돌파선 (일봉 고점)' }, { key:'l', type:'line', name:'청산선 (일봉 저점)' }], width:2, fill:SH, title:() => '시장 상황판', calc: board, alert: evAlert, minAll: 0,
-  ui:{ bool:['lines', 'showSig', 'sweep', 'rng', 'ses', 'pick'], groups:[['① 큰 추세 (상승장 / 하락장)', ['btcLen', 'maLen']], ['② 일봉 추세돌파 (타점)', ['n', 'x', 'atrK', 'tpR', 'lines', 'showSig', 'maxW'], '손절 폭(일봉 ATR 2배 ÷ 어제 종가) 8% 미만 = A급 ★, 12% 이상은 회색(건너뛰는 신호)'], ['스윕 (배경 정보)', ['sweep', 'swing']], ['③ 레인지 찾기', ['dropN', 'dropAtr', 'volX', 'arMax', 'wMin', 'wMax', 'life', 'rng']], ['④ 세션 (뉴욕 시간 기준)', ['ses'], '아시아 20~24시, 런던 02~05시, 뉴욕 07~10시 (1시간봉 이하에서 상자로)'], ['⑤ 지금 켜 둘 지표', ['pick'], '원본이 검증한 장세와 지금 장세를 맞춰 켤 지표 · 쉴 지표를 상태판에 보여 줘요 (아침 브리핑에도 같이)']], hide:['mini'] }, chips, chip };
+  ui:{ bool:['lines', 'showSig', 'sweep', 'rng', 'ses', 'pick'], groups:[['① 큰 추세 (상승장 / 하락장)', ['btcLen', 'maLen']], ['② 일봉 추세돌파 (타점)', ['n', 'x', 'atrK', 'tpR', 'lines', 'showSig', 'maxW'], '손절 폭(일봉 ATR 2배 ÷ 어제 종가) 8% 미만 = A급 ★, 12% 이상은 회색(건너뛰는 신호)'], ['스윕 (배경 정보)', ['sweep', 'swing']], ['③ 레인지 찾기', ['dropN', 'dropAtr', 'volX', 'arMax', 'wMin', 'wMax', 'life', 'rng']], ['④ 세션 (뉴욕 시간 기준)', ['ses'], '아시아 20~24시, 런던 02~05시, 뉴욕 07~10시 (1시간봉 이하에서 상자로)'], ['⑤ 지금 켜 둘 지표', ['pick'], '원본이 검증한 장세와 지금 장세를 맞춰 켤 지표 · 쉴 지표를 상태판에 보여 줘요 (브리핑에도 같이)']], hide:['mini'] }, chips, chip };
 const M = { EWS:['내 지표', 'ATR 지그재그로 파동을 세어 ① 돌파 롱 ② 눌림 롱 ④ 반등 숏 ⑦ ABC 끝 숏 자리(⑤는 켰을 때)를 손절·익절 구간과 함께 표시. 장세와 거래량 조건을 통과한 자리만 (엄선). 롱은 알트가 BTC보다 뒤처진 구간이면 A급, 아니면 B급'], MKTB:['내 지표', '장세(상승장·하락장), 세션 상자, 유동성 스윕, SC·AR 레인지를 배경 정보로 보여 주고, 타점은 일봉 추세돌파 하나만 표시'] };
 Object.entries(M).forEach(([k, m]) => { DEFS[k].cat = m[0]; DEFS[k].desc = m[1]; LC.IND.META[k] = m });
 Object.assign(PARAM_LABEL, { s7:'⑦ 하락 추세 속 상승 ABC 종료 숏 쓰기', tpFar:'익절 목표 위치', riskPct:'거래당 위험 (계좌의 %)', pend:'대기 주문 미리보기 (체결 전에 진입·손절·익절 계획)', showSig:'일봉 추세돌파 표시 (① 매매 관리와 같이 쓰면 끄기)', maxW:'손절 폭이 이 값(%) 이상이면 회색 (건너뛰는 신호, 0이면 끄기)', mult:'지그재그 ATR 배수', w3:'① 쓰기', shallow:'2파 되돌림 상한', w3exp:'돌파·이탈 대기 봉 수', pbR:'눌림 되돌림 비율', pbStop:'② 손절 위치', lbk:'저점 판정 구간 (봉)', drop:'직전 고점 대비 최소 하락폭 %', pbexp:'눌림·반등 대기 봉 수',
@@ -473,10 +502,13 @@ Object.assign(LC.IND.GUIDE, {
   MKTB:{ tf:'어느 분봉에서나 써요. 세션 상자는 1시간봉 이하에서만 보여요.',
     col:[['#00e676', '초록 선 = 돌파선 (어제까지의 20일 고점)'], [OR, '주황 선 = 청산선 (어제까지의 10일 저점)'], ['#00e676', '"추세돌파 ▲" = 어제 종가가 20일 고점 위로 마감. 오늘 시가가 진입 자리'], [GY, '"돌파 (쉬기)" = 돌파는 나왔지만 BTC가 100일선 아래'], [GY, '작은 "s" 화살표 = 유동성 스윕 (배경 정보)'], [GY, '회색 상자 = SC·AR 레인지'], ['#ff9800', '주황·파랑·보라 상자 = 아시아·런던·뉴욕 세션']],
     sig:'타점으로 표시하는 것은 일봉 추세돌파 하나뿐이에요. 나머지는 판단을 돕는 배경 정보예요. 원본에는 "스윕만 보고 매매하면 백테스트 평균 −0.25R", "추세돌파는 34코인 2021년부터 수수료 포함 상승장 신호 평균 +0.84R, 승률 약 34%"라고 적혀 있어요.',
-    pick:'상태판의 "켤 지표 · 쉴 지표" 줄은 내 지표마다 원본이 검증한 장세와 지금 장세를 맞춰 봐요. 엘리엇 타점: BTC 현물 일봉의 50일 · 200일 평균으로 나눈 장세 (하락장이면 쉬기, 롱은 알트가 BTC보다 뒤처진 A급 구간인지도 같이). 추세 돌파: BTC가 100일 평균 위. 박스 스윕 실패 롱: 이 코인 4시간 종가가 EMA200 위. 박스 스윕 실패 숏: BTC가 50일 평균 아래 (원본 검증이 하락장 위주). 과매도 반등: 시장 투매 때 (BTC 24시간 −7% 이하나 4시간 마감 RSI 25 이하). 일봉 값은 어제 마감 기준이에요. 이유는 아침 브리핑에 한 줄씩 나와요.',
+    pick:'상태판의 "켤 지표 · 쉴 지표" 줄은 내 지표마다 원본이 검증한 장세와 지금 장세를 맞춰 봐요. 엘리엇 타점: BTC 현물 일봉의 50일 · 200일 평균으로 나눈 장세 (하락장이면 쉬기, 롱은 알트가 BTC보다 뒤처진 A급 구간인지도 같이). 추세 돌파: BTC가 100일 평균 위. 박스 스윕 실패 롱: 이 코인 4시간 종가가 EMA200 위. 박스 스윕 실패 숏: BTC가 50일 평균 아래 (원본 검증이 하락장 위주). 과매도 반등: 시장 투매 때 (BTC 24시간 −7% 이하나 4시간 마감 RSI 25 이하). 일봉 값은 어제 마감 기준이에요. 이유는 브리핑에 한 줄씩 나와요.',
     by:'직접 만든 ② 시장 상황판. 원본의 미결제약정 변화 줄은 과거 기록을 받을 수 없어 뺐어요. 스윙 고·저점에서 같은 값이 나란히 있을 때의 처리는 원본과 다를 수 있어요' } });
 if(LC.bt) ['EWS', 'MKTB'].forEach(k => { const d = DEFS[k]; LC.bt.STRATS['i_' + k] = { name:'내 지표: ' + d.label, ind:k, desc:'신호 자리만 가져와요. 청산은 백테스트 창의 손절·목표 값으로 계산돼서 원래 규칙과는 달라요. 장세 자료 없이 계산하므로 차트의 표시와 다를 수 있어요.', params: [], sig:(c) => d.calc(c, k === 'EWS' ? { ...d.params, strict: 0 } : d.params, {})._sig } });
 if(LC.indPick){ LC.indPick.PRESETS.push({ name:'내 지표 · 엘리엇 타점', desc:'4시간봉에서 켜세요. 장세에 맞는 타점만 뜨고, 롱은 A급·B급으로 나뉘어요.', builtin:true, inds:[{ key:'VOL' }, { key:'EWS' }] }, { name:'내 지표 · 매매 관리 + 시장 상황판', desc:'일봉에서 켜세요. ① 매매 관리와 ② 시장 상황판을 같이 봐요.', builtin:true, inds:[{ key:'VOL' }, { key:'TBREAK' }, { key:'MKTB', params:{ lines:0 } }] });
   const TG = LC.indPick.TAGS; TG['내 지표'] = [...(TG['내 지표'] || []), 'EWS', 'MKTB']; TG['엘리어트'] = [...(TG['엘리어트'] || []), 'EWS']; TG['엘리엇'] = ['EWS', 'EW', 'EFADE']; TG['타점'] = ['EWS', 'MKTB', 'TBREAK']; TG['하모닉'] = ['EWS']; TG['상황판'] = ['MKTB']; TG['세션'] = [...(TG['세션'] || []), 'MKTB']; TG['스윕'] = [...(TG['스윕'] || []), 'MKTB']; TG['레인지'] = ['MKTB']; TG['장세'] = ['MKTB', 'EWS'] }
-LC.IND.ewCore = ewCore; LC.IND.ewTrades = ewTrades; LC.IND.regimePick = regimePick; LC.IND.pickCore = pickCore; LC.IND.ewHist = hist; LC.IND.histBusy = () => Object.values(HIST).some(d => d && d.busy && d.pr); LC.IND.histPending = () => Promise.all(Object.values(HIST).filter(d => d && d.busy && d.pr).map(d => d.pr.catch(() => {}))); LC.IND.ewAbove = aboveMa; LC.IND.ewPrevDay = prevDay; LC.IND.EW = { MARK, TAG, REG, regOkOf }; LC.IND.ewAlt = { rows: altRows, fn: altFn, ALTS };
+LC.IND.ewCore = ewCore; LC.IND.ewTrades = ewTrades; LC.IND.regimePick = regimePick; LC.IND.pickCore = pickCore; LC.IND.ewHist = hist; LC.IND.span = span; LC.IND.before = before; LC.IND.histVer = sym => sym ? (HV.s[sym] || 0) + '/' + (HV.s.BTCUSDT || 0) + '/' + ALTS.reduce((a, s) => a + (HV.s[s] || 0), 0) : HV.n;
+/* 스캐너가 코인을 많이 훑을 때: 다 계산한 코인의 일봉 · 4시간봉을 치워요 (같이 쓰는 BTC · 알트 12종과 지금 차트에 떠 있는 코인은 남겨요) */
+LC.IND.histDrop = (market, sym) => { if(sym === 'BTCUSDT' || ALTS.includes(sym) || (LC.app && LC.app.views || []).some(v => v.sym === sym)) return; ['1d', '4h'].forEach(tf => { const k = market + '|' + sym + '|' + tf; if(HIST[k] && !HIST[k].busy && !(OLDB[k] && OLDB[k].busy)){ delete HIST[k]; delete OLDB[k] } }) };
+ LC.IND.histBusy = () => Object.values(HIST).some(d => d && d.busy && d.pr) || Object.values(OLDB).some(d => d.busy); LC.IND.histPending = () => Promise.all(Object.values(HIST).filter(d => d && d.busy && d.pr).map(d => d.pr.catch(() => {})).concat(Object.values(OLDB).map(d => d.busy))); LC.IND.ewAbove = aboveMa; LC.IND.ewPrevDay = prevDay; LC.IND.EW = { MARK, TAG, REG, regOkOf }; LC.IND.ewAlt = { rows: altRows, fn: altFn, ALTS };
 })();

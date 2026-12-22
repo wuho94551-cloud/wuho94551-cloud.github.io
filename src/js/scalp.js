@@ -147,14 +147,18 @@ class Pane {
     this.cv.width = Math.max(1, r.width * dpr); this.cv.height = Math.max(1, r.height * dpr); this.cv.style.width = r.width + 'px'; this.cv.style.height = r.height + 'px'; this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0); this.draw() }
   values(){ if(!this.D) return []; return Object.entries(this.D.map).map(([s, d]) => ({ s, v:(d.c[d.c.length-1]/d.o - 1)*100 })) }
   color(v, m){ const k = Math.min(1, Math.abs(v) / Math.max(m || 1, 0.01)); return v >= 0 ? `rgba(91,156,246,${(0.25 + 0.75*k).toFixed(2)})` : `rgba(240,97,109,${(0.25 + 0.75*k).toFixed(2)})` }
-  geom(){ return { x0:8, x1:this.W - 118, y0:14, y1:this.H - 22 } }
+  /* gut = 오른쪽 이름표 자리 (기본 118px, 긴 이름이 있으면 그만큼 더) */
+  geom(gut = 118){ return { x0:8, x1:this.W - gut, y0:14, y1:this.H - 22 } }
+  tag(p){ const n = short(p.s), m = this.W < 700 ? 7 : 10; return `${n.length > m ? n.slice(0, m - 1) + '…' : n} ${pct(p.last)}` }   /* 아주 긴 이름은 줄여요 (좁은 칸에서는 더 짧게) */
   draw(){
     const c = this.ctx, W = this.W, H = this.H; if(!W) return;
     const css = getComputedStyle(document.documentElement), dim = css.getPropertyValue('--dim').trim(), line = css.getPropertyValue('--line').trim();
     c.clearRect(0, 0, W, H);
     if(!this.D){ c.fillStyle = dim; c.font = '13px ' + LC.FONT; c.textAlign = 'center'; c.fillText('선물 거래대금 상위 종목의 봉을 모으는 중이에요…', W/2, H/2); c.textAlign = 'left'; return }
-    const G = this.geom(), L = Object.entries(this.D.map); if(!L.length) return;
+    const L = Object.entries(this.D.map); if(!L.length) return;
     let mn = 0, mx = 0; const P = L.map(([s, d]) => { const v = d.c.map(x => (x/d.o - 1)*100); v.forEach(x => { if(x < mn) mn = x; if(x > mx) mx = x }); return { s, v, last:v[v.length-1] } });
+    /* 가장 긴 이름표에 맞춰요 (올려 둔 종목마다 바꾸면 그래프가 흔들려서 전체 종목 기준) */
+    c.font = '600 10.5px ' + LC.FONT; const G = this.geom(Math.min(W * .5, Math.max(118, 44 + 10 + Math.ceil(Math.max(...P.map(p => c.measureText(this.tag(p)).width))))));
     const pad = (mx - mn) * 0.06 || 0.5; mn -= pad; mx += pad; this.maxAbs = Math.max(Math.abs(mn), Math.abs(mx)) * 0.7;
     const n = this.n, X = i => G.x0 + (G.x1 - G.x0) * i / (n - 1), Y = v => G.y1 - (v - mn) / (mx - mn) * (G.y1 - G.y0);
     this.sc = { X, Y, P, G };
@@ -176,10 +180,10 @@ class Pane {
     if(focus && !lab.find(x => x.s === focus)){ const f = P.find(x => x.s === focus); if(f) lab.push(f) }
     lab.sort((a, b) => Y(a.last) - Y(b.last)); const ys = []; let lastY = -1e9;
     lab.forEach(p => { lastY = Math.max(Y(p.last), lastY + LH, 8); ys.push(lastY) }); for(let k = ys.length - 1, lim = H - 10; k >= 0; k--){ if(ys[k] > lim) ys[k] = lim; lim = ys[k] - LH }
-    lab.forEach((p, k) => { const y = ys[k]; const sel = p.s === focus, txt = `${short(p.s)} ${pct(p.last)}`, col = sel ? '#f0b90b' : this.color(p.last, this.maxAbs);
+    this.sc.tags = lab.map((p, k) => { const y = ys[k]; const sel = p.s === focus, txt = this.tag(p), col = sel ? '#f0b90b' : this.color(p.last, this.maxAbs);
       c.font = (sel ? '600 ' : '') + '10.5px ' + LC.FONT; const w = c.measureText(txt).width + 8;
       c.strokeStyle = col; c.beginPath(); c.moveTo(G.x1, Y(p.last)); c.lineTo(G.x1 + 44, y); c.stroke();
-      c.fillStyle = col; c.fillRect(G.x1 + 44, y - 6.5, w, 13); c.fillStyle = sel ? '#111' : '#fff'; c.fillText(txt, G.x1 + 48, y + 3.5) });
+      c.fillStyle = col; c.fillRect(G.x1 + 44, y - 6.5, w, 13); c.fillStyle = sel ? '#111' : '#fff'; c.fillText(txt, G.x1 + 48, y + 3.5); return { txt, x: G.x1 + 44, w } });
     if(focus){ const p = P.find(x => x.s === focus); if(p){ this.path(p, X, Y, n); c.strokeStyle = '#f0b90b'; c.lineWidth = 2.2; c.stroke(); c.lineWidth = 1 } }
   }
   path(p, X, Y, n){ const c = this.ctx, off = n - p.v.length; c.beginPath(); p.v.forEach((v, i) => i ? c.lineTo(X(i + off), Y(v)) : c.moveTo(X(i + off), Y(v))) }
