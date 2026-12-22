@@ -9,11 +9,17 @@ const SH = { kind:'shapes', key:'_sh', color:CL, color2:CS };
 const px = (x, v) => LC.fmtN ? LC.fmtN(x, v && v.prec != null ? v.prec : LC.autoPrec(x)) : String(x);
 const trueRange = c => c.map((b, i) => i === 0 ? b.high - b.low : Math.max(b.high - b.low, Math.abs(b.high - c[i - 1].close), Math.abs(b.low - c[i - 1].close)));
 /* 다른 종목·다른 분봉 봉을 따로 받아 둬요 (10분마다 새로). 받는 중이면 null.
-   need: 이 시각에 시작한 봉까지 있어야 하면(봉이 막 마감된 값이 필요할 때) 20초 뒤부터 다시 받아요 */
+   need: 이 시각에 시작한 봉까지 있어야 하면(봉이 막 마감된 값이 필요할 때) 20초 뒤부터 다시 받아요.
+   스캐너는 짧게(499봉) 받고 차트는 길게(1,000봉) 받아서, 한 번 길게 받은 종목은 계속 길게 받고, 짧게 받아 둔 종목을 길게 달라고 하면 바로 다시 받아요 */
+/* 못 받았을 때 다시 받아 볼 시각(ms): 없는 종목(400 등)은 10분 뒤, 요청 한도 때문이면 쉬는 시간이 끝나자마자, 잠깐 끊긴 것이면 15초 뒤 */
+const againAt = (e, ep) => /^\d{3}$/.test((e && e.message) || '') ? Date.now() + 6e5 : (e && e.cool && LC.netCool && LC.netCool(new URL(ep.rest).host)) || Date.now() + 15e3;
+/* 이 자료를 기다리던 차트들을 다시 계산해요 (한 차트의 오류가 받은 자료를 버리게 하지 않아요) */
+const redo = W => { if(W) W.forEach(w => { try{ if(!w.dead && w.updateInds) w.updateInds(true) }catch(e){ console.error(e) } }) };
 const HIST = {}, HV = { n: 0, s: {} }, bump = sym => { HV.n++; HV.s[sym] = (HV.s[sym] || 0) + 1 };   /* 받은 자료가 바뀔 때마다 하나씩 커지는 번호: 전체 · 코인마다 (계산을 잠깐 다시 쓰는 지표가 봐요) */
-const hist = (market, sym, tf, v, lim = 1000, need = 0) => { const ep = LC.EP[market]; if(!ep || !ep.rest || !sym) return null; const k = market + '|' + sym + '|' + tf, d = HIST[k], age = d ? Date.now() - d.t : 0;
-  if(!d || (!d.busy && (age > 6e5 || (need && age > 2e4 && d.rows && d.rows.length && d.rows[d.rows.length - 1].time < need)))){ HIST[k] = { t: Date.now(), rows: d ? d.rows : null, busy: true };
-    HIST[k].pr = LC.getJSON(`${ep.rest}/klines?symbol=${sym}&interval=${tf}&limit=${lim}`).then(r => { HIST[k] = { t: Date.now(), rows: r.map(x => ({ time: Math.floor(x[0] / 1000), open: +x[1], high: +x[2], low: +x[3], close: +x[4], volume: +x[5] })) }; bump(sym); if(v && !v.dead && v.updateInds) v.updateInds(true) }).catch(() => { HIST[k] = { t: Date.now(), rows: d ? d.rows : [] }; bump(sym) }) }
+const hist = (market, sym, tf, v, lim = 1000, need = 0) => { const ep = LC.EP[market]; if(!ep || !ep.rest || !sym) return null; const k = market + '|' + sym + '|' + tf, d = HIST[k], age = d ? Date.now() - d.t : 0, L = Math.max(lim, (d && d.lim) || 0);
+  if(!d || (!d.busy && (d.again ? Date.now() > d.again : age > 6e5 || (d.lim < lim && d.rows && d.rows.length >= d.lim) || (need && age > 2e4 && d.rows && d.rows.length && d.rows[d.rows.length - 1].time < need)))){ HIST[k] = { t: Date.now(), rows: d ? d.rows : null, busy: true, lim: L, vs: new Set() };
+    HIST[k].pr = LC.getJSON(`${ep.rest}/klines?symbol=${sym}&interval=${tf}&limit=${L}`).then(r => { const W = HIST[k] && HIST[k].vs; HIST[k] = { t: Date.now(), lim: L, rows: r.map(x => ({ time: Math.floor(x[0] / 1000), open: +x[1], high: +x[2], low: +x[3], close: +x[4], volume: +x[5] })) }; bump(sym); redo(W) }).catch(e => { const W = HIST[k] && HIST[k].vs; HIST[k] = { t: Date.now(), again: againAt(e, ep), lim: L, rows: d ? d.rows : [] }; bump(sym); redo(W) }) }
+  if(v && HIST[k].vs) HIST[k].vs.add(v);   /* 받는 동안 물어본 차트는 모두 다 받은 뒤 다시 계산해요 (먼저 물어본 것이 스캐너라 차트가 옛 값으로 남던 일이 없게) */
   return HIST[k] && HIST[k].rows ? HIST[k].rows : null };
 const BSEC = { '1m':60, '3m':180, '5m':300, '15m':900, '30m':1800, '1h':3600, '2h':7200, '4h':14400, '6h':21600, '8h':28800, '12h':43200, '1d':86400, '3d':259200, '1w':604800 };
 const toBar = x => ({ time: Math.floor(x[0] / 1000), open: +x[1], high: +x[2], low: +x[3], close: +x[4], volume: +x[5] });
@@ -28,19 +34,20 @@ const span = (market, sym, tf, v, lim, from, need = 0) => { const R = hist(marke
   if(t0 > from && !A.none && !A.busy && Date.now() - A.bad > 6e4 && A.rows.length < 15000){ const n = market === 'futures' ? 1500 : 1000, cnt = Math.min(4, Math.ceil((t0 - from) / s / n));
     A.busy = Promise.all(Array.from({ length: cnt }, (_, i) => LC.getJSON(`${LC.EP[market].rest}/klines?symbol=${sym}&interval=${tf}&limit=${n}&endTime=${(t0 - i * n * s) * 1000 - 1}`))).then(P => { const B = OLDB[k], by = new Map(); B.busy = null;
       P.forEach(r => r.forEach(x => { if(x[0] < B.rows[0].time * 1000) by.set(x[0], x) })); if(P[P.length - 1].length < n) B.none = true;
-      if(by.size) B.rows = [...by.values()].sort((a, b) => a[0] - b[0]).map(toBar).concat(B.rows); bump(sym); if(v && !v.dead && v.updateInds) v.updateInds(true) }).catch(() => { OLDB[k].busy = null; OLDB[k].bad = Date.now(); bump(sym) }) }
+      if(by.size) B.rows = [...by.values()].sort((a, b) => a[0] - b[0]).map(toBar).concat(B.rows); bump(sym); const W = B.vs; B.vs = null; redo(W) }).catch(e => { const B = OLDB[k], W = B.vs; B.busy = B.vs = null; B.bad = againAt(e, LC.EP[market]) - 6e4; bump(sym); redo(W) }) }
+  if(A.busy && v) (A.vs = A.vs || new Set()).add(v);
   return A.rows };
 /* from까지 있어야 할 옛 봉이 아직 없는지 (받는 중이거나 못 받음). 상장이 늦어 원래 없는 봉은 빼요 */
-/* 옛 봉 받기가 방금(1분 안) 실패했는지: 기다려도 안 오니까 있는 자료로 보여 줄 때 봐요 */
+/* 옛 봉 받기가 방금 실패해서 다시 받을 때를 기다리는 중인지: 기다려도 안 오니까 있는 자료로 보여 줄 때 봐요 */
 span.fail = (market, sym, tf) => { const A = OLDB[market + '|' + sym + '|' + tf]; return !!(A && !A.busy && A.bad && Date.now() - A.bad < 6e4) };
 span.miss = (market, sym, tf, from) => { const A = OLDB[market + '|' + sym + '|' + tf]; return !A || (A.rows[0].time > from && !A.none) };
 /* 차트 첫 봉(t0, 초) 바로 앞의 봉 n개: 지난 표시가 앞 봉에 기대는 지표의 준비 구간. 마감된 봉이라 한 번만 받아요.
-   { rows, wait: 받는 중, bad: 못 받음 (1분 뒤 다시), none: 상장 첫 봉까지 다 있음 } */
+   { rows, wait: 받는 중, bad: 못 받음 (잠시 뒤 다시), none: 상장 첫 봉까지 다 있음 } */
 const PREB = new Map(), NOPRE = { rows: [], none: true };
 const before = (market, sym, tf, t0, v, n = 1000) => { const ep = LC.EP[market], s = BSEC[tf]; if(!ep || !ep.rest || !sym || !s || !t0) return NOPRE; const k = market + '|' + sym + '|' + tf, d = PREB.get(k);
   if(d && d.t0 === t0 && (d.wait || !d.bad || Date.now() - d.bad < 6e4)) return d;
   const o = { t0, rows: [], wait: true }; PREB.delete(k); PREB.set(k, o); while(PREB.size > 24) PREB.delete(PREB.keys().next().value);
-  o.pr = LC.getJSON(`${ep.rest}/klines?symbol=${sym}&interval=${tf}&limit=${n}&endTime=${t0 * 1000 - 1}`).then(r => { o.wait = false; o.rows = r.map(toBar).filter(b => b.time < t0); o.none = r.length < n }, () => { o.wait = false; o.bad = Date.now() }).then(() => { bump(sym); if(v && !v.dead && v.updateInds) v.updateInds(true) });
+  o.pr = LC.getJSON(`${ep.rest}/klines?symbol=${sym}&interval=${tf}&limit=${n}&endTime=${t0 * 1000 - 1}`).then(r => { o.wait = false; o.rows = r.map(toBar).filter(b => b.time < t0); o.none = r.length < n }, e => { o.wait = false; o.bad = againAt(e, ep) - 6e4 }).then(() => { bump(sym); if(v && !v.dead && v.updateInds) v.updateInds(true) });
   return o };
 /* 일봉 종가가 N일 평균 위인지: { 날짜 번호: true/false } */
 const aboveMa = (rows, n) => { const o = {}; if(!rows) return o; let s = 0; rows.forEach((r, i) => { s += r.close; if(i >= n) s -= rows[i - n].close; if(i >= n - 1) o[Math.floor(r.time / 86400)] = r.close > s / n }); return o };

@@ -21,31 +21,37 @@ const P = {
     const seg = () => el.querySelectorAll('[data-src]').forEach(b => b.classList.toggle('on', b.dataset.src === this.cfg.src)); seg();
     el.querySelector('.tb-ctl').onclick = e => { const b = e.target.closest('button'); if(!b) return; if(b.dataset.src && b.dataset.src !== this.cfg.src){ this.cfg.src = b.dataset.src; this.save(); seg(); this.rows = null; this.load(true) } else if(b.dataset.a === 'reload'){ if(this.busy && LC.scanUi) LC.scanUi.busyMsg(this); this.load(true) } };
     el.querySelector('.tb-ctl').onchange = e => { if(e.target.dataset.c === 'alert'){ this.cfg.alert = e.target.checked; this.save(); if(this.cfg.alert) this.load(false) } };
-    el.querySelector('.tb-feed').onclick = e => { const r = e.target.closest('[data-s]'); if(r) this.open(r.dataset.s) };
-    setInterval(() => { if(document.hidden) return; const open = !this.el.hidden && !this.app.asideHidden, age = Date.now() - this.at; if((open && age > 3e5) || (this.cfg.alert && age > 6e5)) this.load(false) }, 60000);
+    el.querySelector('.tb-feed').onclick = e => { const a = e.target.closest('[data-a]'), r = e.target.closest('[data-s]'); if(!r) return; if(a){ e.stopPropagation(); return LC.scanUi.act(this.app, a.dataset.a, this.item((this.rows || []).find(x => x.s === r.dataset.s)), this.info()) } this.open(r.dataset.s) };
+    /* 알림을 켰으면 다른 탭을 보고 있어도 확인해요 */
+    setInterval(() => { const open = !document.hidden && !this.el.hidden && !this.app.asideHidden, age = Date.now() - this.at; if((open && age > 3e5) || (this.cfg.alert && age > 6e5)) this.load(false); else if((open || this.cfg.alert) && LC.scanUi.retry.due(this)) this.load('retry') }, 60000);
     if(this.cfg.alert) setTimeout(() => this.load(false), 30000);
   },
   onShow(on){ if(on){ this.render(); if(!this.rows || Date.now() - this.at > 3e5) this.load(false) } },
+  info(){ return { name: '엘리어트 페이드', label: LC.IND.DEFS.EFADE.label, tf: '1h' } },
+  /* 줄을 공통 신호 모양으로 (🔔 · 📒): 지정가 대기면 걸어 둘 가격과 손절가, 보유 중이면 손절가와 다음 익절가 */
+  item(r){ const k = r ? this.kind(r) : ''; if(k !== 'pend' && k !== 'hold') return null; const a = r.st.act, side = a.dir > 0 ? '롱' : '숏', tp = a.stage === 0 ? a.t1 : a.stage === 1 ? a.t2 : NaN;
+    return { s: r.s, d: a.dir, k, t: a.id, at: a.id + 3600, rk: a.risk, age: k === 'hold' ? a.bars : 0, px: a.eP, e: a.eP, sl: a.sP, tp, tpN: a.stage === 1 ? 'TP2' : 'TP1', close: r.st.close, f: a.kind === 'B' ? 'B' : '', ...(k === 'pend' ? { al: [[a.eP, '지정가'], [a.sP, '손절가']] } : {}), memo: `엘리어트 페이드 · 1시간봉 ${side} ${k === 'pend' ? '지정가 대기' : '보유'} (진입 ${LC.fmtPx(a.eP)})` } },
   open(sym){ const v = this.app.active || this.app.v; if(!v) return; if(v.tf !== '1h') v.tf = '1h'; this.app.openSymbol(sym, 'futures'); this.app.syncHeader && this.app.syncHeader();
     setTimeout(() => { const w = this.app.v; if(w && !w.inds.some(i => i.key === 'EFADE')) w.addInd('EFADE') }, 900) },
   async load(force){
-    if(this.busy){ if(force) this.again = true; return } if(!force && this.rows && Date.now() - this.at < 6e4) return; this.busy = true; const src = this.cfg.src, p = this.params(), D = LC.IND.DEFS.EFADE, list = this.coins(), out = []; let done = 0; this.prog = `0 / ${list.length}`; this.render();
+    if(this.busy){ if(force) this.again = true; return } if(!force && this.rows && Date.now() - this.at < 6e4) return; this.busy = true; const src = this.cfg.src, p = this.params(), D = LC.IND.DEFS.EFADE, list = this.coins(), out = [], old = force === 'retry' && this.rows ? new Map(this.rows.filter(r => !r.err).map(r => [r.s, r])) : new Map(); let done = 0; this.prog = `0 / ${list.length}`; this.render();
     try{ if(+p.filt !== 0) await LC.IND.btcReady('1h');
-      const q = list.slice(), one = async () => { while(q.length){ const s = q.shift(); let row = { s, err: true };
-          try{ const r = await LC.getJSON(`${LC.EP.futures.rest}/klines?symbol=${s}&interval=1h&limit=1000`), c = r.map(k => ({ time: Math.floor(k[0] / 1000), open: +k[1], high: +k[2], low: +k[3], close: +k[4], volume: +k[5] }));
-            if(c.length > 100){ const o = D.calc(c, p, {}, null); if(o._st) row = { s, st: o._st, n: c.length } } }catch(e){}
+      const q = list.slice(), one = async () => { while(q.length){ const s = q.shift(); let row = old.get(s) || { s, err: true };
+          if(row.err) try{ const c = await LC.scanKl(s, '1h', 1000);
+            if(c.length > 100){ const o = D.calc(c, p, {}, null); LC.sigLog && LC.sigLog.feed('fs', s, '1h', c); if(o._st) row = { s, st: o._st, n: c.length, last: c[c.length - 1].time } } }catch(e){}
           out.push(row); done++; this.prog = `${done} / ${list.length}`; if(done % 5 === 0) this.status() } };
       await Promise.all(Array.from({ length: 5 }, one));
-      if(this.cfg.src === src){ this.rows = list.map(s => out.find(x => x.s === s)).filter(Boolean); this.at = Date.now(); this.p = p; this.notify() }
+      if(this.cfg.src === src){ this.rows = list.map(s => out.find(x => x.s === s)).filter(Boolean); this.at = Date.now(); this.p = p; LC.scanUi.retry.plan(this, this.rows.filter(r => r.err).length, Math.floor(Date.now() / 36e5)); this.notify(); const g = this.rows.filter(r => r.st && r.st.done); LC.sigLog && LC.sigLog.rule('fs', { n: g.reduce((a, r) => a + r.st.done, 0), w: g.reduce((a, r) => a + (r.st.win || 0), 0), r: g.reduce((a, r) => a + r.st.sum, 0) }) }
     }catch(e){} finally{ this.busy = false; this.prog = ''; this.render(); if(this.again){ this.again = false; setTimeout(() => this.load(true), 50) } }
   },
   /* pend = 지정가 대기, hold = 보유 중, wait = 신호 기다림, quiet = 조용해서 진입 금지, short = 봉이 모자람 */
   kind(r){ if(!r.st) return 'err'; const s = r.st; return s.act ? (s.act.hold ? 'hold' : 'pend') : r.n < 760 ? 'short' : !s.volOk && +(this.p || this.params()).filt !== 0 ? 'quiet' : 'wait' },
   notify(){ if(!this.cfg.alert || !this.rows) return; let ch = false;
     this.rows.forEach(r => { if(this.kind(r) !== 'pend') return; const a = r.st.act; if(this.seen[r.s] === a.id) return; this.seen[r.s] = a.id; ch = true;
-      LC.bigAlert({ tag:'페이드 알림', title:`${nm(r.s)} ${a.dir > 0 ? '롱' : '숏'} 지정가 ${LC.fmtPx(a.eP)}`, sub:`손절 ${LC.fmtPx(a.sP)} · TP1 ${LC.fmtPx(a.t1)} · ${a.left}시간 안에 체결 안 되면 취소`, dir: a.dir > 0 ? 'up' : 'down', dirText: a.dir > 0 ? '▲ 롱 대기' : '▼ 숏 대기', tone: a.dir > 0 ? 'up' : 'down', sym:r.s }) });
+      LC.bigAlert({ tag:'페이드 알림', title:`${nm(r.s)} ${a.dir > 0 ? '롱' : '숏'} 지정가 ${LC.fmtPx(a.eP)}`, sub:`손절 ${LC.fmtPx(a.sP)} · TP1 ${LC.fmtPx(a.t1)} · ${a.left}시간 안에 체결 안 되면 취소`, dir: a.dir > 0 ? 'up' : 'down', dirText: a.dir > 0 ? '▲ 롱 대기' : '▼ 숏 대기', tone: a.dir > 0 ? 'up' : 'down', sym:r.s });
+      LC.sigLog && LC.sigLog.add({ src:'fs', tf:'1h', s: r.s, d: a.dir, e: a.eP, sl: a.sP, tp: a.t1, t: a.id, at: a.id + 3600, lim: r.last + (a.left + 1) * 3600, cx: a.t1, f: a.kind === 'B' ? 'B' : '' }) });
     if(ch) store.set('fSeen', this.seen) },
-  status(){ LC.scanUi && LC.scanUi.busyBtn(this); const h = this.el && this.el.querySelector('.tb-st'); if(h) h.textContent = this.busy ? `불러오는 중 ${this.prog || ''}` : this.at ? `${Math.max(0, Math.round((Date.now() - this.at) / 60000))}분 전 확인` : '' },
+  status(){ if(!LC.scanUi) return; LC.scanUi.busyBtn(this); const h = this.el && this.el.querySelector('.tb-st'); if(h) h.textContent = LC.scanUi.stTxt(this) },
   render(){
     if(!this.el || this.el.hidden) return; const head = this.el.querySelector('.tb-head'), feed = this.el.querySelector('.tb-feed'), rc = store.get('riskCfg', {}), R = rc.acct && rc.pct ? rc.acct * rc.pct / 100 : null;
     const money = x => R ? (x >= 0 ? '+' : '−') + '$' + Math.abs(x * R).toFixed(Math.abs(x * R) >= 100 ? 0 : 2) : (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(2) + 'R';
@@ -63,6 +69,7 @@ const P = {
       else if(k === 'short'){ tag = `<span class="tb-t wait">봉 부족</span>`; val = ''; sub = '상장한 지 얼마 안 돼 30일 평균을 낼 수 없어요' }
       else if(k === 'quiet'){ tag = `<span class="tb-t rest">진입 금지</span>`; val = `<span class="dim">봉폭 ${s.atrp != null ? s.atrp.toFixed(2) : '-'}%</span>`; sub = `너무 조용해요 (기준 ${p.vol}% 넘어야 함)` }
       else { tag = `<span class="tb-t wait">신호 대기</span>`; val = `<span class="dim">봉폭 ${s.atrp != null ? s.atrp.toFixed(2) : '-'}%</span>`; sub = `지금 ${LC.fmtPx(s.close)}${s.watchB ? ' · B 스프링 감시 중' : ''}${s.done ? ` · 최근 ${s.done}거래 ${(s.sum >= 0 ? '+' : '−') + Math.abs(s.sum).toFixed(2)}R` : ''}` }
+      sub += LC.scanUi.acts(this.item(r));
       return `<div class="frow tb" data-s="${esc(r.s)}"><span><b>${esc(nm(r.s))}</b></span><span>${tag}</span><span class="num">${val}</span><small class="dim tb-2">${sub}</small></div>` }).join('');
     this.status();
   }

@@ -49,7 +49,7 @@ function osb(c, p, st, v){
   const lastClosed = (I, B) => { if(!I || !B || !B.length) return; let j = I[last]; while(j >= 0 && B[j].time + S4 > T[last]) j--; I[last] = j };   /* 진행 중인 마지막 봉: 이미 마감된 4시간봉만 (원본의 실시간 봉과 같게) */
   lastClosed(b4I, B4);
   const bIdx = new Map(); if(BT) BT.forEach((b, k) => bIdx.set(b.time, k));
-  const C4 = X3 && flushTfOk ? X3.htfBars(c, '4h', cSec, v, 1000) : null, CB = C4 ? C4.bars : [], c4R = CB.length ? rsiCalc(CB.map(b => b.close), 14) : null, c4I = CB.length ? closedIdx(CB, S4, T, cSec) : null; lastClosed(c4I, CB);
+  const C4 = X3 && flushTfOk ? X3.htfBars(c, '4h', cSec, v, v && v.lite ? 499 : 1000) : null, CB = C4 ? C4.bars : [], c4R = CB.length ? rsiCalc(CB.map(b => b.close), 14) : null, c4I = CB.length ? closedIdx(CB, S4, T, cSec) : null; lastClosed(c4I, CB);
   const gWait = (net && (!B4 || (!BT && SEC[v.tf] === cSec))) || !!(C4 && C4.wait);
   const G = { raw: new Uint8Array(n), old: new Uint8Array(n), ageH: new Array(n).fill(null), ret: new Array(n).fill(null), r4: new Array(n).fill(null) }, CO = { r4: new Array(n).fill(null), ret7: new Array(n).fill(null), ok: new Uint8Array(n) };
   { let lastOn = null, start = null;
@@ -68,14 +68,14 @@ function osb(c, p, st, v){
   /* 상위 프레임 RSI (마감된 봉) */
   const useChart = cSec >= SEC[osTf]; let osR = new Array(n).fill(null), osRP = new Array(n).fill(null), osTick = new Array(n).fill(false), wait = false;
   if(useChart){ for(let i = 0; i < n; i++){ osR[i] = rsi[i]; osRP[i] = i > 0 ? rsi[i - 1] : null; osTick[i] = true } }
-  else if(X3){ const HT = X3.htfBars(c, osTf, cSec, v, 1000); wait = HT.wait; const HB = HT.bars, hr = rsiCalc(HB.map(b => b.close), rsiLen), hI = X3.prevIdx(HB, SEC[osTf], c);
+  else if(X3){ const HT = X3.htfBars(c, osTf, cSec, v, v && v.lite ? 499 : 1000); wait = HT.wait; const HB = HT.bars, hr = rsiCalc(HB.map(b => b.close), rsiLen), hI = X3.prevIdx(HB, SEC[osTf], c);
     for(let i = 0; i < n; i++){ const j = hI[i]; osR[i] = j >= 0 ? hr[j] : null; osRP[i] = j >= 1 ? hr[j - 1] : null; osTick[i] = i > 0 && hI[i] !== hI[i - 1] } }
   /* 원래 조건(표시와 무관) — 성적표용 */
   const RAW = Array.from({ length: NS }, () => new Uint8Array(n));
   const marks = [], texts = [], segs = [], lines = [], boxes = [], bgs = [], ev = {};
   let bgP = null, bgH = null, tightRun = 0, tightPrev = 0;
   let lastPhP = null, lastPhR = null, lastPhB = null, bearCnt = 0, lastPlP = null, lastPlR = null, lastPlB = null, bullCnt = 0;
-  let lastLE20 = null, needConf = false, riskSig = null, bgG = null;
+  let lastLE20 = null, needConf = false, riskSig = null, flSig = null, bgG = null;
   for(let i = 0; i < n; i++){ const t = T[i], cf = isConf(i), o = O[i], h = H[i], l = L[i], cl = C[i], a = atr[i], r = rsi[i];
     /* BB */
     let rawRevL = false, rawRevS = false, rawTrL = false, rawTrS = false;
@@ -149,7 +149,7 @@ function osb(c, p, st, v){
       const longSig = (showBBRev && rawRevL) || (showBBTr && rawTrL) || (showStop && rawStL) || (showDiv && bullDiv) || sDAny || flushSig, shortSig = (showBBRev && rawRevS) || (showBBTr && rawTrS) || (showStop && rawStS) || (showDiv && bearDiv);
       /* 투매 반등 신호는 같은 봉에 다른 신호가 겹쳐도 항상 박스를 그리고, 전용 손절·익절·시간을 써요 */
       if(flushSig || longSig !== shortSig){ const isL = flushSig || longSig, onlyDiv = isL ? (showDiv && bullDiv && !((showBBRev && rawRevL) || (showBBTr && rawTrL) || (showStop && rawStL) || sDAny || flushSig)) : (showDiv && bearDiv && !((showBBRev && rawRevS) || (showBBTr && rawTrS) || (showStop && rawStS)));
-        riskSig = { i, isL, onlyDiv, dual: isL && sDAny, isF: flushSig, fA: sFA }; sig[i] = isL ? 1 : -1;
+        riskSig = { i, isL, onlyDiv, dual: isL && sDAny, isF: flushSig, fA: sFA }; if(flushSig) flSig = { i, A: sFA }; sig[i] = isL ? 1 : -1;
         ev[i] = { up: isL, msg: `과매도 반등 v3 ${v && v.sym ? v.sym : ''} ${sFA ? '투매 반등 A (시장 투매 + 깊은 낙폭 + 강한 반등 캔들)' : sFB ? '투매 반등 B (약한 캔들이거나 투매 초입)' : sDAny ? '이중 과매도 반등 신호' : isL ? '롱 신호' : '숏 신호'} 종가 ${px(cl, v)}` } }
       /* 시장 투매 게이트가 켜짐 · 이 코인이 투매 반등 조건을 채움 (알림) */
       const gOnNow = gate && !(i > 0 && G.raw[i - 1]), rdNow = ready && !readyP && showFlush;
@@ -219,10 +219,11 @@ function osb(c, p, st, v){
   const paths = [], ribs = [];
   if(showMA){ paths.push({ v: s50, col: '#2962FF', a: .8, w: 1 }, { v: s100, col: '#FF6D00', a: .8, w: 2 }, { v: s200, col: '#E91E63', a: .85, w: 2 }); ribs.push({ a: s50, b: s200, k: clu.map(x => x ? 0 : -1), cols: [[YL, .18]] }) }
   if(showBB){ paths.push({ v: bbM, col: OR, a: .6, kind: 'dot', r: 1 }, { v: bbU, col: CY, a: .55, w: 1 }, { v: bbD, col: CY, a: .55, w: 1 }); ribs.push({ a: bbU, b: bbD, k: bbU.map(x => x == null ? -1 : 0), cols: [[CY, .06]] }) }
-  const xe = ev[last - 1];
+  const xe = ev[last - 1], fk = flSig ? fStopAtr * (atr[flSig.i] || 0) : 0; let gAgo = null; for(let i = last; i >= 0 && gAgo == null; i--) if(G.raw[i]) gAgo = last - i;
   return { x: [], _sh:{ boxes: bgs.slice(-150).concat(boxes), lines, segs: segs.slice(-150), marks: marks.slice(-300), texts: texts.slice(-300), panel, pl: { t: T, ribs, paths } }, _sig: sig, _ev: xe ? { t: T[last - 1], ...xe } : null,
     _st: { osRsi: osR[last], ctx: !useChart && osR[last] != null && osR[last] <= rsiWarn, cluster: clu[last], bearCnt, bullCnt, stN, stSum, stWin, baseN, risk: riskSig ? { i: riskSig.i, isL: riskSig.isL, isF: !!riskSig.isF, fA: !!riskSig.fA, lv: riskLv } : null,
-      gate: { on: !!G.raw[last], old: !!G.old[last], ageH: G.ageH[last], ret: G.ret[last], r4: G.r4[last] }, coin: { r4: CO.r4[last], ret7: CO.ret7[last], ok: !!CO.ok[last] }, nGate: G.raw.reduce((x, y) => x + y, 0) } };
+      fl: flSig ? { i: flSig.i, A: flSig.A, e: C[flSig.i], s: C[flSig.i] - fk, t: C[flSig.i] + fTgtAtr * (atr[flSig.i] || 0) } : null,   /* 마지막 투매 반등 신호와 그 손절 · 익절 */
+      gate: { ago: gAgo, on: !!G.raw[last], old: !!G.old[last], ageH: G.ageH[last], ret: G.ret[last], r4: G.r4[last] }, coin: { r4: CO.r4[last], ret7: CO.ret7[last], ok: !!CO.ok[last] }, nGate: G.raw.reduce((x, y) => x + y, 0) } };
 }
 
 const evAlert = r => r && r._ev ? { t: r._ev.t, up: r._ev.up, msg: r._ev.msg } : null;

@@ -84,17 +84,19 @@ function fetchT(u, opt = {}, ms = 12000){ const c = new AbortController(), t = s
    거래소는 같은 인터넷 주소에서 1분에 쓸 수 있는 요청 무게를 정해 둬요 (선물 2400, 현물 6000). 넘기면 429, 그 뒤에도 계속 보내면 418로 몇 분에서 며칠까지 막아요.
    우호 탭을 여러 개 열어도 주소는 하나라서, 탭끼리 최근 1분 사용량과 쉬는 시각을 localStorage로 같이 봐요 (동기화·백업에 안 들어가게 lcx: 이름).
    보통 요청은 한도의 약 58%, 지금 보는 차트를 불러오는 요청은 약 83%까지만 쓰고, 넘칠 것 같으면 차례를 기다려요.
+   다른 브라우저나 휴대폰이 같은 인터넷으로 쓴 양은 여기서 보이지 않아요. 그런데도 429를 받았으면 남이 쓰고 있다는 뜻이라, 15분 동안 내 몫을 60%로 줄여요.
    같은 주소를 동시에 부르면 한 번만 보내고, 전체 종목 시세처럼 큰 목록은 20초 동안 기억해서 다른 탭과도 나눠 써요. */
 const RL = { 'fapi.binance.com': [1400, 2000], 'api.binance.com': [3500, 5000] };
 const lsJ = (k, d) => { try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d }catch(e){ return d } };
 const lsS = (k, v) => { try{ localStorage.setItem(k, JSON.stringify(v)) }catch(e){} };
 const coolUntil = {}, coolMsg = {};
+const easeOf = host => (+lsJ('lcx:ease:' + host, 0) || 0) > Date.now() ? .6 : 1;
 /* 안내에 쓰는 이름: 주소 대신 거래소 · 자료 이름으로. 받침이 있으면 "이", 없으면 "가" */
 const HOSTS = [[/binance/, '바이낸스'], [/upbit/, '업비트'], [/bithumb/, '빗썸'], [/bybit/, '바이비트'], [/okx/, 'OKX'], [/bitget/, '비트겟'], [/gate/, '게이트'], [/hyperliquid/, '하이퍼리퀴드'], [/coingecko/, '코인게코'], [/coinbase/, '코인베이스'], [/polymarket/, '폴리마켓'], [/llama/, '디파이라마'], [/mempool/, '멤풀'], [/etherscan/, '이더스캔'], [/deribit/, '데리비트']];
 const hostNm = h => (HOSTS.find(([r]) => r.test(h)) || [0, h])[1], iga = w => { const c = w.charCodeAt(w.length - 1) - 0xAC00; return c >= 0 && c < 11172 && c % 28 ? '이' : '가' };
 const coolOf = host => Math.max(coolUntil[host] || 0, +lsJ('lcx:cool:' + host, 0) || 0);
 function setCool(host, until, why){ until = Math.min(until, Date.now() + 3 * 864e5); coolUntil[host] = Math.max(coolUntil[host] || 0, until);
-  if(until > (+lsJ('lcx:cool:' + host, 0) || 0)) lsS('lcx:cool:' + host, until);
+  if(until > (+lsJ('lcx:cool:' + host, 0) || 0)) lsS('lcx:cool:' + host, until); lsS('lcx:ease:' + host, until + 15 * 6e4);
   const mk = 'lcx:coolMsg:' + host, last = Math.max(coolMsg[host] || 0, +lsJ(mk, 0) || 0);
   if(Date.now() - last > 5 * 6e4){ coolMsg[host] = Date.now(); lsS(mk, Date.now()); const d = new Date(until), hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`, who = hostNm(host);
     setTimeout(() => LC.toast && LC.toast(`${who}${iga(who)} ${why === 418 ? '요청이 너무 많다고 잠깐 막아서' : '요청이 많다고 해서'} ${hm}까지 새 요청을 쉬어요. ${who === '바이낸스' ? '가격은 실시간 연결로 계속 들어와요.' : '그동안 이곳 자료만 예전 값으로 보일 수 있어요.'}`, 'alert', 9000)) }
@@ -115,8 +117,8 @@ const spendW = (host, w) => { const now = Math.floor(Date.now() / 1000), L = lsJ
   if(z && z[0] === now) z[1] += w; else L.push([now, w]); lsS('lcx:rl:' + host, L) };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const coolErr = () => Object.assign(new Error('요청을 잠시 쉬는 중이에요'), { cool: true });
-async function slot(host, w, pri){ const cap = RL[host][pri ? 1 : 0], t0 = Date.now();
-  for(;;){ if(coolOf(host) > Date.now()) throw coolErr();
+async function slot(host, w, pri){ const t0 = Date.now();
+  for(;;){ if(coolOf(host) > Date.now()) throw coolErr(); const cap = RL[host][pri ? 1 : 0] * easeOf(host);
     const u = usedW(host); if(u + w <= cap || u === 0){ spendW(host, w); return }
     if(Date.now() - t0 > (pri ? 25000 : 120000)) throw new Error('요청이 밀려 있어요');
     await sleep(400 + Math.random() * 600) } }
@@ -145,6 +147,7 @@ async function getJSON(u, ms, pri){ let url = null; try{ url = new URL(u) }catch
 const netCool = (host = 'fapi.binance.com') => { const c = coolOf(host); return c > Date.now() ? c : 0 };
 /* 최근 1분 동안 이 주소(모든 탭 합계)에 쓴 요청 무게 */
 const netUsed = (host = 'fapi.binance.com') => usedW(host);
+const netEase = (host = 'fapi.binance.com') => easeOf(host) < 1;
 
 /* 자동 재연결 웹소켓. onOpen(ws)에서 구독 메시지를 보낼 수 있어요 */
 let visAt = 0; document.addEventListener('visibilitychange', () => { if(!document.hidden) visAt = Date.now() });
@@ -280,5 +283,5 @@ LC.LG_ICON = { eye: ic('<path d="M1.5 9S4.3 4 9 4s7.5 5 7.5 5-2.8 5-7.5 5S1.5 9 
   up: ic('<path d="M5 11l4-4 4 4"/>'), down: ic('<path d="M5 7l4 4 4-4"/>') };
 /* 불러오는 동안 보여 줄 회색 줄 */
 const skel = (n = 6, cls = '') => `<div class="skel-wrap ${cls}">${'<div class="skel-row"></div>'.repeat(n)}</div>`;
-Object.assign(LC, { alertHush, ping, tickFmt, health, hmark, clockSkew, tradeHub, tStr, tStrTxt, idb, fetchT, bigAlert, chime, skel, $, esc, store, TF, TFMS, tfEnd, tfOk, parseTf, EP, autoPrec, fmtN, fmtPx, fmtBig, fmtPct, fmtChg, pad, fmtClock, fmtDur, getJSON, netCool, netUsed, openWS, beep, toast, notify, modal, download });
+Object.assign(LC, { alertHush, ping, tickFmt, health, hmark, clockSkew, tradeHub, tStr, tStrTxt, idb, fetchT, bigAlert, chime, skel, $, esc, store, TF, TFMS, tfEnd, tfOk, parseTf, EP, autoPrec, fmtN, fmtPx, fmtBig, fmtPct, fmtChg, pad, fmtClock, fmtDur, getJSON, netCool, netUsed, netEase, openWS, beep, toast, notify, modal, download });
 })();

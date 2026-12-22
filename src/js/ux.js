@@ -7,6 +7,8 @@ const palette = {
   items(){
     const app = LC.app, v = app.v, D = LC.IND.DEFS, out = [], add = (kind, name, run, hint, words) => out.push({ kind, name, run, hint: hint || '', key: (name + ' ' + (words || '')).toLowerCase() });
     /* 화면·기능 */
+    LC.nowSig && add('창', '지금 신호 열기', () => LC.panels.find(x => x.id === 'mysc').open('sc_now'), '모든 스캐너의 신호를 한 화면에', '신호 타점 스캐너 모아 보기');
+    LC.sigLog && add('창', '알림 성적표 열기', () => LC.sigLog.show(), '울린 알림이 익절됐는지 손절됐는지', '알림 성적 채점 승률 타점 결과');
     app.panels.forEach(p => add('창', p.label + ' 열기', () => { app.toggleAside(false); app.showPanel(p.id) }, '오른쪽 창', p.id === 'journal' ? '일지 기록 매매일지' : ''));
     add('기능', '지표 넣기·빼기', () => app.indModal(), 'I', '지표 인디케이터');
     add('기능', '지금 차트를 탭으로 담기', () => $('ctabAdd').click(), '', '차트 탭 추가');
@@ -199,7 +201,7 @@ LC.gotoDate = () => { const v = LC.app.v; if(!v || !v.candles.length) return; co
     mb.querySelector('#gdGo').onclick = go; mb.querySelector('#gdT').onkeydown = e => { if(e.key === 'Enter') go() } }) };
 /* ── ⑦ 자동 백업: 하루에 한 번, 그날 처음 열 때의 설정을 이 기기에 따로 담아 둬요 (최근 7일). 실수로 지웠을 때 되돌려요 ── */
 LC.snap = {
-  skip: k => /^lc_(errLog|alertLog|alertUnseen|snapDay|palRecent|clSeen)$/.test(k),
+  skip: k => /^lc_(errLog|alertLog|alertUnseen|snapDay|palRecent|clSeen|sigLog\w*)$/.test(k),
   day(){ return new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10) },
   collect(){ const d = {}; for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(k && k.startsWith('lc_') && !this.skip(k)) d[k] = localStorage.getItem(k) } return d },
   async run(force){ const day = this.day(); if(!force && store.get('snapDay', '') === day) return false; const data = this.collect(); if(Object.keys(data).length < 3) return false;

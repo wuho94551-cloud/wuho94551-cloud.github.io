@@ -28,11 +28,17 @@ const P = {
     const seg = () => el.querySelectorAll('[data-src]').forEach(b => b.classList.toggle('on', b.dataset.src === (this.cfg.src === 'my' ? 'my' : String(this.num())))); seg();
     el.querySelector('.tb-ctl').onclick = e => { const b = e.target.closest('button'); if(!b) return; if(b.dataset.src && b.dataset.src !== this.cfg.src){ this.cfg.src = b.dataset.src; this.save(); seg(); this.rows = null; this.load(true) } else if(b.dataset.a === 'reload'){ if(this.busy && LC.scanUi) LC.scanUi.busyMsg(this); this.load(true) } };
     el.querySelector('.tb-ctl').onchange = e => { const k = e.target.dataset.c; if(k === 'alert' || k === 'strict' || k === 'aOnly' || k === 'all'){ this.cfg[k] = e.target.checked; this.save(); if(k === 'all') this.render(); else if(k !== 'alert') this.load(true); else if(this.cfg.alert) this.load(false) } };
-    el.querySelector('.tb-feed').onclick = e => { const r = e.target.closest('[data-s]'); if(r) this.open(r.dataset.s) };
-    setInterval(() => { if(document.hidden) return; const open = !this.el.hidden && !this.app.asideHidden, age = Date.now() - this.at; if((open && age > 6e5) || (this.cfg.alert && age > 12e5)) this.load(false) }, 60000);
+    el.querySelector('.tb-feed').onclick = e => { const a = e.target.closest('[data-a]'), r = e.target.closest('[data-s]'); if(!r) return; if(a){ e.stopPropagation(); return LC.scanUi.act(this.app, a.dataset.a, this.item((this.rows || []).find(x => x.s === r.dataset.s)), this.info()) } this.open(r.dataset.s) };
+    /* 알림을 켰으면 다른 탭을 보고 있어도 확인해요 */
+    setInterval(() => { const open = !document.hidden && !this.el.hidden && !this.app.asideHidden, age = Date.now() - this.at; if((open && age > 6e5) || (this.cfg.alert && age > 12e5)) this.load(false); else if((open || this.cfg.alert) && LC.scanUi.retry.due(this)) this.load('retry') }, 60000);
     if(this.cfg.alert) setTimeout(() => this.load(false), 40000);
   },
   onShow(on){ if(on){ this.render(); if(!this.rows || Date.now() - this.at > 6e5) this.load(false) } },
+  info(){ return { name: '엘리엇', label: LC.IND.DEFS.EWS.label, tf: '4h' } },
+  /* 줄을 공통 신호 모양으로 (🔔 · 📒): 최근 신호면 손절 · 익절, 대기 중이면 걸어 둘 가격 */
+  item(r){ if(!r || r.err) return null; const x = r.recent, q = r.pend && r.pend[0];
+    if(x) return { s: r.s, d: x.code <= 2 ? 1 : -1, k: 'new', t: x.t, at: x.t + 14400, fin: x.fin || null, age: x.age, px: x.entry, e: x.entry, sl: x.stop, tp: x.keep ? x.t3 : x.t1, tpN: x.keep ? '익절3' : '익절1', close: r.close, f: CODE[x.code] + gT(x.g), memo: `엘리엇 ${CODE[x.code]}${gT(x.g)} · 4시간봉 신호 (진입 ${LC.fmtPx(x.entry)})` };
+    return q ? { s: r.s, d: q.code <= 2 ? 1 : -1, k: 'pend', t: q.t, at: q.t + 14400, age: 0, e: q.entry, sl: q.stop, tp: q.t1, tpN: '익절1', close: r.close, f: CODE[q.code] + gT(q.g), al: r.pend.map(y => [y.entry, `${CODE[y.code]} 대기가`, `엘리엇 ${CODE[y.code]} 대기 가격`]), memo: `엘리엇 ${CODE[q.code]}${gT(q.g)} · 4시간봉 대기 주문 (${LC.fmtPx(q.entry)})` } : null },
   open(sym){ const v = this.app.active || this.app.v; if(!v) return; if(v.tf !== '4h') v.tf = '4h'; this.app.openSymbol(sym, 'futures'); this.app.syncHeader && this.app.syncHeader();
     setTimeout(() => { const w = this.app.v; if(w && !w.inds.some(i => i.key === 'EWS')) w.addInd('EWS') }, 900) },
   /* 장세: BTC 현물 일봉, 알트 상태: 알트 12종 현물 일봉 (받아 둔 것을 차트 지표와 같이 써요) */
@@ -40,17 +46,17 @@ const P = {
     for(let k = 0; (!rows || !A) && k < 40; k++){ await new Promise(r => setTimeout(r, 200)); [rows, A] = get() }
     return { f: LC.IND.ewAbove(rows, Math.round(+p.fLen)), l: LC.IND.ewAbove(rows, Math.round(+p.fLong)), ok: !!(rows && rows.length), au: alt && rows && Array.isArray(A) ? LC.IND.ewAlt.fn(rows, A, Math.round(+p.altDays), +p.altLag) : null, bl: rows && rows.length ? LC.IND.EW.lowFn(rows, Math.round(+p.s3Low) || 30) : null } },
   async load(force){
-    if(this.busy){ if(force) this.again = true; return } if(!force && this.rows && Date.now() - this.at < 6e4) return; this.busy = true; const src = this.cfg.src, strict = this.cfg.strict, p = { ...this.params(), strict: strict ? 1 : 0 }, list = this.coins(), out = []; let done = 0; this.prog = `0 / ${list.length}`; this.render();
+    if(this.busy){ if(force) this.again = true; return } if(!force && this.rows && Date.now() - this.at < 6e4) return; this.busy = true; const src = this.cfg.src, strict = this.cfg.strict, p = { ...this.params(), strict: strict ? 1 : 0 }, list = this.coins(), out = [], old = force === 'retry' && this.rows ? new Map(this.rows.filter(r => !r.err).map(r => [r.s, r])) : new Map(); let done = 0; this.prog = `0 / ${list.length}`; this.render();
     try{ const M = await this.regimeMaps(p), fu = t => LC.IND.ewPrevDay(M.f, t), lu = t => LC.IND.ewPrevDay(M.l, t), now = Math.floor(Date.now() / 1000), rg = (fu(now) ? (lu(now) ? 2 : 1) : (lu(now) ? 3 : 4)); this.regime = M.ok ? rg : null; this.alt = M.au ? M.au(now) : null; this.gap = M.bl ? M.bl(now) : null; this.low = rg === 4 && +p.s3 !== 0 && this.gap != null && this.gap <= 0.0001; this.p = p;
-      const q = list.slice(), one = async () => { while(q.length){ const s = q.shift(); let row = { s, err: true };
-          try{ const r = await LC.getJSON(`${LC.EP.futures.rest}/klines?symbol=${s}&interval=4h&limit=1000`), c = r.map(k => ({ time: Math.floor(k[0] / 1000), open: +k[1], high: +k[2], low: +k[3], close: +k[4], volume: +k[5] }));
-            if(c.length > 60){ const R = LC.IND.ewCore(c, p, fu, lu, Math.pow(10, -LC.autoPrec(c[c.length - 1].close)), M.au, M.bl), last = c.length - 1;
-              const pend = [1, 2, 3, 4, 7].filter(k => R.O[k].on && (!strict || R.pass[k])).map(k => ({ code: k, entry: R.O[k].entry, g: k <= 2 && R.pass[k] ? R.gr : 0 }));
-              const ls = R.sigs[R.sigs.length - 1], recent = ls && last - ls.i <= this.cfg.recent ? { code: ls.code, age: last - ls.i, entry: ls.entry, stop: ls.stop, t1: ls.t1, t2: ls.t2, t3: ls.t3, keep: ls.keep, t: c[ls.i].time, aligned: ls.aligned, g: ls.grade } : null;
+      const q = list.slice(), one = async () => { while(q.length){ const s = q.shift(); let row = old.get(s) || { s, err: true };
+          if(row.err) try{ const c = await LC.scanKl(s, '4h', 1000);
+            if(c.length > 60){ LC.sigLog && LC.sigLog.feed('ews', s, '4h', c); const R = LC.IND.ewCore(c, p, fu, lu, Math.pow(10, -LC.autoPrec(c[c.length - 1].close)), M.au, M.bl), last = c.length - 1;
+              const pend = [1, 2, 3, 4, 7].filter(k => R.O[k].on && (!strict || R.pass[k])).map(k => ({ code: k, entry: R.O[k].entry, stop: R.O[k].stop, t1: R.O[k].t1, t: c[R.O[k].bar].time, g: k <= 2 && R.pass[k] ? R.gr : 0 }));
+              const ls = R.sigs[R.sigs.length - 1], recent = ls && last - ls.i <= this.cfg.recent ? { code: ls.code, age: last - ls.i, entry: ls.entry, stop: ls.stop, t1: ls.t1, t2: ls.t2, t3: ls.t3, keep: ls.keep, t: c[ls.i].time, aligned: ls.aligned, g: ls.grade, fin: LC.scanUi.finOf(c, ls.i, ls.code <= 2 ? 1 : -1, { s: ls.stop, t: ls.keep ? ls.t3 : ls.t1 }) } : null;
               row = { s, pend, recent, close: c[last].close, n: c.length } } }catch(e){}
           out.push(row); done++; this.prog = `${done} / ${list.length}`; if(done % 5 === 0) this.status() } };
       await Promise.all(Array.from({ length: 5 }, one));
-      if(this.cfg.src === src){ this.rows = list.map(s => out.find(x => x.s === s)).filter(Boolean); this.at = Date.now(); this.notify() }
+      if(this.cfg.src === src){ this.rows = list.map(s => out.find(x => x.s === s)).filter(Boolean); this.at = Date.now(); LC.scanUi.retry.plan(this, this.rows.filter(r => r.err).length, Math.floor(Date.now() / 144e5)); this.notify() }
     }catch(e){} finally{ this.busy = false; this.prog = ''; this.render(); if(this.again){ this.again = false; setTimeout(() => this.load(true), 50) } }
   },
   /* 새로 확정된 타점: 직전 봉 마감으로 체결된 것만 한 번씩. 알트 상태가 바뀌면(뒤처짐 구간 시작·끝) 한 번 */
@@ -62,9 +68,10 @@ const P = {
       store.set('ewAltLag', k) }
     if(!this.cfg.alert || !this.rows) return; let ch = false;
     this.rows.forEach(r => { const x = r.recent; if(!x || x.age > 1) return; const id = r.s + ':' + x.t + ':' + x.code; if(this.seen[id]) return; this.seen[id] = 1; ch = true; const L = x.code <= 2, q = this.p || {}, w = Math.abs(x.entry - x.stop) / x.entry * 100, m = L ? (x.g === 1 ? +q.multA : x.g === 2 ? +q.multB : 1) : +q.multS, rk = (+q.riskPct || .5) * (isFinite(m) ? m : 1);
-      LC.bigAlert({ tag:'타점 알림', title:`${nm(r.s)} ${CODE[x.code]}${gT(x.g)}`, sub:`4시간봉 · 진입 ${LC.fmtPx(x.entry)} · 손절 ${LC.fmtPx(x.stop)} (${w.toFixed(1)}%) · 익절 ${LC.fmtPx(x.t1)} / ${LC.fmtPx(x.t2)} / ${LC.fmtPx(x.t3)}${x.keep ? ' (익절3까지 보유)' : ''} · 위험 ${+rk.toFixed(2)}%면 계좌의 ${(rk / w * 100).toFixed(1)}%`, dir: L ? 'up' : 'down', dirText: L ? '▲ 롱' : '▼ 숏', tone: L ? 'up' : 'down', sym:r.s }) });
+      LC.bigAlert({ tag:'타점 알림', title:`${nm(r.s)} ${CODE[x.code]}${gT(x.g)}`, sub:`4시간봉 · 진입 ${LC.fmtPx(x.entry)} · 손절 ${LC.fmtPx(x.stop)} (${w.toFixed(1)}%) · 익절 ${LC.fmtPx(x.t1)} / ${LC.fmtPx(x.t2)} / ${LC.fmtPx(x.t3)}${x.keep ? ' (익절3까지 보유)' : ''} · 위험 ${+rk.toFixed(2)}%면 계좌의 ${(rk / w * 100).toFixed(1)}%`, dir: L ? 'up' : 'down', dirText: L ? '▲ 롱' : '▼ 숏', tone: L ? 'up' : 'down', sym:r.s });
+      LC.sigLog && LC.sigLog.add({ src:'ews', tf:'4h', s: r.s, d: L ? 1 : -1, e: x.entry, sl: x.stop, tp: x.keep ? x.t3 : x.t1, t: x.t, at: x.t + 14400, f: CODE[x.code] + gT(x.g) }) });
     if(ch){ const k = Object.keys(this.seen); if(k.length > 300) k.slice(0, k.length - 300).forEach(x => delete this.seen[x]); store.set('ewSeen', this.seen) } },
-  status(){ LC.scanUi && LC.scanUi.busyBtn(this); const h = this.el && this.el.querySelector('.tb-st'); if(h) h.textContent = this.busy ? `불러오는 중 ${this.prog || ''}` : this.at ? `${Math.max(0, Math.round((Date.now() - this.at) / 60000))}분 전 확인` : '' },
+  status(){ if(!LC.scanUi) return; LC.scanUi.busyBtn(this); const h = this.el && this.el.querySelector('.tb-st'); if(h) h.textContent = LC.scanUi.stTxt(this) },
   render(){
     if(!this.el || this.el.hidden) return; const head = this.el.querySelector('.tb-head'), feed = this.el.querySelector('.tb-feed');
     if(!this.rows){ head.innerHTML = `<div class="tb-sum"><b>엘리엇 타점 현황</b> <span class="dim tb-st"></span></div>`; feed.innerHTML = `<div class="empty">${this.busy ? '코인들의 4시간봉을 받는 중이에요…' : '아직 받지 않았어요. 새로고침을 눌러 주세요.'}</div>`; this.status(); return }
@@ -75,9 +82,10 @@ const P = {
     if(!list.length){ feed.innerHTML = `<div class="empty">대기 주문이나 최근 신호가 있는 코인이 없어요. 모든 코인을 보려면 "전부 보기"를 켜세요.</div>`; this.status(); return }
     feed.innerHTML = list.map(r => { let tag, val, sub;
       if(r.err){ tag = '<span class="dim">자료 없음</span>'; val = ''; sub = '이 코인의 봉을 받지 못했어요' }
-      else if(r.recent){ const x = r.recent, L = x.code <= 2; tag = `<b class="tb-t ${L ? 'sig' : 'rest'}">${CODE[x.code]}${gT(x.g)}</b>`; val = `<span class="dim">${x.age}봉 전</span>`; sub = `진입 ${LC.fmtPx(x.entry)} · 손절 ${LC.fmtPx(x.stop)} · 익절1 ${LC.fmtPx(x.t1)}${x.keep ? ` · 익절3 ${LC.fmtPx(x.t3)}까지 보유` : ''}${x.aligned ? '' : ' · 엄선 탈락'}` }
+      else if(r.recent){ const x = r.recent, L = x.code <= 2; tag = `<b class="tb-t ${L ? 'sig' : 'rest'}">${CODE[x.code]}${gT(x.g)}</b>`; val = `<span class="dim">${x.age}봉 전${x.fin === 'sl' ? ' · <span class="down">손절됨</span>' : x.fin === 'tp' ? ` · <span class="up">익절${x.keep ? 3 : 1} 닿음</span>` : ''}</span>`; sub = `진입 ${LC.fmtPx(x.entry)} · 손절 ${LC.fmtPx(x.stop)} · 익절1 ${LC.fmtPx(x.t1)}${x.keep ? ` · 익절3 ${LC.fmtPx(x.t3)}까지 보유` : ''}${x.aligned ? '' : ' · 엄선 탈락'}` }
       else if(r.pend.length){ tag = `<b class="tb-t hold">대기 중</b>`; val = `<span class="num">${LC.fmtPx(r.pend[0].entry)}</span>`; sub = r.pend.map(x => `${CODE[x.code].replace(/ (롱|숏)$/, '')}${gT(x.g)} 대기 ${LC.fmtPx(x.entry)}`).join(' · ') + ` · 지금 ${LC.fmtPx(r.close)}` }
       else { tag = '<span class="tb-t wait">없음</span>'; val = ''; sub = `지금 ${LC.fmtPx(r.close)}` }
+      sub += LC.scanUi.acts(this.item(r));
       return `<div class="frow tb" data-s="${esc(r.s)}"><span><b>${esc(nm(r.s))}</b></span><span>${tag}</span><span class="num">${val}</span><small class="dim tb-2">${sub}</small></div>` }).join('');
     this.status();
   }

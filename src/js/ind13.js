@@ -297,7 +297,7 @@ function core(c, p, v, w = 0, hide = 0, pre = '', sd = !!pre && pre !== 'mask'){
   const part = (q, st0, i) => { const sold = (st0 < 1 ? q.f1 : 0) + (q.st > 1 ? q.f2 : 0), nmD = nmK(q.nm) + dN(q.d), pc = nf(sold * 100, 0) + '%', dst = px(q.s) + (q.st > 1 ? ' (1차 익절가)' : ' (진입가)');
     small(i, q.d, '익절 ' + pc, `${nmD} ${q.st > 1 ? '2차' : '1차'} 익절가 ${px(q.st > 1 ? q.t2 : q.t1)} 에 닿음\n${pc} 정리하고 남은 물량 손절을 ${dst} 로`); q.al = q.s;
     if(alMove) ev(i, q.d > 0, `${nmD} 일부 익절 | ${sym} ${st0 < 1 && q.st > 1 ? px(q.t1) + ' · ' + px(q.t2) : px(q.st > 1 ? q.t2 : q.t1)} 에서 ${pc} 정리 · 남은 물량 손절을 ${dst} 로`, isWeak(q.nm)) };
-  const end = (q, r0, i) => { const Rr = r0 - fee / 100 * q.e / q.rk, weak = isWeak(q.nm), nmD = nmK(q.nm) + dN(q.d), xp = q.e + (r0 - q.real) / q.rem * q.rk * q.d; trades.push({ si: q.si, R: Rr, vd: q.vd, loc: q.loc, t: T[i] });
+  const end = (q, r0, i) => { const Rr = r0 - fee / 100 * q.e / q.rk, weak = isWeak(q.nm), nmD = nmK(q.nm) + dN(q.d), xp = q.e + (r0 - q.real) / q.rem * q.rk * q.d; trades.push({ si: q.si, R: Rr, vd: q.vd, loc: q.loc, t: T[i], t0: q.t, d: q.d });
     texts.push({ time: T[i], price: q.d > 0 ? Hh[i] : Ll[i], up: q.d > 0, text: nmK(q.nm) + ' ' + fR(Rr), col: '#ffffff', bgc: Rr >= 0 ? '#00897b' : '#e53935', bga: .9,
       tip: `${nmD} 종료\n진입 ${px(q.e)} · 정리 ${px(xp)} · 보유 ${i - q.bar}봉\n최종 ${fR(Rr)} = ${sg(Rr)}${nf((weak ? riskUsdN : riskUsdB) * Rr, 2)} USDT (수수료 포함)` });
     ev(i, Rr >= 0, `${nmD} 종료 | ${sym} ${px(xp)} 에서 정리 · ${fR(Rr)}`, weak); return Rr };
@@ -705,7 +705,7 @@ function uni(c, p, st, v){
   const a = performance.now(), r = core(w ? B.rows.concat(c) : c, p, v, w, B.none ? 0 : Math.max(0, Math.min(HIDE - w, c.length >> 1)), B.wait ? 'wait' : B.bad ? 'bad' : 'ok');
   KEEP.set(v, [{ key, t: now, ms: performance.now() - a, r }, ...L.filter(x => x.key !== key && now - x.t < 3000)].slice(0, 3)); return r;
 }
-LC.IND.UNI3_ = { nmK, core, bwRun, wy, bstruct, bzone, htfPack, pFail, zzStep, zzNew };   /* 시험용 */
+LC.IND.UNI3_ = { nmK, isWeak, core, bwRun, wy, bstruct, bzone, htfPack, pFail, zzStep, zzNew };   /* 시험용 */
 
 const P = { simple:1, useTD:1, ctx:0, needBox:1, wkSkip:1, useCh:1, useIct:1, useSos:1, r1:1.5, r2:3, r3:5, maxRisk:0, skipOpp:1, sGate:1, showVd:1, showHBox:1,
   equity:1000, riskT:0.25, riskB:0.5, riskN:0.1, fee:0.11, btcLen:100, maLen:50, wkLen:20,

@@ -163,9 +163,12 @@ class IndFill {
           for(let i = pi0; i <= pi1; i++){ const x = PX(i), y = fin(Vv[i]) ? Ym(Vv[i]) : null; if(!fin(x) || y == null){ on = false; continue }
             if(!on){ ctx.moveTo(x, y); on = true } else { if(k === 'step') ctx.lineTo(x, py); ctx.lineTo(x, y) } py = y }
           ctx.strokeStyle = c0; ctx.lineWidth = (q.w || 1) * hr; ctx.stroke(); ctx.setLineDash([]) });
+        /* 오른쪽 끝 이름표: 값이 붙어 있는 선끼리 글자가 겹치면 선 아래로, 거기도 차 있으면 왼쪽으로 비켜요 */
+        const used = [], edge = (s, y) => { const w = ctx.measureText(s).width, hit = (x, b) => used.find(u => x - w < u[1] && x > u[0] && b - fs < u[3] && b > u[2]); let x = W - 6 * hr, b = y - 2 * vr, u = hit(x, b);
+          if(u){ const lo = y + 3 * vr + fs; if(!hit(x, lo)) b = lo; else for(let k = 0; u && k < 5; k++){ x = u[0] - 8 * hr; u = hit(x, b) } } used.push([x - w, x, b - fs, b]); ctx.textAlign = 'right'; ctx.fillText(s, x, b) };
         (S.lines || []).forEach(l => { const x1 = X(l.t1), x2 = l.t2 == null ? W : X(l.t2), y = Ym(l.p); if(x1 == null || x2 == null || y == null || x2 < 0 || x1 > W) return;
           ctx.beginPath(); ctx.setLineDash(l.dot ? [1.5 * hr, 2.5 * hr] : l.dash ? [4 * hr, 3 * hr] : []); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.strokeStyle = col(l.col, l.a ?? .85); ctx.lineWidth = (l.w || 1.2) * hr; ctx.stroke(); ctx.setLineDash([]);
-          if(l.label){ ctx.fillStyle = col(l.col, .95); ctx.textBaseline = 'bottom'; if(l.t2 == null){ ctx.textAlign = 'right'; ctx.fillText(l.label, W - 6 * hr, y - 2 * vr) } else { ctx.textAlign = 'center'; ctx.fillText(l.label, (Math.max(x1, 0) + Math.min(x2, W)) / 2, y - 2 * vr) } } });
+          if(l.label){ ctx.fillStyle = col(l.col, .95); ctx.textBaseline = 'bottom'; if(l.t2 == null) edge(l.label, y); else { ctx.textAlign = 'center'; ctx.fillText(l.label, (Math.max(x1, 0) + Math.min(x2, W)) / 2, y - 2 * vr) } } });
         (S.dots || []).forEach(d => { const x = X(d.time), y = Ym(d.p || 0); if(x == null || y == null || x < -5 || x > W + 5) return; ctx.fillStyle = d.col; ctx.beginPath(); ctx.arc(x, y, Math.max(1.5 * hr, Math.min(3 * hr, (ts.options().barSpacing || 6) * hr * .32)), 0, 6.3); ctx.fill() });
         (S.marks || []).forEach(m => { const x = X(m.time), y0 = Ym(m.price); if(x == null || y0 == null || x < -20 || x > W + 20) return; const up = m.d > 0, c = col(up ? 'u' : 'd', 1), s = 5 * hr, y = y0 + (up ? 8 : -8) * vr;
           ctx.fillStyle = c; ctx.beginPath(); if(up){ ctx.moveTo(x, y); ctx.lineTo(x - s, y + s * 1.5); ctx.lineTo(x + s, y + s * 1.5) } else { ctx.moveTo(x, y); ctx.lineTo(x - s, y - s * 1.5); ctx.lineTo(x + s, y - s * 1.5) } ctx.closePath(); ctx.fill();

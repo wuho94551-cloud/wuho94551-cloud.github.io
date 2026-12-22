@@ -45,7 +45,7 @@ const CHECKS = [
   ['hl', '하이퍼리퀴드 (고래·주식)', async () => { try{ const { ms } = await timed(async () => { const r = await LC.fetchT('https://api.hyperliquid.xyz/info', { method:'POST', headers:{ 'content-type':'application/json' }, body:'{"type":"perpDexs"}' }, 6000); if(!r.ok) throw new Error(r.status) }); return { st: ms > 2500 ? 1 : 0, txt:`${ms}ms` } }
     catch(e){ return { st:1, txt:'안 돼요', hint:'고래 포지션과 주식·원자재 시세만 비어 보여요. 코인 차트는 괜찮아요.' } } }],
   ['srv', '내 서버 (번역·텔레그램·동기화)', srvCheck],
-  ['rl', '바이낸스 요청 사용량 (1분)', async () => { const u = LC.netUsed ? LC.netUsed('fapi.binance.com') : 0; return u > 1400 ? { st:1, txt:`${u} / 2400`, hint:'여러 탭이나 스캐너가 한꺼번에 받고 있어요. 넘치지 않게 저절로 차례를 기다려요.' } : { st:0, txt:`${u} / 2400` } }],
+  ['rl', '바이낸스 요청 사용량 (1분)', async () => { const u = LC.netUsed ? LC.netUsed('fapi.binance.com') : 0; if(LC.netEase && LC.netEase('fapi.binance.com')) return { st:1, txt:`${u} / 2400 · 천천히`, hint:'조금 전 바이낸스가 요청이 많다고 했어요. 같은 인터넷을 쓰는 다른 기기나 브라우저도 요청을 쓰고 있을 수 있어서, 15분 동안 천천히 받아요.' }; return u > 1400 ? { st:1, txt:`${u} / 2400`, hint:'여러 탭이나 스캐너가 한꺼번에 받고 있어요. 넘치지 않게 저절로 차례를 기다려요.' } : { st:0, txt:`${u} / 2400` } }],
   ['tabs', '열린 우호 탭', async () => { const n = await countTabs(); return n >= 3 ? { st:1, txt:`${n}개`, hint:'탭마다 바이낸스에 따로 요청해서 한도를 나눠 써요. 안 보는 탭은 닫아 두면 막힐 일이 줄어요.' } : { st:0, txt:`${n}개` } }],
   ['store', '저장 공간', async () => { let n = 0; try{ for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); n += (k.length + (localStorage.getItem(k) || '').length) * 2 } }catch(e){}
     const mb = n / 1048576; return mb > 4.2 ? { st:1, txt:`${mb.toFixed(1)}MB / 약 5MB`, hint:'거의 찼어요. 안 쓰는 작도나 일지 그림을 지우면 저장이 안 되는 일을 막을 수 있어요.' } : { st:0, txt:`${mb.toFixed(1)}MB / 약 5MB` } }],
