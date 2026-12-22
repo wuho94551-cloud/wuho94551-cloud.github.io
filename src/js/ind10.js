@@ -59,13 +59,57 @@ function sim(c, end, bl, trig, tgtR, o, atr){
 const stats = (tr, split) => { const a = { n: 0, w: 0, s: 0, ni: 0, wi: 0, si: 0 };
   tr.forEach(t => { a.n++; a.s += t.r; if(t.r > 0) a.w++; if(t.i < split){ a.ni++; a.si += t.r; if(t.r > 0) a.wi++ } }); return a };
 
+/* ───────── 4시간봉 규칙 (숏 v5 · 롱 v3): 업로드된 "박스 스윕 실패 스캐너 (4시간봉)"의 계산을 그대로 ─────────
+   v2와 다른 점: 포지션이 있는 동안은 셋업을 보지 않고, 시가가 손절·목표를 넘어 열리면 그 시가로, 한 봉에 둘 다 닿으면 시가에서 가까운 쪽이 먼저.
+   숏: 박스 1~12%, 3R, 종가가 EMA200(직전 봉) + 3% 아래, 주말(UTC 토·일) 신호는 건너뜀 · 롱: 박스 1~15%, 2R, 종가가 EMA200 위.
+   d = -1 숏, 1 롱 (롱은 가격을 뒤집어 같은 순서로). end = 마감된 마지막 봉. state = 그 봉의 상태: 0 없음, 1 스윕 발생, 2 준비, 3 보유, 4 방금 진입, 5 주말 건너뜀 */
+const F4 = { bl: 48, dev: .5, recl: 3, fail: 12, stopAtr: .25, hold: 144, minH: 1, ema: 200, S: { maxH: 12, rr: 3, buf: 3, wk: 1 }, L: { maxH: 15, rr: 2, buf: 0, wk: 0 } };
+function sim4(c, end, d, o, atr, ema){
+  const R4 = d < 0 ? F4.S : F4.L, wk = o.wk == null ? R4.wk : o.wk, cost = o.cost || 0, { top, bot } = boxOf(c, F4.bl), g = d < 0 ? 1 : -1, trades = [], skips = [];
+  let phase = 0, aTop = 0, aBot = 0, ext = 0, opp = 0, aBar = 0, rBar = 0, pos = null, state = 0;
+  for(let i = 0; i <= end; i++){ const b = c[i], O = g * b.open, H = d < 0 ? b.high : -b.low, L = d < 0 ? b.low : -b.high, C = g * b.close; let flat = !pos, sig = false; state = 0;
+    if(pos){ const { E, S, T, rk } = pos; let x = null, why = '';
+      if(O >= S || O <= T){ x = O; why = O >= S ? '손절 (시가 갭)' : '목표 (시가 갭)' }
+      else if(H >= S && L <= T){ if(H - O < O - L){ x = S; why = '손절' } else { x = T; why = '목표' } }
+      else if(H >= S){ x = S; why = '손절' } else if(L <= T){ x = T; why = '목표' }
+      if(x != null) flat = true; else if(i - pos.i >= F4.hold){ x = C; why = '시간 청산' }
+      if(x != null){ trades.push({ ...pos, j: i, x: g * x, r: (E - x) / rk - pos.ent * cost / 100 / rk, why }); pos = null } }
+    if(flat){
+      if(phase === 1){ ext = Math.min(ext, L); opp = Math.max(opp, H);
+        if(ext < aBot - F4.dev * (aTop - aBot) || i - aBar >= F4.recl) phase = 0; else if(C > aBot){ phase = 2; rBar = i } }
+      else if(phase === 2){ opp = Math.max(opp, H); if(C < ext){ sig = true; phase = 0 } else if(i - rBar > F4.fail || C > aTop) phase = 0 }
+      if(phase === 0 && !sig && top[i] != null){ const t = d < 0 ? top[i] : -bot[i], m = d < 0 ? bot[i] : -top[i], bh = t - m, hp = bh / bot[i] * 100;
+        if(hp >= F4.minH && hp <= R4.maxH && L < m && L >= m - F4.dev * bh){ phase = 1; aTop = t; aBot = m; ext = L; opp = H; aBar = i; if(C > m){ phase = 2; rBar = i } } } }
+    if(sig && atr[i] != null){ const S = opp + F4.stopAtr * atr[i], rk = S - C, e = i > 0 ? ema[i - 1] : null, ok = fin(e) && (d < 0 ? b.close < e * (1 + R4.buf / 100) : b.close > e);
+      if(rk > 0 && ok){
+        if(wk && wkAt(b.time + o.sec)){ state = 5; skips.push({ i, hi: g * opp, lo: g * opp }) }
+        else { const T = C - R4.rr * rk; pos = { i, E: C, S, T, rk, ent: b.close, stp: g * S, tgt: g * T, aTop: d < 0 ? aTop : -aBot, aBot: d < 0 ? aBot : -aTop, aBar, ext: g * ext, hi: g * opp, lo: g * opp }; state = 4 } } }
+    if(state === 0) state = pos ? 3 : phase }
+  const live = !pos && phase ? { phase, aTop: d < 0 ? aTop : -aBot, aBot: d < 0 ? aBot : -aTop, ext: g * ext, hi: g * opp, lo: g * opp, aBar, rBar } : null;
+  return { trades, pos, live, skips, state, below: 0 } }
+/* 스캐너 한 줄: 마감된 봉의 상태에 진행 중인 봉의 가격을 겹쳐 읽어요. pr = 원본의 우선순위 (5 방금 진입, 4 보유, 3 진행 중인 봉에서 손절·목표 닿음, 2 준비, 1 스윕·주말, 0 없음) */
+function row4(c, sec = 14400){
+  const last = c.length - 1, end = last - 1, atr = atrOf(c, 14), ema = emaOf(c, F4.ema), em = ema[end], k = c[last], f1 = r => Math.abs(r) < .05 ? '0.0R' : (r > 0 ? '+' : '-') + Math.abs(r).toFixed(1) + 'R';
+  const one = d => { const X = sim4(c, end, d, { sec }, atr, ema), lim = d < 0 ? em * (1 + F4.S.buf / 100) : em, rest = !fin(em) || (d < 0 ? k.close >= lim : k.close <= lim), P = X.pos, s = X.state; let txt = rest ? '쉬는 중' : '대기', kind = rest ? 'rest' : 'wait', pr = 0, now = null;
+    if(P){ const hS = d < 0 ? k.high >= P.stp : k.low <= P.stp, hT = d < 0 ? k.low <= P.tgt : k.high >= P.tgt; now = (P.ent - k.close) / (P.stp - P.ent);
+      if(hS || hT){ txt = hS && hT ? '손절·목표 닿음' : hS ? '손절 닿음' : '목표 닿음'; kind = hS ? 'stop' : 'tgt'; pr = 3 }
+      else { txt = (s === 4 ? '진입! ' : '보유 ') + f1(now); kind = s === 4 ? 'new' : 'hold'; pr = s === 4 ? 5 : 4 } }
+    else if(s === 5){ txt = '주말 건너뜀'; kind = 'wk'; pr = 1 }
+    else if(s === 2 && (d < 0 ? X.live.ext < lim : X.live.ext > lim)){ txt = `준비 ${d < 0 ? '▼' : '▲'}`; kind = 'ready'; pr = 2 }
+    else if(s === 1 && !rest){ txt = '스윕 발생'; kind = 'sweep'; pr = 1 }
+    return { d, txt, kind, pr, now, lv: X.live ? X.live.ext : null, pos: P ? { e: P.ent, s: P.stp, t: P.tgt, at: c[P.i].time, i: P.i } : null, n: X.trades.length, w: X.trades.filter(t => t.r > 0).length, r: X.trades.reduce((a, t) => a + t.r, 0) } };
+  return { S: one(-1), L: one(1), close: k.close, dist: fin(em) ? (k.close / em - 1) * 100 : null, t: c[end].time } }
+LC.IND.BS4 = { sim4, row4, F4, _ae: c => ({ a: atrOf(c, 14), e: emaOf(c, F4.ema) }) };
+
 function bsfs(c, p, st, v){
   const n = c.length, R = Math.round, sig = new Array(n).fill(0);
   if(n < 80) return { x: [], _sh:{ panel:[['상태', '봉이 모자라요', GY]] }, _sig: sig };
   const T = c.map(b => b.time), last = n - 1, end = last - 1, sec = SEC[v && v.tf] || (T[last] - T[last - 1]) || 60, tAt = k => k <= last ? T[Math.max(0, k)] : T[last] + (k - last) * sec;
-  const bl = Math.max(6, R(+p.boxLen)), trig = +p.trig, rr = +p.rr, atr = atrOf(c, 14);
-  const o = { cost: +p.cost, minH: +p.minH, maxH: +p.maxH, dev: +p.dev, recl: Math.max(1, R(+p.recl)), fail: Math.max(1, R(+p.fail)), stopAtr: +p.stopAtr, hold: Math.max(0, R(+p.hold)), ema: +p.useEma ? emaOf(c, Math.max(10, R(+p.emaLen))) : null, scan: false, wk: +p.skipWk ? 1 : 0, sec };
-  const S = sim(c, end, bl, trig, rr, o, atr), tr = S.trades, boxes = [], lines = [], marks = [], texts = [], panel = [], paths = [];
+  /* 4시간봉은 원본 최신 스캐너의 4시간봉 규칙(숏 v5)으로 (설정에서 v2 규칙으로 되돌릴 수 있어요) */
+  const h4 = sec === 14400 && +p.rule !== 1, bl = h4 ? F4.bl : Math.max(6, R(+p.boxLen)), trig = h4 ? 1 : +p.trig, rr = h4 ? F4.S.rr : +p.rr, atr = atrOf(c, 14);
+  const o = { cost: +p.cost, minH: +p.minH, maxH: +p.maxH, dev: +p.dev, recl: Math.max(1, R(+p.recl)), fail: Math.max(1, R(+p.fail)), stopAtr: +p.stopAtr, hold: Math.max(0, R(+p.hold)), ema: h4 ? emaOf(c, F4.ema) : +p.useEma ? emaOf(c, Math.max(10, R(+p.emaLen))) : null, scan: false, wk: +p.skipWk ? 1 : 0, sec };
+  if(h4) o.recl = F4.recl, o.fail = F4.fail;
+  const S = h4 ? sim4(c, end, -1, { wk: o.wk, sec, cost: o.cost }, atr, o.ema) : sim(c, end, bl, trig, rr, o, atr), tr = S.trades, boxes = [], lines = [], marks = [], texts = [], panel = [], paths = [];
   const shown = tr.concat(S.pos ? [S.pos] : []);
   shown.forEach(t => { sig[t.i] = -1 });
   if(+p.draw) shown.slice(-60).forEach(t => { const j = t.j != null ? t.j : last;
@@ -84,15 +128,16 @@ function bsfs(c, p, st, v){
   let eq = 0, pk = 0, dd = 0; tr.forEach(t => { eq += t.r; pk = Math.max(pk, eq); dd = Math.max(dd, pk - eq) });
   const L = S.live, l5 = tr.slice(-5).reduce((s, t) => s + t.r, 0);
   /* 지금 = 파인 v2 표의 "지금" (숏 보유 중 / 주말 · 쉬는 중 / EMA 위 · 쉬는 중 / 숏 신호 대기) + 진행 중인 셋업 */
-  const wkNow = !!o.wk && wkAt(T[last] + sec), emaUp = !!o.ema && fin(o.ema[last]) && c[last].close >= o.ema[last];
+  const wkNow = !!o.wk && wkAt(T[last] + sec), emaUp = !!o.ema && fin(o.ema[last]) && c[last].close >= o.ema[last] * (h4 ? 1 + F4.S.buf / 100 : 1);
   const setTxt = !L ? '' : L.phase === 1 ? `하단 스윕 중 · ${o.recl - (end - L.aBar)}봉 안 복귀 필요` : `복귀함 · ${Math.max(0, o.fail - (end - L.rBar))}봉 안 ${px(trig ? L.ext : L.aBot, v)} 아래 마감이면 숏`;
-  panel.push(['지금', S.pos ? `숏 보유 중 · 손절 ${px(S.pos.stp, v)} · 목표 ${px(S.pos.tgt, v)}` : wkNow ? '주말 · 쉬는 중 (UTC 토·일 신호는 진입 안 해요)' + (setTxt && ' · ' + setTxt) : emaUp ? 'EMA 위 · 쉬는 중' + (setTxt && ' · ' + setTxt) : setTxt || '숏 신호 대기 · 스윕 기다리는 중',
+  panel.push(['지금', S.pos ? `숏 보유 중 · 손절 ${px(S.pos.stp, v)} · 목표 ${px(S.pos.tgt, v)}` : wkNow ? '주말 · 쉬는 중 (UTC 토·일 신호는 진입 안 해요)' + (setTxt && ' · ' + setTxt) : emaUp ? (h4 ? 'EMA200 + 3% 위 · 쉬는 중' : 'EMA 위 · 쉬는 중') + (setTxt && ' · ' + setTxt) : setTxt || '숏 신호 대기 · 스윕 기다리는 중',
     S.pos ? 'd' : wkNow || emaUp ? GY : L ? YL : WH]);
   panel.push([`성적 (${bl}봉·${trig ? '저점이탈' : '박스이탈'}·${rr ? nf(rr, 1) + 'R' : '박스높이'})`, a.n ? `${a.n}회 · ${nf(a.w / a.n * 100, 0)}% · 합 ${fR(a.s)}R · PF ${gl > 0 ? nf(gp / gl, 2) : '-'} · 낙폭 ${nf(dd, 1)}R` : '아직 거래 없음', !a.n ? GY : a.s > 0 ? 'u' : 'd']);
   panel.push(['평균 · 최근 5건', a.n ? `평균 ${fR(a.s / a.n)}R · 최근 ${Math.min(5, a.n)}건 합 ${fR(l5)}R` : '아직 거래 없음', !a.n ? GY : l5 >= 0 ? 'u' : 'd']);
-  panel.push(['계산', `종가 진입 · 같은 봉은 손절 · 비용 ${nf(o.cost, 2)}% · ` + (o.wk ? `주말 신호 ${S.skips.length}번 건너뜀` : '주말도 진입'), GY]);
+  panel.push(['계산', `종가 진입 · 같은 봉은 ${h4 ? '시가에서 가까운 쪽 먼저' : '손절'} · 비용 ${nf(o.cost, 2)}% · ` + (o.wk ? `주말 신호 ${S.skips.length}번 건너뜀` : '주말도 진입'), GY]);
+  if(h4) panel.push(['규칙', '4시간봉 규칙 (숏 v5): 박스 1~12% · 3R · EMA200 + 3% 아래에서만', GY]);
   /* 연구 표: 박스 48·96·192봉 × 진입 기준 2 × 목표 3 = 18가지, 앞 구간에서 고르고 뒤 구간에서 확인 */
-  if(+p.study && !+p.mini){ const split = Math.floor(last * Math.min(90, Math.max(20, +p.split)) / 100), oS = { ...o, ema: null, scan: true, wk: 0 };
+  if(+p.study && !+p.mini && !h4){ const split = Math.floor(last * Math.min(90, Math.max(20, +p.split)) / 100), oS = { ...o, ema: null, scan: true, wk: 0 };
     panel.push([`연구 표 (뒤 ${100 - R(+p.split)}% 확인)`, '전체 회·승률·평균R │ 뒤 회·평균R', GY]);
     [48, 96, 192].forEach(L2 => [0, 1].forEach(tg => [0, 2, 3].forEach(m => { const r = stats(sim(c, end, L2, tg, m, oS, atr).trades, split), no = r.n - r.ni, ao = no ? (r.s - r.si) / no : null;
       panel.push([`└ ${L2}·${tg ? '저점' : '박스'}·${m ? m + 'R' : '높이'}`, r.n ? `${r.n} · ${nf(r.w / r.n * 100, 0)}% · ${fR(r.s / r.n)} │ ${no} · ${fR(ao)}` : '거래 없음', ao == null ? GY : ao > 0 ? 'u' : 'd']) })));
@@ -107,20 +152,20 @@ const evAlert = r => r && r._ev ? { t: r._ev.t, up: r._ev.up, msg: r._ev.msg } :
 const chips = (ind) => [{ k:'more', label:'과거 더 보기', tip:'과거 봉을 더 불러와 성적과 연구 표를 더 길게 봐요' }, { k:'mini', label: +ind.params.mini ? '연구 표 펴기' : '연구 표 접기', tip:'18가지 설정 연구 표를 숨기거나 다시 보여요' }];
 const chip = async (k, ind, v) => { if(k === 'mini'){ ind.params.mini = +ind.params.mini ? 0 : 1; v.computeInd(ind, true); v.renderLegendInds(); v.app.save(); return }
   if(k === 'more'){ if(v._moreBusy) return; v._moreBusy = true; LC.toast && LC.toast('과거 봉을 더 불러오는 중이에요…', '', 2500); try{ for(let i = 0; i < 2 && !v.noMore; i++) await v.loadMore() }catch(e){} v._moreBusy = false; v.chart.timeScale().scrollToRealTime(); LC.toast && LC.toast(`지금 ${v.candles.length.toLocaleString('en-US')}봉으로 다시 계산했어요`, '', 3000) } };
-const P = { boxLen:48, minH:1, maxH:8, dev:0.5, recl:3, fail:12, trig:1, rr:3, stopAtr:0.25, hold:3, cost:0.11, skipWk:1, useEma:0, emaLen:200, draw:1, study:1, split:60, mini:1 };
-const LB = { boxLen:'박스 길이 (봉)', minH:'박스 최소 높이 %', maxH:'박스 최대 높이 %', dev:'최대 스윕 깊이 (박스 높이 배수)', recl:'박스 복귀 허용 봉 수', fail:'복귀 실패 확인 봉 수', trig:'숏 진입 기준',
+const P = { rule:0, boxLen:48, minH:1, maxH:8, dev:0.5, recl:3, fail:12, trig:1, rr:3, stopAtr:0.25, hold:3, cost:0.11, skipWk:1, useEma:0, emaLen:200, draw:1, study:1, split:60, mini:1 };
+const LB = { rule:'4시간봉에서 쓸 규칙', boxLen:'박스 길이 (봉)', minH:'박스 최소 높이 %', maxH:'박스 최대 높이 %', dev:'최대 스윕 깊이 (박스 높이 배수)', recl:'박스 복귀 허용 봉 수', fail:'복귀 실패 확인 봉 수', trig:'숏 진입 기준',
   rr:'목표', stopAtr:'손절 여유 (ATR 배수)', hold:'최대 보유 = 박스 길이 × N (0 = 무제한)', cost:'왕복 비용 %', skipWk:'주말 진입 건너뛰기 (UTC 토·일)', useEma:'추세 필터: 종가 < EMA일 때만 숏', emaLen:'EMA 길이',
   draw:'신호 박스 · 손절/목표 선 그리기', study:'연구 표 (18가지 설정 비교)', split:'연구 표 앞 구간 비율 %' };
 DEFS.BSFS = { label:'박스 스윕 실패 숏 v2', overlay:true, params: P, labels: LB, colors:['rgba(0,0,0,0)'], series:[{ key:'x', type:'line', name:'' }], fill: SH, title:() => '스윕 실패 숏', calc: bsfs, alert: evAlert, minAll: 0,
-  ui:{ bool:['skipWk', 'useEma', 'draw', 'study'], sel:{ trig:[[1, '스윕 저점 이탈'], [0, '박스 하단 재이탈']], rr:[[3, '3R'], [2, '2R'], [1.5, '1.5R'], [0, '박스 높이만큼 (측정 이동)']] },
-    groups:[['1. 셋업', ['boxLen', 'minH', 'maxH', 'dev', 'recl', 'fail', 'trig']],
+  ui:{ bool:['skipWk', 'useEma', 'draw', 'study'], sel:{ rule:[[0, '4시간봉 규칙 (숏 v5)'], [1, 'v2 규칙 (아래 설정 그대로)']], trig:[[1, '스윕 저점 이탈'], [0, '박스 하단 재이탈']], rr:[[3, '3R'], [2, '2R'], [1.5, '1.5R'], [0, '박스 높이만큼 (측정 이동)']] },
+    groups:[['4시간봉', ['rule'], '4시간봉 차트에서는 원본 최신 스캐너의 규칙(박스 1~12%, 3R, EMA200 + 3% 아래에서만)으로 계산해요. 이때 비용 · 주말 건너뛰기 · 그리기 말고 아래 설정은 쓰지 않아요'], ['1. 셋업', ['boxLen', 'minH', 'maxH', 'dev', 'recl', 'fail', 'trig']],
       ['2. 청산', ['rr', 'stopAtr', 'hold', 'cost'], '손절 = 스윕 이후 최고가 + ATR(14)×여유. 같은 봉에 손절과 목표가 다 닿으면 손절로 쳐요'],
       ['3. 필터 · 표시', ['skipWk', 'useEma', 'emaLen', 'draw'], '주말 건너뛰기: 한국 시간 토요일 09:00부터 월요일 09:00 전까지 마감된 봉의 신호는 진입하지 않아요 (끄면 v1과 같아요). 12개 코인 재검증에서 주말 진입 평균이 1시간봉 -0.48R(평일 +0.38R), 15분봉 -0.10R(평일 +0.52R)이었어요. 다만 15분봉 최근 5주(11/6~)는 주말도 플러스라 확정된 사실은 아니에요. EMA 추세 필터는 재검증에서 효과가 확인되지 않아 기본은 꺼져 있어요'],
       ['4. 연구 표', ['study', 'split'], '박스 48·96·192봉 × 진입 기준 2가지 × 목표 3가지를 앞 구간에서 고르고 뒤 구간에서 확인해요. 연구 표는 추세 필터와 주말 건너뛰기 없이, 포지션 중엔 셋업을 보지 않는 원본 스캐너 방식으로 계산해요']], hide:['mini'] }, chips, chip };
 DEFS.BSFS.cat = '내 지표'; DEFS.BSFS.desc = '박스 하단을 스윕하고 박스 안으로 복귀했다가 다시 무너지면(복귀 실패) 숏. 주말(UTC 토·일) 신호는 건너뛰어요. 손절·목표 선, 이 차트 성적(평균 R · 최근 5건), 18가지 설정 연구 표(앞 구간/뒤 구간) (15분·1시간봉)';
 LC.IND.META.BSFS = [DEFS.BSFS.cat, DEFS.BSFS.desc];
 Object.assign(LC.IND.GUIDE, {
-  BSFS:{ tf:'15분봉 권장 (1시간봉도). 원본 메모: 연구 스캐너에서 BTC·ETH·SOL 15분봉과 BTC 1시간봉 모두 플러스였던 설정이 기본값(48봉 박스 · 스윕 저점 이탈 · 3R)이에요. 2026년 하락장(15분·1시간봉) 위주로 검증됐고, 4시간봉 2024-01~2025-06 구간은 손실이라 장세가 바뀌면 안 통할 수 있다고 적혀 있어요. 상태판의 "최근 5건"으로 요즘도 통하는지 보세요.',
+  BSFS:{ tf:'15분봉 권장 (1시간봉도). 4시간봉에서는 원본 최신 스캐너의 4시간봉 규칙(숏 v5: 박스 1~12%, EMA200 + 3% 아래에서만)으로 계산하고, 12코인을 한눈에 보는 표는 내 지표 스캐너의 "스윕4H" 탭에 있어요. 원본 메모: 연구 스캐너에서 BTC·ETH·SOL 15분봉과 BTC 1시간봉 모두 플러스였던 설정이 기본값(48봉 박스 · 스윕 저점 이탈 · 3R)이에요. 2026년 하락장(15분·1시간봉) 위주로 검증됐고, 4시간봉 2024-01~2025-06 구간은 손실이라 장세가 바뀌면 안 통할 수 있다고 적혀 있어요. 상태판의 "최근 5건"으로 요즘도 통하는지 보세요.',
     col:[[MR, '붉은 박스 = 신호가 난 박스 (직전 N봉 고가·저가)'], [OR, '주황 점선 = 스윕 저점'], [RD, '빨간 선 = 손절'], [GR, '초록 선 = 목표'], [YL, '노란 박스 = 지금 진행 중인 셋업'], [GY, '회색 "주말 건너뜀" = 주말에 마감된 봉이라 진입하지 않은 신호']],
     sig:'1) 직전 박스 길이만큼의 봉으로 만든 박스 하단을 저가가 뚫되 박스 높이 × 최대 깊이 안쪽까지만 → 2) 정해진 봉 수 안에 종가로 박스 안 복귀 → 3) 복귀 뒤 정해진 봉 수 안에 종가가 스윕 저점(또는 박스 하단) 아래로 마감하면 그 봉 종가에 숏. 복귀 중 종가가 박스 상단 위로 가면 셋업이 취소돼요.',
     by:'업로드한 파인 스크립트 두 개(전략판 "박스 스윕 실패 숏 v2"와 연구 스캐너)를 하나로 합친 것. v2는 주말 진입 건너뛰기(기본 켜짐)와 평균 R · 최근 5건 · 지금 상태를 더했어요. 3R 목표, 본절 이동·분할 익절 없음, 48봉 박스, 스윕 저점 이탈, EMA 필터 꺼짐은 그대로예요(바꿔 본 변형은 기대값이 내려가거나 다른 코인에서 재현되지 않았대요). 전략판의 자금 관리(1회 리스크 %, 최대 레버리지)와 백테스트 시작일은 빼고 성적을 R로 보여 줘요' } });

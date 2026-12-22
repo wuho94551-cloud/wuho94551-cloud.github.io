@@ -53,6 +53,12 @@ function bwj(c, p, st, v){
     momA = new Array(n).fill(null); for(let i = 0; i < n; i++){ const j = dI[i]; if(j >= momLen && DB[j - momLen].close > 0) momA[i] = DB[j].close / DB[j - momLen].close - 1 }
     const vLen = Math.max(20, Math.min(540, Math.floor(90 * 86400 / cSec))), ap = c.map((b, i) => atr[i] != null && b.close > 0 ? atr[i] / b.close : null); volRelA = new Array(n).fill(null); let s0 = 0, k0 = 0;
     for(let i = 0; i < n; i++){ if(ap[i] != null){ s0 += ap[i]; k0++ } if(i >= vLen && ap[i - vLen] != null){ s0 -= ap[i - vLen]; k0-- } if(k0 === vLen && ap[i] != null && s0 > 0) volRelA[i] = ap[i] / (s0 / vLen) } }
+  /* 스탠스 (v4.1~): 30일 추세 방향이 바뀐 뒤 지난 날수로 단계를 나누고, 늘 들고 가는 기본 포지션 크기를 스탠스 보드와 같은 규칙으로 셈해요. 타점 · 손절 · 필터에는 쓰지 않아요 */
+  const SB = LC.IND.STB_, stOn = v4 && p.stCoins != null && !!SB; let ST = null;
+  if(stOn){ const DT = htf === '1d' ? HT : X3 ? X3.htfBars(c, '1d', cSec, v, 1000) : { bars: [] }, C = DT.bars.map(b => b.close), dI = X3 ? X3.prevIdx(DT.bars, 86400, c) : new Int32Array(n).fill(-1), { s, age } = SB.series(C, momLen), wait = Math.max(0, Math.min(3, R(+p.stWait) || 0)), adj = +p.stAdj !== 0, nC = Math.max(1, R(+p.stCoins) || 12), tv = Math.max(1, +p.stVol || 20), W = [.5, 1.5, 1, .5];
+    ST = { wait, nC, W, phW: +p.stPhaseW !== 0, C, at: i => { const j = dI[i] + 1; if(j < 1 || !s[j]) return null; const ag = age[j] == null ? 999 : age[j], ph = SB.phOf(ag), hold = ag < wait, vv = adj && !hold ? SB.evVol(C, j, ag, wait) : SB.volAt(C, j), ref = C[j - momLen];
+      return { j, s: s[j], ag, ph, hold, ref, nm: SB.PH_NM[ph], flip: s[j - 1] !== 0 && s[j - 1] !== s[j], act: SB.actOf(ag, wait, adj), size: vv > 0 ? Math.min(tv / 100 / vv, 3) * (+p.stPhaseW !== 0 ? W[ph] : 1) / nC * 100 : null } } } }
+  const PHR = ['+0.17R', '+0.56R', '+0.16R', '+0.06R'], usePhRisk = stOn && +p.usePhRisk === 1;
   const dowAt = i => new Date((c[i].time + cSec) * 1000).getUTCDay(), wkEndAt = i => { const d = dowAt(i); return d === 0 || d === 6 }, dowOkAt = i => { const d = dowAt(i); return dowM === 0 || (!(d === 0 || d === 6) && (dowM === 1 || d !== 5)) };
   const vol = c.map(b => +b.volume || 0), vSma = new Array(n).fill(null); { let s0 = 0; for(let i = 0; i < n; i++){ s0 += vol[i]; if(i >= 20) s0 -= vol[i - 20]; if(i >= 19) vSma[i] = s0 / 20 } }
   const volSurgeAt = i => { if(!vol[i]) return true; let mx = 0; for(let k = Math.max(0, i - 2 * pvLen); k <= i; k++) mx = Math.max(mx, vol[k]); return vSma[i] != null && mx >= 1.5 * vSma[i] };
@@ -93,7 +99,7 @@ function bwj(c, p, st, v){
   const waveLbl = (names, col) => { const nm = names.split(','), cnt = nm.length, m = pvP.length; if(!showWave || m < cnt) return;
     for(let k = 0; k < cnt; k++){ const idx = m - cnt + k; waveT.push({ time: c[pvB[idx]].time, price: pvP[idx], up: pvT[idx] === 1, text: nm[k], col }) } };
   /* 상태 */
-  let tDir = 0, tKind = '', tEntry = null, tSL = null, tSL0 = null, tTP1 = null, tTP2 = null, tTP3 = null, tHit1 = false, tHit2 = false, tRemain = 1, tRealR = 0, tBar = null, tDL = null, tDLFull = false, tLev = null, tExt = null, tSlPct = null, posId = 0, sumNet = 0, abcType = '-', abcLbl = null, lE = null, lS = null, l1 = null, l2 = null, l3 = null;
+  let tRisk = riskPct, tDir = 0, tKind = '', tEntry = null, tSL = null, tSL0 = null, tTP1 = null, tTP2 = null, tTP3 = null, tHit1 = false, tHit2 = false, tRemain = 1, tRealR = 0, tBar = null, tDL = null, tDLFull = false, tLev = null, tExt = null, tSlPct = null, posId = 0, sumNet = 0, abcType = '-', abcLbl = null, lE = null, lS = null, l1 = null, l2 = null, l3 = null;
   let pDir = 0, pKind = '', pTrig = null, pSL = null, pT1 = null, pT2 = null, pT3 = null, pBar = null, pDLBars = null, pDLFull = false, lP = null, pScore = 0, pWhy = '';
   let nSkip = 0, nTrades = 0, nWin = 0, nBE = 0, nLoss = 0, nTimeOut = 0, sumR = 0, lossToday = 0, dayR = 0, lossDir = 0, lossStrk = 0, pvCount = 0, lossPvAt = -1000, tEarly = false;
   let tl02 = null, tlSlope = null, tlB0 = null, tlP0 = null, tlDir = 0, tlBroken = true, w4Line = null, w4Px = null, w4Dir = 0, w4Ovl = false, w4Lbl = null, w4Bar = null, htfDir = 0;
@@ -200,14 +206,14 @@ function bwj(c, p, st, v){
       if(baseOk && !vfOk){ nSkip++; if(showSkip){ const why = (momOk ? '' : `\n· ${momLen}일 추세와 반대 방향 (${momTxt(momA && momA[i])})`) + (dOk ? '' : `\n· 진입 요일 아님 (${DW})`) + (vOk ? '' : `\n· 변동성 과열 (평소의 ${nf(volRelA[i], 2)}배)`) + (ndOk ? '' : '\n· RSI 다이버전스 있음');
         texts.push({ time: t, price: sigDir === 1 ? b.low : b.high, up: sigDir !== 1, text: '×', col: GY, a: .8, tip: `${sigDir === 1 ? '걸러진 롱 후보 · ' : '걸러진 숏 후보 · '}${sigKind}${why}\n검증된 필터에 걸려 진입하지 않았어요.` }) } }
       if(baseOk && vfOk){ const u = sigDir === 1 ? 'u' : 'd', slUse = swing ? sigEntry - sigDir * swK * risk : sigSL, slPct = Math.abs(sigEntry - slUse) / sigEntry * 100; sigSL = slUse; posId++; tSlPct = slPct; tExt = sigEntry;
-        tDir = sigDir; tKind = sigKind; tEntry = sigEntry; tSL = sigSL; tSL0 = sigSL; tTP1 = sigT1; tTP2 = sigT2; tTP3 = sigT3; tHit1 = false; tHit2 = false; tEarly = false; tRemain = 1; tRealR = 0; tBar = i; tDL = i + sigDL; tDLFull = sigFull; tLev = slPct > 0 ? Math.min(riskPct / slPct, maxLev) : null;
+        tDir = sigDir; tKind = sigKind; tEntry = sigEntry; tSL = sigSL; tSL0 = sigSL; tTP1 = sigT1; tTP2 = sigT2; tTP3 = sigT3; tHit1 = false; tHit2 = false; tEarly = false; tRemain = 1; tRealR = 0; tBar = i; tDL = i + sigDL; tDLFull = sigFull; tRisk = usePhRisk ? riskPct * ((ST.at(i) || {}).ph === 1 ? 1.5 : .75) : riskPct; tLev = slPct > 0 ? Math.min(tRisk / slPct, maxLev) : null;
         lE = { t1: t, t2: t, p: tEntry, col: u, a: 1, w: 2, pos: posId }; lS = { t1: t, t2: t, p: tSL, col: GY, a: 1, w: 2, pos: posId }; l1 = { t1: t, t2: t, p: tTP1, col: u, a: .6, w: 1, dash: true, pos: posId }; l2 = { t1: t, t2: t, p: tTP2, col: u, a: .6, w: 1, dash: true, pos: posId }; l3 = { t1: t, t2: t, p: tTP3, col: u, a: .6, w: 1, dash: true, pos: posId }; lines.push(lE, lS, l1, l2, l3);
         const htxt = htfDir === sigDir ? '상위추세 같은 방향 ✓' : htfDir === -sigDir ? '상위추세 반대 ✗' : '상위추세 중립 –';
         let wtxt = sigWarn; const trendSet = /임펄스|삼각/.test(sigKind);
         if(swing || pocWarn){ if(!trendSet && !volSurgeAt(i)) wtxt += '\n⚠ 거래량 동반 반등·반락 없음: 대충 5파 보인다고 바닥·천장 단정 금지 (확인 매매)';
           const pz = pocWarn ? pocAt(i) : null; if(pz){ const mid = (pz[0] + pz[1]) / 2; if((mid - tEntry) * sigDir > 0 && (tTP1 - mid) * sigDir > 0) wtxt += `\n⚠ TP1 전 매물대(POC) 저항 ${px(pz[0], v)}~${px(pz[1], v)}`; if(tSL >= pz[0] && tSL <= pz[1]) wtxt += '\n⚠ 손절이 매물대 안: 스탑헌팅 주의' } }
         const rtxt = useHRsi ? `\n${rsiTf.toUpperCase()} RSI ${nf(hRsiA && hRsiA[i], 0)}${sigRs ? ' 동조✓' : ' 동조✗'}` : '';
-        const sizeTxt = v4 ? `\n권장 크기: 계좌의 ${nf(tLev * 100, 0)}% (손절 시 계좌 -${nf(Math.min(riskPct, maxLev * slPct), 2)}%)` : ` · 권장 ${nf(tLev, 1)}배`, vtxt = v4 ? `\n${momLen}일 추세 ${momTxt(momA && momA[i])}${mDir === sigDir ? ' 같은 방향 ✓' : ' 반대 ✗'}${wkEndAt(i) ? ' · 주말 봉' : ''}` : '';
+        const sizeTxt = v4 ? `\n권장 크기: 계좌의 ${nf(tLev * 100, 0)}% (손절 시 계좌 -${nf(Math.min(tRisk, maxLev * slPct), 2)}%)` : ` · 권장 ${nf(tLev, 1)}배`, vtxt = v4 ? `\n${momLen}일 추세 ${momTxt(momA && momA[i])}${mDir === sigDir ? ' 같은 방향 ✓' : ' 반대 ✗'}${wkEndAt(i) ? ' · 주말 봉' : ''}${(() => { const q = ST && ST.at(i); return q ? `\n스탠스 ${q.s === 1 ? '롱' : '숏'} ${q.ag >= 999 ? '?' : q.ag}일째 · ${q.nm} 단계 (이 단계 A 타점 과거 평균 ${PHR[q.ph]})${usePhRisk ? ` · 위험 ${nf(tRisk, 2)}%` : ''}` : '' })()}` : '';
         const txt = `${sigDir === 1 ? '롱 후보 · ' : '숏 후보 · '}${sigKind}\n손익비 ${nf(rr, 2)} · 손절폭 ${nf(slPct, 2)}%${sizeTxt}${swing ? `\n스윙: 손절 구조×${nf(swK, 2)}, +${nf(swTrS, 2)}R부터 ${nf(swM, 1)} ATR 추적, TP는 참고선` : ''}${vtxt}\n${htxt}\n근거 ${sigTot}${useHRsi ? '/5' : '/4'} · ${sigWhy}${rtxt}${wtxt}\n확인: 내부 파동 · 시나리오 하나 · 상위 차수`;
         const tag = sigKind.includes('임펄스') ? 'E' : sigKind.includes('ABC') ? 'A' : sigKind.includes('삼각') ? 'C' : sigKind.includes('다이애고널') ? 'D' : 'B';
         marks.push({ time: t, price: sigDir === 1 ? b.low : b.high, d: sigDir, text: tag, tip: txt });
@@ -238,6 +244,14 @@ function bwj(c, p, st, v){
     if(DBG) DBG.push([i, evt, tDir, opened, tradeClosed ? 1 : 0, closedR == null ? null : +closedR.toFixed(6), pDir, sigDir, tlBreak ? 1 : 0, w4Break ? 1 : 0, np ? +fp(0).toFixed(6) : null, hn, hiStruct]);
   }
   /* ── 화면 ── */
+  const stSh = { boxes: [], lines: [] };
+  if(ST && (+p.showStBg || +p.showStRef || +p.showStFlip)){ let bx = null, prev = -1;
+    for(let i = 0; i < n; i++){ const q = ST.at(i); if(!q){ bx = null; continue } if(q.j === prev) continue; prev = q.j; const t = c[i].time, u = q.s === 1 ? 'u' : 'd', a = q.ph === 1 ? .15 : q.ph === 2 ? .10 : .06;
+      if(stSh.lines.length) { const l = stSh.lines[stSh.lines.length - 1]; if(l.t2 == null) l.t2 = t }
+      if(+p.showStBg){ if(bx && bx.col === u && bx.a === a) bx.t2 = null; else { if(bx) bx.t2 = t; bx = { t1: t, t2: null, full: true, col: u, a }; stSh.boxes.push(bx) } }
+      if(+p.showStRef && q.ref != null){ const cl = ST.C[q.j] != null && i < n - 1 ? ST.C[q.j] : c[n - 1].close; stSh.lines.push({ t1: t, t2: null, p: q.ref, col: cl < q.ref ? 'd' : 'u', a: .65, w: 1 }) }
+      if(+p.showStFlip && q.flip){ const D = q.s === 1 ? '롱' : '숏'; texts.push({ time: t, price: q.s === 1 ? c[i].low : c[i].high, up: q.s !== 1, text: D + ' 스탠스', col: 'w', bgc: u, bga: .75, tip: `스탠스 전환: ${momLen}일 추세가 ${D}으로 바뀌었어요 (어제 일봉 종가가 ${momLen}일 전보다 ${q.s === 1 ? '높음' : '낮음'}).\n기본 포지션: 반대 포지션은 지금 정리하고, ${ST.wait ? ST.wait + '일 뒤에도 그대로면 ' : ''}${D} 계좌의 ${nf(q.size, 1)}%로 들어가요 (초기 단계).\n진행 중인 파동 타점은 원래 손절 · 추적을 그대로 둬요. 전환 즉시 정리는 과거에 이득이 없었대요.\n전환 후 0~4일은 다시 뒤집히기 쉽고, 5~14일이 가장 좋았어요.` }) } }
+    stSh.lines = stSh.lines.slice(-400) }
   const last = c[n - 1], T0 = c[Math.max(0, n - 3000)].time, tOf = k => c[Math.max(0, Math.min(n - 1, k))].time;
   const zzSeg = (L, col, a, w, dot) => L.filter(z => c[z.b2] && c[z.b2].time >= T0).slice(-400).map(z => ({ t1: tOf(z.b1), t2: tOf(z.b2), p1: z.p1, p2: z.p2, col, a, w, dot }));
   if(showZZ) segs.push(...zzSeg(zzL, GY, .55, 1, true));
@@ -246,7 +260,7 @@ function bwj(c, p, st, v){
   const outLines = (keepPos > 0 ? lines.filter(l => l.pos == null || l.pos > posId - keepPos) : lines).slice(-300); if(lP && pDir !== 0) outLines.push(lP); if(w4Line) outLines.push(w4Line);
   /* 진행 중인 후보: 선에 가격 꼬리표 */
   if(tDir !== 0){ [[lE, '진입 '], [lS, swing ? (tSL !== tSL0 ? '손절 (추적) ' : '손절 ') : tHit1 ? '손절 (이동) ' : '손절 '], [l1, 'TP1 '], [l2, 'TP2 '], [l3, 'TP3 ']].forEach(([l, k]) => { l.t2 = null; l.label = k + px(l.p, v) }) }
-  const boxes = []; let pocTop = null, pocBot = null;
+  const boxes = stSh.boxes; outLines.push(...stSh.lines); let pocTop = null, pocBot = null;
   if(showPOC){ const vLen = Math.min(vpLen, n); let vHi = -Infinity, vLo = Infinity; for(let k = n - vLen; k < n; k++){ vHi = Math.max(vHi, c[k].high); vLo = Math.min(vLo, c[k].low) }
     const vStep = (vHi - vLo) / vpBins; if(vStep > 0){ const vols = new Array(vpBins).fill(0); for(let k = n - vLen; k < n; k++){ const hl3 = (c[k].high + c[k].low + c[k].close) / 3; const bi = Math.min(vpBins - 1, Math.max(0, Math.floor((hl3 - vLo) / vStep))); vols[bi] += +c[k].volume || 0 }
       const top = vols.indexOf(Math.max(...vols)); pocBot = vLo + top * vStep; pocTop = pocBot + vStep; boxes.push({ t1: c[n - vLen].time, t2: null, hi: pocTop, lo: pocBot, col: YL, a: .12, border: true, label: '매물대 (POC)' }) } }
@@ -262,18 +276,24 @@ function bwj(c, p, st, v){
     panel.push(['하위 차수 (점선)', fStructTxt(), YL]);
     panel.push([`상위 추세 (${HN})`, HT.wait ? '상위 봉을 받는 중…' : htfDir === 1 ? '상승' : htfDir === -1 ? '하락' : '중립', htfDir === 1 ? 'u' : htfDir === -1 ? 'd' : WH]);
     if(v4){ const mL = momA ? momA[n - 1] : null, mD = mL == null ? 0 : Math.sign(mL), dL = dowOkAt(n - 1), vrL = volRelA ? volRelA[n - 1] : null, vL = !useVolF || vrL == null || vrL < 1.2;
-      panel.push([`${momLen}일 추세 (진입 방향)`, momTxt(mL) + (!useMom ? ' · 필터 꺼짐' : mD === 1 ? ' → 롱 후보만' : mD === -1 ? ' → 숏 후보만' : ''), mD === 1 ? 'u' : mD === -1 ? 'd' : WH]);
-      panel.push(['지금 봉 진입', dL && vL ? '가능' : !dL ? `건너뜀 (${DW})` : `건너뜀 (변동성 과열 ${nf(vrL, 2)}배)`, dL && vL ? WH : OR]) }
-    if(tblFull){ panel.push(['남은 물량', tDir !== 0 ? nf(tRemain * 100, 0) + '%' : '-', WH], v4 ? ['권장 크기', tDir !== 0 ? `계좌의 ${nf(tLev * 100, 0)}% (손절 시 -${nf(Math.min(riskPct, maxLev * tSlPct), 2)}%)` : '-', WH] : ['권장 배율', tDir !== 0 ? `${nf(tLev, 1)}배 (손절 시 -${nf(riskPct, 1)}%)` : '-', WH], ['시간 기한', tDir !== 0 && useTime && tDL != null ? `${Math.max(tDL - (n - 1), 0)}봉 남음` : '-', WH],
+      const q = ST && ST.at(n - 1), qd = q && (q.s === 1 ? '롱' : '숏'), qc = q && (q.s === 1 ? 'u' : 'd');
+      if(q){ const now = c[n - 1].close, up = now >= q.ref; panel.push([`스탠스 (${momLen}일 추세)`, `${qd} · ${q.ag >= 999 ? '?' : q.ag}일째 ${q.nm} · ${momTxt(mL)}${useMom ? ` → ${qd} 타점만` : ' · 필터 꺼짐'}`, qc]);
+        panel.push([`기본 포지션 (코인 ${ST.nC}개 기준)`, q.size == null ? '-' : q.hold ? `대기 (전환 후 ${q.ag}일째)${q.act === '정리' ? ' · 오늘 반대 포지션 정리' : ''}` : `${qd} 계좌의 ${nf(q.size, 1)}%${ST.phW ? ` (${q.nm} ×${nf(ST.W[q.ph], 1)})` : ''} · ${q.act === '진입' || q.act === '조정' ? '오늘 ' + q.act : q.act}`, qc]);
+        if(q.ref != null) panel.push(['내일 스탠스 (오늘 일봉 마감 기준)', `${up ? '롱' : '숏'} · 기준 ${px(q.ref, v)} (${now >= q.ref ? '+' : ''}${nf((now / q.ref - 1) * 100, 1)}%)`, up ? 'u' : 'd']) }
+      else panel.push([`${momLen}일 추세 (진입 방향)`, momTxt(mL) + (!useMom ? ' · 필터 꺼짐' : mD === 1 ? ' → 롱 후보만' : mD === -1 ? ' → 숏 후보만' : ''), mD === 1 ? 'u' : mD === -1 ? 'd' : WH]);
+      panel.push(['지금 봉 타점 진입', dL && vL ? '가능' : !dL ? `건너뜀 (${DW})` : `건너뜀 (변동성 과열 ${nf(vrL, 2)}배)`, dL && vL ? WH : OR]) }
+    if(tblFull){ panel.push(['남은 물량', tDir !== 0 ? nf(tRemain * 100, 0) + '%' : '-', WH], v4 ? ['권장 크기', tDir !== 0 ? `계좌의 ${nf(tLev * 100, 0)}% (손절 시 -${nf(Math.min(tRisk, maxLev * tSlPct), 2)}%)` : '-', WH] : ['권장 배율', tDir !== 0 ? `${nf(tLev, 1)}배 (손절 시 -${nf(riskPct, 1)}%)` : '-', WH], ['시간 기한', tDir !== 0 && useTime && tDL != null ? `${Math.max(tDL - (n - 1), 0)}봉 남음` : '-', WH],
       ['오늘', `손절 ${lossToday}/${maxLoss} · ${nf(dayR, 2)}R${dayStop ? ' · 매매 중단' : ''}`, dayStop ? 'd' : WH], ['확인할 것', '내부 파동 셀 수 있나 · 시나리오 하나인가 · 상위 차수 위치', YL],
       ['0-2 추세선', !show02 ? '-' : tlDir === 0 ? '없음' : tlBroken ? '이탈 (본절·재분석)' : (tlDir === 1 ? '상승선 유효' : '하락선 유효'), tlBroken && tlDir !== 0 ? OR : WH],
       ['4파 끝선', !showW4 ? '-' : w4Dir === 0 ? '없음 또는 이탈' : px(w4Px, v) + (w4Ovl ? ' (1·4파 겹침)' : ''), w4Ovl && w4Dir !== 0 ? OR : WH], ['매물대 (POC)', showPOC && pocTop != null ? `${px(pocBot, v)} ~ ${px(pocTop, v)}` : '-', YL]) }
     if(showStats) panel.push(['가상 거래 (시간청산)', `${nTrades} (${nTimeOut})${v4 ? ` · 필터에 걸린 후보 ${nSkip}` : ''}`, GY], ['수익 / 본절 / 손실', `${nWin} / ${nBE} / ${nLoss}`, GY], ...(feePct > 0 ? [['누적 R 수수료 전 / 후', `${nf(sumR, 2)} / ${nf(sumNet, 2)}R`, sumNet >= 0 ? 'u' : 'd'], ['평균 R 수수료 후', nTrades > 0 ? nf(sumNet / nTrades, 2) + 'R' : '-', GY]] : [['누적 R (수수료 전)', nf(sumR, 2) + 'R', sumR >= 0 ? 'u' : 'd'], ['평균 R', nTrades > 0 ? nf(sumR / nTrades, 2) + 'R' : '-', GY]]));
     if(showAbc) panel.push(['최근 조정', abcType, '#26a69a']);
     if(+p.mini) panel.splice(2) }
+  /* 스탠스가 바뀐 첫 봉이 마감되면 (타점 알림이 없을 때) 한 번 알려요 */
+  if(ST && n > 3 && !ev[n - 2] && +p.showStFlip){ const a = ST.at(n - 2), b0 = ST.at(n - 3); if(a && b0 && a.flip && a.j !== b0.j) ev[n - 2] = { up: a.s === 1, msg: `${v && v.sym ? v.sym + ' ' : ''}스탠스 전환: ${momLen}일 추세가 ${a.s === 1 ? '롱' : '숏'}으로 바뀌었어요. 반대 기본 포지션은 정리${ST.wait ? `, 새 방향은 ${ST.wait}일 확인 뒤` : ''}` } }
   const xe = ev[n - 2];
   return { x: [], _sh:{ boxes, lines: outLines, segs, marks: marks.slice(-200), texts: outTexts, panel }, _sig: sig, _ev: xe ? { t: c[n - 2].time, ...xe } : null,
-    _st: { tDir, tKind, tEntry, tSL, tTP1, tTP2, tTP3, pDir, pKind, pTrig, hiStruct, low: fStructTxt(), htfDir, mom: momA ? momA[n - 1] : null, nSkip, nTrades, nWin, nBE, nLoss, nTimeOut, sumR, nPiv: pvP.length, nHi: hpP.length, tlDir, tlBroken, w4Dir, poc: [pocBot, pocTop] } };
+    _st: { tDir, tKind, tEntry, tSL, tTP1, tTP2, tTP3, pDir, pKind, pTrig, hiStruct, low: fStructTxt(), htfDir, mom: momA ? momA[n - 1] : null, stance: ST ? ST.at(n - 1) : null, nSkip, nTrades, nWin, nBE, nLoss, nTimeOut, sumR, nPiv: pvP.length, nHi: hpP.length, tlDir, tlBroken, w4Dir, poc: [pocBot, pocTop] } };
 }
 
 const evAlert = r => r && r._ev ? { t: r._ev.t, up: r._ev.up, msg: r._ev.msg } : null;
@@ -300,27 +320,30 @@ DEFS.BWJ = { label:'파동 후보 v2.5', overlay:true, params: P, labels: LB, co
       ['④ 손절 · 리스크', ['slBuf', 'beOnTp1', 'trailTp2', 'minRR', 'useTime', 'maxLoss', 'blockSame', 'dayTgtR', 'riskPct', 'maxLev', 'minSlPct', 'coolPv', 'earlyPct', 'earlyAt'], '권장 배율 = 계좌 위험% ÷ 손절폭%. 시간 청산 기한: A = C파 형성 봉 수, B = 임펄스 형성 봉 수, C = 삼각형 형성의 절반, D = 다이애고널 형성의 50% 안에 시작점까지'],
       ['⑥ 확인 보조', ['htfTf', 'htfLen', 'hideAgst', 'minScore', 'showStats'], '15분·1시간 차트는 4시간, 4시간 차트는 일봉 권장. 근거 점수가 높다고 성적이 좋아지지는 않았다고 원본에 적혀 있어요'],
       ['⑦ 추세선 · 매물대', ['show02', 'showW4', 'showPOC', 'vpLen', 'vpBins']], ['⑤ 표시', ['showTable', 'tblFull', 'showWave'], '진입 표시(▲▼ 안의 E·A·B·C·D)와 ½ · 2 · 3 · ✕ · ⏱ · ⌁ · ⇄ · 4에 마우스를 올리면 설명이 보여요']], hide:['mini'] }, chips, chip };
-/* 파동 스윙 v4.0: 같은 계산에 스윙 청산·자동 프리셋·상위 봉 RSI 동조·경고·조정 유형 분류를 켠 판 (4시간봉 기준).
-   v4.0: 검증된 필터(30일 추세 방향 · 주말 제외, 선택: 변동성 과열 · A 다이버전스), E·B·C·D 기본 꺼짐(A만), 계좌 위험 5% → 1% */
+/* 파동 스윙 v4.2: 같은 계산에 스윙 청산·자동 프리셋·상위 봉 RSI 동조·경고·조정 유형 분류를 켠 판 (4시간봉 기준).
+   v4.0: 검증된 필터(30일 추세 방향 · 주말 제외, 선택: 변동성 과열 · A 다이버전스), E·B·C·D 기본 꺼짐(A만), 계좌 위험 5% → 1%
+   v4.2: 스탠스(30일 추세 방향)의 배경 · 기준선 · 전환 표시와 기본 포지션 크기. 타점 규칙은 v4.0과 같아요 */
 const P2 = { ...P, autoTf:1, exitM:0, swK:1.5, swTrS:1, swM:3, swMax:30, minSlPct:0.9, coolPv:0, hideAgst:0, minScore:0, feePct:0.025, useHRsi:1, rsiTf:60, rsiOB:60, rsiOS:40, trapHide:0, pocWarn:1, showAbc:1, keepPos:10,
-  useE:0, useImp:0, useTri:0, useED:0, riskPct:1, useMom:1, momLen:30, dowM:1, useVolF:0, useNoDiv:0, showSkip:1 };
+  useE:0, useImp:0, useTri:0, useED:0, riskPct:1, useMom:1, momLen:30, dowM:1, useVolF:0, useNoDiv:0, showSkip:1, showStBg:1, showStRef:1, showStFlip:1, stVol:20, stCoins:12, stPhaseW:1, stWait:1, stAdj:1, usePhRisk:0 };
 const LB2 = { ...LB, autoTf:'차트 봉에 맞춰 자동 설정 (피벗 봉 수·최소 손절폭·상위 추세 봉·RSI 상위 봉)', exitM:'청산 방식', swK:'스윙: 손절 폭 (구조 손절의 배수)', swTrS:'스윙: 추적 시작 (R, 이만큼 수익이면 본절 후 추적)', swM:'스윙: 추적 폭 (ATR 배수, 가장 유리한 종가에서)', swMax:'스윙: 최대 보유 봉 수 (4시간봉 30봉 = 5일)',
   minSlPct:'최소 손절폭 % (0 = 끔, 자동 프리셋이 켜져 있으면 무시)', feePct:'체결당 수수료+슬리피지 % (진입 1회 + 청산 1회)', useHRsi:'상위 봉 RSI 동조를 근거 점수에 포함 (/5)', rsiTf:'RSI 상위 봉 (자동이 꺼져 있을 때)', rsiOB:'과매수 기준', rsiOS:'과매도 기준',
   trapHide:'0-A-B-C 4접점 평행채널이면 A 후보 숨김 (끄면 경고만)', pocWarn:'진입 시 매물대 경고 (TP1 앞 저항, 손절이 매물대 안)', showAbc:'최근 조정 유형 (지그재그·플랫 분류)', keepPos:'포지션 선 최근 N개만 남김 (0 = 전부)', minScore:'근거 점수 최소 (0~5, 미만 숨김)', showStats:'가상 성과 통계 표시 (참고용, 수수료 후 포함)',
   useMom:'30일 추세 방향 후보만 진입 (어제 일봉 종가가 N일 전보다 높으면 롱만, 낮으면 숏만)', momLen:'추세 기간 (일, 30 그대로 두세요)', dowM:'진입 요일 (신호 봉이 마감한 시각, UTC)', useVolF:'변동성 과열이면 건너뜀 (ATR%가 최근 90일 평균의 1.2배 이상, 선택)', useNoDiv:'A 후보: RSI 다이버전스가 있으면 건너뜀 (선택)', showSkip:'걸러진 후보를 회색 ×로 표시',
+  showStBg:'스탠스 배경색 (단계별 진하기)', showStRef:'스탠스 기준선 (N일 전 일봉 종가)', showStFlip:'스탠스 전환 표시 · 알림', stVol:'기본 포지션: 코인당 목표 변동성 (연 %)', stCoins:'함께 운용하는 코인 수', stPhaseW:'단계별 크기 조절 (초기 0.5 · 주력 1.5 · 성숙 1 · 노화 0.5배)', stWait:'전환 후 확인 대기 (일, 0~3)', stAdj:'크기는 바뀐 날에만 조정 (권장)', usePhRisk:'파동 타점 위험도 단계별 조절 (주력 1.5배 · 그 외 0.75배, 선택)',
   riskPct:'포지션당 계좌 위험 % (권장 크기 = 이 값 ÷ 손절폭%)' };
-DEFS.BWS = { label:'파동 스윙 v4.0', overlay:true, params: P2, labels: LB2, colors:['rgba(0,0,0,0)'], series:[{ key:'x', type:'line', name:'' }], fill: SH, title:() => '파동 스윙', calc: bwj, alert: evAlert, minAll: 0,
-  ui:{ bool:['autoTf', 'useMom', 'useVolF', 'useNoDiv', 'showSkip', 'showZZ', 'showHi', 'useE', 'eSLq0', 'useABC', 'abcSub', 'useImp', 'useTri', 'useED', 'useDiv', 'beOnTp1', 'trailTp2', 'useTime', 'blockSame', 'hideAgst', 'showStats', 'useHRsi', 'trapHide', 'pocWarn', 'show02', 'showW4', 'showPOC', 'showAbc', 'showTable', 'tblFull', 'showWave'],
+DEFS.BWS = { label:'파동 스윙 v4.2', overlay:true, params: P2, labels: LB2, colors:['rgba(0,0,0,0)'], series:[{ key:'x', type:'line', name:'' }], fill: SH, title:() => '파동 스윙', calc: bwj, alert: evAlert, minAll: 0,
+  ui:{ bool:['autoTf', 'showStBg', 'showStRef', 'showStFlip', 'stPhaseW', 'stAdj', 'usePhRisk', 'useMom', 'useVolF', 'useNoDiv', 'showSkip', 'showZZ', 'showHi', 'useE', 'eSLq0', 'useABC', 'abcSub', 'useImp', 'useTri', 'useED', 'useDiv', 'beOnTp1', 'trailTp2', 'useTime', 'blockSame', 'hideAgst', 'showStats', 'useHRsi', 'trapHide', 'pocWarn', 'show02', 'showW4', 'showPOC', 'showAbc', 'showTable', 'tblFull', 'showWave'],
     sel:{ htfTf:[[60, '1시간'], [240, '4시간'], [1440, '일봉'], [10080, '주봉']], rsiTf:[[60, '1시간'], [240, '4시간'], [1440, '일봉'], [10080, '주봉']], exitM:[[0, '스윙 추적'], [1, '분할 익절']], dowM:[[0, '모든 요일'], [1, '토·일 제외'], [2, '금·토·일 제외']] },
     groups:[['⓪ 타임프레임 프리셋', ['autoTf'], '5분 이하: 피벗 5봉 · 최소 손절 0.6% · 추세 1H · RSI 1H / 15분: 5봉 · 0.9% · 4H · 1H / 1시간: 5봉 · 0.9% · 4H · 4H / 4시간: 4봉 · 끔 · 1D · 1D / 그 위: 3봉 · 끔 · 1W · 1W'],
       ['★ 검증된 필터 (v4.0 · 4시간봉 기준)', ['useMom', 'momLen', 'dowM', 'useVolF', 'useNoDiv', 'showSkip'], '원본 검증(바이낸스 무기한 46개 코인 4시간봉, 2020-01~2026-12, 수수료·슬리피지·실제 펀딩비 차감 후 거래당 R): v3.1을 그대로 따르면 평균 +0.04R(한 번도 안 쓴 새 코인 24개는 -0.01R)로 사실상 0이었어요. 30일 추세 방향 + 토·일 제외를 붙인 기본값(A 후보)은 1,358건 · 승률 38% · 평균 이익 +2.0R / 평균 손실 -0.8R, 2020~23.03 +0.22 | 23.04~24 +0.15 | 25~26 +0.39R이었어요. 추세 기간은 7~180일이 모두 플러스였고 14~45일이 비슷하게 좋아서 30일 그대로 두래요(숫자를 바꿔 가며 최적값을 찾는 건 과최적화). 금·토·일 제외는 결과를 본 뒤 찾은 조건이라 덜 믿을 만하고, 변동성 과열 · 다이버전스 필터는 새 코인에서 약해서 기본 꺼짐이에요. 한국 시간으로 토·일 제외 = 토요일 09:00 ~ 월요일 09:00 전에 마감한 봉을 건너뛰어요.'],
+      ['◆ 스탠스 (흐름에 따른 포지션)', ['showStBg', 'showStRef', 'showStFlip', 'stVol', 'stCoins', 'stPhaseW', 'stWait', 'stAdj', 'usePhRisk'], '파동 타점과 별개로 30일 추세 방향(스탠스)으로 늘 들고 가는 기본 포지션이에요. 스탠스 보드 v1.2와 같은 규칙이고, 같은 차트에 함께 켜면 배경이 겹치니 한쪽만 켜세요. 단계별 A 타점 과거 평균: 초기 +0.17R · 주력 +0.56R · 성숙 +0.16R · 노화 +0.06R. 위험도 단계별 조절은 위험 1% 기준 46개 코인 연 51% / 낙폭 47% → 연 65% / 낙폭 44%였지만 결과를 본 뒤 찾은 규칙이라 기본은 꺼짐이에요.'],
       ['① 파동 추출 (지그재그)', ['pvLen', 'minDev', 'atrLen', 'showZZ', 'showHi', 'hiLen', 'hiDev']],
       ['② 셋업', ['useE', 'eSLq0', 'useABC', 'abcSub', 'abcMin', 'abcMax', 'useImp', 'useTri', 'useED', 'useDiv', 'rsiLen', 'pendExp'], 'v4.0에서 E·B·C·D는 기본 꺼짐(A만): E는 필터를 걸어도 +0.07R로 "파동 조건 없이 추세 방향으로 평일 모든 봉에 진입"(+0.09R)과 차이가 없었고, B는 76건 -0.17R, C는 182건 +0.01R, D는 28건 -0.17R이었어요. E를 끄면 임펄스 뒤 ABC 되돌림 자리도 조건이 맞으면 A 후보로 나와요'],
       ['③ 익절 (분할 익절일 때)', ['abcT1', 'abcT2', 'abcT3', 'impT1', 'impT2', 'impT3', 'triT1', 'triT2', 'triT3', 'edT1', 'edT2', 'edT3', 'tp1Pct', 'tp2Pct']],
       ['④ 손절·리스크', ['exitM', 'swK', 'swTrS', 'swM', 'swMax', 'slBuf', 'beOnTp1', 'trailTp2', 'minRR', 'minSlPct', 'coolPv', 'earlyPct', 'earlyAt', 'useTime', 'maxLoss', 'blockSame', 'dayTgtR', 'riskPct', 'maxLev'], '계좌 위험 기본값은 v4.0에서 5% → 1%: 승률이 38%라 연속 손절이 길게 나와요(22개 코인 기준 최대 16번). 같은 신호를 5%로 22개 코인에 돌리면 최대 낙폭 72%(새 코인 24개는 94%), 1%면 21%(34%)였대요. 코인을 많이 볼수록 같은 방향 포지션이 한꺼번에 열려서 낮춰야 해요. 원본 백테스트(6개 코인 4시간봉, 수수료 후, 2023~24 | 2025~26): 최대 보유 18봉 +0.10 | +0.11R, 30봉 +0.13 | +0.22R, 60봉 +0.14 | +0.32R, 120봉 +0.13 | +0.39R'],
       ['⑥ 확인 보조', ['htfTf', 'htfLen', 'hideAgst', 'minScore', 'showStats', 'feePct', 'useHRsi', 'rsiTf', 'rsiOB', 'rsiOS', 'trapHide', 'pocWarn'], '역추세 셋업(A·B·D)은 상위 봉 RSI가 최근 과매도(롱)·과매수(숏)에 닿았는지, 추세 셋업(E·C)은 50 위·아래인지 봐요'],
       ['⑦ 추세선 · 매물대 · 조정 유형', ['show02', 'showW4', 'showPOC', 'showAbc', 'vpLen', 'vpBins']], ['⑤ 표시', ['keepPos', 'showTable', 'tblFull', 'showWave'], '진입 표시(▲▼ 안의 E·A·B·C·D), ■ · ✕ · ⏱ · ⌁ · ⇄ · zz·Fr·Fb·Fc·Fx·Fn에 마우스를 올리면 설명이 보여요']], hide:['mini'] }, chips, chip };
-DEFS.BWS.cat = '내 지표'; DEFS.BWS.desc = '파동 후보와 같은 셋업을 4시간봉 스윙용으로: 기본은 A(ABC 완료)만, 30일 추세 방향 + 주말 제외 필터(걸린 후보는 회색 ×), 넓은 손절(구조 × 1.5)과 +1R 이후 3 ATR 추적 손절, 최대 30봉 보유. 상위 봉 RSI 동조 점수, 거래량·매물대·평행채널 경고, 최근 조정 유형(지그재그·플랫) 분류까지';
+DEFS.BWS.cat = '내 지표'; DEFS.BWS.desc = '파동 후보와 같은 셋업을 4시간봉 스윙용으로: 기본은 A(ABC 완료)만, 30일 추세 방향 + 주말 제외 필터(걸린 후보는 회색 ×), 넓은 손절(구조 × 1.5)과 +1R 이후 3 ATR 추적 손절, 최대 30봉 보유. 상위 봉 RSI 동조 점수, 거래량·매물대·평행채널 경고, 최근 조정 유형(지그재그·플랫) 분류, 30일 추세 스탠스 배경과 기본 포지션 크기까지';
 /* v3.3에서 저장된 설정: v4.0 기본값(E·B·C·D 꺼짐, 계좌 위험 1%)으로 옮겨요. 계좌 위험을 5%가 아닌 값으로 직접 바꿨으면 그대로 둬요 */
 DEFS.BWS.fixParams = (P, saved) => { if(!('useMom' in saved)){ P.useE = 0; P.useImp = 0; P.useTri = 0; P.useED = 0; if(saved.riskPct == null || +saved.riskPct === 5) P.riskPct = 1 } };
 LC.IND.META.BWS = [DEFS.BWS.cat, DEFS.BWS.desc];
@@ -332,9 +355,9 @@ Object.assign(LC.IND.GUIDE, {
     sig:'▲▼ 안의 글자가 셋업이에요. E = 새 추세 임펄스 뒤 첫 되돌림, A = ABC 조정 완료, B = 5파 완료 뒤 4파 끝 이탈, C = 삼각수렴 D 돌파, D = 엔딩 다이애고널 4파 끝 이탈. 마우스를 올리면 손익비, 손절폭, 권장 배율, 근거 체크리스트가 보여요. TP1에서 반익절(½)하고 손절을 본절로, TP2에서 손절을 TP1로 올려요. 원본에 "v2 신호를 그대로 따르면 2023-04~2026-12 BTCUSDT 백테스트에서 손실"이라고 적혀 있어서, 진입은 내부 파동을 직접 세어 정하라는 지표예요.',
     by:'직접 만든 파동 후보 v2.5 (영상 복기를 규칙으로 옮긴 것). v2.5: 최소 손절폭 0.6%, 손절 후 2피벗 쉬기, 상위 추세 반대 후보 숨김과 근거 1점 이상이 기본, 조기 반익절 옵션(기본 끔), 잔량 0% 미종료와 같은 봉 TP1·TP2 손절선 중복 수정. 진입 설명을 차트에 크게 쓰는 옵션은 빼고 마우스 오버 설명으로만 보여요. 피벗에서 같은 값이 나란히 있을 때의 처리는 원본과 다를 수 있어요' } });
 Object.assign(LC.IND.GUIDE, { BWS:{ tf:'4시간봉 권장 (v4.0 필터도 4시간봉 기준으로 검증). 자동 프리셋이 켜져 있으면 차트 봉에 맞춰 피벗 봉 수, 최소 손절폭, 상위 추세 봉, RSI 봉을 바꿔요. 30일 추세는 일봉을 받아 계산해요.',
-    col: LC.IND.GUIDE.BWJ.col.concat([['#26a69a', 'zz · Fr · Fb · Fc · Fx · Fn = 최근 조정 유형 (지그재그 · 레귤러 · B-페일 · C-페일 · 확장 · 러닝 플랫)'], [GY, '굵은 회색 계단선 = 추적 손절'], [GY, '회색 × = 검증된 필터(30일 추세 반대 · 주말 봉 등)에 걸려 진입하지 않은 후보, 마우스를 올리면 이유']]),
-    sig:'v4.0 기본값은 A(ABC 완료) 후보만, 그것도 30일 추세와 같은 방향(어제 일봉 종가가 30일 전보다 높으면 롱만, 낮으면 숏만)이고 평일(UTC 토·일 제외)에 마감한 봉일 때만 진입해요. 큰 추세 방향의 조정 끝에서 들어가는 구조예요. 청산 기본값이 "스윙 추적"이라 손절을 구조 손절의 1.5배로 넓히고, 고정 익절 없이 +1R 이후 본절, 그다음 가장 유리한 종가에서 3 ATR 떨어진 곳으로 손절을 끌어올려요. TP1·2·3은 참고선이에요. 원본 메모: 수익의 131%가 상위 5% 거래에서 나와서, 큰 추세 몇 번을 놓치면 남는 게 없으니 고르지 말고 전부 받아야 하는 구조래요.',
-    by:'직접 만든 파동 스윙 v4.0 (영상 복기를 규칙으로 옮긴 것, v4.0에서 46개 코인 검증으로 필터 추가). 펀딩비 · 상대강도 순위 · 일봉 과열 · C/A 비율 · 체결 강도 · BTC 국면은 시험했지만 새 코인에서 확인되지 않아 넣지 않았대요. 원본의 W-X-Y 계산기(설정창에 시간·가격 직접 입력, 기본 꺼짐)는 빠졌어요. 피벗에서 같은 값이 나란히 있을 때의 처리는 원본과 다를 수 있어요' } });
+    col: LC.IND.GUIDE.BWJ.col.concat([['#26a69a', 'zz · Fr · Fb · Fc · Fx · Fn = 최근 조정 유형 (지그재그 · 레귤러 · B-페일 · C-페일 · 확장 · 러닝 플랫)'], [GY, '굵은 회색 계단선 = 추적 손절'], [GY, '회색 × = 검증된 필터(30일 추세 반대 · 주말 봉 등)에 걸려 진입하지 않은 후보, 마우스를 올리면 이유'], ['#26a69a', '초록 · 빨강 배경 = 30일 추세 스탠스 (주력 단계 5~14일이 가장 진함), 계단선 = 내일 스탠스를 정하는 기준가']]),
+    sig:'v4.0 기본값은 A(ABC 완료) 후보만, 그것도 30일 추세와 같은 방향(어제 일봉 종가가 30일 전보다 높으면 롱만, 낮으면 숏만)이고 평일(UTC 토·일 제외)에 마감한 봉일 때만 진입해요. 큰 추세 방향의 조정 끝에서 들어가는 구조예요. 청산 기본값이 "스윙 추적"이라 손절을 구조 손절의 1.5배로 넓히고, 고정 익절 없이 +1R 이후 본절, 그다음 가장 유리한 종가에서 3 ATR 떨어진 곳으로 손절을 끌어올려요. TP1·2·3은 참고선이에요. 원본 메모: 수익의 131%가 상위 5% 거래에서 나와서, 큰 추세 몇 번을 놓치면 남는 게 없으니 고르지 말고 전부 받아야 하는 구조래요. v4.2에서 더해진 스탠스는 파동 타점과 별개로 30일 추세 방향에 맞춰 늘 들고 가는 기본 포지션이고, 상태표의 "기본 포지션"이 계좌 대비 크기와 오늘 할 일(진입 · 조정 · 그대로)을 알려 줘요. 원본 검증: 12개 코인 연 21.7% · 최대 낙폭 14.9%, 46개 코인 연 17.3% · 11.2% (2020~2026, 비용 차감). A 타점을 그 위에 더하면 샤프가 1.0(스탠스만) · 1.2(타점만)에서 1.5로 올랐대요.',
+    by:'직접 만든 파동 스윙 v4.2 (영상 복기를 규칙으로 옮긴 것, v4.0에서 46개 코인 검증으로 필터 추가). 펀딩비 · 상대강도 순위 · 일봉 과열 · C/A 비율 · 체결 강도 · BTC 국면은 시험했지만 새 코인에서 확인되지 않아 넣지 않았대요. 원본의 W-X-Y 계산기(설정창에 시간·가격 직접 입력, 기본 꺼짐)는 빠졌어요. 피벗에서 같은 값이 나란히 있을 때의 처리는 원본과 다를 수 있어요' } });
 if(LC.indPick){ LC.indPick.PRESETS.push({ name:'내 지표 · 파동 후보', desc:'1시간봉에서 켜세요. 파동 후보 자리와 근거 체크리스트.', builtin:true, inds:[{ key:'VOL' }, { key:'BWJ' }] });
   const TG = LC.indPick.TAGS; TG['내 지표'] = [...(TG['내 지표'] || []), 'BWJ']; TG['엘리엇'] = [...(TG['엘리엇'] || []), 'BWJ']; TG['엘리어트'] = [...(TG['엘리어트'] || []), 'BWJ']; TG['파동'] = [...(TG['파동'] || []), 'BWJ']; TG['삼각수렴'] = ['BWJ']; TG['타점'] = [...(TG['타점'] || []), 'BWJ'];
   LC.indPick.PRESETS.push({ name:'내 지표 · 파동 스윙', desc:'4시간봉에서 켜세요. A 후보 + 30일 추세 방향 + 주말 제외, 추적 손절 스윙.', builtin:true, inds:[{ key:'VOL' }, { key:'BWS' }] });
