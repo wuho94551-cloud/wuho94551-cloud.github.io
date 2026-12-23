@@ -14,9 +14,11 @@ const RI = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></s
 /* 숨긴 지표의 신호 점: 지표를 숨겨도(눈 단추) 그 지표가 낸 롱·숏 신호 자리는 봉 아래·위에 작은 삼각형으로 남겨요.
    선·상자는 안 그려서 차트가 깔끔해요. "지표 모두 숨기기"를 눌렀을 땐 이것도 숨겨요. 차트 설정 → 캔버스 → 차트 위 표시에서 끌 수 있어요 */
 class SigDots {
-  constructor(v){ this.v = v; const self = this; this.pv = { zOrder(){ return 'top' }, renderer(){ return { draw(t){ try{ self.draw(t) }catch(e){} } } } } }
+  constructor(v){ this.v = v; const self = this; this.pv = { zOrder(){ return 'top' }, renderer(){ return { draw(t){ try{ self.draw(t) }catch(e){} } } } };
+    /* 화면 안 최고 · 최저 이름표는 봉과 같은 층에 그려요. 작도 층에 그리면 차트를 끄는 동안 그 이름표 두 개 때문에 화면만 한 층을 매번 하나 더 칠해야 해요 */
+    this.hl = { zOrder(){ return 'normal' }, renderer(){ return { draw(t){ try{ t.useMediaCoordinateSpace(({ context, mediaSize }) => LC.chartx.drawHiLo(context, v.drawings, { w: mediaSize.width, h: mediaSize.height })) }catch(e){} } } } } }
   attached(p){ this.req = p.requestUpdate } detached(){ this.req = null }
-  updateAllViews(){} paneViews(){ return [this.pv] }
+  updateAllViews(){} paneViews(){ return [this.hl, this.pv] }
   draw(target){
     const v = this.v; if(v._indHid || v.replay) return; const key = v.sym + v.market + v.tf, L = v.inds.filter(i => i.hidden && !i.tfOff && i._sg && i._sg.length && i._sgK === key); if(!L.length) return;
     const S = LC.chartStyle.get(); if(S.sigKeep === false) return;
@@ -62,7 +64,7 @@ class ChartView {
     this.chart.subscribeCrosshairMove(p => { this.onCross(p); if(p.sourceEvent !== undefined || p.point) this.app.syncCross(this, p) });
     this.chart.timeScale().subscribeVisibleTimeRangeChange(r => this.app.syncRange(this, r));
     this.chart.subscribeClick(p => this.onClick(p));
-    this.chart.timeScale().subscribeVisibleLogicalRangeChange(r => { if(r && r.from < 150 && !this.replay) this.loadMore() });
+    this.chart.timeScale().subscribeVisibleLogicalRangeChange(r => { LC.moved(); if(r && r.from < 150 && !this.replay) this.loadMore() });
     this.bindTfZoom();
     this.q('.cv-replay').addEventListener('click', e => { const b = e.target.closest('button'); if(!b) return;
       const f = { play:() => this.replayToggle(), step:() => this.replayStep(), back:() => this.replayBack(), exit:() => this.replayExit(), end:() => LC.review.end(this), prev:() => LC.review.go(this, 1), next:() => LC.review.go(this, -1) }[b.dataset.r]; f && f() });
@@ -336,7 +338,7 @@ class ChartView {
         more = [...by.values()].sort((x, y) => x[0] - y[0]).map(k => ({time:Math.floor(k[0]/1000), open:+k[1], high:+k[2], low:+k[3], close:+k[4], volume:+k[5], tbv:+k[9]})) }
       if(tok !== this.tok) return; const old = more.filter(b => b.time < this.candles[0].time); if(!old.length){ this.noMore = true; return }
       this.candles = old.concat(this.candles);
-      this.shown = this.candles; this.renderAll(); this._moreErr = 0;
+      this.shown = this.candles; this.renderAll(false, true); this._moreErr = 0;
     }catch(e){ fail = tok === this.tok } finally{ this.loadingMore = false; this.moreBadge(false);
       const cu = fail && LC.netCool(this.market === 'spot' ? 'api.binance.com' : 'fapi.binance.com'); if(cu){ this._moreErr = 0; this.moreBadge(true, `바이낸스가 ${LC.pad(new Date(cu).getHours())}:${LC.pad(new Date(cu).getMinutes())}까지 쉬는 중이라 과거 봉은 그 뒤에 받아요`) }
       else if(fail){ this._moreErr = (this._moreErr || 0) + 1; if(this._moreErr <= 2) setTimeout(() => { if(tok === this.tok) this.edgeCheck() }, 1500); else { this._moreErr = 0; this.moreBadge(true, '과거 봉을 받지 못했어요. 차트를 조금 움직이면 다시 해 봐요') } } }
@@ -378,7 +380,8 @@ class ChartView {
     this.updateInds(false);
     if(!this.hovering) this.setLegend(b);
   }
-  renderAll(defer){
+  /* defer: 분봉 · 종목을 바꿀 때, more: 옛 봉을 앞에 더 붙였을 때 (봉은 바로 붙이고, 차트를 끄는 중이면 지표는 손을 멈춘 뒤에. 지표 그림은 시각으로 자리를 잡아서 그동안 그대로 있어도 안 어긋나요) */
+  renderAll(defer, more){
     /* 현재가 선은 새로 그리기 전에 꼭 떼요. 안 떼면 분봉을 바꿀 때마다 쌓여요 */
     if(this.lastPL){ try{ this.series.removePriceLine(this.lastPL) }catch(e){} this.lastPL = null }
     this.series.setData(this.toMain(this.shown)); this.lastLabel();
@@ -390,7 +393,7 @@ class ChartView {
       /* 이번 화면(캔들)이 그려진 다음 화면 차례에 바로 계산해요. 타이머로 미루면 다른 일 뒤로 밀려 늦게 나와요 (화면이 가려져 차례가 안 오면 그때만 타이머로) */
       LC.onFrame(() => LC.onFrame(() => { if(this._indTok !== tok || this.dead) return; this._indTok = null; this.updateInds(true);
         if(this.drawings && this.drawings.poke) this.drawings.poke(1); this.setLegend(this.hoverBar || this.tip) }, 500), 500) }
-    else { this._indTok = null; this.updateInds(true) }
+    else { this._indTok = null; more ? this.updateInds(true) : this.allInds() }
     if(this.drawings && this.drawings.poke) this.drawings.poke(1);
     this.setLegend(this.tip);
   }
@@ -452,15 +455,18 @@ class ChartView {
   }
   removeInd(ind){ ind.series.forEach(s => this.chart.removeSeries(s)); this.inds = this.inds.filter(i => i !== ind); if(ind.def.wide) this.applyZmax(); this.layoutPanes(); this.renderLegendInds(); this.app.save() }
   layoutPanes(){ try{ this.chart.panes().forEach((p, i) => p.setStretchFactor(i === 0 ? 4 : 1)) }catch(e){} }
+  /* 켜 둔 지표를 모두 한 번 다시 계산하는 데 드는 시간(ms). 지표마다 잰 값(_ms)을 더해서, 지표를 켜고 끄거나 옛 봉을 더 붙이면 바로 맞춰져요 */
+  get indCost(){ return this.inds.reduce((a, i) => a + (i._ms || 0), 0) }
   computeInd(ind, full){
-    if(ind.def.async || !this.shown.length || ind.tfOff) return;
-    if(ind.hidden) return this.sigOnly(ind, full);
-    const r = ind.def.calc(this.shown, ind.params, ind.style, this); ind._sg = null; ind._hasSig = !!(r && r._sig);
+    if(ind.def.async || !this.shown.length || ind.tfOff){ ind._ms = 0; return }
+    if(ind.hidden){ ind._ms = 0; return this.sigOnly(ind, full) }
+    const t0 = performance.now(), r = ind.def.calc(this.shown, ind.params, ind.style, this); ind._sg = null; ind._hasSig = !!(r && r._sig);
     if(ind.style.alert && ind.def.alert && !this.replay) this.indAlert(ind, r);
     Object.keys(r).forEach(k => { if(k[0] === '_') ind.data[k] = r[k] });
     ind.def.series.forEach((s, i) => { const arr = r[s.key] || []; ind.data[s.key] = arr;
       if(ind.hidden) return;
       if(full) ind.series[i].setData(arr); else if(arr.length) ind.series[i].update(arr[arr.length-1]) });
+    const dt = performance.now() - t0; ind._ms = full ? Math.max(ind._ms || 0, dt * .5) : ((ind._ms == null ? dt : ind._ms) + dt) / 2;
   }
   /* 숨긴 지표: 신호(_sig)만 봉이 새로 생길 때 한 번씩 계산해 둬요 (신호가 없는 지표는 한 번 보고 다시 안 해요) */
   sigOnly(ind, full){
@@ -488,14 +494,26 @@ class ChartView {
     if(a && a.t === lt && a.t !== ind._alT){ ind._alT = a.t; const P = ind._alP && ind._alP.t === lt ? ind._alP.sent : null, L = P && P.size && a.ev ? a.ev.filter(e => !P.has(idOf(e))) : null;
       if(!L) say(a.up, a.msg); else if(L.length) all(a.head, L) }
   }
+  /* 지표를 처음부터 모두 다시 계산해요 */
+  allInds(){ this._rf = this._hq = null; const t0 = performance.now(); this.inds.forEach(i => this.computeInd(i, true)); const dt = performance.now() - t0;
+    this.fullCost = this.fullCost == null ? dt : this.fullCost * 0.5 + dt * 0.5; this.lastIndCalc = Date.now(); this.renderLegendInds() }
+  /* 무거운 지표를 하나씩 나눠서 계산해요 (한꺼번에 하면 그 시간만큼 화면이 통째로 멈춰요). 그 사이 차트를 끌기 시작하면 남은 것은 손을 멈춘 뒤에 이어서 해요 (10초까지만 미뤄요) */
+  runInds(L, full, end){ const q = this._hq = [...L], t0 = Date.now(), step = () => { if(this._hq !== q) return;
+      if(this.dead || this.replay || this._win || this._indTok || !q.length){ this._hq = null; if(end && !this.dead) end(); return }
+      if(LC.moving(300) && Date.now() - t0 < 1e4){ setTimeout(step, 120); return } const i = q.shift(); if(this.inds.includes(i)) this.computeInd(i, full); setTimeout(step, 0) }; step() }
+  /* full: 지표가 쓰는 다른 자료가 뒤늦게 왔거나 옛 봉을 더 붙여서 처음부터 다시 계산할 때. 아니면 새 시세가 왔을 때 */
   updateInds(full){
-    if(full){ const t0 = performance.now(); this.inds.forEach(i => this.computeInd(i, true)); const dt = performance.now() - t0;
-      this.fullCost = this.fullCost == null ? dt : this.fullCost * 0.5 + dt * 0.5; this.lastIndCalc = Date.now(); this.renderLegendInds(); return }
-    if(this._indTok) return;   /* 캔들부터 그리고 지표는 곧 채울 참이면 그때까지 기다려요 */
-    /* 지표 계산이 가벼우면(4ms 미만) 0.1초마다, 무거우면 0.4초마다 다시 계산해요 */
-    if(Date.now() - (this.lastIndCalc||0) < ((this.indCost || 0) < 4 ? 100 : 400)) return;
-    const t0 = performance.now(); this.lastIndCalc = Date.now(); this.inds.forEach(i => this.computeInd(i, false));
-    this.indCost = (this.indCost || 0) * 0.7 + (performance.now() - t0) * 0.3;
+    if(full){ if(this.indCost < 4 || !LC.moving(350)) return this.allInds();
+      /* 느린 휴대폰은 0.3초쯤 멈추는 일이라, 차트를 끄는 중이면 손을 멈춘 뒤에 한 번만 해요 (계속 끌면 10초에 한 번) */
+      if(!this._rf){ const t = this._rf = {}; LC.still(1e4, () => this._rf !== t || this.dead, 350).then(() => { if(this._rf !== t || this.dead) return; if(this.replay || this._win) return this.allInds(); this._rf = null; this.runInds(this.inds, true, () => { this.lastIndCalc = Date.now(); this.renderLegendInds() }) }) } return }
+    if(this._indTok || this._rf || this._hq) return;   /* 캔들부터 그리고 지표는 곧 채울 참이면 그때까지 기다려요 */
+    /* 지표 계산이 가벼우면(4ms 미만) 0.1초마다, 무거우면 0.4초마다 다시 계산해요. 느린 휴대폰에서 한 번에 0.1~0.4초씩 걸리면 그만큼 더 띄워서(걸린 시간의 12배, 5초까지) 화면이 멈칫하는 때를 줄여요.
+       새 봉이 열리면 방금 마감된 봉의 신호가 늦지 않게 0.4초만 지켜요. 차트를 만지는 동안에는 무거운 계산을 미뤘다가 손을 멈추면 해요 (연달아 넘길 때 그 사이에 끼어들지 않게 무거울수록 조금 더 기다리고, 계속 만지고 있으면 10초에 한 번은 해요) */
+    const cost = this.indCost, n = this.shown.length, ago = Date.now() - (this.lastIndCalc || 0), gap = cost < 4 ? 100 : n !== this._ilN ? 400 : Math.min(5000, Math.max(400, cost * 12)), later = ms => { if(!this._ilT) this._ilT = setTimeout(() => { this._ilT = 0; if(!this.dead && !this.replay && !this._win) this.updateInds(false) }, ms) };
+    if(ago < gap) return cost < 4 ? undefined : later(gap - ago + 10);
+    if(cost >= 4 && LC.moving(Math.min(450, 160 + cost * 4))){ this._dfAt = this._dfAt || Date.now(); if(Date.now() - this._dfAt < 1e4) return later(120) } this._dfAt = 0;
+    this.lastIndCalc = Date.now(); this._ilN = n; const hv = cost > 30 && !document.hidden ? this.inds.filter(i => i._ms > 8) : [];
+    if(hv.length < 2) this.inds.forEach(i => this.computeInd(i, false)); else { this.inds.forEach(i => { if(!hv.includes(i)) this.computeInd(i, false) }); this.runInds(hv, false) }
   }
   async fetchAsync(ind){
     if(ind.def.futuresOnly && this.market !== 'futures'){ ind.series.forEach(s => s.setData([])); return }
@@ -775,7 +793,7 @@ class ChartView {
   setLog(on){ this.log = on; this.chart.priceScale('right').applyOptions({ mode: on ? L.PriceScaleMode.Logarithmic : L.PriceScaleMode.Normal }) }
   setPercent(on){ this.chart.priceScale('right').applyOptions({ mode: on ? L.PriceScaleMode.Percentage : L.PriceScaleMode.Normal }) }
   snapCanvas(){
-    const c = this.chart.takeScreenshot(); const ctx = c.getContext('2d');
+    const c = this.chart.takeScreenshot(true); const ctx = c.getContext('2d');   /* true = 지표가 그린 상자 · 선 · 신호 이름표까지 (빼면 캔들과 선만 남아요) */
     ctx.drawImage(this.drawings.cv, 0, 0, this.drawings.cv.width, this.drawings.cv.height, 0, 0, c.width, c.height);
     ctx.font = '600 14px  "Noto Sans KR", sans-serif'; ctx.fillStyle = '#e6e8ec'; ctx.fillText(this.q('.lg-t').textContent, 12, 22);
     return c;

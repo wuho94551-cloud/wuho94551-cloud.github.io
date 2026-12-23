@@ -24,6 +24,30 @@ LC.onFrame = (fn, ms = 1000) => { let raf = 0, tm = 0, done = false; const go = 
     tm = setTimeout(() => { const a = document.activeElement; if(V.scale > 1.01 && !(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) reset() }, 600) };
   V.addEventListener('resize', check); document.addEventListener('focusout', () => setTimeout(check, 50));
 })();
+/* 지금 차트를 끌거나 넘기는 중인지 (손가락을 대고 있는 동안, 손을 뗀 뒤 미끄러지는 동안까지). 지표 · 스캐너 계산이나 옛 봉 붙이기처럼 한 번에 오래 걸리는 일은
+   이때를 피해서 해요. 느린 휴대폰에서는 그런 일 하나가 0.1~0.4초라, 끄는 중에 하면 차트가 뚝뚝 끊겨요 */
+(() => {
+  const M = { f: 0, fAt: -1e9, at: -1e9, use: -1e9 }, cap = { capture: true, passive: true }, on = (k, f) => document.addEventListener(k, f, cap), now = () => performance.now(), chart = e => e.target && e.target.closest && e.target.closest('.cv,.tv-lightweight-charts');
+  /* f 차트에 댄 손가락 수, fAt 그 손가락이 마지막으로 움직인 때, at 차트가 마지막으로 움직인 때, use 사람이 마지막으로 차트를 만진 때.
+     손을 떼는 신호를 못 받는 일이 있어도 6초 넘게 안 움직이면 뗀 것으로 봐요 */
+  LC.moving = (rest = 160) => (M.f > 0 && now() - M.fAt < 6000) || now() - M.at < rest;
+  /* 차트의 보이는 구간이 바뀔 때마다 불러요. 사람이 만진 지 3초 안에 바뀐 것만 끄는 중으로 봐요 (새 봉이나 단추로 옮겨 간 것은 빼요) */
+  LC.moved = () => { if(now() - M.use < 3000) M.at = now() };
+  /* rest(ms) 동안 안 움직일 때까지 기다려요. max(ms)가 지나거나 must()가 참이면 만지는 중이어도 이어서 해요 */
+  LC.still = async (max, must, rest) => { const t = now(); while(LC.moving(rest) && now() - t < max && !(must && must())) await new Promise(r => setTimeout(r, 50)) };
+  on('pointermove', e => { if(e.pointerType === 'mouse' && e.buttons && chart(e)) M.at = M.use = now() });
+  on('wheel', e => { if(chart(e)) M.at = M.use = now() });
+  /* 차트 라이브러리는 손을 댄 지 0.24초가 되면 "꾹 누르기"로 보고 십자선을 띄워요. 그런데 그 사이 화면이 멈춰 있었으면 밀려 있는 손가락 움직임보다 그 시계를 먼저 봐서,
+     끌었는데도 십자선이 뜨고 한 번 톡 누를 때까지 끌어도 안 움직였어요. 그래서 시계가 늦게 울렸으면 밀린 움직임을 받을 틈을 한 번 주고, 그 사이 끌었거나 손을 뗐으면 없던 일로 해요 */
+  let G = null, S0 = null; const LONG = 240, back = () => { if(S0){ window.setTimeout = S0; S0 = null } };
+  on('touchstart', e => { back(); if(G) G.off = true; G = null; if(!chart(e)) return; M.f = e.touches.length; M.fAt = M.use = now(); if(M.f !== 1) return;
+    const t = e.touches[0], g = G = { x: t.pageX, y: t.pageY, off: false }, t0 = now(), st = S0 = window.setTimeout;
+    window.setTimeout = (f, ms, ...a) => { if(ms !== LONG) return st(f, ms, ...a); let due = t0 + LONG, k = 0;
+      const go = () => { if(k && g.off) return; if(now() - due > 20 && k++ < 8){ due = now() + 60; st(go, 60) } else f(...a) }; return st(go, ms) }; st(back, 0) });
+  document.addEventListener('touchstart', back, { passive: true });
+  on('touchmove', e => { if(!M.f) return; M.fAt = now(); const t = e.touches[0]; if(G && t && Math.abs(t.pageX - G.x) + Math.abs(t.pageY - G.y) >= 5) G.off = true });
+  ['touchend', 'touchcancel'].forEach(k => on(k, e => { if(G) G.off = true; if(M.f){ M.f = e.touches.length; M.at = M.use = now() } }));
+})();
 (() => {
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -258,8 +282,11 @@ function bigNext(){
   el.onclick = e => { end(); if(g && !e.target.closest('.ba-x')) try{ g.f() }catch(_){} };
   /* 마우스를 올려 두면 읽는 중이라고 보고 기다려요 */
   let tm = setTimeout(end, o.ms || 6500); el.onmouseenter = () => clearTimeout(tm); el.onmouseleave = () => { clearTimeout(tm); tm = setTimeout(end, 2500) } }
-/* 브라우저는 사용자가 한 번 누른 뒤에야 소리를 허락해요. 첫 클릭 때 소리 장치를 깨워 두면, 다른 탭을 볼 때도 알림 소리가 나요 */
-['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { try{ actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if(actx.state === 'suspended') actx.resume() }catch(e){} }, { capture:true, passive:true }));
+/* 브라우저는 사용자가 한 번 누른 뒤에야 소리를 허락해요. 첫 클릭 때 소리 장치를 깨워 두면, 다른 탭을 볼 때도 알림 소리가 나요.
+   처음 켤 때 느린 휴대폰은 화면이 0.05초쯤 멈춰요. 그래서 손가락은 닿을 때가 아니라 톡 눌렀을 때, 끌기만 했으면 손을 떼고 잠깐 뒤에 켜요 */
+const wake = () => { try{ actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if(actx.state === 'suspended') actx.resume() }catch(e){} }, WK = { capture:true, passive:true };
+['click', 'keydown'].forEach(ev => document.addEventListener(ev, wake, WK)); document.addEventListener('pointerdown', e => { if(e.pointerType !== 'touch') wake() }, WK);
+document.addEventListener('touchend', () => { if(!actx || actx.state === 'suspended') setTimeout(() => LC.still(5000).then(wake), 400) }, WK);
 function notify(title, body, o = {}){
   bigAlert({ tag: o.tag || '알림', title, sub: body, dir: o.dir || '', dirText: o.dirText || '', tone: o.tone || 'alert', sym: o.sym, m: o.m });
 }

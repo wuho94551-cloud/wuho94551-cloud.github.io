@@ -16,7 +16,7 @@ const X = LC.chartx = {
     cn.onclick = e => { const b = e.target.closest('button'); if(!b) return; const c = b.dataset.c, ps = v.chart.priceScale('right');
       if(c === 'auto'){ let on = true; try{ on = ps.options().autoScale !== false }catch(x){} ps.applyOptions({ autoScale: !on }); LC.toast && LC.toast(on ? '가격 눈금을 지금 그대로 고정했어요' : '가격 눈금을 자동으로 맞췄어요', '', 1500) }
       if(c === 'log'){ v.setLog(!v.log); if(v === LC.app.v){ const l = document.getElementById('btnLog'), p = document.getElementById('btnPct'); l && l.classList.toggle('on', v.log); p && p.classList.remove('on') } }
-      if(c === 'hilo'){ store.set('hiLo', !X.hiloOn()); LC.app.views.forEach(o => o.drawings && o.drawings.render()) }
+      if(c === 'hilo'){ store.set('hiLo', !X.hiloOn()); LC.app.views.forEach(o => o.sigP && o.sigP.req && o.sigP.req()) }
       if(c === 'mm'){ store.set('miniMap', !store.get('miniMap', true)); LC.app.views.forEach(o => X.layout(o)) }
       X.sync(v) };
     /* 미니맵 끌기: 밝은 칸 안을 잡으면 그대로 옮기고, 밖을 누르면 그 자리가 가운데로 와요 */
@@ -65,7 +65,7 @@ const X = LC.chartx = {
     if(!this.hiloOn() || !d.v) return; const c = d.bars(), r = this.win(d.v); if(!r || c.length < 3) return;
     const a = Math.max(0, Math.ceil(r.from)), b = Math.min(c.length - 1, Math.floor(r.to)); if(b - a < 2) return;
     let hi = a, lo = a; for(let i = a; i <= b; i++){ if(c[i].high > c[hi].high) hi = i; if(c[i].low < c[lo].low) lo = i }
-    const css = k => (getComputedStyle(document.documentElement).getPropertyValue(k) || '').trim(), ink = css('--dim') || '#9aa0aa';
+    const th = document.documentElement.dataset.theme || ''; if(this._inkTh !== th){ this._inkTh = th; this._ink = (getComputedStyle(document.documentElement).getPropertyValue('--dim') || '').trim() || '#9aa0aa' } const ink = this._ink;
     ctx.save(); ctx.font = '11px ' + (LC.FONT || 'sans-serif'); ctx.textBaseline = 'middle';
     [[hi, c[hi].high, -1], [lo, c[lo].low, 1]].forEach(([i, p, s]) => { const x = d.tToX(c[i].time), y = d.pToY(p); if(x == null || y == null) return;
       const txt = (LC.fmtN ? LC.fmtN(p, d.v.prec) : String(p)), w = ctx.measureText(txt).width, left = x + 22 + w > A.w - 4, yy = y + s * 9;
@@ -73,7 +73,6 @@ const X = LC.chartx = {
       ctx.fillStyle = ink; ctx.textAlign = left ? 'right' : 'left'; ctx.fillText(txt, left ? x - 17 : x + 17, yy) });
     ctx.restore() }
 };
-LC.overlays = LC.overlays || []; LC.overlays.push({ draw: (ctx, d, A) => X.drawHiLo(ctx, d, A) });
 LC.overlaysTop = LC.overlaysTop || []; LC.overlaysTop.push({ draw: (ctx, d, A) => X.drawPct(ctx, d, A) });
 /* 차트 칸이 새로 생기면 붙이고, 1초마다 미니맵과 구석 단추를 맞춰요 */
 setInterval(() => { if(!LC.app || !LC.app.views) return; LC.app.views.forEach(v => { if(!v._x) X.attach(v); else if(v._rv) LC.review.fitBar(v); else { if(v._mm && v._mm.hidden !== !X.mmOn()) X.layout(v); X.sync(v); X.drawMM(v) } }) }, 1000);

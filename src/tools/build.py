@@ -25,6 +25,19 @@ def mini(data, loader):
 shutil.rmtree(DIST, ignore_errors=True)
 for d in ('js', 'css', 'lib'): os.makedirs(os.path.join(DIST, d))
 assets = []
+# 차트 라이브러리 5.0.9 안의 잘못 하나를 고쳐서 내보내요 (원본 lib/ 파일은 그대로 둬요).
+#  줄이 하나뿐일 때 같은 시간의 봉을 다시 넣으면 라이브러리가 옛 시간 목록을 계속 들고 있어요. 그 뒤 지표를 더하고 과거 봉을 붙이면
+#  봉의 자리를 잃어버려 "Value is null"이 나면서 차트가 멈춰요. 라이브러리를 새 판으로 바꾸면 아래 줄을 못 찾아 빌드가 멈추니, 그때 아직 필요한지 다시 보세요
+LIB_FIX = {'lib/lightweight-charts-5.0.9.js': [
+    (b'if(-1===i&&this.Ww.length!==t.length&&(i=Math.min(this.Ww.length,t.length)),-1===i)return-1;',
+     b'if(-1===i&&this.Ww.length!==t.length&&(i=Math.min(this.Ww.length,t.length)),-1===i)return this.Ww=t,-1;'),
+    (b' * Licensed under Apache License 2.0 https://www.apache.org/licenses/LICENSE-2.0\n */',
+     b' * Licensed under Apache License 2.0 https://www.apache.org/licenses/LICENSE-2.0\n *\n * Modified for this site: the data layer keeps its time points in sync when setData() gets the same times again.\n */')]}
+def lib_fix(p, c):
+    for old, new in LIB_FIX.get(p, ()):
+        if c.count(old) != 1: sys.exit(f'빌드 실패: {p}에서 고칠 자리를 찾지 못했어요 ({c.count(old)}곳)')
+        c = c.replace(old, new)
+    return c
 def put(rel, data):
     open(os.path.join(DIST, rel), 'wb').write(data); v = h(data); assets.append(f'{rel}?v={v}'); return f'{rel}?v={v}'
 def build(src, out):
@@ -53,7 +66,7 @@ def build(src, out):
             return ''
         s = re.sub(r'<style>.*?</style>', st, s, flags=re.S)
     def lib(m):
-        p = m.group(1); c = open(p, 'rb').read(); open(os.path.join(DIST, p), 'wb').write(c); assets.append(f'{p}?v={h(c)}'); return f'<script src="{p}?v={h(c)}"></script>'
+        p = m.group(1); c = lib_fix(p, open(p, 'rb').read()); open(os.path.join(DIST, p), 'wb').write(c); assets.append(f'{p}?v={h(c)}'); return f'<script src="{p}?v={h(c)}"></script>'
     s = re.sub(r'<script src="(lib/[^"?]+)"></script>', lib, s)
     open(os.path.join(DIST, out), 'w', encoding='utf-8').write(s); print(f'{out}: {len(s.encode("utf-8"))//1024}KB')
 build('index.src.html', 'index.html'); build('scalp.src.html', 'scalp.html'); build('news.src.html', 'news.html')

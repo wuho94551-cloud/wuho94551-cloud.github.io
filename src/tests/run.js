@@ -3621,6 +3621,79 @@ test('거래소 합산 미결제약정: 바이낸스 · 바이비트 · OKX를 �
   await p.route(/api\.hyperliquid\.xyz\/info/, r => { const q = JSON.parse(r.request().postData() || '{}'); if(q.type !== 'metaAndAssetCtxs') return r.fallback();
     J(r, [{ universe: [{ name: 'BTC' }, { name: 'ETH' }] }, [{ openInterest: '30000', markPx: '58000' }, { openInterest: '1', markPx: '3000' }]]) }) } });
 
+/* ── 휴대폰에서 끌 때 덜 멈칫하기 ── */
+test('휴대폰 끌기: 손을 댄 직후 화면이 0.3초 멈춰도 꾹 누르기로 잘못 보지 않고 그대로 끌리며, 가만히 누르면 십자선이 뜬다. 처음 손을 댈 때는 소리 장치를 켜지 않고 톡 눌렀을 때 켠다', async p => {
+  const ctx = await p.context().browser().newContext({ viewport: { width: 393, height: 760 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }), q = await ctx.newPage(); const errs = []; q.on('pageerror', e => errs.push(e.message));
+  try{ await mock(q); await q.addInitScript(() => { try{ localStorage.setItem('lc_tourDone', 'true'); localStorage.setItem('lc_ncCard', 'false'); localStorage.setItem('lc_ncOkToast', 'false'); localStorage.setItem('lc_briefDay', JSON.stringify(new Date(Date.now() + 9*36e5).toISOString().slice(0, 10))) }catch(e){}
+      const A = window.AudioContext; window.__ac = 0; window.AudioContext = function(){ window.__ac++; return new A() } });
+    await q.goto(DIST + 'index.html'); await q.waitForTimeout(3000); const cdp = await ctx.newCDPSession(q);
+    const at = await q.evaluate(() => { const v = LC.app.v; v.backfill = async () => {}; v.inds.slice().forEach(i => v.removeInd(i)); window.__st = setTimeout; window.__stall = 0; window.__x = []; v.chart.subscribeCrosshairMove(m => { if(m.point) window.__x.push(m.point.x) });
+      document.addEventListener('touchstart', () => { const ms = window.__stall; if(ms) setTimeout(() => { const t = performance.now(); while(performance.now() - t < ms); }, 30) }, true);
+      const r = v.box.querySelector('.cv-chart').getBoundingClientRect(); return { x: Math.round(r.left + r.width * .25), y: Math.round(r.top + r.height * .6) } });
+    const touch = (type, x, y = at.y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] }), from = () => q.evaluate(() => LC.app.v.chart.timeScale().getVisibleLogicalRange().from), stall = ms => q.evaluate(ms => { window.__stall = ms }, ms);
+    /* 손을 대자마자(50ms) 움직이기 시작해서 25번, 멈춘 화면에 밀려 쌓이는 움직임까지 진짜 손가락처럼 */
+    const drag = async () => { await touch('touchStart', at.x); let next = Date.now() + 50; for(let i = 1; i <= 25; i++){ await new Promise(r => setTimeout(r, Math.max(0, next - Date.now()))); touch('touchMove', at.x + i * 6).catch(() => {}); next += 20 } await q.waitForTimeout(150); const f = await from(); await touch('touchEnd'); await q.waitForTimeout(250); return f };
+    const ac0 = await q.evaluate(() => window.__ac), a = await from(); await stall(300); await touch('touchStart', at.x); await q.waitForTimeout(5); const acT = await q.evaluate(() => window.__ac); await touch('touchEnd'); await q.waitForTimeout(700);
+    const b0 = await from(), b = await drag(); await stall(0); const c0 = await from(), c = await drag();
+    ok(ac0 === 0 && acT === 0, '손을 대기만 했을 때 소리 장치 ' + [ac0, acT]); ok(Math.abs(b0 - a) < .5, '대기만 하면 안 움직여요 ' + [a, b0]);
+    ok(c0 - c > 20, '화면이 멈췄던 끌기 다음에도 차트가 끌려요 ' + [b0, b, c0, c].map(x => x.toFixed(1))); ok(b0 - b > 3, '멈췄던 그 끌기도 움직여요 ' + [b0, b].map(x => x.toFixed(1)));
+    ok(await q.evaluate(() => setTimeout === window.__st), '타이머는 원래 것으로 돌려놔요');
+    /* 가만히 누르고 있으면 십자선: 차트는 그대로, 십자선이 손가락을 따라와요 */
+    await q.waitForTimeout(500); const d0 = await from(); await q.evaluate(() => { window.__x = [] }); await touch('touchStart', at.x); await q.waitForTimeout(420); for(let i = 1; i <= 8; i++){ await touch('touchMove', at.x + i * 8); await q.waitForTimeout(20) } await q.waitForTimeout(120);
+    const d = await from(), xs = await q.evaluate(() => window.__x); await touch('touchEnd'); ok(Math.abs(d - d0) < .5 && xs.length > 3 && Math.max(...xs) - Math.min(...xs) > 30, '꾹 누르면 십자선 ' + JSON.stringify({ d0, d, xs: xs.slice(0, 12) }));
+    await q.touchscreen.tap(at.x, at.y); await q.waitForTimeout(300); eq(await q.evaluate(() => window.__ac), 1, '톡 누르면 소리 장치를 켜요'); await q.waitForTimeout(400); const e0 = await from(), e = await drag(); ok(e0 - e > 20, '톡 누르면 십자선이 사라지고 다시 끌려요 ' + [e0, e]); eq(errs.length, 0, '오류 ' + errs);
+  } finally { await ctx.close() }
+});
+
+test('차트를 끄는 동안에는 오래 걸리는 지표 계산을 미루고 손을 멈추면 한다. 오래 걸릴수록 띄엄띄엄, 새 봉이 열리면 바로. 과거로 끌 때 옛 봉은 바로 붙이고 지표는 나중에. 스캐너도 그동안 쉰다', async p => {
+  await p.evaluate(() => { const v = LC.app.v, D = LC.IND.DEFS.MAS, f = D.calc, W = window.__w = { n: 0, ms: 0 }; v.backfill = async () => {}; v.inds.slice().forEach(i => v.removeInd(i));
+    D.calc = (...a) => { W.n++; const t = performance.now(); while(performance.now() - t < W.ms); return f.apply(D, a) }; W.ms = 100; v.addInd('MAS');
+    W.tick = (dt = 0) => { const L = v.candles[v.candles.length - 1]; v.queueBar(dt ? { time: L.time + dt, open: L.close, high: L.close, low: L.close, close: L.close, volume: 1 } : { ...L, close: L.close * (1 + (W.k = -(W.k || 1)) * 1e-4) }) }; W.iv = setInterval(() => W.tick(), 60) });
+  const n = () => p.evaluate(() => window.__w.n), c = await p.$eval('.cv-chart', e => { const r = e.getBoundingClientRect(); return { x: r.left + r.width * .4, y: r.top + r.height * .5 } });
+  /* 가만히 둘 때: 한 번에 0.1초 걸리면 1.2초에 한 번쯤 */
+  await p.waitForTimeout(2500); let a = await n(); await p.waitForTimeout(3600); let b = await n(); ok(b - a >= 2 && b - a <= 4, '무거우면 띄엄띄엄 ' + (b - a));
+  const cost = await p.evaluate(() => LC.app.v.indCost); ok(cost > 80 && cost < 200, '잰 시간 ' + cost);
+  /* 새 봉이 열리면 0.4초만 지키고 바로 (방금 계산했어도) */
+  a = await n(); for(let i = 0; i < 60 && await n() === a; i++) await p.waitForTimeout(25); a = await n(); await p.evaluate(() => window.__w.tick(LC.TFMS[LC.app.v.tf] / 1000)); await p.waitForTimeout(650); ok(await n() > a, '새 봉이 열리면 바로');
+  /* 끄는 동안: 계산 0번 */
+  const hold = async (ms, f) => { const t = Date.now(); let i = 0; while(Date.now() - t < ms){ i++; await p.mouse.move(c.x + (i % 40 < 20 ? i % 20 : 20 - i % 20) * 4, c.y); await p.waitForTimeout(15); if(f && i === 6) await f() } };
+  await p.mouse.move(c.x, c.y); await p.mouse.down(); await hold(300); a = await n(); await hold(2600); b = await n(); eq(b - a, 0, '끄는 동안 계산');
+  const tk = await p.evaluate(() => { const t = performance.now(); return new Promise(r => { window.__tk = null; LC.scanUi.tick().then(() => { window.__tk = performance.now() - t }); setTimeout(() => r(window.__tk), 60) }) }); eq(tk, null, '끄는 동안 스캐너는 쉬어요');
+  await p.mouse.up(); await p.waitForTimeout(900); ok(await n() > b, '손을 멈추면 바로 계산해요'); const tk2 = await p.evaluate(() => window.__tk); ok(tk2 > 60 && tk2 < 1500, '스캐너도 이어서 해요 ' + tk2);
+  ok(await p.evaluate(async () => { const t = performance.now(); await LC.scanUi.tick(); return performance.now() - t }) < 60, '안 만질 때 스캐너는 안 기다려요');
+  /* 과거로 끄는 동안 옛 봉이 오면: 봉은 바로, 지표는 손을 멈춘 뒤 */
+  await p.evaluate(() => clearInterval(window.__w.iv)); await p.waitForTimeout(1500); const st = () => p.evaluate(() => { const v = LC.app.v, i = v.inds[0], k = i.def.series[0].key; return { c: v.candles.length, d: (i.data[k] || []).length, n: window.__w.n, rf: !!v._rf } });
+  const s0 = await st(); let s1 = null; await p.mouse.move(c.x, c.y); await p.mouse.down(); await hold(900, async () => { await p.evaluate(() => { LC.app.v.loadMore() }) }); s1 = await st(); await p.mouse.up();
+  ok(s1.c > s0.c + 900 && s1.d === s0.d && s1.n === s0.n && s1.rf, '끄는 동안에는 봉만 붙어요 ' + JSON.stringify([s0, s1])); await p.waitForTimeout(1100); const s2 = await st(); ok(s2.d > s0.d + 900 && !s2.rf && s2.n === s1.n + 1, '멈추면 지표도 한 번에 채워요 ' + JSON.stringify(s2));
+  /* 안 만질 때는 바로 (자료가 뒤늦게 온 지표도) */
+  eq(await p.evaluate(() => { const W = window.__w, a = W.n; LC.app.v.updateInds(true); return W.n - a }), 1, '안 만질 때는 그 자리에서');
+});
+
+test('지표 없이 보던 차트의 봉을 다시 받은 뒤 지표를 더하고 과거로 가도 차트가 멈추지 않는다 (차트 라이브러리 5.0.9의 잘못을 빌드할 때 고쳐요)', async p => {
+  const r = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), v = LC.app.v, o = {}; v.backfill = async () => {}; v.inds.slice().forEach(i => v.removeInd(i)); await w(300);
+    /* 끊겼다 이어지면 같은 봉을 다시 받아 넣어요 → 지표를 더하고 → 과거 봉을 더 불러요 */
+    v.renderAll(); await w(200); v.addInd('MAS'); await w(300); o.a = v.candles.length; await v.loadMore(); await w(800); o.b = v.candles.length;
+    const at = i => { const x = v.series.dataByIndex(i); return x ? x.time : null }, tm = i => v.toMain([v.shown[i]])[0].time; o.same = [0, 500, o.a, o.b - 1].map(i => at(i) === tm(i));
+    /* 멈추지 않았으면 과거로 옮긴 화면이 그대로 그려져요 */
+    const ts = v.chart.timeScale(), cv = v.box.querySelector('.cv-chart canvas'), px = () => { const g = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let h = 0; for(let i = 0; i < g.length; i += 97) h = (h * 31 + g[i]) | 0; return h };
+    const h0 = px(); ts.setVisibleLogicalRange({ from: 100, to: 220 }); await w(500); o.moved = px() !== h0; return o });
+  ok(r.b > r.a, '과거 봉을 더 붙였어요 ' + JSON.stringify(r)); eq(r.same, [true, true, true, true], '봉 자리'); ok(r.moved, '과거 화면을 그려요');
+});
+
+test('차트 그림 저장에 지표가 그린 상자 · 선 · 신호 이름표가 들어간다. 최고 · 최저 이름표는 봉 층에 그리고, 작도가 없으면 작도 층은 건드리지 않는다', async p => {
+  const r = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), v = LC.app.v, o = {}; v.backfill = async () => {}; v.inds.slice().forEach(i => v.removeInd(i)); await w(300);
+    const px = c => { const x = document.createElement('canvas'); x.width = c.width; x.height = c.height; const g = x.getContext('2d'); g.drawImage(c, 0, 0); return g.getImageData(0, 0, x.width, x.height).data }, diff = (a, b) => { let n = 0; for(let i = 0; i < a.length; i += 4) if(Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 24) n++; return n };
+    /* 최고 · 최저 이름표: 단추로 끄면 사라져요 */
+    const btn = v.box.querySelector('[data-c="hilo"]'), h1 = px(v.snapCanvas()); btn.click(); await w(200); const h0 = px(v.snapCanvas()); o.hilo = diff(h1, h0); o.off = LC.store.get('hiLo', true); btn.click(); await w(200); o.back = diff(h1, px(v.snapCanvas()));
+    /* 작도 층: 그린 게 없으면 지우지도 않아요 */
+    const D = v.drawings, cl = D.ctx.clearRect; let n = 0; D.ctx.clearRect = (...a) => { n++; return cl.apply(D.ctx, a) }; const ts = v.chart.timeScale(), mv = async () => { const x = ts.getVisibleLogicalRange(); for(let i = 1; i <= 5; i++){ ts.setVisibleLogicalRange({ from: x.from - i, to: x.to - i }); await w(40) } ts.setVisibleLogicalRange(x); await w(60) };
+    await w(1200); D.render(); n = 0; await mv(); o.idle = [n, D._ink]; const b = v.candles[v.candles.length - 30]; D.items = [{ id: 'h1', type: 'hline', pts: [{ t: b.time, p: b.close }], color: '#ff0000', width: 2 }]; D.poke(); await w(200); o.on = D._ink; const ink = () => { const d = D.ctx.getImageData(0, 0, D.cv.width, D.cv.height).data; let k = 0; for(let i = 3; i < d.length; i += 4) if(d[i]) k++; return k };
+    o.px = ink(); n = 0; await mv(); o.mv = n; D.items = []; D.poke(); await w(200); o.gone = [ink(), D._ink];
+    /* 지표가 그린 것 */
+    v.addInd('AIO4'); await w(1500); o.ind = diff(px(v.snapCanvas()), px(v.chart.takeScreenshot())); return o });
+  ok(r.hilo > 60 && r.off === false && r.back < 20, '최고 · 최저 이름표 ' + JSON.stringify(r)); eq(r.idle, [0, false], '그린 게 없으면 작도 층은 그대로'); ok(r.on && r.px > 300 && r.mv >= 3, '작도가 있으면 따라 그려요 ' + JSON.stringify(r)); eq(r.gone, [0, false], '지우면 깨끗해져요'); ok(r.ind > 2000, '그림 저장에 지표 그림이 들어가요 ' + r.ind);
+});
+
 (async () => {
   /* 바깥 주소는 모두 못 찾게 막아요. 깃허브 자동 테스트 컴퓨터는 인터넷이 열려 있어서, 가짜로 막지 않은 실시간 연결(시세·봉)로 진짜 가격이 섞여 들어와 결과가 흔들렸어요 */
   const b = await pw.chromium.launch({ args:['--no-sandbox', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost'] }); let fail = 0; const t0 = Date.now();

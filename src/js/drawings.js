@@ -40,6 +40,8 @@ class Drawings {
     const cv = this.cv = document.createElement('canvas'); cv.className = 'draw-layer';
     view.box.appendChild(cv);
     this.ctx = cv.getContext('2d');
+    /* 이번에 그린 게 있는지 적어 둬요. 그린 게 없던 층은 지우지도 않아서, 작도가 없는 차트를 끌 때는 이 층을 아예 안 건드려요 */
+    ['fill', 'stroke', 'fillText', 'strokeText', 'fillRect', 'strokeRect', 'drawImage'].forEach(k => { const f = this.ctx[k]; this.ctx[k] = (...a) => { this._ink = true; return f.apply(this.ctx, a) } });
     this.bar = document.createElement('div'); this.bar.className = 'sel-bar'; view.box.appendChild(this.bar);
     const cap = {capture:true};
     ['pointerdown','mousedown','touchstart'].forEach(ev => view.box.addEventListener(ev, e => this.onDown(e), { capture:true, passive:false }));
@@ -479,8 +481,8 @@ class Drawings {
   render(){
     const cv = this.cv, ctx = this.ctx, dpr = window.devicePixelRatio || 1;
     const W = this.boxW(), H = this.boxH();
-    if(cv.width !== Math.round(W*dpr) || cv.height !== Math.round(H*dpr)){ cv.width = Math.round(W*dpr); cv.height = Math.round(H*dpr); cv.style.width = W+'px'; cv.style.height = H+'px' }
-    ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,W,H);
+    if(cv.width !== Math.round(W*dpr) || cv.height !== Math.round(H*dpr)){ cv.width = Math.round(W*dpr); cv.height = Math.round(H*dpr); cv.style.width = W+'px'; cv.style.height = H+'px'; this._ink = false }
+    ctx.setTransform(dpr,0,0,dpr,0,0); if(this._ink){ ctx.clearRect(0,0,W,H); this._ink = false }
     if(!this.bars().length) return;
     /* 분봉·종목을 바꿔 새 봉을 받는 동안은 그리지 않아요. 예전 봉에 새 분봉 간격을 섞어 계산하면 오른쪽(미래)으로 뻗은 박스가 잠깐 찌그러져 보여요 */
     if(!this.v.loadedSym && !this.v.replay) return;

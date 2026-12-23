@@ -59,8 +59,8 @@ const kl = async (s, tf, want = 1000) => { const k = s + '|' + tf, o = KC[k], se
       if(add.length && add[0].time <= o.c[o.c.length - 1].time){ const t0 = add[0].time, c = o.c.filter(x => x.time < t0).concat(add).slice(-1000); KC[k] = { c, full: o.full }; return c } } }
   const c = toC(await LC.getJSON(`${LC.EP.futures.rest}/klines?symbol=${s}&interval=${tf}&limit=${want}`)); KC[k] = { c, full: c.length < want ? c.length : 0 }; return c };
 LC.scanKl = kl;   /* 돌파 · 엘리엇 · 페이드 스캐너도 같이 써요: 처음만 1,000봉을 받고, 그다음부터는 새로 생긴 봉만 */
-/* 화면이 멈추지 않게 코인마다 한 번 쉬어요. setTimeout은 숨은 탭에서 1초로 늘어나서 메시지로 쉬어요 */
-const tick = LC.scanUi.tick = () => new Promise(r => { const m = new MessageChannel(); m.port1.onmessage = () => { m.port1.close(); r() }; m.port2.postMessage(0) });
+/* 화면이 멈추지 않게 코인마다 한 번 쉬어요. setTimeout은 숨은 탭에서 1초로 늘어나서 메시지로 쉬어요. 차트를 끄는 중이면 손을 멈출 때까지 쉬어요 (한 번에 3초까지) */
+const tick = LC.scanUi.tick = () => LC.moving(300) ? LC.still(3000, null, 300) : new Promise(r => { const m = new MessageChannel(); m.port1.onmessage = () => { m.port1.close(); r() }; m.port2.postMessage(0) });
 /* 서버(v2.0부터)가 사이트를 닫아도 직접 보내는 알림이면 스캐너가 텔레그램·웹 푸시로 한 번 더 보내지 않아요.
    SRV_BS = 서버가 보는 주요 20코인 (worker/wuho-api.js의 BS_COINS와 같아야 해요, 시험이 확인해요). 투매 반등 A는 거래대금 상위 120코인, 엘리엇(엄선 조건을 통과한 A급 롱과 숏 = r.srv)은 상위 30코인 */
 const SRV_BS = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'ADA', 'AVAX', 'LINK', 'BNB', 'LTC', 'SUI', 'NEAR', 'AAVE', 'UNI', 'TRX', 'BCH', 'ZEC', 'ENA', 'HYPE', 'INJ'].map(b => b + 'USDT');
