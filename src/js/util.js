@@ -241,7 +241,9 @@ function bigAlert(o){
   try{ const L = store.get('alertLog', []); L.unshift({ t: Date.now(), k: kind, tag: o.tag || '알림', title: o.title, sub: o.sub || '', ...(o.list && o.list.length ? { list: (o.full || o.list).slice(0, 60).map(x => String(x).slice(0, 240)) } : {}), ...(o.sym ? { s: o.sym, m: o.m || 'futures' } : {}) }); store.set('alertLog', L.slice(0, 60)); store.set('alertUnseen', true); window.dispatchEvent(new Event('lc-alert')) }catch(e){}
   if(mute[kind] || quiet) return;
   chime(o.tone || 'alert');
-  try{ if(document.hidden && store.get('alertDesk', true) && 'Notification' in window && Notification.permission === 'granted') new Notification(`${o.tag ? '[' + o.tag + '] ' : ''}${o.title}`, { body: `${o.dirText ? o.dirText + ' · ' : ''}${o.sub || ''}${o.list && o.list.length ? '\n' + o.list.slice(0, 6).join('\n') : ''}`, tag: 'wuho-' + (o.tag || 'a'), renotify: true }) }catch(e){}
+  try{ if(document.hidden && store.get('alertDesk', true) && 'Notification' in window && Notification.permission === 'granted'){ const n = new Notification(`${o.tag ? '[' + o.tag + '] ' : ''}${o.title}`, { body: `${o.dirText ? o.dirText + ' · ' : ''}${o.sub || ''}${o.list && o.list.length ? '\n' + o.list.slice(0, 6).join('\n') : ''}`, tag: 'wuho-' + (o.tag || 'a'), renotify: true });
+    /* 바탕화면 알림을 누르면 이 탭으로 돌아와서 그 코인 차트(또는 그 창)를 열어요 */
+    n.onclick = () => { try{ window.focus(); n.close(); if(o.go) o.go(); else if(o.sym && LC.app) LC.app.openSymbol(o.sym, o.m || 'futures') }catch(e){} } } }catch(e){}
   if(store.get('alertBig', true) === false){ toast(`${o.tag ? '[' + o.tag + '] ' : ''}${o.title}${o.sub ? ' · ' + o.sub : ''}`, o.dir === 'down' ? 'err' : 'ok', 5000); return }   /* 차트 위 큰 알림 끔 → 작은 알림만 */
   bigQ.push(o); if(!bigOn) bigNext() }
 function bigNext(){

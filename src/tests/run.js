@@ -215,6 +215,37 @@ test('시장 알림: 급등락을 잡아 알리고, 설정 창에서 켜고 끈�
   ok(mv.tOff[0] === 1 && !mv.tOff[1].length && mv.box === false && mv.cfg === true, '설정 창에서 작은 팝업만 끄기 ' + JSON.stringify([mv.tOff, mv.box, mv.cfg]));
   const a = await p.evaluate(() => { const D = LC.IND.DEFS, c = LC.app.v.shown, r = { _sig: c.map((_, i) => i === c.length - 2 ? 1 : 0) }; return [D.UT.alert(r, D.UT.params, c), D.SQZ.alert(r, D.SQZ.params, c).msg, D.OB.alert == null] });
   ok(a[0] && a[0].up && /스퀴즈/.test(a[1]) && a[2], '지표 알림 ' + JSON.stringify(a)) });
+test('시장 알림: 다른 탭을 보는 동안에도 · 현물 차트를 보는 동안에도 급등락과 김프를 재고, 여럿이 한꺼번에 움직이면 1분씩 모아 하나로, 바탕화면 알림을 누르면 그 차트로', async p => {
+  await p.waitForTimeout(1500);   /* 지켜보기는 페이지가 뜨고 4초 뒤에 시작해요 */
+  const r = await p.evaluate(async () => { const W = LC.watch, w = ms => new Promise(r => setTimeout(r, ms)), out = {}, D0 = Date.now, N0 = window.Notification, B0 = LC.bigAlert, G0 = LC.getJSON, P = LC.panels.find(x => x.id === 'list'), A = LC.app, F0 = A.tickers.futures, C0 = LC.store.get('watchCfg', null), M0 = P.market; let off = 0, al = [], os = [];
+    const hide = on => { if(on) Object.defineProperty(document, 'hidden', { get: () => true, configurable: true }); else delete document.hidden };
+    Date.now = () => D0() + off; LC.bigAlert = o => { al.push(o); B0(o) };
+    window.Notification = class { constructor(t, o){ this.t = t; this.o = o; os.push(this) } close(){ this.closed = true } static permission = 'granted'; static requestPermission(){ return Promise.resolve('granted') } };
+    const F = A.tickers.futures = {}, set = (s, c, q = 5e7) => { F[s] = { ...(F[s] || {}), c, q } }, reset = () => { W.hist = {}; W.cool = {}; W.mvQ = []; W.mvR = []; W.mvHold = 0; W.mvAt = 0; al = []; os = [] };
+    /* n번: 10초씩 시계를 밀고, 그때마다 실시간 시세가 한 번 들어온 것처럼 (타이머는 안 써요) */
+    const run = (n, f, market = 'futures') => { for(let i = 0; i < n; i++){ off += 10000; if(f) f(i); LC.bus.emit('tickers', { market, arr: [] }) } };
+    const brief = () => al.map(o => [o.title, o.dir, (o.list || []).length]);
+    try{ LC.store.set('watchCfg', { move: true, movePct: 5, moveScope: 'all', kimp: false }); P.market = 'futures'; hide(true);
+      /* 1) 숨은 탭: 3분 동안 6% 오른 종목 하나. 거래대금이 작은 종목은 빼고, 15분 안에는 다시 안 울려요 */
+      reset(); set('AAAUSDT', 100); set('TINYUSDT', 1, 1e6); set('BBBUSDT', 50); run(12); out.quiet = al.length; run(6, i => { set('AAAUSDT', 100 + i * 1.3); set('TINYUSDT', 2, 1e6) }); out.one = brief(); out.os = os.map(n => [n.t, n.o.body]); run(12, i => set('AAAUSDT', 107 + i)); out.again = al.length;
+      /* 바탕화면 알림을 누르면 그 코인 차트로 */
+      const open0 = A.openSymbol; let opened = null; A.openSymbol = (s, m) => { opened = [s, m] }; os[0].onclick(); A.openSymbol = open0; out.click = [opened, os[0].closed];
+      /* 2) 시장이 통째로: 다섯 종목이 같은 때 급락하면 하나로, 바로 뒤에 움직인 둘은 1분 모았다가 하나로 */
+      reset(); ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7'].forEach(s => set(s + 'USDT', 100)); run(8); run(1, () => ['C1', 'C2', 'C3', 'C4', 'C5'].forEach((s, i) => set(s + 'USDT', 94 - i))); out.many = brief(); out.list = al[0] && al[0].list; run(1, () => set('C6USDT', 90)); run(1, () => set('C7USDT', 108)); out.hold = al.length; run(5); out.late = brief().slice(1); out.osBody = os[0] && os[0].o.body;
+      /* 3) 실시간 연결이 끊긴 동안은 재지 않아요: 10분 끊겼다 이어졌을 때 그 사이 8% 움직인 것을 "3분 만에"라고 하지 않아요 */
+      reset(); set('DDDUSDT', 100); run(12); off += 6e5; W.mvAt = 0; W.pulse(); out.dead = (W.hist.DDDUSDT || []).length; set('DDDUSDT', 108); run(12); out.gap = al.length;
+      /* 4) 현물 차트를 보는 동안: 선물 가격은 따로 가볍게 받아서 재요 (처음 한 번만 거래대금까지) */
+      reset(); W.qAt = 0; W.plAt = 0; const req = []; let px = 100; P.market = 'spot'; A.tickers.futures = {}; LC.getJSON = async u => { req.push(u.replace(/^.*\/fapi\/v1\//, '')); return /24hr/.test(u) ? [{ symbol: 'EEEUSDT', lastPrice: '100', priceChangePercent: '1', quoteVolume: '90000000', highPrice: '1', lowPrice: '1' }] : [{ symbol: 'EEEUSDT', price: String(px) }] };
+      const inf0 = A.info.futures; A.info.futures = null; for(let i = 0; i < 18; i++){ off += 10000; if(i === 12) px = 93; LC.bus.emit('tickers', { market: 'spot', arr: [] }); await w(5) } A.info.futures = inf0; out.spot = brief(); out.req = [req[0], req.length, req.slice(1).every(x => x === 'ticker/price')];
+      /* 5) 김프: 숨은 탭에서도 재고, 한 시간 넘은 값은 평균에서 빼요 */
+      let krw = 1400e4; W.fx = 0; LC.getJSON = async u => /er-api/.test(u) ? { rates: { KRW: 1400 } } : /upbit/.test(u) ? [{ trade_price: krw }] : { price: '10000' }; al = []; W.kp = [[Date.now() - 3 * 36e5, 9], [Date.now() - 3 * 36e5, 9], [Date.now() - 3 * 36e5, 9]]; W.cool._kp = 0; LC.store.set('watchCfg', { move: false, kimp: true, kimpPp: 1.5 });
+      for(const k of [0, 0.1, 0.2, 2.2]){ krw = 1400e4 * (1 + k / 100); await W.tickKimp(); off += 3e5 } out.kimp = al.map(o => [o.title, o.sub]); out.kn = W.kp.length }
+    finally{ Date.now = D0; LC.bigAlert = B0; LC.getJSON = G0; window.Notification = N0; hide(false); P.market = M0; A.tickers.futures = F0; LC.store.set('watchCfg', C0 || {}); W.hist = {}; W.cool = {}; W.mvQ = []; W.mvR = []; W.mvHold = 0; W.mvAt = 0; W.kp = []; W.qAt = 0; W.plAt = 0; document.querySelectorAll('.bigal').forEach(e => e.remove()) }
+    return out });
+  eq([r.quiet, r.one], [0, [['AAA +5.2%', 'up', 0]]], '숨은 탭에서 급등 하나'); ok(r.os.length === 1 && r.os[0][0] === '[급등락] AAA +5.2%' && /^▲ 급등 · 3분 만에 · 지금 /.test(r.os[0][1]), '바탕화면 알림 ' + JSON.stringify(r.os)); eq(r.again, 1, '15분 안에는 다시 안 울려요');
+  eq(r.click, [['AAAUSDT', 'futures'], true], '바탕화면 알림을 누르면'); eq([r.many, r.hold, r.late], [[['한꺼번에 급락 5개', 'down', 5]], 1, [['한꺼번에 급락 1개 · 급등 1개', 'down', 2]]], '한꺼번에 움직이면 모아서'); ok(/^C5 -10\.0% · /.test(r.list[0]) && /C5 -10\.0%/.test(r.osBody), '많이 움직인 차례 ' + JSON.stringify([r.list, r.osBody]));
+  eq([r.dead, r.gap], [12, 0], '끊긴 동안 움직인 것'); eq(r.spot, [['EEE -7.0%', 'down', 0]], '현물 차트를 보는 동안'); ok(r.req[0] === 'ticker/24hr' && r.req[1] <= 7 && r.req[2], '받는 요청 ' + JSON.stringify(r.req));
+  ok(r.kimp.length === 1 && /^BTC 김프 \+2\.20%$/.test(r.kimp[0][0]) && /^최근 평균 0\.10%에서 \+2\.10%p$/.test(r.kimp[0][1]) && r.kn === 4, '김프 ' + JSON.stringify([r.kimp, r.kn])); });
 test('지표 알림: 봉이 열리자마자 정해지는 일은 바로 한 번 알리고 마감 때 다시 보내지 않으며, 여러 줄 알림은 열 줄까지 띄우고 기록에는 모두 남기고, 휴대폰으로는 줄이 안 잘리게 나눠 보낸다', async p => {
   /* 1) 차트에 켠 지표의 알림: 처음 계산은 기준만 잡고, 열리자마자(_evo) 알린 것은 마감(_ev) 때 빼요 */
   const a = await p.evaluate(() => { const V = Object.getPrototypeOf(LC.app.v).indAlert, nt = LC.notify, got = [], out = {}, bars = n => Array.from({ length: n }, (_, i) => ({ time: 1e9 + i * 14400 })), T = n => 1e9 + n * 14400, ind = { def: { label: '시험 지표', alert: r => r._ev }, params: {} }, run = (n, r) => { V.call({ shown: bars(n), sym: 'BTCUSDT', tf: '4h', market: 'futures' }, ind, r); return got.splice(0) }, E = (...m) => m.map(x => ({ up: x !== '나감', msg: x }));
