@@ -107,9 +107,9 @@ const H = LC.held = {
     const now = Math.floor(Date.now() / 1000); if(hitS) return this.done(r, { w:'sl', p: sl, R: rNow(r, o, sl), t: now }); if(!hitT) return;
     if(!o || o.f >= o.rem - EPS) return this.done(r, { w:'tp', p: tp, R: rNow(r, o, tp), t: now });
     s.o = after(o, null); this.part(r, o.f, tp, o.ns == null ? stopOf(r, o) : stopOf(r, { ...o, sl: o.ns }), s.o, (o.st || 0) + 1, o.nw); s.redo = 1; setTimeout(() => this.sync(), 1500) },
-  say(r, title, sub, o = {}){ if(!this.on) return; const L = r.side !== 'short', g = r.sig, m = r.m || 'futures', t = `${nm(r.sym)} ${sideT(r)} ${title}`;
-    LC.bigAlert({ tag:'내가 든 것', title: t, sub, dir: o.up == null ? '' : o.up === L ? 'up' : 'down', dirText: L ? '▲ 롱' : '▼ 숏', tone: o.tone || 'alert', sym: r.sym, m, ms: 12000, ...(g && this.sig(r) ? { sig: { src: g.src, tf: g.tf, d: L ? 1 : -1, t: +g.t } } : {}) });
-    if(LC.srv && LC.srv.pushSig) LC.srv.pushSig([{ sym: r.sym, text: `📌 ${t}\n${sub}` }]) },
+  say(r, title, sub, o = {}){ if(!this.on) return; const L = r.side !== 'short', g = r.sig, m = r.m || 'futures', t = `${nm(r.sym)} ${sideT(r)} ${title}`, z = g && this.sig(r) ? { sig: { src: g.src, tf: g.tf, d: L ? 1 : -1, t: +g.t } } : {};
+    LC.bigAlert({ tag:'내가 든 것', title: t, sub, dir: o.up == null ? '' : o.up === L ? 'up' : 'down', dirText: L ? '▲ 롱' : '▼ 숏', tone: o.tone || 'alert', sym: r.sym, m, ms: 12000, ...z });
+    if(LC.srv && LC.srv.pushSig) LC.srv.pushSig([{ sym: r.sym, ...z, text: `📌 ${t}\n${sub}` }]) },
   /* 일부 익절: f = 처음 물량 가운데 정리할 몫, tp = 닿은 목표, sl = 옮길 손절, nw = 손절은 봉이 끝난 뒤에 옮김 */
   part(r, f, tp, sl, o, n, nw){ const was = r.sl, mv = sl > 0 && Math.abs(sl - was) > sl * 1e-9, td = { k:'p', f: f / (r.rem0 || 1), p: tp || null, n: n || 1, ...(mv ? { sl } : {}), ...(nw && mv ? { nw: 1 } : {}) };
     if(r.td && r.td.k === 'p') td.f += r.td.f; const q = this.save(r.id, { rem: o.rem, sl: sl || was, tg: o.tp == null ? null : o.tp, td }); if(q) this.say(q, `${td.n}차 목표에 닿음`, this.todo(q), { up: true, tone: 'up' }) },

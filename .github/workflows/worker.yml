@@ -1,0 +1,35 @@
+name: 서버 코드 올리기
+# 서버 코드(src/worker/wuho-api.js)가 바뀌면 내 Cloudflare Worker에 새 코드를 올려요. 연결(저장소 · 텔레그램 토큰 · 번역)은 그대로 두고, 새 코드가 이상하면 바로 전 배포로 되돌려요.
+# 저장소의 비밀 값 CLOUDFLARE_API_TOKEN을 넣어 둔 때만 일해요. 없으면 아무것도 하지 않고 끝나요. 켜는 법은 사이트의 "내 서버" 창에 있어요.
+on:
+  push:
+    branches: [main]
+    paths: ['src/worker/wuho-api.js', 'src/tools/worker-deploy.js', '.github/workflows/worker.yml']
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 직접 고친 서버 코드도 새 코드로 덮어쓰기
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: worker
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # 예전 서버 코드와 견주려고 지난 기록까지 받아요 (파일 내용은 필요할 때만)
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, filter: 'blob:none' }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node src/tools/worker-deploy.js
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_WORKER_NAME: ${{ vars.CF_WORKER_NAME }}
+          WUHO_HEALTH_URL: ${{ secrets.WUHO_HEALTH_URL }}
+          FORCE: ${{ inputs.force && '1' || '' }}

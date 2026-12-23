@@ -155,7 +155,7 @@ const make = ({ id, key, rail, tf: tf0, tfs, recent, icon, note, lv, perf, src0,
         const lvT = r.lv ? `진입 ${LC.fmtPx(r.lv.e)} · 손절 ${LC.fmtPx(r.lv.s)}${isFinite(r.lv.t) ? ' · 목표 ' + LC.fmtPx(r.lv.t) : ''}` : '종가 ' + LC.fmtPx(x.px);
         LC.bigAlert && LC.bigAlert({ tag: rail + ' 타점 알림', title: `${nm(r.s)} ${L ? '롱' : '숏'}${r.ex && r.ex.f ? ' ' + r.ex.f : ''} 타점${r.ref ? ' (참고)' : ''}`, sub: `${TFN[tf]} · ${lvT}`, dir: L ? 'up' : 'down', dirText: L ? '▲ 롱' : '▼ 숏', tone: L ? 'up' : 'down', sym: r.s, sig: { src: id, tf, d: x.d, t: x.t } });
         if(r.lv && LC.sigLog) LC.sigLog.add({ src: id, tf, s: r.s, d: x.d, e: r.lv.e, sl: r.lv.s, tp: r.lv.t, t: x.t, at: x.t + SEC[tf], f: r.ex && r.ex.f, ref: r.ref });
-        if(!srvHas(id, r)) relay.push({ sym: r.s, text: `${nm(r.s)} ${L ? '롱' : '숏'} 타점 · ${rail} (${TFN[tf]})\n${lvT}` }) });
+        if(!srvHas(id, r)) relay.push({ sym: r.s, sig: { src: id, tf, d: x.d, t: x.t }, text: `${nm(r.s)} ${L ? '롱' : '숏'} 타점 · ${rail} (${TFN[tf]})\n${lvT}` }) });
       if(relay.length && LC.srv && LC.srv.pushSig) LC.srv.pushSig(relay);
       if(ch){ const k = Object.keys(this.seen); if(k.length > 300) k.slice(0, k.length - 300).forEach(x => delete this.seen[x]); store.set(SK + 'Seen', this.seen) } },
     status(){ busyBtn(this); const h = this.el && this.el.querySelector('.tb-st'); if(h) h.textContent = stTxt(this) },
@@ -249,7 +249,7 @@ Object.assign(SC.bs4, {
     this.rows.forEach(r => { if(r.x) [r.x.S, r.x.L].forEach(z => { if(!z.pos || z.pos.at !== r.x.t) return; const id = r.s + ':' + z.pos.at + ':' + z.d; if(this.seen[id]) return; this.seen[id] = 1; ch = true; const L = z.d > 0, rr = Math.abs(z.pos.t - z.pos.e) / Math.abs(z.pos.e - z.pos.s), t = `진입 ${LC.fmtPx(z.pos.e)} · 손절 ${LC.fmtPx(z.pos.s)} · 목표 ${LC.fmtPx(z.pos.t)} (${+rr.toFixed(1)}R)`, w = `${H}시간 안에 ${late(z.pos).map(LC.fmtPx).join(' ~ ')} 사이면 늦게 들어가도 돼요`;
       LC.bigAlert && LC.bigAlert({ tag: '스윕4H 타점 알림', title: `${nm(r.s)} ${L ? '롱' : '숏'} 타점 (박스 스윕 실패)`, sub: `4시간봉 · ${t}`, list: [w], dir: L ? 'up' : 'down', dirText: L ? '▲ 롱' : '▼ 숏', tone: L ? 'up' : 'down', sym: r.s, sig: { src:'sc_bs4', tf:'4h', d: z.d, t: z.pos.at } });
       LC.sigLog && LC.sigLog.add({ src:'sc_bs4', tf:'4h', s: r.s, d: z.d, e: z.pos.e, sl: z.pos.s, tp: z.pos.t, t: z.pos.at, at: z.pos.at + 14400 });
-      if(!srvHas(L ? 'sc_bsl' : 'sc_bs4', { s: r.s, d: z.d })) relay.push({ sym: r.s, text: `${nm(r.s)} ${L ? '롱' : '숏'} 타점 · 박스 스윕 실패 (4시간봉)\n${t}\n${w}` }) }) });
+      if(!srvHas(L ? 'sc_bsl' : 'sc_bs4', { s: r.s, d: z.d })) relay.push({ sym: r.s, sig: { src:'sc_bs4', tf:'4h', d: z.d, t: z.pos.at }, text: `${nm(r.s)} ${L ? '롱' : '숏'} 타점 · 박스 스윕 실패 (4시간봉)\n${t}\n${w}` }) }) });
     if(relay.length && LC.srv && LC.srv.pushSig) LC.srv.pushSig(relay);
     if(ch){ const k = Object.keys(this.seen); if(k.length > 300) k.slice(0, k.length - 300).forEach(x => delete this.seen[x]); store.set('sc_sc_bs4Seen', this.seen) } },
   render(){
