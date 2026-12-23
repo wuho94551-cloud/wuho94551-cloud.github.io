@@ -272,8 +272,8 @@ function ewTrades(c, S, o){
     else T.left = T.left.filter(k => { const t = T.t[k]; if((b - t) * d >= 0){ T.ex.push([k, t]); T.stage = Math.max(T.stage, k + 1); return false } return true }) };
   const open0 = (x) => { const d = T.d; if((x - T.stop) * d <= 0){ T.left.forEach(k => T.ex.push([k, x])); T.left = []; T.why = ['stop', 'be', 'tp1'][T.lvl]; return }
     T.left = T.left.filter(k => { if((x - T.t[k]) * d >= 0){ T.ex.push([k, x]); T.stage = Math.max(T.stage, k + 1); return false } return true }) };
-  const close = (i) => { const s = T.s, risk = Math.max(s.risk, 1e-12); let r = 0; T.ex.forEach(([k, x]) => { r += EW_W[k] * ((x - T.px) * T.d - EW_FEE * (T.px + x)) / risk });
-    const tr = { i0: T.i0, i1: i, code: s.code, isLong: s.isLong, gr: s.isLong ? s.gr : 0, m: T.m, R: r, why: T.left.length ? 'open' : T.stage === 3 ? 'tp3' : T.why || 'time', px: T.px, stage: T.stage };
+  const close = (i) => { const s = T.s, risk = Math.max(s.risk, 1e-12); let r = 0, g = 0; T.ex.forEach(([k, x]) => { r += EW_W[k] * ((x - T.px) * T.d - EW_FEE * (T.px + x)) / risk; g += EW_W[k] * (x - T.px) * T.d / risk });
+    const tr = { i0: T.i0, i1: i, code: s.code, rk: risk, g, isLong: s.isLong, gr: s.isLong ? s.gr : 0, m: T.m, R: r, why: T.left.length ? 'open' : T.stage === 3 ? 'tp3' : T.why || 'time', px: T.px, stage: T.stage };
     s.tr = tr; out.push(tr); if(tr.why !== 'open'){ eq *= 1 + r * rk * T.m; peak = Math.max(peak, eq); mdd = Math.max(mdd, 1 - eq / peak) } T = null };
   for(let i = 0; i < n; i++){ const b = c[i], P = path(b); let from = 0, fx = null;
     if(!T){ /* 이 봉에 체결된 타점 (포지션이 없을 때만): 경로에서 먼저 닿는 것 하나 */
@@ -418,6 +418,7 @@ function ewSetups(c, p, st, v){
   const pack = L => L && L.length ? { up: L[0].up, msg: L.map(e => e.msg).join(' / '), ev: L.map(e => ({ up: e.up, id: e.id, msg: e.msg })) } : null, x = pack(ev[n - 2]), xo = pack((ev[last] || []).filter(e => e.open));
   const wait = !!v && v.market !== 'hl' && (!B || (altOn && !AR)), fresh = [B, ...(AR || [])].every(r => gotDay(r, day0));
   return { x: [], _sh:{ boxes, lines, segs, marks, texts: texts.slice(-160), panel }, _sig: sig, _ev: x ? { t: c[n - 2].time, ...x } : null, _evo: xo && fresh && !wait && Date.now() / 1000 >= c[last].time + 60 ? { t: c[last].time, ...xo } : null, _sigs: S, _perf: PF,
+    _hist: () => PF.trades.map(x => ({ t0: c[x.i0].time, t: c[x.i1].time, d: x.isLong ? 1 : -1, e: x.px, rk: x.rk, g: x.g, nm: MARK[x.code] + (x.isLong && x.gr ? (x.gr === 1 ? ' A급' : ' B급') : '') })),
     _st: { wait, late: ls ? { ...late, code: ls.code } : null, regime, grade: R.gr, alt: R.alt ? R.alt.rel : null, lag: R.lag, gap: R.gap, s3Z: R.s3Z, pend: ORD.filter(k => R.O[k].on).map(k => ({ code: k, entry: R.O[k].entry, volOK: R.O[k].volOK, pass: !!R.pass[k], grade: k <= 2 && R.pass[k] ? R.gr : 0 })), last: ls ? { code: ls.code, age: last - ls.i, entry: ls.entry, stop: ls.stop, t1: ls.t1, aligned: ls.aligned, grade: ls.grade, t: c[ls.i].time, res: ls.res, stage: ls.stage } : null, harm, wave5, n } };
 }
 

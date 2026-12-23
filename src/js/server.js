@@ -203,7 +203,7 @@ const S = LC.srv = {
           const c = { id: this.newId(), sym: v.sym, m: v.market, alt: this.altOf(v.sym, v.market), name: A.base(v.sym), kind: k, dir: ($('#al-d') || {}).value || 'both', win: +(($('#al-w') || {}).value || 15), pct: p, lv: p, x: p, on: true };
           this.conds = [...this.conds, c]; say('추가했어요. 서버가 1분마다 확인해요') }
         render() };
-      mb.addEventListener('click', e => { const g = e.target.closest('.ah-log .go'); if(!g) return; close(); app && app.openSymbol(g.dataset.s, g.dataset.m) });
+      mb.addEventListener('click', e => { const g = e.target.closest('.ah-log .go'); if(!g) return; close(); app && LC.alertOpen(g.dataset) });
       $('#al-list').onclick = e => { const b = e.target.closest('button'), r = e.target.closest('.al-r'); if(!b || !r) return; const { id, s: sym, m } = r.dataset, isCond = this.conds.some(c => c.id === id);
         if(b.dataset.a === 'go'){ close(); app && app.openSymbol(sym, m); return }
         if(b.dataset.a === 'del'){ if(isCond) this.conds = this.conds.filter(c => c.id !== id); else { editLine(sym, id, (items, i) => i >= 0 && items.splice(i, 1)); this.pushAlerts() } }
@@ -326,9 +326,9 @@ S._merge = { mergeArr, applyRemote, tombTrack };
   else if(sessionStorage.srvLinked) setTimeout(() => S.open(), 1500) }
 if(S.on){ S.check().then(i => { if(oldV(i) && Date.now() - store.get('srvOldWarn', 0) > 864e5){ store.set('srvOldWarn', Date.now());
     setTimeout(() => LC.toast(`내 서버가 옛 버전(v${i.v || '?'})이에요. 새 서버 코드(v${NEED_V})를 Cloudflare에 붙여넣으면 ${newIn(i)}.`, 'alert', 12000), 3000) } }).catch(() => {}); S.autoPull(); setTimeout(() => S.wpKeep(), 8000); if(LC.Drawings){ setTimeout(() => S.pull(), 4000); setInterval(() => S.pull(), 60000) } } else S.ready = true;
-/* 웹 푸시 알림을 누르면 서비스 워커가 열려 있는 창으로 주소를 보내요: 그 종목 차트(?s=)나 패널(?panel=)을 열어요 */
+/* 웹 푸시 알림을 누르면 서비스 워커가 열려 있는 창으로 주소를 보내요: 그 종목 차트(?s=, 스캐너 신호면 &sig=스캐너&t=시간봉&d=방향&at=신호 봉)나 패널(?panel=)을 열어요 */
 if('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { const d = e.data || {}, A = LC.app; if(d.type !== 'open' || !d.url || !A) return;
   try{ const u = new URL(d.url, location.href), q = u.searchParams, s = q.get('s'), pn = q.get('panel');
-    if(s && /^[A-Za-z0-9]{1,12}:?[A-Za-z0-9]{1,24}$/.test(s)) A.openSymbol(s, ['futures', 'spot', 'hl'].includes(q.get('m')) ? q.get('m') : s.includes(':') ? 'hl' : 'futures');
+    if(s && /^[A-Za-z0-9]{1,12}:?[A-Za-z0-9]{1,24}$/.test(s)){ const g = A.sigOf(q); if(g) A.openSig(g); else A.openSymbol(s, ['futures', 'spot', 'hl'].includes(q.get('m')) ? q.get('m') : s.includes(':') ? 'hl' : 'futures') }
     else if(pn && A.panels && A.panels.some(p => p.id === pn)){ if(A.isPhone) A.mPanel(pn); else { A.asideHidden && A.toggleAside && A.toggleAside(false); A.showPanel(pn) } } }catch(x){} });
 })();

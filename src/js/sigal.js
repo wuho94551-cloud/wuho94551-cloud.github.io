@@ -35,7 +35,7 @@ const doAct = (app, a, x, I) => { if(!x) return; const s = x.s, L = x.d > 0, sid
 const finOf = (c, k, d, L) => { for(let j = k + 1; j < c.length; j++){ if(d > 0 ? c[j].low <= L.s : c[j].high >= L.s) return 'sl'; if(isFinite(L.t) && (d > 0 ? c[j].high >= L.t : c[j].low <= L.t)) return 'tp' } return null };
 /* 수량 글자: 1,000개가 넘으면 정수로 (값싼 코인이 1.2e+4처럼 보이지 않게) */
 const qtyT = q => !(q > 0) ? '-' : q >= 1000 ? Math.round(q).toLocaleString('en-US') : String(+q.toPrecision(4));
-LC.scanUi = { busyBtn, busyMsg, retry, stTxt, acts, act: doAct, lines: linesOf, finOf, qty: qtyT };
+LC.scanUi = { busyBtn, busyMsg, retry, stTxt, acts, act: doAct, lines: linesOf, finOf, qty: qtyT, COINS };
 /* 선물 USDT 무기한 전체를 두 가지 순서로 (10분 보관, 모든 탭이 같이 씀). 탭에서 상위 몇 개를 쓸지 골라요
    list = 24시간 거래대금 순 · vol = 변동성 순 (24시간 고가·저가 폭 %, 거래대금 VOL_MIN 미만인 거의 안 거래되는 코인은 빼요) */
 let TOP = { at: 0, list: null, vol: null, pr: null };
@@ -111,8 +111,7 @@ const make = ({ id, key, rail, tf: tf0, tfs, recent, icon, note, lv, perf, src0,
     item(r){ return !r || r.err || !r.sig ? null : { s: r.s, d: r.sig.d, k: 'new', t: r.sig.t, at: r.sig.t + SEC[this.tf_], age: r.sig.age, px: r.sig.px, e: r.lv ? r.lv.e : r.sig.px, sl: r.lv ? r.lv.s : NaN, tp: r.lv ? r.lv.t : NaN, close: r.close, f: (r.ex && r.ex.f) || '', ks: r.ex && r.ex.ks, weak: !!(r.ex && r.ex.ks && r.ex.ks.length && r.ex.ks.every(LC.IND.UNI3_.isWeak)), ref: !!r.ref, fin: r.fin || null } },
     /* 신호 줄의 🔔(손절가·목표가에 알림선) · 📒(진입·손절·목표를 채운 일지) */
     act(a, s){ doAct(this.app, a, this.item((this.rows || []).find(x => x.s === s)), this.info()) },
-    open(sym, tf = this.tf_){ const v = this.app.active || this.app.v; if(!v) return; if(v.tf !== tf) v.tf = tf; this.app.openSymbol(sym, 'futures'); this.app.syncHeader && this.app.syncHeader();
-      setTimeout(() => { const w = this.app.v; if(w && !w.inds.some(i => i.key === key)) w.addInd(key) }, 900) },
+    open(sym, tf = this.tf_){ this.app.openSig({ s: sym, src: id, tf }) },
     /* 시간봉이 새로 마감됐으면(마감 20초 뒤) 확인할 차례 */
     due(){ const s = SEC[this.tf_], now = Date.now() / 1000, last = Math.max(this.at, this.qAt) / 1000; return Math.floor((now - 20) / s) > Math.floor((last - 20) / s) },
     /* 시장 투매가 몇 봉 전까지 켜져 있었는지 (비트코인만 받아요). 0 = 지금, null = 최근 1,000봉에 없음, undefined = 모름 */
@@ -145,16 +144,14 @@ const make = ({ id, key, rail, tf: tf0, tfs, recent, icon, note, lv, perf, src0,
                   fin: k < 0 ? null : L0 ? finOf(c, k, d0, L0) : lv ? 'end' : null, ...(core && k >= 0 ? { ref: !C0, sig2: k0 > k ? at(k0) : null } : {}) };   /* fin: 손절 · 목표에 닿았는지, 지표가 이미 정리한 거래면 end. sig2: 검증된 신호 뒤에 나온 참고 신호 */ MEMO.set(mk, { lt: c[last].time, ps, row }); fresh++ } }catch(e){}
             out.push(row); done++; this.prog = `${done} / ${list.length}`; if(same() && (!this.rows || this.part)){ this.part = true; const nw = Date.now(); if(!this.rows || nw - lr > (list.length > 60 ? 900 : 300) || done === list.length){ lr = nw; const M = new Map(out.map(x => [x.s, x])); this.rows = list.map(x => M.get(x)).filter(Boolean); this.render() } } else if(done % 5 === 0) this.status() } };
         await Promise.all(Array.from({ length: list.length > 40 ? 8 : 5 }, one));
-        if(same()){ this.part = false; const M = new Map(out.map(x => [x.s, x])); this.rows = list.map(s => M.get(s)).filter(Boolean); this.at = Date.now(); retry.plan(this, this.rows.filter(r => r.err && !r.why).length, cur); this.notify(); this.score(); if(force === 'btn' && !fresh && list.length) LC.toast && LC.toast('방금 확인했어요. 새로 마감된 봉이 없어서 타점은 그대로예요 (가격만 새로)', '', 3000) }
+        if(same()){ this.part = false; const M = new Map(out.map(x => [x.s, x])); this.rows = list.map(s => M.get(s)).filter(Boolean); this.at = Date.now(); retry.plan(this, this.rows.filter(r => r.err && !r.why).length, cur); this.notify(); if(force === 'btn' && !fresh && list.length) LC.toast && LC.toast('방금 확인했어요. 새로 마감된 봉이 없어서 타점은 그대로예요 (가격만 새로)', '', 3000) }
       }catch(e){} finally{ this.busy = false; this.prog = ''; this.render(); if(this.again){ const f = this.again; this.again = false; setTimeout(() => this.load(f), 50) } }
     },
-    /* 최근 1,000봉 규칙 성적(표 머리의 합산)을 성적표와 "지금" 탭이 쓰게 적어 둬요 */
-    score(){ const L = (this.rows || []).filter(r => r.pf); if(LC.sigLog && L.length) LC.sigLog.rule(id, { n: L.reduce((a, r) => a + r.pf.n, 0), w: L.some(r => r.pf.w != null) ? L.reduce((a, r) => a + (r.pf.w || 0), 0) : null, r: L.reduce((a, r) => a + r.pf.r, 0), u: L[0].pf.u }) },
     /* 방금 마감된 봉의 타점만 한 번씩 */
     notify(){ if(!this.cfg.alert || !this.rows) return; let ch = false; const relay = [], tf = this.tf_;
       this.rows.flatMap(r => r.sig2 ? [r, { ...r, sig: r.sig2, lv: null, ex: null, ref: true }] : [r]).forEach(r => { const x = r.sig; if(!x || x.age > 1 || (core && !core.say(this.cfg.al, r))) return; const sid = r.s + ':' + x.t + ':' + x.d + (tfs ? ':' + tf : ''); if(this.seen[sid]) return; this.seen[sid] = 1; ch = true;   /* sid: 탭 id(id)를 가리지 않게 다른 이름 */ const L = x.d > 0;
         const lvT = r.lv ? `진입 ${LC.fmtPx(r.lv.e)} · 손절 ${LC.fmtPx(r.lv.s)}${isFinite(r.lv.t) ? ' · 목표 ' + LC.fmtPx(r.lv.t) : ''}` : '종가 ' + LC.fmtPx(x.px);
-        LC.bigAlert && LC.bigAlert({ tag: rail + ' 타점 알림', title: `${nm(r.s)} ${L ? '롱' : '숏'}${r.ex && r.ex.f ? ' ' + r.ex.f : ''} 타점${r.ref ? ' (참고)' : ''}`, sub: `${TFN[tf]} · ${lvT}`, dir: L ? 'up' : 'down', dirText: L ? '▲ 롱' : '▼ 숏', tone: L ? 'up' : 'down', sym: r.s });
+        LC.bigAlert && LC.bigAlert({ tag: rail + ' 타점 알림', title: `${nm(r.s)} ${L ? '롱' : '숏'}${r.ex && r.ex.f ? ' ' + r.ex.f : ''} 타점${r.ref ? ' (참고)' : ''}`, sub: `${TFN[tf]} · ${lvT}`, dir: L ? 'up' : 'down', dirText: L ? '▲ 롱' : '▼ 숏', tone: L ? 'up' : 'down', sym: r.s, sig: { src: id, tf, d: x.d, t: x.t } });
         if(r.lv && LC.sigLog) LC.sigLog.add({ src: id, tf, s: r.s, d: x.d, e: r.lv.e, sl: r.lv.s, tp: r.lv.t, t: x.t, at: x.t + SEC[tf], f: r.ex && r.ex.f, ref: r.ref });
         if(!srvHas(id, r)) relay.push({ sym: r.s, text: `${nm(r.s)} ${L ? '롱' : '숏'} 타점 · ${rail} (${TFN[tf]})\n${lvT}` }) });
       if(relay.length && LC.srv && LC.srv.pushSig) LC.srv.pushSig(relay);
@@ -165,8 +162,8 @@ const make = ({ id, key, rail, tf: tf0, tfs, recent, icon, note, lv, perf, src0,
       if(!this.rows){ head.innerHTML = `<div class="tb-sum"><b>${ttl}</b> <span class="dim tb-st"></span></div>`; feed.innerHTML = `<div class="empty">${this.busy ? `코인들의 ${TFN[tf]}을 받는 중이에요…` : '아직 받지 않았어요. 새로고침을 눌러 주세요.'}</div>`; this.status(); return }
       const rows = this.rows, nS = rows.filter(r => r.sig && !r.ref).length, nRef = core ? rows.filter(r => r.sig && r.ref).length : 0;
       const pr = rows.filter(r => r.pf), pn = pr.reduce((a, r) => a + r.pf.n, 0), pw = pr.reduce((a, r) => a + (r.pf.w || 0), 0), ps = pr.reduce((a, r) => a + r.pf.r, 0), pu = pr[0] ? pr[0].pf.u : 'R', pp = pr.filter(r => r.pf.r > 0).length;
-      const perfH = pn ? `<div class="tb-mk" title="각 코인 최근 ${this.bars < 1000 ? '약 500' : '1,000'}봉에서 이 지표 규칙대로 거래했다고 친 결과를 더한 값이에요 (지표 설정·수수료 그대로). 과거 성적이라 앞으로도 같다는 보장은 없어요"><span class="${ps > 0 ? 'up' : 'down'}">합산 ${pn}회 · 승률 ${pn && pr.some(r => r.pf.w != null) ? Math.round(pw / pn * 100) + '%' : '-'} · ${pu === 'R' ? '합 ' + (ps >= 0 ? '+' : '') + ps.toFixed(1) + 'R' : '평균 ' + (ps / pn >= 0 ? '+' : '') + (ps / pn).toFixed(2) + '%'}</span><span class="dim">플러스 코인 ${pp}/${pr.length}</span></div>` : '';
-      head.innerHTML = `<div class="tb-sum"><b>${rows.length}개 코인: ${core ? `${core.name} ${nS} · 참고 신호 ${nRef}` : `최근 타점 ${nS}`}</b> <span class="dim tb-st"></span></div>${perfH}
+      const dy = LC.sigHist ? LC.sigHist.span(tf, this.bars < 1000 ? 500 : 1000) : '', perfH = pn ? `<div class="tb-mk" title="각 코인 최근 ${this.bars < 1000 ? '약 500' : '1,000'}봉(${dy})에서 이 지표 규칙대로 거래했다고 친 결과를 더한 값이에요 (지표 설정·수수료 그대로). 스캐너마다 기간이 달라서, 서로 견줄 때는 아래의 1년 성적을 보세요. 과거 성적이라 앞으로도 같다는 보장은 없어요"><span class="${ps > 0 ? 'up' : 'down'}">최근 ${dy} ${pn}회 · 승률 ${pn && pr.some(r => r.pf.w != null) ? Math.round(pw / pn * 100) + '%' : '-'} · ${pu === 'R' ? '합 ' + (ps >= 0 ? '+' : '') + ps.toFixed(1) + 'R' : '평균 ' + (ps / pn >= 0 ? '+' : '') + (ps / pn).toFixed(2) + '%'}</span><span class="dim">플러스 코인 ${pp}/${pr.length}</span></div>` : '', yrH = LC.sigHist ? LC.sigHist.line(id) : '';
+      head.innerHTML = `<div class="tb-sum"><b>${rows.length}개 코인: ${core ? `${core.name} ${nS} · 참고 신호 ${nRef}` : `최근 타점 ${nS}`}</b> <span class="dim tb-st"></span></div>${perfH}${yrH}
         <div class="tb-mk"><span class="${this.cfg.alert ? 'up' : 'dim'}">${this.cfg.alert ? `🔔 새 타점 알림 켜짐${core ? ` (${this.alTxt()})` : ''}` : '알림 꺼짐'}</span><span class="dim">${ttl.replace(/\s*v[\d.]+.*$/, '')} · ${TFN[tf]} · ${this.rec}봉 안</span></div>${headOf ? headOf(rows) : ''}`;
       const o = this.cfg.sort, ix = new Map(rows.map((r, i) => [r.s, i])), dd = r => !r.sig ? 2 : o === 'long' ? (r.sig.d > 0 ? 0 : 1) : o === 'short' ? (r.sig.d < 0 ? 0 : 1) : 0,
         gr = r => core && r.sig && !r.ref && r.ex && r.ex.f === 'A' ? 0 : 1, sc = r => r.err ? 9 : r.sig ? (r.ref ? 1 : 0) : 2, age = r => r.sig ? r.sig.age : 1e9;
@@ -235,8 +232,7 @@ Object.assign(SC.bs4, {
       if(this.cfg.alert){ LC.toast && LC.toast('박스 스윕 4시간봉 새 진입 알림을 켰어요. 사이트가 열려 있는 동안 4시간봉이 마감될 때마다 확인해요', 'ok'); if(window.Notification && Notification.permission === 'default') try{ Notification.requestPermission() }catch(_){} this.load(false) } };
     el.querySelector('.tb-feed').onclick = e => { const a = e.target.closest('[data-a]'), r = e.target.closest('[data-s]'); if(!r) return; if(a){ e.stopPropagation(); return this.act(a.dataset.a, r.dataset.s, r.dataset.k) } this.open(r.dataset.s, r.dataset.k) } },
   /* 줄을 누르면 그 코인 4시간봉에 그 방향 지표를 켜요 (숏은 4시간봉 규칙으로 계산돼요) */
-  open(sym, k){ const v = this.app.active || this.app.v, r = (this.rows || []).find(x => x.s === sym); if(!v) return; if(v.tf !== '4h') v.tf = '4h'; this.app.openSymbol(sym, 'futures'); this.app.syncHeader && this.app.syncHeader();
-    const key = (k ? k === 'L' : r && r.x && this.side(r) > 0) ? 'BSFL' : 'BSFS'; setTimeout(() => { const w = this.app.v; if(w && !w.inds.some(i => i.key === key)) w.addInd(key) }, 900) },
+  open(sym, k){ const r = (this.rows || []).find(x => x.s === sym); this.app.openSig({ s: sym, src: this.id, tf: '4h', d: (k ? k === 'L' : r && r.x && this.side(r) > 0) ? 1 : -1 }) },
   /* 한 코인에서 먼저 볼 쪽: 우선순위가 높은 쪽, 같으면 나중에 난 신호 */
   side(r){ const { S, L } = r.x; return L.pr > S.pr || (L.pr === S.pr && L.pos && S.pos && L.pos.at > S.pos.at) ? 1 : -1 },
   async load(force){
@@ -245,12 +241,11 @@ Object.assign(SC.bs4, {
     try{ await Promise.all(Array.from({ length: 5 }, async () => { while(q.length && this.cfg.src === src){ const s = q.shift(); let row = old.get(s) || { s, err: true };
         if(row.err) try{ const c = await kl(s, '4h', 1000); if(c.length > 60){ const x = B4.row4(c); LC.sigLog && LC.sigLog.feed('sc_bs4', s, '4h', c); row = { s, x, close: x.close }; await tick() } }catch(e){}
         out.push(row); done++; this.prog = `${done} / ${list.length}`; this.status() } }));
-      if(this.cfg.src === src){ this.rows = list.map(s => out.find(r => r.s === s)).filter(Boolean); this.at = Date.now(); retry.plan(this, this.rows.filter(r => r.err).length, Math.floor(Date.now() / 144e5)); this.notify();
-        const g = this.rows.filter(r => r.x).flatMap(r => [r.x.S, r.x.L]); LC.sigLog && LC.sigLog.rule('sc_bs4', { n: g.reduce((a, z) => a + z.n, 0), w: g.every(z => z.w != null) ? g.reduce((a, z) => a + z.w, 0) : null, r: g.reduce((a, z) => a + z.r, 0) }) }
+      if(this.cfg.src === src){ this.rows = list.map(s => out.find(r => r.s === s)).filter(Boolean); this.at = Date.now(); retry.plan(this, this.rows.filter(r => r.err).length, Math.floor(Date.now() / 144e5)); this.notify(); }
     }catch(e){} finally{ this.busy = false; this.prog = ''; this.render(); if(this.again){ this.again = false; setTimeout(() => this.load(true), 50) } } },
   notify(){ if(!this.cfg.alert || !this.rows) return; const relay = []; let ch = false;
     this.rows.forEach(r => { if(r.x) [r.x.S, r.x.L].forEach(z => { if(!z.pos || z.pos.at !== r.x.t) return; const id = r.s + ':' + z.pos.at + ':' + z.d; if(this.seen[id]) return; this.seen[id] = 1; ch = true; const L = z.d > 0, rr = Math.abs(z.pos.t - z.pos.e) / Math.abs(z.pos.e - z.pos.s), t = `진입 ${LC.fmtPx(z.pos.e)} · 손절 ${LC.fmtPx(z.pos.s)} · 목표 ${LC.fmtPx(z.pos.t)} (${+rr.toFixed(1)}R)`, w = `${H}시간 안에 ${late(z.pos).map(LC.fmtPx).join(' ~ ')} 사이면 늦게 들어가도 돼요`;
-      LC.bigAlert && LC.bigAlert({ tag: '스윕4H 타점 알림', title: `${nm(r.s)} ${L ? '롱' : '숏'} 타점 (박스 스윕 실패)`, sub: `4시간봉 · ${t}`, list: [w], dir: L ? 'up' : 'down', dirText: L ? '▲ 롱' : '▼ 숏', tone: L ? 'up' : 'down', sym: r.s });
+      LC.bigAlert && LC.bigAlert({ tag: '스윕4H 타점 알림', title: `${nm(r.s)} ${L ? '롱' : '숏'} 타점 (박스 스윕 실패)`, sub: `4시간봉 · ${t}`, list: [w], dir: L ? 'up' : 'down', dirText: L ? '▲ 롱' : '▼ 숏', tone: L ? 'up' : 'down', sym: r.s, sig: { src:'sc_bs4', tf:'4h', d: z.d, t: z.pos.at } });
       LC.sigLog && LC.sigLog.add({ src:'sc_bs4', tf:'4h', s: r.s, d: z.d, e: z.pos.e, sl: z.pos.s, tp: z.pos.t, t: z.pos.at, at: z.pos.at + 14400 });
       if(!srvHas(L ? 'sc_bsl' : 'sc_bs4', { s: r.s, d: z.d })) relay.push({ sym: r.s, text: `${nm(r.s)} ${L ? '롱' : '숏'} 타점 · 박스 스윕 실패 (4시간봉)\n${t}\n${w}` }) }) });
     if(relay.length && LC.srv && LC.srv.pushSig) LC.srv.pushSig(relay);
@@ -264,7 +259,7 @@ Object.assign(SC.bs4, {
     head.innerHTML = `<div class="tb-sum"><b class="${go ? 'up' : ''}">${go ? `지금 들어갈 수 있는 신호 ${go}개` : '지금 들어갈 신호 없음'}</b> <span class="dim tb-st"></span></div>
       <div class="tb-mk"><span class="${C.alert ? 'up' : 'dim'}">${C.alert ? '🔔 새 진입 알림 켜짐' : '알림 꺼짐'}</span><span class="dim">다음 4시간봉 마감 ${hm(nx).split(' ').pop()}</span></div>
       <div class="tb-mk"><span title="그 방향 진입이 허용된 코인 수 (숏은 EMA200 + 3% 아래, 롱은 EMA200 위)">숏 장세 ${al('S')} · 롱 장세 ${al('L')}</span><span class="dim" title="박스를 벗어나서, 안으로 되돌아오는지 보는 중이에요">${sw.length ? '스윕 중: ' + sw.join(', ') : '스윕 중인 코인 없음'}</span></div>
-      <div class="tb-mk" title="최근 1,000봉에서 규칙대로 거래했다고 친 결과 (수수료 안 뺌). 과거 성적이라 앞으로도 같다는 보장은 없어요"><span class="dim">최근 1,000봉</span><span><span class="${S[1] >= 0 ? 'up' : 'down'}">숏 ${sR(...S)}</span> · <span class="${L[1] >= 0 ? 'up' : 'down'}">롱 ${sR(...L)}</span></span></div>`;
+      <div class="tb-mk" title="최근 1,000봉에서 규칙대로 거래했다고 친 결과 (수수료 안 뺌). 과거 성적이라 앞으로도 같다는 보장은 없어요"><span class="dim">최근 5개월 반</span><span><span class="${S[1] >= 0 ? 'up' : 'down'}">숏 ${sR(...S)}</span> · <span class="${L[1] >= 0 ? 'up' : 'down'}">롱 ${sR(...L)}</span></span></div>${LC.sigHist ? LC.sigHist.line('sc_bs4') : ''}`;
     const V = Z.filter(q => q.z.pr >= 1 || C.all), hAgo = t => { const h = Math.floor((now - t) / 3600); return h < 1 ? '방금' : `${h}시간 전` };
     feed.innerHTML = V.map(({ r, k, z }) => { if(!r.x) return `<div class="frow tb" data-s="${esc(r.s)}"><span><b>${esc(nm(r.s))}</b></span><span class="dim">자료 없음</span><span></span><small class="dim tb-2">이 코인의 봉을 받지 못했어요</small></div>`;
       const P = z.pos, up = z.d > 0, hot = z.pr >= 6, side = hot ? `<b class="tb-t ${up ? 'sig' : 'sgs'}">${up ? '▲ 롱' : '▼ 숏'}</b>` : `<b class="${z.pr ? up ? 'up' : 'down' : 'dim'}">${up ? '▲ 롱' : '▼ 숏'}</b>`, col = z.kind === 'stop' ? 'down' : z.kind === 'tgt' ? 'up' : z.kind === 'hold' ? (z.now >= 0 ? 'up' : 'down') : z.kind === 'gone' ? 'warn' : hot || z.kind === 'ready' ? '' : 'dim';

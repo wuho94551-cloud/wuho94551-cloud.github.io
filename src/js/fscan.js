@@ -31,8 +31,7 @@ const P = {
   /* 줄을 공통 신호 모양으로 (🔔 · 📒): 지정가 대기면 걸어 둘 가격과 손절가, 보유 중이면 손절가와 다음 익절가 */
   item(r){ const k = r ? this.kind(r) : ''; if(k !== 'pend' && k !== 'hold') return null; const a = r.st.act, side = a.dir > 0 ? '롱' : '숏', tp = a.stage === 0 ? a.t1 : a.stage === 1 ? a.t2 : NaN;
     return { s: r.s, d: a.dir, k, t: a.id, at: a.id + 3600, rk: a.risk, age: k === 'hold' ? a.bars : 0, px: a.eP, e: a.eP, sl: a.sP, tp, tpN: a.stage === 1 ? 'TP2' : 'TP1', close: r.st.close, f: a.kind === 'B' ? 'B' : '', ...(k === 'pend' ? { al: [[a.eP, '지정가'], [a.sP, '손절가']] } : {}), memo: `엘리어트 페이드 · 1시간봉 ${side} ${k === 'pend' ? '지정가 대기' : '보유'} (진입 ${LC.fmtPx(a.eP)})` } },
-  open(sym){ const v = this.app.active || this.app.v; if(!v) return; if(v.tf !== '1h') v.tf = '1h'; this.app.openSymbol(sym, 'futures'); this.app.syncHeader && this.app.syncHeader();
-    setTimeout(() => { const w = this.app.v; if(w && !w.inds.some(i => i.key === 'EFADE')) w.addInd('EFADE') }, 900) },
+  open(sym){ this.app.openSig({ s: sym, src: 'fs', tf: '1h' }) },
   async load(force){
     if(this.busy){ if(force) this.again = true; return } if(!force && this.rows && Date.now() - this.at < 6e4) return; this.busy = true; const src = this.cfg.src, p = this.params(), D = LC.IND.DEFS.EFADE, list = this.coins(), out = [], old = force === 'retry' && this.rows ? new Map(this.rows.filter(r => !r.err).map(r => [r.s, r])) : new Map(); let done = 0; this.prog = `0 / ${list.length}`; this.render();
     try{ if(+p.filt !== 0) await LC.IND.btcReady('1h');
@@ -41,14 +40,14 @@ const P = {
             if(c.length > 100){ const o = D.calc(c, p, {}, null); LC.sigLog && LC.sigLog.feed('fs', s, '1h', c); if(o._st) row = { s, st: o._st, n: c.length, last: c[c.length - 1].time } } }catch(e){}
           out.push(row); done++; this.prog = `${done} / ${list.length}`; if(done % 5 === 0) this.status() } };
       await Promise.all(Array.from({ length: 5 }, one));
-      if(this.cfg.src === src){ this.rows = list.map(s => out.find(x => x.s === s)).filter(Boolean); this.at = Date.now(); this.p = p; LC.scanUi.retry.plan(this, this.rows.filter(r => r.err).length, Math.floor(Date.now() / 36e5)); this.notify(); const g = this.rows.filter(r => r.st && r.st.done); LC.sigLog && LC.sigLog.rule('fs', { n: g.reduce((a, r) => a + r.st.done, 0), w: g.reduce((a, r) => a + (r.st.win || 0), 0), r: g.reduce((a, r) => a + r.st.sum, 0) }) }
+      if(this.cfg.src === src){ this.rows = list.map(s => out.find(x => x.s === s)).filter(Boolean); this.at = Date.now(); this.p = p; LC.scanUi.retry.plan(this, this.rows.filter(r => r.err).length, Math.floor(Date.now() / 36e5)); this.notify(); }
     }catch(e){} finally{ this.busy = false; this.prog = ''; this.render(); if(this.again){ this.again = false; setTimeout(() => this.load(true), 50) } }
   },
   /* pend = 지정가 대기, hold = 보유 중, wait = 신호 기다림, quiet = 조용해서 진입 금지, short = 봉이 모자람 */
   kind(r){ if(!r.st) return 'err'; const s = r.st; return s.act ? (s.act.hold ? 'hold' : 'pend') : r.n < 760 ? 'short' : !s.volOk && +(this.p || this.params()).filt !== 0 ? 'quiet' : 'wait' },
   notify(){ if(!this.cfg.alert || !this.rows) return; let ch = false;
     this.rows.forEach(r => { if(this.kind(r) !== 'pend') return; const a = r.st.act; if(this.seen[r.s] === a.id) return; this.seen[r.s] = a.id; ch = true;
-      LC.bigAlert({ tag:'페이드 알림', title:`${nm(r.s)} ${a.dir > 0 ? '롱' : '숏'} 지정가 ${LC.fmtPx(a.eP)}`, sub:`손절 ${LC.fmtPx(a.sP)} · TP1 ${LC.fmtPx(a.t1)} · ${a.left}시간 안에 체결 안 되면 취소`, dir: a.dir > 0 ? 'up' : 'down', dirText: a.dir > 0 ? '▲ 롱 대기' : '▼ 숏 대기', tone: a.dir > 0 ? 'up' : 'down', sym:r.s });
+      LC.bigAlert({ tag:'페이드 알림', title:`${nm(r.s)} ${a.dir > 0 ? '롱' : '숏'} 지정가 ${LC.fmtPx(a.eP)}`, sub:`손절 ${LC.fmtPx(a.sP)} · TP1 ${LC.fmtPx(a.t1)} · ${a.left}시간 안에 체결 안 되면 취소`, dir: a.dir > 0 ? 'up' : 'down', dirText: a.dir > 0 ? '▲ 롱 대기' : '▼ 숏 대기', tone: a.dir > 0 ? 'up' : 'down', sym:r.s, sig: { src:'fs', tf:'1h', d: a.dir, t: a.id } });
       LC.sigLog && LC.sigLog.add({ src:'fs', tf:'1h', s: r.s, d: a.dir, e: a.eP, sl: a.sP, tp: a.t1, t: a.id, at: a.id + 3600, lim: r.last + (a.left + 1) * 3600, cx: a.t1, f: a.kind === 'B' ? 'B' : '' }) });
     if(ch) store.set('fSeen', this.seen) },
   status(){ if(!LC.scanUi) return; LC.scanUi.busyBtn(this); const h = this.el && this.el.querySelector('.tb-st'); if(h) h.textContent = LC.scanUi.stTxt(this) },
@@ -58,7 +57,7 @@ const P = {
     if(!this.rows){ head.innerHTML = `<div class="tb-sum"><b>엘리어트 페이드 현황</b> <span class="dim tb-st"></span></div>`; feed.innerHTML = `<div class="empty">${this.busy ? '코인들의 1시간봉을 받는 중이에요…' : '아직 받지 않았어요. 새로고침을 눌러 주세요.'}</div>`; this.status(); return }
     const K = r => this.kind(r), rows = this.rows, cnt = k => rows.filter(r => K(r) === k).length, p = this.p || this.params(), any = rows.find(r => r.st), f = +p.filt !== 0;
     head.innerHTML = `<div class="tb-sum"><b>${rows.length}개 코인: 지정가 대기 ${cnt('pend')} · 보유 ${cnt('hold')}</b> <span class="dim tb-st"></span></div>
-      <div class="tb-mk">${any && f ? `<span><span class="${any.st.bL ? 'up' : 'down'}">롱 ${any.st.bL ? '받음' : '안 받음'}</span> · <span class="${any.st.bS ? 'up' : 'down'}">숏 ${any.st.bS ? '받음' : '안 받음'}</span> <span class="dim">(BTC 30일 ${any.st.br >= 0 ? '+' : ''}${any.st.br.toFixed(1)}%)</span></span>` : '<span class="dim">상황 필터 꺼짐</span>'}<span class="dim">기준 ${p.th}% · 한 번 손절 ${R ? '$' + R.toFixed(2) : '1R'}${+p.useB ? ' · B 켜짐' : ''}</span></div>`;
+      <div class="tb-mk">${any && f ? `<span><span class="${any.st.bL ? 'up' : 'down'}">롱 ${any.st.bL ? '받음' : '안 받음'}</span> · <span class="${any.st.bS ? 'up' : 'down'}">숏 ${any.st.bS ? '받음' : '안 받음'}</span> <span class="dim">(BTC 30일 ${any.st.br >= 0 ? '+' : ''}${any.st.br.toFixed(1)}%)</span></span>` : '<span class="dim">상황 필터 꺼짐</span>'}<span class="dim">기준 ${p.th}% · 한 번 손절 ${R ? '$' + R.toFixed(2) : '1R'}${+p.useB ? ' · B 켜짐' : ''}</span></div>${LC.sigHist ? LC.sigHist.line('fs') : ''}`;
     const ord = { pend:0, hold:1, wait:2, quiet:3, short:4, err:5 }, list = rows.slice().sort((a, b) => ord[K(a)] - ord[K(b)] || (K(a) === 'pend' ? b.st.act.id - a.st.act.id : K(a) === 'hold' ? a.st.act.bars - b.st.act.bars : (b.st ? b.st.atrp || 0 : 0) - (a.st ? a.st.atrp || 0 : 0)));
     feed.innerHTML = list.map(r => { const k = K(r), s = r.st, a = s && s.act; let tag, val, sub;
       if(k === 'err'){ tag = '<span class="dim">자료 없음</span>'; val = ''; sub = '이 코인의 봉을 받지 못했어요' }

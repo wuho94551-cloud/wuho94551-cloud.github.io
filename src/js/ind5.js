@@ -133,6 +133,7 @@ function ict(c, p, st, v){
   let asiaH = null, asiaL = null, lonH = null, lonL = null, asiaDone = false, lonDone = false;
   let upRun = 0, upRunHi = null, waveHi = null, dnRun = 0, dnRunLo = null, waveLo = null, lastPH = null, lastPL = null;
   let pl1 = null, pl2 = null, pl1B = null, pl2B = null, ph1 = null, ph2 = null, ph1B = null, ph2B = null, tlLoUsed = false, tlHiUsed = false, idLoUsed = false, idHiUsed = false;
+  const past = [];   /* 끝난 거래 (지난 성적용, js/sighist.js) */
   let stt = 0, dir = 0, ct = false, sName = '', sPool = 0, sEnt = 0, sPoi = false, sKz = false, sZone = null, sCtx = 0, lastZone = null, zoneCnt = 0, zOb = null, hBar = null, mfe = 0,
     sExt = null, tMid = NaN, tOpp = NaN, chLvl = null, chLim = null, legX = null, sBar = null, mBar = null, fBar = null, zTop = null, zBot = null, zKind = '',
     ent = null, sl = null, curSL = null, risk = null, tp1 = null, tp2 = null, mult = null, widened = false, tp1Hit = false, real = 0;
@@ -295,7 +296,7 @@ function ict(c, p, st, v){
       else if(showSkip) texts.push({ time: t, price: dir === 1 ? b.low : b.high, up: dir !== 1, text: '×', col: GY, tip: `${sName} 스윕 셋업 취소: ${cancelWhy}` });
       stt = 0 }
     /* ── 종료 ── */
-    if(res != null){ nT++; sumR += res; if(res > 0){ nW++; sumWin += res; dayLoss = 0 } else { sumLoss += -res; dayLoss++ }
+    if(res != null){ nT++; sumR += res; past.push({ t0: c[hBar].time, t, d: dir, e: ent, rk: risk, g: res + feeR, tp: tp2, nm: '' }); if(res > 0){ nW++; sumWin += res; dayLoss = 0 } else { sumLoss += -res; dayLoss++ }
       if(dayLoss >= maxLoss) dayStop = true;
       sumStop += risk / ent; if(mult != null){ sumMult += mult; nMult++ }
       [sPool, dir === 1 ? 5 : 6, 7 + sEnt, sPoi ? 9 : 10, sKz ? 11 : 12, 13 + sCtx, ...(mult == null ? [] : [mult < 1 ? 17 : mult < 2 ? 18 : 19])].forEach(k => { cN[k]++; cR[k] += res; if(res > 0) cW[k]++ });
@@ -379,7 +380,7 @@ function ict(c, p, st, v){
   }
   const x = ev[n - 2];
   return { x: [], _sh:{ boxes: outBoxes, lines: outLines, marks: marks.slice(-200), texts: texts.filter(keep).slice(-300).concat(dots.slice(-300)), panel }, _sig: sig,
-    _ev: x ? { t: c[n - 2].time, ...x } : null,
+    _ev: x ? { t: c[n - 2].time, ...x } : null, _hist: () => past,
     _st: { tfOk: true, wait, biasTf, chopTf, poiTf, h4Dir, h1Dir, biasDir, chop, h4Mid, pdh, pdl, poi: { bT: poiBT, bB: poiBB, sT: poiST, sB: poiSB }, asia: [asiaH, asiaL, asiaDone], lon: [lonH, lonL, lonDone],
       stt, dir, ent, sl: curSL != null && stt === 4 ? curSL : sl, tp1, tp2, nSw, nSet, nFil, nT, nW, sumR, rej: rejN.map((k, i) => [k, rejC[i]]), cats: cN.slice(), plan: planTxt } };
 }

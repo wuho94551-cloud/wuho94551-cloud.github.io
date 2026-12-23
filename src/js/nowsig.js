@@ -4,22 +4,22 @@
 const { esc, store } = LC, SU = LC.scanUi, S = LC.sigScan;
 const nm = s => s.replace(/^1000/, '').replace(/USDT$/, ''), TFN = { '5m':'5분봉', '15m':'15분봉', '1h':'1시간봉', '4h':'4시간봉', '1d':'일봉' };
 /* fam = 같은 규칙을 쓰는 신호를 묶는 이름. 통합 타점의 추세돌파와 돌파 스캐너처럼 뿌리가 같은 신호를 두 가지 근거로 세지 않으려고 써요.
-   cand = 원본 설명이 "후보 · 복기용"인 지표, keep = 봉이 마감되지 않았어도 다시 확인하는 간격(ms), gate = 시장 투매가 아니면 받을 필요가 없는 탭 */
+   ind = 그 신호를 차트에 그리는 지표(둘이면 [롱, 숏]), cand = 원본 설명이 "후보 · 복기용"인 지표, keep = 봉이 마감되지 않았어도 다시 확인하는 간격(ms), gate = 시장 투매가 아니면 받을 필요가 없는 탭 */
 const FAM = { T:'trend', L:'sweep', S:'sweep', BW:'wave', EF:'fade', TD:'top' }, famOf = k => FAM[k] || (/^EW/.test(k) ? 'ew' : /^MG/.test(k) ? 'flush' : 'uni');
 const SRC = [
-  { id:'tb', n:'돌파', P: LC.tbScan, fam:'trend', keep: 9e5 },
-  { id:'ews', n:'엘리엇', P: LC.ewScan, fam:'ew' },
-  { id:'sc_u4', n:'통합4H', P: S.u4 },
-  { id:'sc_uni', n:'통합', P: S.uni },
-  { id:'sc_bs4', n:'스윕4H', P: S.bs4, fam:'sweep' },
-  { id:'sc_bsl', n:'스윕롱', P: S.bsl, fam:'sweep' },
-  { id:'sc_bws', n:'스윙', P: S.bws, fam:'wave' },
-  { id:'fs', n:'페이드', P: LC.fScan, fam:'fade' },
-  { id:'sc_bss', n:'스윕숏', P: S.bss, fam:'sweep' },
-  { id:'sc_bwj', n:'파동', P: S.bwj, fam:'wave', cand: true },
-  { id:'sc_wyk', n:'와이코프', P: S.wyk, fam:'wyk', cand: true },
-  { id:'sc_ict', n:'ICT', P: S.ict, fam:'ict' },
-  { id:'sc_osb', n:'과매도', P: S.osb, fam:'flush', gate: true }];
+  { id:'tb', n:'돌파', P: LC.tbScan, ind:'TBREAK', fam:'trend', keep: 9e5 },
+  { id:'ews', n:'엘리엇', P: LC.ewScan, ind:'EWS', fam:'ew' },
+  { id:'sc_u4', n:'통합4H', P: S.u4, ind:'UNI3' },
+  { id:'sc_uni', n:'통합', P: S.uni, ind:'UNI3' },
+  { id:'sc_bs4', n:'스윕4H', P: S.bs4, ind:['BSFL', 'BSFS'], fam:'sweep' },
+  { id:'sc_bsl', n:'스윕롱', P: S.bsl, ind:'BSFL', fam:'sweep' },
+  { id:'sc_bws', n:'스윙', P: S.bws, ind:'BWS', fam:'wave' },
+  { id:'fs', n:'페이드', P: LC.fScan, ind:'EFADE', fam:'fade' },
+  { id:'sc_bss', n:'스윕숏', P: S.bss, ind:'BSFS', fam:'sweep' },
+  { id:'sc_bwj', n:'파동', P: S.bwj, ind:'BWJ', fam:'wave', cand: true },
+  { id:'sc_wyk', n:'와이코프', P: S.wyk, ind:'WYK5', fam:'wyk', cand: true },
+  { id:'sc_ict', n:'ICT', P: S.ict, ind:'ICT3', fam:'ict' },
+  { id:'sc_osb', n:'과매도', P: S.osb, ind:'OSB2', fam:'flush', gate: true }];
 const ago = s => { const m = Math.max(0, Math.round((Date.now() / 1000 - s) / 60)); return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 2880 ? `${Math.round(m / 60)}시간 전` : `${Math.round(m / 1440)}일 전` }, held = s => { const t = ago(s); return t === '방금' ? '방금 진입' : t.replace(' 전', '째 보유') };
 const SEC5 = ['여러 근거가 같은 방향', '방금 나온 신호', '대기 주문 · 마감 전', '오래 들고 있는 것', '방향이 엇갈림'];
 const N = {
@@ -33,13 +33,13 @@ const N = {
     el.innerHTML = `<div class="flow-ctl tb-ctl"><span class="seg"><button data-d="all">전체</button><button data-d="1">롱</button><button data-d="-1">숏</button></span><label class="chk" title="서로 다른 규칙 두 가지 이상이 같은 방향을 가리키는 코인만"><input type="checkbox" data-c="both" ${c.both ? 'checked' : ''}>겹침만</label><button class="hb nw-pk" data-a="pick" aria-expanded="${!!c.pick}" title="볼 스캐너 고르기와 스캐너마다 찾은 신호 수"></button>
         <button class="hb" data-a="reload" title="모든 스캐너를 지금 다시 확인해요">새로고침</button></div>
       <div class="nw-src"></div><div class="tb-head"></div><div class="feed tb-feed nw-feed"></div>
-      <details class="tb-foot muted"><summary>이 표 읽는 법</summary>스캐너 13개가 찾은 신호를 코인별로 모은 것이에요. 이미 손절이나 목표에 닿았거나 지표가 정리한 신호, 과매도 탭의 참고 신호는 빼요. "근거 2"는 서로 다른 규칙 두 가지가 같은 방향이라는 뜻이고, 뿌리가 같은 지표(통합 타점의 추세돌파와 돌파 스캐너, 스윕롱과 스윕4H, 파동과 스윙)는 하나로 세요. 통합 탭과 통합4H 탭에 똑같이 나온 신호는 통합4H 것만 보여요. "후보"는 원본 설명이 후보 · 복기용이라고 한 지표예요. "지금 +0.3R"은 진입가에서 손절 폭의 몇 배만큼 움직였는지예요. 1R에 가까우면 이미 많이 간 자리라 지금 따라 들어가면 손익비가 나빠져요. "규칙 +96R"은 그 스캐너가 최근 1,000봉을 규칙대로 거래했다고 친 합계라, 어느 신호를 먼저 볼지 고를 때 참고하세요. "스캐너" 단추를 누르면 스캐너를 빼거나 다시 넣을 수 있어요. 처음 열면 모두 확인하는 데 1~2분쯤 걸리고, 다음부터는 새로 마감된 봉만 받아서 빨라요. 근거가 겹친다고 성적이 더 좋다는 검증은 아직 없으니, 볼 코인을 고르는 용도로 쓰세요.</details>`;
+      <details class="tb-foot muted"><summary>이 표 읽는 법</summary>스캐너 13개가 찾은 신호를 코인별로 모은 것이에요. 이미 손절이나 목표에 닿았거나 지표가 정리한 신호, 과매도 탭의 참고 신호는 빼요. "근거 2"는 서로 다른 규칙 두 가지가 같은 방향이라는 뜻이고, 뿌리가 같은 지표(통합 타점의 추세돌파와 돌파 스캐너, 스윕롱과 스윕4H, 파동과 스윙)는 하나로 세요. 통합 탭과 통합4H 탭에 똑같이 나온 신호는 통합4H 것만 보여요. "후보"는 원본 설명이 후보 · 복기용이라고 한 지표예요. "지금 +0.3R"은 진입가에서 손절 폭의 몇 배만큼 움직였는지예요. 1R에 가까우면 이미 많이 간 자리라 지금 따라 들어가면 손익비가 나빠져요. "1년 회당 +0.5R"은 그 스캐너의 지난 1년 신호를 모두 규칙대로 거래했다면 한 번에 평균 몇 R이었는지예요. 어느 신호를 먼저 볼지 고를 때 참고하고, 자세한 건 "성적" 탭에서 보세요. "스캐너" 단추를 누르면 스캐너를 빼거나 다시 넣을 수 있어요. 처음 열면 모두 확인하는 데 1~2분쯤 걸리고, 다음부터는 새로 마감된 봉만 받아서 빨라요. 근거가 겹친다고 성적이 더 좋다는 검증은 아직 없으니, 볼 코인을 고르는 용도로 쓰세요.</details>`;
     const seg = () => el.querySelectorAll('[data-d]').forEach(b => b.classList.toggle('on', b.dataset.d === String(this.cfg.side))); seg();
     el.querySelector('.tb-ctl').onclick = e => { const b = e.target.closest('button'); if(!b) return; if(b.dataset.d){ this.cfg.side = b.dataset.d; this.save(); seg(); this.render() } else if(b.dataset.a === 'pick'){ this.cfg.pick = !this.cfg.pick; b.setAttribute('aria-expanded', this.cfg.pick); this.save(); this.chips() } else if(b.dataset.a === 'reload'){ if(this.busy) LC.toast && LC.toast('지금 확인하는 중이에요. 끝나면 한 번 더 확인할게요', '', 3000); this.run(true) } };
     el.querySelector('.tb-ctl').onchange = e => { if(e.target.dataset.c === 'both'){ this.cfg.both = e.target.checked; this.save(); this.render() } };
     el.querySelector('.nw-src').onclick = e => { const b = e.target.closest('[data-src]'); if(!b) return; const id = b.dataset.src, off = this.cfg.off; this.cfg.off = off.includes(id) ? off.filter(x => x !== id) : [...off, id]; this.save(); this.render(); if(!this.cfg.off.includes(id)) this.run(false) };
     el.querySelector('.nw-feed').onclick = e => { const g = e.target.closest('[data-go]'); if(g){ this.app.openSymbol(g.dataset.go, 'futures'); return } const l = e.target.closest('[data-l]'); if(!l) return; const [i, j] = l.dataset.l.split('.'), o = this.cards[i], x = o && o.L[j]; if(!x) return;
-      const a = e.target.closest('[data-a]'); if(a){ e.stopPropagation(); SU.act(this.app, a.dataset.a, x, x.src.P.info()); return } x.src.P.open(x.s) };
+      const a = e.target.closest('[data-a]'); if(a){ e.stopPropagation(); SU.act(this.app, a.dataset.a, x, x.src.P.info()); return } this.app.openSig({ s: x.s, src: x.src.id, tf: x.tf, d: x.d, t: x.t }) };
     /* 열어 둔 동안: 20초마다 확인할 때가 된 스캐너를 보고, 3초마다 가격과 손익만 바꿔요 */
     setInterval(() => { if(this.vis()) this.run(false) }, 20000); setInterval(() => { if(this.vis()) this.live() }, 3000) },
   onShow(on){ if(on){ this.render(); this.run(false) } },
@@ -85,8 +85,8 @@ const N = {
     const V = L.filter(o => (c.side === 'all' || o.d === +c.side) && (!c.both || o.g === 0)), k = f => L.filter(f).length, tb = LC.tbScan.rows && LC.tbScan.rows.find(r => r.st && r.st.mode != null), m = tb && tb.st.mode, sg = x => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(1) + '%'; this.cards = V;
     head.innerHTML = `<div class="tb-sum"><b>코인 ${L.length}개</b><span class="up">롱 ${k(o => o.d > 0)}</span><span class="down">숏 ${k(o => o.d < 0)}</span><span class="dim">엇갈림 ${k(o => !o.d)}</span><span class="dim tb-st"></span></div>
       ${tb ? `<div class="tb-mk"><span class="${m === 1 ? 'up' : 'down'}">${m === 1 ? '상승장' : m === -1 ? '큰 하락장' : '약한 하락장'} · BTC 100일 평균 ${sg(tb.st.ma)}</span><span class="dim">${gone ? `끝난 신호 ${gone}개 뺌` : ''}</span></div>` : ''}`;
-    /* 그 스캐너가 최근 1,000봉에 규칙대로 거래했다고 친 결과. 어느 신호를 먼저 볼지 고르기 쉽게 신호 옆에 적어요 */
-    const rt = x => { const G = LC.sigLog, a = G && G.ruleOf(x.src.id); return a ? `<br><span class="nw-ru" title="${esc(x.src.P.info().name)} 규칙 성적 (최근 1,000봉): ${G.ruleTxt(x.src.id)}">규칙 ${G.ruleTxt(x.src.id, true)}</span>` : '' };
+    /* 그 스캐너가 최근 1년에 규칙대로 거래했다면 한 번에 평균 몇 R이었는지. 어느 신호를 먼저 볼지 고르기 쉽게 신호 옆에 적어요 */
+    const rt = x => { const H = LC.sigHist, t = H && H.short(x.src.id); return t ? `<br><span class="nw-ru" title="${esc(x.src.P.info().name)}의 최근 1년 규칙 성적: ${H.long(x.src.id)} (성적 탭에서 자세히)">${t}</span>` : '' };
     const line = (x, ix) => { const w = this.where(x, this.px(x.s, x)), pr = [`${x.k === 'pend' ? '대기' : x.k === 'soon' ? '지금' : '진입'} ${LC.fmtPx(x.e)}`, ...(x.sl > 0 ? [`<span class="down">손절 ${LC.fmtPx(x.sl)}</span>`] : []), ...(x.tp > 0 ? [`<span class="up">${(x.tpN || '목표').replace(/가$/, '')} ${LC.fmtPx(x.tp)}</span>`] : []), ...(x.lim != null ? [this.limT(x)] : [])].join(' · ');
       const st = x.k === 'soon' ? '오늘 일봉이 이대로 마감되면 확정' : x.k === 'pend' ? `${x.stop ? '역지정가' : '지정가'} 대기 · ${ago(x.at)}부터` : x.k === 'hold' ? held(x.at) : ago(x.at), f = x.f ? ' ' + esc(x.f.replace(/ (롱|숏)( [AB]급)?$/, '$2')) : '';
       return `<div class="nw-l${x.cand ? ' cand' : ''}" data-l="${ix}" title="누르면 ${esc(x.src.P.info().name)} 지표를 켜고 ${TFN[x.tf] || ''} 차트를 열어요"><span class="nw-s">${x.src.n}</span><span class="nw-x"><b class="${x.d > 0 ? 'up' : 'down'}">${x.d > 0 ? '▲' : '▼'}${f || (x.d > 0 ? ' 롱' : ' 숏')}</b> ${st} <i class="nw-r ${w[1]}">${w[0]}</i></span><span class="nw-a">${x.k === 'soon' || !SU.lines(x).length ? '' : `<button data-a="al" title="${esc(SU.lines(x).map(q => q[1]).join(' · '))}에 알림선 걸기" aria-label="알림선 걸기">🔔</button>`}${x.k === 'soon' ? '' : '<button data-a="jr" title="진입 · 손절 · 목표를 채워서 매매 일지에 적기" aria-label="일지에 적기">📒</button>'}</span><small>${TFN[x.tf] || ''}${x.cand ? '<br>후보' : ''}${rt(x)}</small><small class="nw-p">${pr}</small></div>` };

@@ -1,0 +1,42 @@
+name: 스캐너 성적 계산
+# 지표 규칙이 바뀔 때마다 스캐너 13개의 지난 성적을 다시 계산해서 data 가지에 올려요. 사이트는 그 파일을 읽어서 "규칙 성적"을 보여 줘요.
+# 시세는 바이낸스가 공개해 둔 지난 봉 묶음이고, 비밀 값은 쓰지 않아요.
+on:
+  push:
+    branches: [main]
+    paths: ['src/js/ind*.js', 'src/js/util.js', 'src/js/*scan.js', 'src/js/sigal.js', 'src/tools/rules.js', '.github/workflows/rules.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: rules
+  cancel-in-progress: true
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - id: week
+        run: echo "w=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/rules-cache
+          key: rules-${{ steps.week.outputs.w }}-${{ github.run_id }}
+          restore-keys: |
+            rules-${{ steps.week.outputs.w }}-
+            rules-
+      - run: node src/tools/rules.js --out "$RUNNER_TEMP/out" --cache ~/rules-cache
+      - name: data 가지에 올리기
+        run: |
+          cd "$RUNNER_TEMP/out"
+          test -s rules.json && test -s rules-trades.json
+          mkdir data && mv rules.json rules-trades.json data/
+          printf '스캐너 규칙 성적 자료예요. "스캐너 성적 계산" 작업이 만들어서 덮어써요. 직접 고치지 마세요.\n' > README.md
+          git init -q -b data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -q -m "스캐너 규칙 성적 $(date -u +%F)"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data

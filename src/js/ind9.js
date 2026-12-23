@@ -44,7 +44,7 @@ function osb(c, p, st, v){
   const atr = atrOf(c, 14), rsi = rsiCalc(C, rsiLen), rsiF = rsiLen === 14 ? rsi : rsiCalc(C, 14);
   /* 시장 투매 게이트 (v3): 비트코인 24시간 수익률(차트 분봉) 또는 비트코인 4시간 마감 RSI. 코인 조건: 4시간 마감 RSI · 7일(4시간봉 42개) 수익률 */
   const S4 = 14400, flushTfOk = cSec < S4, n24 = Math.max(1, R(86400 / cSec)), fBars = Math.max(1, R(fMaxH * 3600 / cSec)), H_ = LC.IND.ewHist, net = !!(v && v.sym && H_);
-  const selfBtc = !!(v && v.market === 'futures' && v.sym === 'BTCUSDT'), BTF = net && !selfBtc && SEC[v.tf] === cSec ? H_('futures', 'BTCUSDT', v.tf, v, 1500, T[last]) : null, BT = selfBtc ? c : BTF;
+  const selfBtc = !!(v && v.market === 'futures' && v.sym === 'BTCUSDT'), BTF = net && !selfBtc && !v.btc && SEC[v.tf] === cSec ? H_('futures', 'BTCUSDT', v.tf, v, 1500, T[last]) : null, BT = selfBtc ? c : (v && v.btc) || BTF;   /* v.btc = 지난 성적을 셀 때 같이 넘겨주는 비트코인 봉 (석 달치) */
   const B4 = net ? H_('futures', 'BTCUSDT', '4h', v, 1000, Math.floor(T[last] / S4) * S4) : null, b4R = B4 ? rsiCalc(B4.map(b => b.close), 14) : null, b4I = B4 ? closedIdx(B4, S4, T, cSec) : null;
   const lastClosed = (I, B) => { if(!I || !B || !B.length) return; let j = I[last]; while(j >= 0 && B[j].time + S4 > T[last]) j--; I[last] = j };   /* 진행 중인 마지막 봉: 이미 마감된 4시간봉만 (원본의 실시간 봉과 같게) */
   lastClosed(b4I, B4);
@@ -221,6 +221,9 @@ function osb(c, p, st, v){
   if(showBB){ paths.push({ v: bbM, col: OR, a: .6, kind: 'dot', r: 1 }, { v: bbU, col: CY, a: .55, w: 1 }, { v: bbD, col: CY, a: .55, w: 1 }); ribs.push({ a: bbU, b: bbD, k: bbU.map(x => x == null ? -1 : 0), cols: [[CY, .06]] }) }
   const xe = ev[last - 1], fk = flSig ? fStopAtr * (atr[flSig.i] || 0) : 0; let gAgo = null; for(let i = last; i >= 0 && gAgo == null; i--) if(G.raw[i]) gAgo = last - i;
   return { x: [], _sh:{ boxes: bgs.slice(-150).concat(boxes), lines, segs: segs.slice(-150), marks: marks.slice(-300), texts: texts.slice(-300), panel, pl: { t: T, ribs, paths } }, _sig: sig, _ev: xe ? { t: T[last - 1], ...xe } : null,
+    /* 투매 반등(A · B)을 신호 봉 종가에 사서 손절 · 익절 · 최대 보유 시간으로 정리했다고 친 결과 (같은 봉에 둘 다 닿으면 손절) */
+    _hist: () => { const o = []; for(let i = 1; i < last - 1; i++){ const A = RAW[12][i]; if(!(A || RAW[13][i]) || !(atr[i] > 0)) continue; const e = C[i], rk = fStopAtr * atr[i], s = e - rk, tp = e + fTgtAtr * atr[i];
+        for(let j = i + 1; j < last; j++){ const g = L[j] <= s ? (Math.min(O[j], s) - e) / rk : H[j] >= tp ? (tp - e) / rk : j - i >= fBars ? (C[j] - e) / rk : null; if(g != null){ o.push({ t0: T[i], t: T[j], d: 1, e, rk, g, tp, nm: A ? 'A' : 'B' }); break } } } return o },
     _st: { osRsi: osR[last], ctx: !useChart && osR[last] != null && osR[last] <= rsiWarn, cluster: clu[last], bearCnt, bullCnt, stN, stSum, stWin, baseN, risk: riskSig ? { i: riskSig.i, isL: riskSig.isL, isF: !!riskSig.isF, fA: !!riskSig.fA, lv: riskLv } : null,
       fl: flSig ? { i: flSig.i, A: flSig.A, e: C[flSig.i], s: C[flSig.i] - fk, t: C[flSig.i] + fTgtAtr * (atr[flSig.i] || 0) } : null,   /* 마지막 투매 반등 신호와 그 손절 · 익절 */
       gate: { ago: gAgo, on: !!G.raw[last], old: !!G.old[last], ageH: G.ageH[last], ret: G.ret[last], r4: G.r4[last] }, coin: { r4: CO.r4[last], ret7: CO.ret7[last], ok: !!CO.ok[last] }, nGate: G.raw.reduce((x, y) => x + y, 0) } };

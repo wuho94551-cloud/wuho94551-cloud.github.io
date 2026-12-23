@@ -56,6 +56,8 @@ function sim(c, end, bl, trig, tgtR, o, atr){
   const live = phase ? { phase, aTop, aBot, ext, hi, aBar, rBar } : null;
   return { trades, pos, live, skips };
 }
+/* 끝난 거래를 공통 모양으로 (지난 성적용, js/sighist.js): t0 신호 봉 · t 끝난 봉 · e 진입가 · rk 손절 폭 · g 수수료를 빼기 전 R · tp 목표. cost = 이 거래들의 r에서 이미 뺀 왕복 비용(%) */
+const histOf = (tr, T, d, cost) => tr.map(t => { const rk = Math.abs(t.stp - t.ent); return { t0: T[t.i], t: T[t.j], d, e: t.ent, rk, g: t.r + t.ent * cost / 100 / rk, tp: t.tgt } });
 const stats = (tr, split) => { const a = { n: 0, w: 0, s: 0, ni: 0, wi: 0, si: 0 };
   tr.forEach(t => { a.n++; a.s += t.r; if(t.r > 0) a.w++; if(t.i < split){ a.ni++; a.si += t.r; if(t.r > 0) a.wi++ } }); return a };
 
@@ -103,7 +105,8 @@ function row4(c, sec = 14400, now = Date.now() / 1000){
     else if(s === 1 && allow){ txt = '스윕'; kind = 'sweep' }
     return { d, txt, kind, pr, allow, now: r, lv: X.live ? X.live.ext : null, pos: P ? { e: P.ent, s: P.stp, t: P.tgt, at: c[P.i].time, i: P.i } : null, n: X.trades.length, w: X.trades.filter(t => t.r > 0).length, r: X.trades.reduce((a, t) => a + t.r, 0) } };
   return { S: one(-1), L: one(1), close: k.close, dist: fin(em) ? (k.close / em - 1) * 100 : null, t: c[end].time } }
-LC.IND.BS4 = { sim4, row4, F4, LATE: LATE4, _ae: c => ({ a: atrOf(c, 14), e: emaOf(c, F4.ema) }) };
+LC.IND.BS4 = { sim4, row4, F4, LATE: LATE4, _ae: c => ({ a: atrOf(c, 14), e: emaOf(c, F4.ema) }),
+  hist: (c, sec = 14400) => { const a = atrOf(c, 14), e = emaOf(c, F4.ema), T = c.map(b => b.time); return [-1, 1].flatMap(d => histOf(sim4(c, c.length - 2, d, { sec }, a, e).trades, T, d, 0)) } };
 
 function bsfs(c, p, st, v){
   const n = c.length, R = Math.round, sig = new Array(n).fill(0);
@@ -149,6 +152,7 @@ function bsfs(c, p, st, v){
   const ev = S.pos && S.pos.i === end ? S.pos : null;
   return { x: [], _sh:{ boxes, lines, marks: marks.slice(-200), texts: texts.slice(-200), panel, pl: { t: T, paths } }, _sig: sig,
     _ev: ev ? { t: T[end], up: false, msg: `스윕 실패 숏 · 진입 ${px(ev.ent, v)} 손절 ${px(ev.stp, v)} 목표 ${px(ev.tgt, v)}` } : null,
+    _hist: () => histOf(tr, T, -1, o.cost),
     _st: { n: a.n, w: a.w, sumR: a.s, l5, wk: wkNow ? 1 : 0, skips: S.skips.length, last: tr.length ? { ent: tr[tr.length - 1].ent, stp: tr[tr.length - 1].stp, tgt: tr[tr.length - 1].tgt, i: tr[tr.length - 1].i } : null, pos: S.pos ? { ent: S.pos.ent, stp: S.pos.stp, tgt: S.pos.tgt } : null, phase: L ? L.phase : 0 } };
 }
 
@@ -266,6 +270,7 @@ function bsfl(c, p, st, v){
   const ev = S.pos && S.pos.i === end ? S.pos : null;
   return { x: [], _sh:{ boxes, lines, marks: marks.slice(-200), texts: texts.slice(-200), panel, pl: { t: T, paths } }, _sig: sig,
     _ev: ev ? { t: T[end], up: true, msg: `스윕 실패 롱 · 진입 ${px(ev.ent, v)} 손절 ${px(ev.stp, v)} 목표 ${px(ev.tgt, v)}` } : null,
+    _hist: () => histOf(tr, T, 1, o.cost),
     _st: { n: a.n, w: a.w, sumR: a.s, l5, wk: wkNow ? 1 : 0, skips: S.skips.length, below: S.below, ma: maNow, last: tr.length ? { ent: tr[tr.length - 1].ent, stp: tr[tr.length - 1].stp, tgt: tr[tr.length - 1].tgt, i: tr[tr.length - 1].i } : null, pos: S.pos ? { ent: S.pos.ent, stp: S.pos.stp, tgt: S.pos.tgt } : null, phase: L ? L.phase : 0 } };
 }
 const chipsL = (ind, v) => v && v.tf && v.tf !== '4h' ? [{ k:'tf:4h', label:'4시간봉으로 바꾸기', tip:'이 지표는 4시간봉 전용이에요', hot: true }] : [{ k:'more', label:'과거 더 보기', tip:'과거 봉을 더 불러와 성적과 연구 표를 더 길게 봐요' }, { k:'mini', label: +ind.params.mini ? '연구 표 펴기' : '연구 표 접기', tip:'롱 셋업 16가지 연구 표를 숨기거나 다시 보여요' }];

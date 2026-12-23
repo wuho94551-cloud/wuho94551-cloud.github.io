@@ -138,7 +138,8 @@ function fade(c, p, st, v){
   /* 스캐너가 읽는 요약: 지금 대기·보유 중인 것과, 롱·숏을 받을 수 있는 상황인지 */
   const _st = { act: act ? { hold: !!pos, kind: act.kind || 'A', dir: act.dir, eP: pos ? pos.ent : pend.lim, sP: pos ? pos.cur : pend.P1, t1: act.t1, t2: act.t2, t3: act.t3, stage: pos ? pos.stage : 0, id: c[pos ? pos.sigBar ?? pos.bar : pend.sigBar].time,
       left: pend ? pend.exp - last : null, bars: pos ? last - pos.bar : 0, pnl: pos ? pos.real + pos.rem * (cl - pos.ent) * pos.dir / pos.risk : null, risk: pos ? pos.risk : Math.abs(pend.lim - pend.P1) } : null, lOk, sOk, volOk, bL: br > -(+p.btc), bS: br < +p.btc, br, atrp: atrp[last], close: cl, done, win, sum, watchB: !!bw };
-  return { x: [], _sh:{ boxes, lines, segs, marks: marks.slice(-60), texts: texts.slice(-70), panel }, _sig: sig, _ev: e ? { t: c[n - 2].time, ...e } : null, _trades: trades, _st };
+  return { x: [], _sh:{ boxes, lines, segs, marks: marks.slice(-60), texts: texts.slice(-70), panel }, _sig: sig, _ev: e ? { t: c[n - 2].time, ...e } : null, _trades: trades, _st,
+    _hist: () => trades.map(x => ({ t0: c[x.bar].time, t: c[x.i1].time, d: x.dir, e: x.ent, rk: x.risk, g: x.real, tp: x.t1, nm: x.kind === 'B' ? 'B' : '' })) };
 }
 
 /* ───────── ② 추세 돌파 v5 · 매매 관리 (상승장 롱 + 큰 하락장 숏) ─────────
@@ -178,7 +179,7 @@ function trend(c, p, st, v){
         if(tk === 1 && b.high >= e + tp2R * rk){ const p2 = Math.max(e + tp2R * rk, b.open), f = Math.min(tp2P, rem); real += f * (p2 - e) / rk; rem -= f; tk = 2; if(mv2) sp = Math.max(sp, e + tp1R * rk);
           if(!skip){ ev[i] = { up: true, msg: `2차 목표 도달${tp2P > 0 ? ` · ${Math.round(tp2P * 100)}% 익절` : ''}${mv2 ? ' · 손절을 1차 익절가로' : ''}` }; texts.push({ time: b.time, price: b.high, text: tp2P > 0 ? '2차 익절' : '2차 목표', col: AQ, up: true }) } }
         if(rem <= 0.0001){ ex = b.close; kind = 3 } else if(L[i] != null && b.close < L[i]){ ex = b.close; kind = 2 } }
-      if(kind){ outL = true; real += rem * (ex - e) / rk; S = 0; if(!skip){ const net = real - feeP / 100 * e / rk; trades.push({ i0: eBar, i1: i, e, real, kind, net, dir: 1, w: wL }); ev[i] = { up: false, msg: `${kind === 1 ? (net >= 0 ? '본절·이익 보전 정리' : '손절') : kind === 3 ? '익절로 전량 정리' : '추세 끝 청산'} · 보유 ${i - eBar + 1}봉${tk ? ` · 중간 익절 ${tk}회` : ''} · 최종 ${rTxt(net)}${feeP ? ' (수수료 뺌)' : ''}` };
+      if(kind){ outL = true; real += rem * (ex - e) / rk; S = 0; if(!skip){ const net = real - feeP / 100 * e / rk; trades.push({ i0: eBar, i1: i, e, rk, real, kind, net, dir: 1, w: wL }); ev[i] = { up: false, msg: `${kind === 1 ? (net >= 0 ? '본절·이익 보전 정리' : '손절') : kind === 3 ? '익절로 전량 정리' : '추세 끝 청산'} · 보유 ${i - eBar + 1}봉${tk ? ` · 중간 익절 ${tk}회` : ''} · 최종 ${rTxt(net)}${feeP ? ' (수수료 뺌)' : ''}` };
           texts.push({ time: b.time, price: b.high, text: `${kind === 1 ? (net >= 0 ? '정리' : '손절') : kind === 3 ? '익절' : '청산'} ${rTxt(net)}`, col: net >= 0 ? GR : RD, up: true });
           segs.push({ t1: c[eBar].time, p1: e, t2: b.time, p2: e, col: WH, w: 1, a: .6 }) } } }
     else if(S === 0 && H[i] != null && b.close > H[i] && a[i] != null && mOk(i) && maxW > 0 && wOf(i) >= maxW){ if(showWide && wideAt !== i - 1) texts.push({ time: b.time, price: b.high, text: '넓음', col: GY, up: true, tip: `돌파는 나왔지만 손절 폭이 ${wOf(i).toFixed(1)}% 로 넓어서 건너뜀 (기준 ${maxW}%)\n검증에서 폭이 넓은 돌파는 평균이 마이너스였음\n폭이 좁아진 상태에서 다시 돌파하면 신호가 나옴` }); wideAt = i }
@@ -197,7 +198,7 @@ function trend(c, p, st, v){
         if(sTk === 0 && tp1S > 0 && b.low <= t1){ const g = Math.min(t1, b.open), f = Math.min(tp1P, sRem); sReal += f * (sE - g) / sRk; sRem -= f; sTk = 1; if(+p.be !== 0) sSp = Math.min(sSp, sE);
           say(i, false, `숏 1차 익절 ${Math.round(tp1P * 100)}%${+p.be !== 0 ? ' · 손절을 본절로' : ''}`); texts.push({ time: b.time, price: b.low, text: '숏 1차 익절', col: AQ, up: false }) }
         if(sRem <= 0.0001){ ex = b.close; kind = 3 } else if(HX[i] != null && b.close > HX[i]){ ex = b.close; kind = 2 } else if(bear === false){ ex = b.close; kind = 4 } }
-      if(kind){ outS = true; sReal += sRem * (sE - ex) / sRk; sS = 0; const net = sReal - feeP / 100 * sE / sRk; trades.push({ i0: sBar, i1: i, e: sE, real: sReal, kind, net, dir: -1, w: sW });
+      if(kind){ outS = true; sReal += sRem * (sE - ex) / sRk; sS = 0; const net = sReal - feeP / 100 * sE / sRk; trades.push({ i0: sBar, i1: i, e: sE, rk: sRk, real: sReal, kind, net, dir: -1, w: sW });
         const nmK = kind === 1 ? (net >= 0 || sTk ? '본절·이익 보전 정리' : '손절') : kind === 3 ? '익절로 전량 정리' : kind === 4 ? '장세가 바뀌어 정리' : '추세 끝 청산';
         say(i, true, `숏 ${nmK} · 보유 ${i - sBar + 1}봉${sTk ? ' · 중간 익절 1회' : ''} · 최종 ${rTxt(net)}${feeP ? ' (수수료 뺌)' : ''}`);
         texts.push({ time: b.time, price: b.low, text: `${kind === 1 && net < 0 && !sTk ? '숏 손절' : '숏 정리'} ${rTxt(net)}`, col: net >= 0 ? GR : RD, up: false, tip: kind === 4 ? '큰 하락장이 끝나서 그날 종가에 정리 (롱 자리 비우기)' : `숏 ${nmK}` });
@@ -232,6 +233,7 @@ function trend(c, p, st, v){
   const done = trades.length, win = trades.filter(t => t.net > 0).length, sum = trades.reduce((s, t) => s + t.net, 0), sT = trades.filter(t => t.dir < 0); panel.push([`불러온 ${n.toLocaleString('en-US')}봉 기준`, done ? `${done}거래 · 이긴 거래 ${win} · 합계 ${rTxt(sum)}${sT.length ? ` (숏 ${sT.length}거래 ${rTxt(sT.reduce((s, t) => s + t.net, 0))})` : ''}${feeP ? ' · 수수료 뺌' : ''}` : '끝난 거래 없음', GY]);
   if(+p.mini) panel.length = 1;
   const x = ev[n - 2]; return { h: pick(H, false), l: pick(L, false), sh: pick(LN, true), sx: pick(HX, true), _pb: { n: pbBoxes.length / 2, e: pbE, s: pbS, t: pbT, bar: pbBar, filled: pbFilled, done: pbDone }, _sh:{ boxes: pbBoxes.slice(-24).concat(boxes), lines: pbLines.slice(-12).concat(lines), segs, marks: marks.slice(-60), texts: texts.slice(-80), panel }, _sig: sig, _ev: x ? { t: c[n - 2].time, ...x } : null, _trades: trades,
+    _hist: () => trades.map(x => ({ t0: c[x.i0].time, t: c[x.i1].time, d: x.dir, e: x.e, rk: x.rk, g: x.real, nm: x.w != null && x.w < 8 ? 'A급' : '' })),
     _st: { S, skip, e, sp, rk, rem, real, tk, w: wL, close: b.close, hi: H[last], lo: L[last], mk, bars: S === 2 ? last - eBar : 0, wNow: wOf(last), mode, modeC: modeOf(last - 1), ma: M0 && M0.ma, old: M0 && M0.old, lo20: LN[last], hx: HX[last], sh: { S: sS, e: sE, sp: sSp, rk: sRk, rem: sRem, real: sReal, tk: sTk, w: sW, bars: sS === 2 ? last - sBar : 0 } } };
 }
 

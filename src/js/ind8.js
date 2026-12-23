@@ -40,7 +40,8 @@ function wyk(c, p, st, v){
   let stL = 0, stS = 0, lX = NaN, lBar = 0, lVol = 0, lAvg = null, lRec = 0, lFvT = null, lFvB = null, lLegV = 0, lHi = NaN;
   let sX = NaN, sBar = 0, sVol = 0, sAvg = null, sRec = 0, sFvT = null, sFvB = null, sLegV = 0, sLo = NaN;
   let oDir = 0, oEnt = NaN, oSl = NaN, oTp1 = NaN, oTp2 = NaN, oBar = 0, oMkt = false, oDepC = 0, oVolC = 0, oWidC = 0, oEntC = 0, oLine = null;
-  let pDir = 0, pEnt = NaN, pSl = NaN, pCurSl = NaN, pTp1 = NaN, pTp2 = NaN, pTp1Done = false, pStart = 0, pDepC = 0, pVolC = 0, pWidC = 0, pEntC = 0, pSesC = 0, plE = null, plS = null, plT1 = null, plT2 = null, pTip = '';
+  const past = [];   /* 끝난 거래 (지난 성적용, js/sighist.js) */
+  let pDir = 0, pEnt = NaN, pSl = NaN, pCurSl = NaN, pTp1 = NaN, pTp2 = NaN, pTp1Done = false, pBar = 0, pStart = 0, pDepC = 0, pVolC = 0, pWidC = 0, pEntC = 0, pSesC = 0, plE = null, plS = null, plT1 = null, plT2 = null, pTip = '';
   let dayCnt = 0;
   const boxes = [], lines = [], texts = [], marks = [], ev = {};
   const t0 = c[0].time;
@@ -116,7 +117,7 @@ function wyk(c, p, st, v){
       else if(touched && sesOk) doFill = true;
       else if(ran) drop(7);
       else if(i - oBar > fillN) drop(6) }
-    if(doFill){ pDir = oDir; pEnt = oEnt; pSl = oSl; pCurSl = oSl; pTp1 = oTp1; pTp2 = oTp2; pTp1Done = false; pStart = oMkt ? i + 1 : i; pDepC = oDepC; pVolC = oVolC; pWidC = oWidC; pEntC = oEntC;
+    if(doFill){ pDir = oDir; pEnt = oEnt; pSl = oSl; pCurSl = oSl; pTp1 = oTp1; pTp2 = oTp2; pTp1Done = false; pBar = i; pStart = oMkt ? i + 1 : i; pDepC = oDepC; pVolC = oVolC; pWidC = oWidC; pEntC = oEntC;
       pSesC = inSes(t, ...SES.ny) ? 13 : inSes(t, ...SES.lon) ? 12 : inSes(t, ...SES.asia) ? 11 : 14; dayCnt++; filledNow = true; oDir = 0; stL = 0; stS = 0; if(oLine) oLine.label = null;
       const how = oMkt ? 'SOS/SOW 봉 종가' : '되돌림 지정가';
       pTip = `${pDir === 1 ? '롱 (Spring → SOS, ' : '숏 (UTAD → SOW, '}${how})\n진입 ${px(pEnt, v)}\n손절 ${px(pSl, v)}\n1차 ${px(pTp1, v)} (박스 반대편 끝, ${nf(tp1Pct, 0)}% 정리)\n2차 ${px(pTp2, v)} (박스 폭 측정)\n손익비(2차) ${nf(Math.abs(pTp2 - pEnt) / Math.abs(pEnt - pSl), 1)}\n${CN[pEntC]} / ${CN[pDepC]} / ${CN[pVolC]}`;
@@ -131,7 +132,7 @@ function wyk(c, p, st, v){
         if(!pTp1Done && (pDir === 1 ? b.high >= pTp1 : b.low <= pTp1)){ pTp1Done = true; if(beMove) pCurSl = pEnt }
         if(pDir === 1 ? b.high >= pTp2 : b.low <= pTp2){ const r2 = Math.abs(pTp2 - pEnt) / rsk; res = pTp1Done ? f1 * r1 + (1 - f1) * r2 : r2; done = true } }
       if(plE){ plE.t2 = t; plS.t2 = t; plT1.t2 = t; plT2.t2 = t }
-      if(done){ const rNet = res - feePct / 100 * pEnt / rsk;
+      if(done){ const rNet = res - feePct / 100 * pEnt / rsk; past.push({ t0: c[pBar].time, t, d: pDir, e: pEnt, rk: rsk, g: res, tp: pTp2, nm: pDir === 1 ? 'Spring' : 'UTAD' });
         [0, pDir === 1 ? 1 : 2, pDepC, pVolC, pWidC, pSesC, pEntC].forEach(k => add(k, rNet));
         texts.push({ time: t, price: pDir === 1 ? b.high : b.low, up: pDir === 1, text: (rNet > 0 ? '+' : '') + nf(rNet, 2) + 'R', col: rNet > 0 ? 'u' : 'd', tip: pTip + `\n\n결과 ${(rNet > 0 ? '+' : '') + nf(rNet, 2)}R (수수료 후)` });
         if(!ev[i]) ev[i] = { up: rNet > 0, msg: `와이코프: 포지션 종료 ${(rNet > 0 ? '+' : '') + nf(rNet, 2)}R` };
@@ -153,7 +154,7 @@ function wyk(c, p, st, v){
       const D = new Date((t0 + 32400) * 1000);
       panel.push(['주의', `${String(D.getUTCFullYear()).slice(2)}-${String(D.getUTCMonth() + 1).padStart(2, '0')}-${String(D.getUTCDate()).padStart(2, '0')}부터 불러온 봉만 집계 · 수수료 왕복 ${nf(feePct, 2)}% · 돈 버는 타점으로 확인된 신호가 아니에요 (4년 백테스트 건당 −0.05R)`, GY]) } }
   const xe = ev[n - 2];
-  return { x: [], _sh:{ boxes: boxes.slice(-60), lines: lines.slice(-300), marks: marks.slice(-200), texts: texts.slice(-200), panel }, _sig: sig, _ev: xe ? { t: c[n - 2].time, ...xe } : null,
+  return { x: [], _sh:{ boxes: boxes.slice(-60), lines: lines.slice(-300), marks: marks.slice(-200), texts: texts.slice(-200), panel }, _sig: sig, _ev: xe ? { t: c[n - 2].time, ...xe } : null, _hist: () => past,
     _st: { locked, bTop, bBot, stL, stS, oDir, oEnt, pDir, pEnt, pSl, pTp1, pTp2, nBox, nSweep, nSetup, cN, cW, cR, jN } };
 }
 

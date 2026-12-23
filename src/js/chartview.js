@@ -230,7 +230,13 @@ class ChartView {
     clearInterval(this.asyncTimer); this.asyncTimer = setInterval(() => this.inds.filter(i => i.def.async).forEach(i => this.fetchAsync(i)), 60000);
     this.app.onViewLoaded(this);
   }
-  scrollNow(){ this.chart.timeScale().scrollToRealTime() }
+  /* 지금 봉으로. 차트 라이브러리의 부드러운 이동은 마지막 한 걸음을 빼먹어서 멀리서 오면 몇 봉 모자라게 멈춰요. 다 움직인 뒤 정확한 자리로 맞추고, 그 사이 차트를 만지면 그대로 둬요 */
+  scrollNow(){ const ts = this.chart.timeScale(), stop = () => { clearTimeout(this._snT); this._snT = 0; ['pointerdown', 'wheel'].forEach(ev => this.box.removeEventListener(ev, stop, true)) }; if(this._snT) this._snX(); this._snX = stop; ts.scrollToRealTime();
+    ['pointerdown', 'wheel'].forEach(ev => this.box.addEventListener(ev, stop, true)); this._snT = setTimeout(() => { stop(); if(!this.dead) ts.scrollToPosition(ts.options().rightOffset, false) }, 480) }
+  /* 그 시각의 봉이 화면 밖이면 보이게 옮겨요 (뒤에 어떻게 됐는지도 보이게 가운데보다 조금 왼쪽에). 아직 받지 않은 옛날이면 그대로 둬요 */
+  showAt(t){ const c = this.shown || [], ts = this.chart.timeScale(), r = ts.getVisibleLogicalRange(); if(!r || !c.length || t < c[0].time) return false;
+    let k = c.length - 1; while(k > 0 && c[k].time > t) k--; const w = r.to - r.from, to = this._snT ? c.length - 1 + ts.options().rightOffset : r.to;   /* 지금 봉으로 옮기는 중이면 다 옮긴 자리로 봐요 */
+    if(k < to - w + 2 || k > to){ if(this._snT) this._snX(); ts.setVisibleLogicalRange({ from: k - w * .4, to: k + w * .6 }) } return true }
   /* 끝없는 확대·축소: 봉이 가장 가늘 때 더 줄이면 다음 큰 분봉으로, 가장 굵을 때 더 키우면 다음 작은 분봉으로 넘어가요.
      보던 시간 범위는 그대로 두고, 고르는 분봉은 위 줄에 보이게 고른 분봉들이에요. PC는 Shift+휠로 바로 넘길 수 있어요 */
   bindTfZoom(){
@@ -277,7 +283,7 @@ class ChartView {
   applyZmax(){ try{ const S = LC.chartStyle.get(); this.chart.timeScale().applyOptions({ maxBarSpacing: S.tfZoom !== false ? this.zmax() : 0 }) }catch(e){} }
   async applyZr(tok){ const z = this._zr; this._zr = null; if(!z) return; const t = this.chart.timeScale(), sp = Math.max(0.5, Math.min(this.zmax(), z.sp));
     const done = () => { clearTimeout(this._tzT); this._tzT = setTimeout(() => { this._tzBusy = false }, 280) };
-    if(z.edge){ t.applyOptions({ barSpacing: sp }); t.scrollToRealTime(); return done() }
+    if(z.edge){ t.applyOptions({ barSpacing: sp }); this.scrollNow(); return done() }
     /* 보던 시각이 아직 안 불러온 옛날이면 조금 더 불러와요 */
     for(let i = 0; i < 4 && this.candles.length && this.candles[0].time > z.cT && !this.noMore; i++){ const n0 = this.candles.length; try{ await this.loadMore() }catch(e){} if(tok !== this.tok) return done(); if(this.candles.length === n0) break }
     const c = this.candles; let lo = 0, hi = c.length - 1; while(lo < hi){ const m = (lo + hi) >> 1; if(c[m].time < z.cT) lo = m + 1; else hi = m }
@@ -287,7 +293,7 @@ class ChartView {
   /* 처음 화면: 가격 눈금 자동, 지금 봉이 오른쪽에 보이게. full이면 봉 간격도 기본으로 */
   resetView(full){ try{ this.chart.priceScale('right').applyOptions({ autoScale:true }); this.chart.priceScale('left') && this.chart.priceScale('left').applyOptions({ autoScale:true }) }catch(e){}
     const ts = this.chart.timeScale(); if(full){ ts.applyOptions({ barSpacing: 6 }) } else { const bs = ts.options().barSpacing; if(!(bs >= 2.5 && bs <= 40)) ts.applyOptions({ barSpacing: 6 }) }
-    ts.applyOptions({ rightOffset: 8 }); ts.scrollToRealTime(); this.zoomStack = [] }
+    ts.applyOptions({ rightOffset: 8 }); this.scrollNow(); this.zoomStack = [] }
   closeStreams(){ this.kws && this.kws.close(); this.kws = null; this.tws && this.tws.close(); this.tws = null; if(this._pend) this._pend.clear(); clearInterval(this.asyncTimer); clearTimeout(this.bkT); this.bkT = null; this.stopBackup() }
   /* 예비 실시간 시세: 바이낸스 봉 스트림이 8초 넘게 끊기면 바이비트 봉으로 잠시 이어 그려요 */
   startBackup(tok){
@@ -689,7 +695,7 @@ class ChartView {
   replayExit(silent){
     if(this.replayPick && this.app) this.app.hint(''); this.replayPick = false;
     if(!this.replay) return; clearInterval(this.replay.timer); this.replay = null; this.q('.cv-replay').hidden = true; this.q('[data-r=play]').textContent = '▶';
-    if(!silent){ this.shown = this.candles; this.renderAll(); this.chart.timeScale().scrollToRealTime() }
+    if(!silent){ this.shown = this.candles; this.renderAll(); this.scrollNow() }
   }
 
   /* 지표 상태판: 넓은 화면에서는 차트 위 왼쪽, 지표 이름 줄 바로 아래에 카드로 이어 쌓아요 (휴대폰 세로 화면은 아래 탭 위 카드, mpage).

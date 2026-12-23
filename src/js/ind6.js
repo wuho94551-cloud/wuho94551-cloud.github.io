@@ -99,6 +99,7 @@ function bwj(c, p, st, v){
   const waveLbl = (names, col) => { const nm = names.split(','), cnt = nm.length, m = pvP.length; if(!showWave || m < cnt) return;
     for(let k = 0; k < cnt; k++){ const idx = m - cnt + k; waveT.push({ time: c[pvB[idx]].time, price: pvP[idx], up: pvT[idx] === 1, text: nm[k], col }) } };
   /* 상태 */
+  const past = [];   /* 끝난 거래 (지난 성적용, js/sighist.js) */
   let tRisk = riskPct, tDir = 0, tKind = '', tEntry = null, tSL = null, tSL0 = null, tTP1 = null, tTP2 = null, tTP3 = null, tHit1 = false, tHit2 = false, tRemain = 1, tRealR = 0, tBar = null, tDL = null, tDLFull = false, tLev = null, tExt = null, tSlPct = null, posId = 0, sumNet = 0, abcType = '-', abcLbl = null, lE = null, lS = null, l1 = null, l2 = null, l3 = null;
   let pDir = 0, pKind = '', pTrig = null, pSL = null, pT1 = null, pT2 = null, pT3 = null, pBar = null, pDLBars = null, pDLFull = false, lP = null, pScore = 0, pWhy = '';
   let nSkip = 0, nTrades = 0, nWin = 0, nBE = 0, nLoss = 0, nTimeOut = 0, sumR = 0, lossToday = 0, dayR = 0, lossDir = 0, lossStrk = 0, pvCount = 0, lossPvAt = -1000, tEarly = false;
@@ -148,7 +149,7 @@ function bwj(c, p, st, v){
         /* 시간 청산: 시나리오대로 안 움직이면 정리 */
         if(!closed && useTime && tDL != null && i >= tDL && (!tHit1 || tDLFull)){ tRealR += tRemain * (b.close - tEntry) * tDir / risk; tRemain = 0; closed = true; nTimeOut++; texts.push({ time: t, price: b.close, mid: true, text: '⏱', col: OR, tip: '시간 청산: 기한 안에 TP1 미도달' }) } }
       [lE, lS, l1, l2, l3].forEach(l => { l.t2 = t });
-      if(closed){ nTrades++; sumR += tRealR; sumNet += tRealR - (tSlPct > 0 ? 2 * feePct / tSlPct : 0); dayR += tRealR;
+      if(closed){ nTrades++; sumR += tRealR; sumNet += tRealR - (tSlPct > 0 ? 2 * feePct / tSlPct : 0); dayR += tRealR; past.push({ t0: c[tBar].time, t, d: tDir, e: tEntry, rk: risk, g: tRealR, nm: tKind });
         if(tRealR > 0.05){ nWin++; lossStrk = 0 } else if(tRealR < -0.05){ nLoss++; lossToday++; lossPvAt = pvCount; lossStrk = lossDir === tDir ? lossStrk + 1 : 1; lossDir = tDir } else nBE++;
         if(tDir !== lossDir) lossStrk = 0;
         closedR = tRealR; closedKind = tKind; tDir = 0; tradeClosed = true } }
@@ -292,7 +293,7 @@ function bwj(c, p, st, v){
   /* 스탠스가 바뀐 첫 봉이 마감되면 (타점 알림이 없을 때) 한 번 알려요 */
   if(ST && n > 3 && !ev[n - 2] && +p.showStFlip){ const a = ST.at(n - 2), b0 = ST.at(n - 3); if(a && b0 && a.flip && a.j !== b0.j) ev[n - 2] = { up: a.s === 1, msg: `${v && v.sym ? v.sym + ' ' : ''}스탠스 전환: ${momLen}일 추세가 ${a.s === 1 ? '롱' : '숏'}으로 바뀌었어요. 반대 기본 포지션은 정리${ST.wait ? `, 새 방향은 ${ST.wait}일 확인 뒤` : ''}` } }
   const xe = ev[n - 2];
-  return { x: [], _sh:{ boxes, lines: outLines, segs, marks: marks.slice(-200), texts: outTexts, panel }, _sig: sig, _ev: xe ? { t: c[n - 2].time, ...xe } : null,
+  return { x: [], _sh:{ boxes, lines: outLines, segs, marks: marks.slice(-200), texts: outTexts, panel }, _sig: sig, _ev: xe ? { t: c[n - 2].time, ...xe } : null, _hist: () => past,
     _st: { tDir, tKind, tEntry, tSL, tTP1, tTP2, tTP3, pDir, pKind, pTrig, hiStruct, low: fStructTxt(), htfDir, mom: momA ? momA[n - 1] : null, stance: ST ? ST.at(n - 1) : null, nSkip, nTrades, nWin, nBE, nLoss, nTimeOut, sumR, nPiv: pvP.length, nHi: hpP.length, tlDir, tlBroken, w4Dir, poc: [pocBot, pocTop] } };
 }
 

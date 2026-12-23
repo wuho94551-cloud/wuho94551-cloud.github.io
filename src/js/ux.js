@@ -8,6 +8,7 @@ const palette = {
     const app = LC.app, v = app.v, D = LC.IND.DEFS, out = [], add = (kind, name, run, hint, words) => out.push({ kind, name, run, hint: hint || '', key: (name + ' ' + (words || '')).toLowerCase() });
     /* 화면·기능 */
     LC.nowSig && add('창', '지금 신호 열기', () => LC.panels.find(x => x.id === 'mysc').open('sc_now'), '모든 스캐너의 신호를 한 화면에', '신호 타점 스캐너 모아 보기');
+    LC.sigHist && add('창', '스캐너 규칙 성적 비교', () => LC.sigHist.show(), '스캐너 13개를 최근 30일 · 90일 · 1년으로', '성적 승률 비교 백테스트 지난 신호 낙폭 스캐너');
     LC.sigLog && add('창', '알림 성적표 열기', () => LC.sigLog.show(), '울린 알림이 익절됐는지 손절됐는지', '알림 성적 채점 승률 타점 결과');
     app.panels.forEach(p => add('창', p.label + ' 열기', () => { app.toggleAside(false); app.showPanel(p.id) }, '오른쪽 창', p.id === 'journal' ? '일지 기록 매매일지' : ''));
     add('기능', '지표 넣기·빼기', () => app.indModal(), 'I', '지표 인디케이터');
@@ -146,7 +147,9 @@ const dayNm = t => { const k = dayOf(Date.now()) - dayOf(t), d = new Date(t + K9
 LC.alertRows = L => { let day = ''; const base = l => { if(!l.s) return ''; const b = l.m === 'hl' ? l.s.split(':')[1] || l.s : LC.assets.base(l.s); return String(l.title).toUpperCase().includes(String(b).toUpperCase()) ? '' : b + ' ' };
   return L.map(l => { const d = dayNm(l.t), h = d !== day ? `<h6>${d}</h6>` : ''; day = d;
     const L2 = Array.isArray(l.list) && l.list.length ? l.list : null, cl = [l.s ? 'go' : '', L2 ? 'lst' : ''].filter(Boolean).join(' ');
-    return h + `<div${cl ? ` class="${cl}"` : ''}${l.s ? ` data-s="${esc(l.s)}" data-m="${esc(l.m || 'futures')}" title="누르면 이 종목 차트로 가요"` : ''}><time>${hmK(l.t)}</time><em>${esc(l.tag)}</em><b>${esc(base(l) + l.title)}</b><span>${esc(l.sub || '')}</span>${L2 ? (L2.length > 2 ? `<details><summary>자세히 ${L2.length}줄</summary>${L2.map(esc).join('<br>')}</details>` : `<p>${L2.map(esc).join('<br>')}</p>`) : ''}</div>` }).join('') };
+    return h + `<div${cl ? ` class="${cl}"` : ''}${l.s ? ` data-s="${esc(l.s)}" data-m="${esc(l.m || 'futures')}"${l.g ? ` data-g="${esc(JSON.stringify(l.g))}" title="누르면 이 신호의 차트로 가요 (그 시간봉 · 지표로)"` : ' title="누르면 이 종목 차트로 가요"'}` : ''}><time>${hmK(l.t)}</time><em>${esc(l.tag)}</em><b>${esc(base(l) + l.title)}</b><span>${esc(l.sub || '')}</span>${L2 ? (L2.length > 2 ? `<details><summary>자세히 ${L2.length}줄</summary>${L2.map(esc).join('<br>')}</details>` : `<p>${L2.map(esc).join('<br>')}</p>`) : ''}</div>` }).join('') };
+/* 울린 알림 줄을 눌렀을 때: 스캐너 신호면 그 시간봉 · 지표로 연 차트, 아니면 그 종목 차트 */
+LC.alertOpen = d => { let g = null; try{ g = d.g && JSON.parse(d.g) }catch(e){} if(g && g.src) LC.app.openSig({ ...g, s: d.s, m: d.m }); else LC.app.openSymbol(d.s, d.m) };
 /* 이 사이트에서 울린 것과 서버가 텔레그램 · 웹 푸시로 보낸 것을 한 목록으로 (새 것부터) */
 LC.alertHist = () => [...store.get('alertLog', []), ...store.get('srvHist', []).map(h => ({ t: h.t, tag: '서버', title: [h.name, h.text].filter(Boolean).join(' '), sub: h.info || '', s: h.sym, m: h.m }))].sort((a, b) => b.t - a.t).slice(0, 80);
 /* 지난번에 알림 창을 연 뒤로 울린 것. 부르면 본 것으로 적어 두고 빨간 점도 지워요 */
@@ -175,7 +178,7 @@ LC.alertHub = () => { const KIND = [['price', '가격 · 작도선 알림', () =
         <h5>최근 울린 알림 ${log.length ? `<button class="btn" id="ahClr" style="float:right;margin-top:-6px">기록 지우기</button>` : ''}</h5>
         <div class="ah-log">${log.length ? LC.alertRows(log) : '<div class="empty" style="justify-content:center;border:0">아직 울린 알림이 없어요</div>'}</div>
         <div class="row-end" style="margin-top:14px"><button class="btn pri" id="ahList">알림 만들기 · 걸어 둔 목록</button></div>` };
-    B.onclick = e => { const go = e.target.closest('.ah-log .go'); if(go){ document.querySelectorAll('.modal-bg').forEach(x => x._close && x._close()); LC.app.openSymbol(go.dataset.s, go.dataset.m); return }
+    B.onclick = e => { const go = e.target.closest('.ah-log .go'); if(go){ document.querySelectorAll('.modal-bg').forEach(x => x._close && x._close()); LC.alertOpen(go.dataset); return }
       const t = e.target.closest('button'); if(!t) return;
       if(t.dataset.mv){ const M = LC.panels.find(p => p.id === 'move'); M.set(t.dataset.mv, !M.cfg[t.dataset.mv]); draw() } else if(t.dataset.wsw){ LC.watch.set(t.dataset.wsw, !LC.watch.cfg()[t.dataset.wsw]); draw() } else if(t.dataset.wk){ LC.watch.set(t.dataset.wk, isNaN(+t.dataset.wv) ? t.dataset.wv : +t.dataset.wv); draw() }
       else if(t.dataset.mute){ const m = store.get('alertMute', {}); m[t.dataset.mute] = !m[t.dataset.mute]; store.set('alertMute', m); draw() }

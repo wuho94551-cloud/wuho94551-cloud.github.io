@@ -213,11 +213,11 @@ function beep(freq = 880, dur = 0.12, vol = 0.15){
     o.start(); g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + dur); o.stop(actx.currentTime + dur);
   }catch(e){}
 }
-function toast(msg, cls = '', ms = 5000){
+function toast(msg, cls = '', ms = 5000, go){
   let box = $('toasts');
   if(!box){ box = document.createElement('div'); box.id = 'toasts'; document.body.appendChild(box) }
   const t = document.createElement('div'); t.className = 'toast ' + cls; t.textContent = msg;
-  t.onclick = () => t.remove();
+  t.onclick = () => { t.remove(); if(go) go() };
   box.prepend(t); setTimeout(() => t.remove(), ms);
   while(box.children.length > 6) box.lastChild.remove();
 }
@@ -235,24 +235,29 @@ function ping(freq, dur = .15, vol = .12){ const v = Math.max(0, Math.min(1, +st
 let bigQ = [], bigOn = false;
 /* 알림 종류: 가격·작도선 / 지표 / 호가 벽. 종류별로 끄거나, 잠깐 조용히 해 둘 수 있고, 울린 건 기록에 남아요 */
 const alKind = o => o.tag === '호가 벽' ? 'wall' : o.tag === '급등락' ? 'move' : o.tag === '청산' ? 'liq' : o.tag === '김프' ? 'kimp' : o.tag && o.tag !== '알림' && / 알림$/.test(o.tag) ? 'ind' : 'price';
+/* 알림을 눌렀을 때 갈 곳: 정해 준 곳(go) → 스캐너 신호면 그 시간봉 · 지표로 연 차트(sig) → 그 코인 차트. 이미 그 차트를 보고 있으면 없음 */
+function alGo(o){ const A = LC.app, v = A && A.v, m = o.m || 'futures'; if(o.go) return { t:'자세히 보기', tip:'누르면 그 창을 열어요', f: o.go }; if(!o.sym || !v) return null; const c = LC.assets ? LC.assets.base(o.sym) : o.sym;
+  if(o.sig) return { t:`${c} 신호 차트 보기`, tip:'누르면 이 신호의 시간봉과 지표로 차트를 열어요', f: () => A.openSig({ ...o.sig, s: o.sym, m }) }; return v.sym === o.sym && v.market === m ? null : { t:`${c} 차트 보기`, tip:'누르면 이 코인 차트를 열어요', f: () => A.openSymbol(o.sym, m) } }
 function bigAlert(o){
   const kind = alKind(o), mute = store.get('alertMute', {}), quiet = alertHush();
   if(o._test){ bigQ.push(o); if(!bigOn) bigNext(); return }
-  try{ const L = store.get('alertLog', []); L.unshift({ t: Date.now(), k: kind, tag: o.tag || '알림', title: o.title, sub: o.sub || '', ...(o.list && o.list.length ? { list: (o.full || o.list).slice(0, 60).map(x => String(x).slice(0, 240)) } : {}), ...(o.sym ? { s: o.sym, m: o.m || 'futures' } : {}) }); store.set('alertLog', L.slice(0, 60)); store.set('alertUnseen', true); window.dispatchEvent(new Event('lc-alert')) }catch(e){}
+  try{ const L = store.get('alertLog', []); L.unshift({ t: Date.now(), k: kind, tag: o.tag || '알림', title: o.title, sub: o.sub || '', ...(o.list && o.list.length ? { list: (o.full || o.list).slice(0, 60).map(x => String(x).slice(0, 240)) } : {}), ...(o.sym ? { s: o.sym, m: o.m || 'futures' } : {}), ...(o.sym && o.sig ? { g: o.sig } : {}) }); store.set('alertLog', L.slice(0, 60)); store.set('alertUnseen', true); window.dispatchEvent(new Event('lc-alert')) }catch(e){}
   if(mute[kind] || quiet) return;
   chime(o.tone || 'alert');
   try{ if(document.hidden && store.get('alertDesk', true) && 'Notification' in window && Notification.permission === 'granted'){ const n = new Notification(`${o.tag ? '[' + o.tag + '] ' : ''}${o.title}`, { body: `${o.dirText ? o.dirText + ' · ' : ''}${o.sub || ''}${o.list && o.list.length ? '\n' + o.list.slice(0, 6).join('\n') : ''}`, tag: 'wuho-' + (o.tag || 'a'), renotify: true });
     /* 바탕화면 알림을 누르면 이 탭으로 돌아와서 그 코인 차트(또는 그 창)를 열어요 */
-    n.onclick = () => { try{ window.focus(); n.close(); if(o.go) o.go(); else if(o.sym && LC.app) LC.app.openSymbol(o.sym, o.m || 'futures') }catch(e){} } } }catch(e){}
-  if(store.get('alertBig', true) === false){ toast(`${o.tag ? '[' + o.tag + '] ' : ''}${o.title}${o.sub ? ' · ' + o.sub : ''}`, o.dir === 'down' ? 'err' : 'ok', 5000); return }   /* 차트 위 큰 알림 끔 → 작은 알림만 */
+    n.onclick = () => { try{ window.focus(); n.close(); const g = alGo(o); if(g) g.f() }catch(e){} } } }catch(e){}
+  if(store.get('alertBig', true) === false){ toast(`${o.tag ? '[' + o.tag + '] ' : ''}${o.title}${o.sub ? ' · ' + o.sub : ''}`, o.dir === 'down' ? 'err' : 'ok', 5000, () => { const g = alGo(o); if(g) g.f() }); return }   /* 차트 위 큰 알림 끔 → 작은 알림만 */
   bigQ.push(o); if(!bigOn) bigNext() }
 function bigNext(){
-  const o = bigQ.shift(); if(!o){ bigOn = false; return } bigOn = true;
+  const o = bigQ.shift(); if(!o){ bigOn = false; return } bigOn = true; const g = o._test ? null : alGo(o);
   const host = document.querySelector('.main') || document.body, el = document.createElement('div'), wide = !!(o.list && o.list.length); el.className = 'bigal ' + (o.dir || '') + (wide ? ' wide' : '') + ' p-' + store.get('alertPos', 'tc');
-  el.innerHTML = `${o.tag ? `<span class="ba-tag">${esc(o.tag)}</span>` : ''}<b class="ba-t">${esc(o.title)}</b><span class="ba-s">${o.dirText ? `<i class="ba-d">${esc(o.dirText)}</i>` : ''}${esc(o.sub || '')}</span>${o.list && o.list.length ? `<span class="ba-l">${o.list.slice(0, 10).map(esc).join('<br>')}${o.list.length > 10 ? `<br>외 ${o.list.length - 10}줄${o.go ? ' · 누르면 모두 볼 수 있어요' : ''}` : ''}</span>` : ''}`;
-  el.title = o.go ? '누르면 그 창을 열어요' : '누르면 닫혀요'; host.appendChild(el); requestAnimationFrame(() => el.classList.add('in'));
+  el.innerHTML = `${o.tag ? `<span class="ba-tag">${esc(o.tag)}</span>` : ''}<b class="ba-t">${esc(o.title)}</b><span class="ba-s">${o.dirText ? `<i class="ba-d">${esc(o.dirText)}</i>` : ''}${esc(o.sub || '')}</span>${o.list && o.list.length ? `<span class="ba-l">${o.list.slice(0, 10).map(esc).join('<br>')}${o.list.length > 10 ? `<br>외 ${o.list.length - 10}줄${o.go ? ' · 누르면 모두 볼 수 있어요' : ''}` : ''}</span>` : ''}${g ? `<span class="ba-g">${esc(g.t)} ›</span>` : ''}<button class="ba-x" aria-label="알림 닫기" title="닫기">✕</button>`;
+  el.title = g ? g.tip : '누르면 닫혀요'; host.appendChild(el); requestAnimationFrame(() => el.classList.add('in'));
   const end = () => { if(!el.isConnected) return; el.classList.remove('in'); setTimeout(() => { el.remove(); bigNext() }, 250) };
-  el.onclick = () => { end(); if(o.go) try{ o.go() }catch(e){} }; setTimeout(end, o.ms || 6500) }
+  el.onclick = e => { end(); if(g && !e.target.closest('.ba-x')) try{ g.f() }catch(_){} };
+  /* 마우스를 올려 두면 읽는 중이라고 보고 기다려요 */
+  let tm = setTimeout(end, o.ms || 6500); el.onmouseenter = () => clearTimeout(tm); el.onmouseleave = () => { clearTimeout(tm); tm = setTimeout(end, 2500) } }
 /* 브라우저는 사용자가 한 번 누른 뒤에야 소리를 허락해요. 첫 클릭 때 소리 장치를 깨워 두면, 다른 탭을 볼 때도 알림 소리가 나요 */
 ['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { try{ actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if(actx.state === 'suspended') actx.resume() }catch(e){} }, { capture:true, passive:true }));
 function notify(title, body, o = {}){

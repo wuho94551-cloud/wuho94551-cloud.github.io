@@ -302,7 +302,7 @@ function core(c, p, v, w = 0, hide = 0, pre = '', sd = !!pre && pre !== 'mask'){
   const part = (q, st0, i) => { const sold = (st0 < 1 ? q.f1 : 0) + (q.st > 1 ? q.f2 : 0), nmD = nmK(q.nm) + dN(q.d), pc = nf(sold * 100, 0) + '%', dst = px(q.s) + (q.st > 1 ? ' (1차 익절가)' : ' (진입가)');
     small(i, q.d, '익절 ' + pc, `${nmD} ${q.st > 1 ? '2차' : '1차'} 익절가 ${px(q.st > 1 ? q.t2 : q.t1)} 에 닿음\n${pc} 정리하고 남은 물량 손절을 ${dst} 로`); q.al = q.s;
     if(alMove) ev(i, q.d > 0, `${nmD} 일부 익절 | ${sym} ${st0 < 1 && q.st > 1 ? px(q.t1) + ' · ' + px(q.t2) : px(q.st > 1 ? q.t2 : q.t1)} 에서 ${pc} 정리 · 남은 물량 손절을 ${dst} 로`, isWeak(q.nm), { a: 'tp', k: q.nm, d: q.d, at: st0 < 1 && q.st > 1 ? [q.t1, q.t2] : [q.st > 1 ? q.t2 : q.t1], pc, s: q.s, st: q.st }) };
-  const end = (q, r0, i) => { const Rr = r0 - fee / 100 * q.e / q.rk, weak = isWeak(q.nm), nmD = nmK(q.nm) + dN(q.d), xp = q.e + (r0 - q.real) / q.rem * q.rk * q.d; trades.push({ si: q.si, R: Rr, vd: q.vd, loc: q.loc, t: T[i], t0: q.t, d: q.d, nm: q.nm });
+  const end = (q, r0, i) => { const Rr = r0 - fee / 100 * q.e / q.rk, weak = isWeak(q.nm), nmD = nmK(q.nm) + dN(q.d), xp = q.e + (r0 - q.real) / q.rem * q.rk * q.d; trades.push({ si: q.si, R: Rr, vd: q.vd, loc: q.loc, t: T[i], t0: q.t, d: q.d, nm: q.nm, e: q.e, rk: q.rk });
     texts.push({ time: T[i], price: q.d > 0 ? Hh[i] : Ll[i], up: q.d > 0, text: nmK(q.nm) + ' ' + fR(Rr), col: '#ffffff', bgc: Rr >= 0 ? '#00897b' : '#e53935', bga: .9,
       tip: `${nmD} 종료${q.tmo ? ` (보유 기한 ${q.maxBars}봉)` : ''}\n진입 ${px(q.e)} · 정리 ${px(xp)} · 보유 ${i - q.bar}봉\n최종 ${fR(Rr)} = ${sg(Rr)}${nf((weak ? riskUsdN : riskUsdB) * Rr, 2)} USDT (수수료 포함)` });
     ev(i, Rr >= 0, `${nmD} 종료 | ${sym} ${px(xp)} 에서 정리${q.tmo ? ` (보유 기한 ${q.maxBars}봉이 지남 · 남은 물량을 지금 시장가로 정리하세요)` : ''} · ${fR(Rr)}`, weak, { a: 'end', k: q.nm, d: q.d, e: q.e, xp, R: Rr, tmo: q.tmo ? q.maxBars : 0, same: i === q.bar }); return Rr };
@@ -396,7 +396,7 @@ function core(c, p, v, w = 0, hide = 0, pre = '', sd = !!pre && pre !== 'mask'){
         else { if(tTk === 0 && b.high >= tE + tp1R * tRk){ const p1 = Math.max(tE + tp1R * tRk, b.open), f1 = Math.min(tp1P / 100, tRem); tReal += f1 * (p1 - tE) / tRk; tRem -= f1; tTk = 1; tTpEv = 1; if(be1) tSp = Math.max(tSp, tE) }
           if(tTk === 1 && b.high >= tE + tp2R * tRk){ tTk = 2; tTpEv = 2 }
           if(tRem <= 0.0001){ tExPx = b.close; tExKind = 3 } } }
-      if(tExKind !== 0){ tReal += tRem * (tExPx - tE) / tRk; tResR = tReal - fee / 100 * tE / tRk; trades.push({ si: 0, R: tResR, vd: tVd, loc: tLoc, t: T[i], t0: tT, d: 1, nm: 'T' }); tIn = false } }
+      if(tExKind !== 0){ tReal += tRem * (tExPx - tE) / tRk; tResR = tReal - fee / 100 * tE / tRk; trades.push({ si: 0, R: tResR, vd: tVd, loc: tLoc, t: T[i], t0: tT, d: 1, nm: 'T', e: tE, rk: tRk }); tIn = false } }
     if(tEntered){ const ti = last.tInfo, q = riskUsdT / tRk, tp1Px = tE + tp1R * tRk, tp2Px = tE + tp2R * tRk;
       let t = `추세돌파 롱 (T, 일봉)\n어제 종가 ${px(dClV)} 이(가) 최근 ${entN}일 고점 ${px(dHiPrev)} 위로 마감\n\n진입: 오늘 시가 ${px(tE)}\n손절: ${px(tSp)} (${pctOf(tSp, tE)}, 일봉 ATR의 ${nf(atrK, 1)}배)\n손절 폭 등급: ${nf(tW, 1)}% = ${gradeTxt(tW)}`;
       t += `\n1차 익절: ${px(tp1Px)} (${pctOf(tp1Px, tE)}, ${nf(tp1R, 1)}R) 에서 ${nf(tp1P, 0)}% 팔고${be1 ? ' 손절을 진입가로' : ' 손절은 그대로'}\n2차 참고선: ${px(tp2Px)} (${nf(tp2R, 1)}R)\n청산: 일봉 종가가 ${exN}일 저점 아래로 마감하면 남은 물량 정리`;
@@ -434,7 +434,7 @@ function core(c, p, v, w = 0, hide = 0, pre = '', sd = !!pre && pre !== 'mask'){
           lExtC = Math.max(lExtC, b.close); if(lExtC - lE >= 2 * lRk) lSp = Math.max(lSp, lExtC - lTrlK * atv, lE);
           if(lSp - lAl >= 0.25 * lRk && conf){ lAl = lSp; if(alMove) ev(i, true, `스윕 롱 손절 이동 | ${sym} 손절을 ${px(lSp)} 로`, true) } }
         if(holdL > 0 && i - lBar >= holdL && conf){ r = lReal + lRem * (b.close - lE) / lRk; kd = 3 } }
-      if(kd){ const xp = lE + (r - lReal) / lRem * lRk; r -= fee / 100 * lE / lRk; trades.push({ si: 1, R: r, vd: lVd, loc: lLoc, t: T[i] }); lIn = false;
+      if(kd){ const xp = lE + (r - lReal) / lRem * lRk; r -= fee / 100 * lE / lRk; trades.push({ si: 1, R: r, vd: lVd, loc: lLoc, t: T[i], t0: T[lBar], d: 1, nm: 'L', e: lE, rk: lRk }); lIn = false;
         texts.push({ time: T[i], price: Hh[i], up: true, text: '스윕 롱 ' + fR(r), col: '#ffffff', bgc: r >= 0 ? '#00897b' : '#e53935', bga: .9, tip: `${kd === 1 ? '스윕 롱 손절' : kd === 2 ? '스윕 롱 목표 도달' : kd === 4 ? (lSt > 0 ? '스윕 롱 1/3 익절 뒤 남은 물량 정리' : '스윕 롱 본절 정리') : '스윕 롱 시간 청산'}\n진입 ${px(lE)} · 정리 ${px(xp)}\n최종 ${fR(r)} = ${sg(r)}${nf(riskUsdN * r, 2)} USDT (수수료 포함)` }); ev(i, r >= 0, `스윕 롱 종료 | ${sym} ${px(xp)} 에서 정리 · ${fR(r)}`, true) } }
     if(useL && lTfOk && !lIn){
       if(lPh === 1){ lExt = Math.max(lExt, b.high); lLo = Math.min(lLo, b.low); if(lExt > lTop + devR * (lTop - lBot) || i - lABar >= reclaimN) lPh = 0; else if(b.close < lTop){ lPh = 2; lRBar = i } }
@@ -453,7 +453,7 @@ function core(c, p, v, w = 0, hide = 0, pre = '', sd = !!pre && pre !== 'mask'){
     let sSig = false;
     if(sIn){ const rk = sSp - sE; let r = null, kd = 0;
       if(b.high >= sSp){ r = (sE - Math.max(sSp, b.open)) / rk; kd = 1 } else if(b.low <= sTg){ r = (sE - Math.min(sTg, b.open)) / rk; kd = 2 } else if(holdMult > 0 && i - sBar >= boxLen * holdMult && conf){ r = (sE - b.close) / rk; kd = 3 }
-      if(kd){ const xp = sE - r * rk; r -= fee / 100 * sE / rk; trades.push({ si: 2, R: r, vd: sVd, loc: sLoc, t: T[i] }); sIn = false;
+      if(kd){ const xp = sE - r * rk; r -= fee / 100 * sE / rk; trades.push({ si: 2, R: r, vd: sVd, loc: sLoc, t: T[i], t0: T[sBar], d: -1, nm: 'S', e: sE, rk }); sIn = false;
         texts.push({ time: T[i], price: Ll[i], up: false, text: '스윕 숏 ' + fR(r), col: '#ffffff', bgc: r >= 0 ? '#00897b' : '#e53935', bga: .9, tip: `${kd === 1 ? '스윕 숏 손절' : kd === 2 ? '스윕 숏 목표 도달' : '스윕 숏 시간 청산'}\n진입 ${px(sE)} · 정리 ${px(xp)}\n최종 ${fR(r)} = ${sg(r)}${nf(riskUsdN * r, 2)} USDT (수수료 포함)` }); ev(i, r >= 0, `스윕 숏 종료 | ${sym} ${px(xp)} 에서 정리 · ${fR(r)}`, true) } }
     if(useS && sTfOk){
       if(sPh === 1){ sExt = Math.min(sExt, b.low); sHi = Math.max(sHi, b.high); if(sExt < sBot - devR * (sTop - sBot) || i - sABar >= reclaimN) sPh = 0; else if(b.close > sBot){ sPh = 2; sRBar = i } }
@@ -704,6 +704,7 @@ function core(c, p, v, w = 0, hide = 0, pre = '', sd = !!pre && pre !== 'mask'){
   const cut = a => w || hide ? a.filter(x => x.t2 >= T0).map(x => x.t1 < C0 ? { ...x, t1: C0 } : x) : a, late = a => w || hide ? a.filter(x => x.time >= T0) : a;
   const arr = (a, no) => { if(!w && !hide) return a; const o = a.slice(w); for(let q = 0; q < hide && q < o.length; q++) o[q] = no; return o };
   return { x: [], _sh: { panel, boxes: cut(boxes), lines: cut(lines), texts: late(texts), dots: late(dots), pl: { t: w ? T.slice(w) : T, paths: paths.map(q => ({ ...q, v: arr(q.v, null) })), ribs: ribs.map(q => ({ ...q, a: arr(q.a, null), b: arr(q.b, null), k: arr(q.k, -1) })) } }, _trades: done, _sig: arr(sig, 0),
+    _hist: () => done.map(x => ({ t0: x.t0, t: x.t, d: x.d, e: x.e, rk: x.rk, g: x.R + fee / 100 * x.e / x.rk, nm: nmK(x.nm) })),
     _ev: +p.useAl !== 0 && evN.length ? { t: T[n - 2], up: evN[evN.length - 1].up, msg: '통합 타점 · ' + evN.map(e => e.msg).join(' / '), head: '통합 타점 · ', ev: evN.map(e => ({ up: e.up, msg: e.msg })) } : null,
     _evo: +p.useAl !== 0 && evO.length ? { t: T[n - 1], head: '통합 타점 · ', ev: evO.map(e => ({ up: e.up, msg: e.msg })) } : null,
     _st: { vd: vdN, txGo: L.txGo, ctx: ctxTf, pos: POS, ord: L.ord || [], evs: evs.filter(e => e.i >= n - 2 && e.x).map(e => ({ ...e.x, t: T[e.i], open: e.i === n - 1 })), rg: L.regime, alt: altRelA[i], btcUp: btcUp(i), fresh, ents: ents.filter(x => x.i >= w + hide).map(x => ({ ...x, i: x.i - w })), wait: miss, nT: done.length, nW, sumR: done.reduce((a, x) => a + x.R, 0), warm: w, hide } };

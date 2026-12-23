@@ -63,6 +63,8 @@ for f in os.listdir('.'):
 for f in sorted(os.listdir('lib')):
     if f.endswith('.js') and not os.path.exists(os.path.join(DIST, 'lib', f)): put('lib/' + f, mini(open('lib/' + f, 'rb').read(), 'js'))
 if os.path.isdir('worker'): shutil.copytree('worker', os.path.join(DIST, 'worker'))
+# 스캐너 규칙 성적(tools/rules.js가 만든 파일). 새로 계산한 것을 못 받을 때 쓰는 사본이에요
+if os.path.isdir('data'): shutil.copytree('data', os.path.join(DIST, 'data'))
 sw = open('sw.src.js', encoding='utf-8').read().replace('__VER__', h('|'.join(sorted(set(assets))).encode()))
 open(os.path.join(DIST, 'sw.js'), 'w', encoding='utf-8').write(sw)
 print('압축:', f'esbuild ({mini_used[0]//1024}KB → {mini_used[1]//1024}KB)' if ESB and mini_used[0] else '없음 (esbuild를 찾지 못했어요)')
