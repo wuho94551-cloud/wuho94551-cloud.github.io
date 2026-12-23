@@ -456,12 +456,20 @@ class ChartView {
     if(g){ const out = []; for(let i = Math.max(0, Math.min(c.length, g.length) - 2000); i < c.length && i < g.length; i++) if(g[i]) out.push({ t: c[i].time, d: g[i] > 0 ? 1 : -1, p: g[i] > 0 ? c[i].low : c[i].high });
       ind._sg = out.slice(-400); ind._sgK = key }
     if((had || (ind._sg && ind._sg.length)) && this.sigP && this.sigP.req) this.sigP.req() }
-  /* 지표 알림: 처음 계산할 땐 기준만 잡고, 그 뒤 새로 마감된 봉에서 바뀌면 알려요 */
+  /* 지표 알림: 처음 계산할 땐 기준만 잡고(자료를 더 받는 중이면 다 받을 때까지 미뤄요), 그 뒤 새로 마감된 봉에서 바뀌면 알려요.
+     r._evo = 봉이 열리자마자 정해지는 일(새 날 시가 진입, 날이 바뀌며 조건에 들어오거나 벗어난 주문)이라 마감을 기다리지 않고 바로 알려요.
+     그렇게 알린 것(id나 문장이 같은 것)은 봉이 마감될 때 다시 보내지 않아요 */
   indAlert(ind, r){
-    let a = null; try{ a = ind.def.alert(r, ind.params, this.shown) }catch(e){} const lt = this.shown.length > 1 ? this.shown[this.shown.length-2].time : null;
-    if(!ind._alReady){ ind._alReady = true; ind._alT = a ? a.t : null; return }
-    if(a && a.t === lt && a.t !== ind._alT){ ind._alT = a.t; const tfN = (LC.TF.find(x => x[0] === this.tf) || [,''])[1];
-      LC.notify(`${this.sym} · ${tfN}`, a.msg, { tag: ind.def.label + ' 알림', dir: a.up ? 'up' : 'down', dirText: a.up ? '▲ 상승' : '▼ 하락', tone: a.up ? 'up' : 'down', sym: this.sym, m: this.market }) }
+    const s = this.shown, n = s.length, lt = n > 1 ? s[n - 2].time : null, nt = n ? s[n - 1].time : null, o = r && r._evo && r._evo.t === nt ? r._evo : null, idOf = e => e.id || e.msg;
+    let a = null; try{ a = ind.def.alert(r, ind.params, s) }catch(e){}
+    if(!ind._alReady){ if(r && r._st && r._st.wait) return; ind._alReady = true; ind._alT = a ? a.t : null; ind._alO = { t: nt, base: new Set(o ? o.ev.map(idOf) : []), sent: new Set() }; ind._alP = null; return }
+    if(!ind._alO || ind._alO.t !== nt){ ind._alP = ind._alO; ind._alO = { t: nt, base: new Set(), sent: new Set() } }
+    const say = (up, msg) => { const tfN = (LC.TF.find(x => x[0] === this.tf) || [,''])[1];
+      LC.notify(`${this.sym} · ${tfN}`, msg, { tag: ind.def.label + ' 알림', dir: up ? 'up' : 'down', dirText: up ? '▲ 상승' : '▼ 하락', tone: up ? 'up' : 'down', sym: this.sym, m: this.market }) };
+    const all = (head, L) => say(L[L.length - 1].up, (head || '') + L.map(e => e.msg).join(' / '));
+    if(o){ const L = o.ev.filter(e => !ind._alO.base.has(idOf(e)) && !ind._alO.sent.has(idOf(e))); if(L.length){ L.forEach(e => ind._alO.sent.add(idOf(e))); all(o.head, L) } }
+    if(a && a.t === lt && a.t !== ind._alT){ ind._alT = a.t; const P = ind._alP && ind._alP.t === lt ? ind._alP.sent : null, L = P && P.size && a.ev ? a.ev.filter(e => !P.has(idOf(e))) : null;
+      if(!L) say(a.up, a.msg); else if(L.length) all(a.head, L) }
   }
   updateInds(full){
     if(full){ const t0 = performance.now(); this.inds.forEach(i => this.computeInd(i, true)); const dt = performance.now() - t0;

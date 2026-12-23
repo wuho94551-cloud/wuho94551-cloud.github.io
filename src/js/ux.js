@@ -145,7 +145,8 @@ const K9 = 9 * 36e5, dayOf = t => Math.floor((t + K9) / 864e5), hmK = t => new D
 const dayNm = t => { const k = dayOf(Date.now()) - dayOf(t), d = new Date(t + K9); return k <= 0 ? '오늘' : k === 1 ? '어제' : `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 (${'일월화수목금토'[d.getUTCDay()]})` };
 LC.alertRows = L => { let day = ''; const base = l => { if(!l.s) return ''; const b = l.m === 'hl' ? l.s.split(':')[1] || l.s : LC.assets.base(l.s); return String(l.title).toUpperCase().includes(String(b).toUpperCase()) ? '' : b + ' ' };
   return L.map(l => { const d = dayNm(l.t), h = d !== day ? `<h6>${d}</h6>` : ''; day = d;
-    return h + `<div${l.s ? ` class="go" data-s="${esc(l.s)}" data-m="${esc(l.m || 'futures')}" title="누르면 이 종목 차트로 가요"` : ''}><time>${hmK(l.t)}</time><em>${esc(l.tag)}</em><b>${esc(base(l) + l.title)}</b><span>${esc(l.sub || '')}</span></div>` }).join('') };
+    const L2 = Array.isArray(l.list) && l.list.length ? l.list : null, cl = [l.s ? 'go' : '', L2 ? 'lst' : ''].filter(Boolean).join(' ');
+    return h + `<div${cl ? ` class="${cl}"` : ''}${l.s ? ` data-s="${esc(l.s)}" data-m="${esc(l.m || 'futures')}" title="누르면 이 종목 차트로 가요"` : ''}><time>${hmK(l.t)}</time><em>${esc(l.tag)}</em><b>${esc(base(l) + l.title)}</b><span>${esc(l.sub || '')}</span>${L2 ? (L2.length > 2 ? `<details><summary>자세히 ${L2.length}줄</summary>${L2.map(esc).join('<br>')}</details>` : `<p>${L2.map(esc).join('<br>')}</p>`) : ''}</div>` }).join('') };
 /* 이 사이트에서 울린 것과 서버가 텔레그램 · 웹 푸시로 보낸 것을 한 목록으로 (새 것부터) */
 LC.alertHist = () => [...store.get('alertLog', []), ...store.get('srvHist', []).map(h => ({ t: h.t, tag: '서버', title: [h.name, h.text].filter(Boolean).join(' '), sub: h.info || '', s: h.sym, m: h.m }))].sort((a, b) => b.t - a.t).slice(0, 80);
 /* 지난번에 알림 창을 연 뒤로 울린 것. 부르면 본 것으로 적어 두고 빨간 점도 지워요 */
