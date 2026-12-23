@@ -24,7 +24,7 @@ const P = {
   cfg: Object.assign({ alert:false, day:true, src:'80', strict:true, aOnly:false, all:false, recent:0, v32:1 }, store.get('ewScan', {})), rows: null, at: 0, busy: false, fresh: true, seen: store.get('ewSeen', {}),
   num(){ return +this.cfg.src || 80 },   /* 예전 설정(주요 20개)은 80개로 */
   save(){ store.set('ewScan', this.cfg) },
-  params(){ const v = this.app && this.app.v, i = v && v.inds.find(x => x.key === 'EWS'); return { ...LC.IND.DEFS.EWS.params, ...(i ? i.params : {}), longGrade: this.cfg.aOnly ? 1 : 0 } },
+  params(){ const v = this.app && this.app.v, i = v && v.inds.find(x => x.key === 'EWS' && !x._tmp); return { ...LC.IND.DEFS.EWS.params, ...(i ? i.params : {}), longGrade: this.cfg.aOnly ? 1 : 0 } },
   coins(){ const base = COINS.slice(0, this.num()); if(this.cfg.src !== 'my') return base; const L = LC.panels.find(x => x.id === 'list'), fav = (L && L.favs ? L.favs('futures') : store.get('favs_futures', [])).filter(s => s && /USDT$/.test(s) && !s.includes(':')); return fav.length ? [...new Set(fav)].slice(0, 30) : base },
   mount(el, app){
     this.el = el; this.app = app; const C = this.cfg, chk = (k, t, tip, on = C[k]) => `<label class="chk" title="${tip}"><input type="checkbox" data-c="${k}" ${on ? 'checked' : ''}>${t}</label>`;
@@ -49,7 +49,7 @@ const P = {
   due(){ const now = Date.now() / 1000, at = this.at / 1000; return !!this.at && (Math.floor((now - 65) / 14400) > Math.floor((at - 60) / 14400) || (this.fresh === false && now % 14400 < 1800 && now - at > 45)) },
   info(){ return { name: '엘리엇', label: LC.IND.DEFS.EWS.label, tf: '4h' } },
   /* 줄을 공통 신호 모양으로 (🔔 · 📒 · "지금" 탭). 체결된 자리면 손절 · 익절, 대기 주문이면 걸어 둘 가격. k = 줄 이름: l0 · l1 … 들어가도 되는 자리, o0 … 늦은 체결, p 대기 주문 묶음 */
-  itemF(r, x){ return { s: r.s, d: up(x) ? 1 : -1, k: 'new', t: x.t, at: x.t + 14400, fin: x.fin || null, age: x.age, px: x.entry, e: x.entry, sl: x.stop, tp: x.keep ? x.t3 : x.t1, tpN: x.keep ? '익절3' : '익절1', close: r.close, f: CODE[x.code] + gT(x.g), lim: x.ok ? x.lim : undefined, memo: `엘리엇 ${CODE[x.code]}${gT(x.g)} · 4시간봉 신호 (진입 ${px(x.entry)}${x.ok ? `, 늦은 진입 한도 ${px(x.lim)}` : ''})` } },
+  itemF(r, x){ return { by: 'ews', s: r.s, d: up(x) ? 1 : -1, k: 'new', t: x.t, at: x.t + 14400, fin: x.fin || null, age: x.age, px: x.entry, e: x.entry, sl: x.stop, tp: x.keep ? x.t3 : x.t1, tpN: x.keep ? '익절3' : '익절1', close: r.close, f: CODE[x.code] + gT(x.g), lim: x.ok ? x.lim : undefined, memo: `엘리엇 ${CODE[x.code]}${gT(x.g)} · 4시간봉 신호 (진입 ${px(x.entry)}${x.ok ? `, 늦은 진입 한도 ${px(x.lim)}` : ''})` } },
   itemP(r, L){ const q = L[0]; return { s: r.s, d: up(q) ? 1 : -1, k: 'pend', stop: q.code === 1 || q.code === 3, t: q.t, at: q.t + 14400, age: 0, e: q.entry, sl: q.stop, tp: q.t1, tpN: '익절1', close: r.close, f: CODE[q.code] + gT(q.g), al: L.map(y => [y.entry, `${CODE[y.code]} 대기가`, `엘리엇 ${CODE[y.code]} 대기 가격`]), memo: `엘리엇 ${CODE[q.code]}${gT(q.g)} · 4시간봉 대기 주문 (${px(q.entry)})` } },
   item(r, k){ if(!r || r.err) return null; const L = r.late || [], O = r.old || [], Q = r.pend || [], m = /^([lo])(\d+)$/.exec(k || ''); if(m){ const x = (m[1] === 'l' ? L : O)[+m[2]]; return x ? this.itemF(r, x) : null } return k !== 'p' && L[0] ? this.itemF(r, L[0]) : Q.length ? this.itemP(r, Q) : null },
   nowItems(){ return (this.rows || []).filter(r => !r.err).flatMap(r => [...(r.late || []).map(x => this.itemF(r, x)), ...(r.pend || []).map(q => this.itemP(r, [q]))]) },

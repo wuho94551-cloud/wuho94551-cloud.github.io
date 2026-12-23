@@ -48,10 +48,11 @@ const load = () => { const RD = Date, D2 = class extends RD { constructor(...a){
   const ctx = vm.createContext(g), html = fs.readFileSync(path.join(ROOT, 'index.src.html'), 'utf8'), run = f => vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', f), 'utf8'), ctx, { filename: f });
   run('util.js'); const LC = g.LC; LC.getJSON = klines; LC.toast = () => {};
   [...html.matchAll(/<script src="js\/(ind(?:icators|\d+)?)\.js"><\/script>/g)].forEach(m => run(m[1] + '.js')); return LC };
-/* 바이낸스 봉 요청과 같은 모양으로 답해요 (startTime · endTime · limit) */
+/* 바이낸스 봉 요청과 같은 모양으로 답해요 (startTime · endTime · limit). 지표가 "지금까지의 1,000봉"을 달라고 하는 큰 시간봉 · 비트코인 자료는 개수를 무시하고 기간 처음보다 200일 앞부터 다 줘요.
+   안 그러면 1시간봉은 최근 41일, 4시간봉은 최근 166일만 있어서, 그보다 오래된 신호는 큰 흐름을 모른 채로 세게 돼요 (사이트 차트와 다르게 나와요) */
 const klines = async u => { const q = new URL(u), p = q.searchParams, m = q.host === 'api.binance.com' ? 'spot' : 'futures', s = p.get('symbol'), tf = p.get('interval'), lim = +p.get('limit') || 500, sec = SEC[tf]; if(!/klines$/.test(q.pathname) || !s || !sec) throw new Error('404');
-  const en = p.has('endTime') ? +p.get('endTime') : Infinity, st = p.has('startTime') ? +p.get('startTime') : null, t1 = Math.min(TO + sec, en / 1000), R = await bars(m, s, tf, st != null ? Math.floor(st / 1000) : Math.floor((t1 - (lim + 3) * sec) / DAY - 31) * DAY); if(!R.length) throw new Error('400');
-  const L = R.filter(x => x[0] <= en && (st == null || x[0] >= st)); return (st != null ? L.slice(0, lim) : L.slice(-lim)).map(x => x.slice()) };
+  const en = p.has('endTime') ? +p.get('endTime') : Infinity, st = p.has('startTime') ? +p.get('startTime') : null, t1 = Math.min(TO + sec, en / 1000), live = st == null && en === Infinity, far = TO - (DAYS + 200) * DAY, R = await bars(m, s, tf, live ? Math.min(far, Math.floor((t1 - (lim + 3) * sec) / DAY - 31) * DAY) : st != null ? Math.floor(st / 1000) : Math.floor((t1 - (lim + 3) * sec) / DAY - 31) * DAY); if(!R.length) throw new Error('400');
+  const L = R.filter(x => x[0] <= en && (st == null || x[0] >= st)); return (st != null ? L.slice(0, lim) : live && L.length > lim ? L.filter((x, i) => i >= L.length - lim || x[0] >= far * 1000) : L.slice(-lim)).map(x => x.slice()) };
 
 /* ── 스캐너마다 ── tf 시간봉, warm 앞에 더 받는 봉 수(지표가 자리를 잡는 구간), coins 스캐너의 기본 코인 목록, run(봉, 코인) = 지표를 돌려 지난 거래 목록 [{ t0 신호 봉, t 끝난 봉, d, e 진입, rk 1R 폭, g 수수료 전 R, tp?, nm? }] */
 const listOf = (f, re) => { const m = re.exec(fs.readFileSync(path.join(ROOT, 'js', f), 'utf8')); if(!m) throw new Error(f + '에서 코인 목록을 못 찾았어요'); return m[1].replace(/['",]/g, ' ').trim().split(/\s+/).map(b => b + 'USDT') };

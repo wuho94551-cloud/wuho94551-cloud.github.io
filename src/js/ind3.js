@@ -41,7 +41,7 @@ const sigEngine = (c, m, set) => { const cl = c.map(b => b.close), atr = sma(tru
       return { i, pf, P0: q0.p, P1: q1.p, P2: q2.p, D: -s, atr: atr[i], C: c[i].close, r2, b0: q0.b, b1: q1.b, b2: q2.b } } } };
 /* 4시간봉: 차트의 1시간봉을 네 개씩 묶어 만들고, 그보다 앞쪽은 따로 받아 둔 4시간봉으로 채워요 (스윙이 자리 잡을 만큼 과거가 필요해서) */
 const H4 = {};
-const h4hist = v => { const ep = v && v.sym && LC.EP[v.market]; if(!ep || !ep.rest) return null; const k = v.market + '|' + v.sym, d = H4[k]; if(d) return d.rows || null; H4[k] = {};
+const h4hist = v => { const ep = v && v.sym && LC.EP[v.market]; if(!ep || !ep.rest) return null; if(v._win) return LC.IND.ewHist(v.market, v.sym, '4h', v, 1000);   /* 옛 구간만 띄운 차트 */ const k = v.market + '|' + v.sym, d = H4[k]; if(d) return d.rows || null; H4[k] = {};
   LC.getJSON(`${ep.rest}/klines?symbol=${v.sym}&interval=4h&limit=1500`).then(r => { H4[k] = { rows: r.map(x => ({ time: Math.floor(x[0] / 1000), open: +x[1], high: +x[2], low: +x[3], close: +x[4], volume: +x[5] })) }; if(!v.dead && v.updateInds) v.updateInds(true) }).catch(() => { H4[k] = { rows: [] } }); return null };
 const build4h = (c, hist) => { const a = []; let g = null; for(const b of c){ const T = Math.floor(b.time / 14400) * 14400; if(!g || g.time !== T){ if(!g && b.time !== T) continue; g = { time: T, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume }; a.push(g) } else { g.high = Math.max(g.high, b.high); g.low = Math.min(g.low, b.low); g.close = b.close; g.volume += b.volume } }
   return hist && a.length ? [...hist.filter(x => x.time < a[0].time), ...a] : a };
@@ -139,7 +139,10 @@ function fade(c, p, st, v){
   const _st = { act: act ? { hold: !!pos, kind: act.kind || 'A', dir: act.dir, eP: pos ? pos.ent : pend.lim, sP: pos ? pos.cur : pend.P1, t1: act.t1, t2: act.t2, t3: act.t3, stage: pos ? pos.stage : 0, id: c[pos ? pos.sigBar ?? pos.bar : pend.sigBar].time,
       left: pend ? pend.exp - last : null, bars: pos ? last - pos.bar : 0, pnl: pos ? pos.real + pos.rem * (cl - pos.ent) * pos.dir / pos.risk : null, risk: pos ? pos.risk : Math.abs(pend.lim - pend.P1) } : null, lOk, sOk, volOk, bL: br > -(+p.btc), bS: br < +p.btc, br, atrp: atrp[last], close: cl, done, win, sum, watchB: !!bw };
   return { x: [], _sh:{ boxes, lines, segs, marks: marks.slice(-60), texts: texts.slice(-70), panel }, _sig: sig, _ev: e ? { t: c[n - 2].time, ...e } : null, _trades: trades, _st,
-    _hist: () => trades.map(x => ({ t0: c[x.bar].time, t: c[x.i1].time, d: x.dir, e: x.ent, rk: x.risk, g: x.real, tp: x.t1, nm: x.kind === 'B' ? 'B' : '' })) };
+    /* id = 스캐너가 이 거래를 부르는 시각(지정가를 건 신호 봉). t0은 체결된 봉 */
+    _hist: () => trades.map(x => ({ t0: c[x.bar].time, id: c[x.sigBar ?? x.bar].time, t: c[x.i1].time, d: x.dir, e: x.ent, rk: x.risk, g: x.real, tp: x.t1, nm: x.kind === 'B' ? 'B' : '' })),
+    _open: () => { if(!pos) return []; const step = c[1].time - c[0].time, t0 = pos.bar < n ? c[pos.bar].time : c[n - 1].time + step, s = pos.stage, tp = [pos.t1, pos.t2, trail ? null : pos.t3][s] ?? null;
+      return [{ t0, id: c[pos.sigBar ?? pos.bar].time, d: pos.dir, e: pos.ent, rk: pos.risk, sl: pos.cur, tp, f: s === 0 ? f1 : s === 1 ? f2 : pos.rem, ns: s === 0 ? pos.ent : s === 1 ? pos.t1 : null, st: s, rem: pos.rem, got: pos.real, end: t0 + (pos.max + 1) * step, nm: pos.kind === 'B' ? 'B' : '' }] } };
 }
 
 /* ───────── ② 추세 돌파 v5 · 매매 관리 (상승장 롱 + 큰 하락장 숏) ─────────
@@ -234,6 +237,11 @@ function trend(c, p, st, v){
   if(+p.mini) panel.length = 1;
   const x = ev[n - 2]; return { h: pick(H, false), l: pick(L, false), sh: pick(LN, true), sx: pick(HX, true), _pb: { n: pbBoxes.length / 2, e: pbE, s: pbS, t: pbT, bar: pbBar, filled: pbFilled, done: pbDone }, _sh:{ boxes: pbBoxes.slice(-24).concat(boxes), lines: pbLines.slice(-12).concat(lines), segs, marks: marks.slice(-60), texts: texts.slice(-80), panel }, _sig: sig, _ev: x ? { t: c[n - 2].time, ...x } : null, _trades: trades,
     _hist: () => trades.map(x => ({ t0: c[x.i0].time, t: c[x.i1].time, d: x.dir, e: x.e, rk: x.rk, g: x.real, nm: x.w != null && x.w < 8 ? 'A급' : '' })),
+    /* cl = 다음 일봉이 이 값을 넘어 마감하면 정리 (최근 X봉 저점 · 숏은 고점) */
+    _open: () => { const o = [], be = +p.be !== 0, B = c.slice(Math.max(0, n - X)), nx = tp2P > 0 || mv2;
+      if(S === 2 && !skip) o.push({ t0: c[eBar].time, d: 1, e, rk, sl: sp, tp: tk < 1 ? e + tp1R * rk : tk < 2 && nx ? e + tp2R * rk : null, f: Math.min(tk < 1 ? tp1P : tp2P, rem), ns: tk < 1 ? (be ? Math.max(sp, e) : null) : mv2 ? e + tp1R * rk : null, st: tk, rem, got: real, end: null, cl: Math.min(...B.map(b => b.low)), nm: wL != null && wL < 8 ? 'A급' : '' });
+      if(sS === 2) o.push({ t0: c[sBar].time, d: -1, e: sE, rk: sRk, sl: sSp, tp: sTk < 1 && tp1S > 0 ? sE - tp1S * sRk : null, f: Math.min(tp1P, sRem), ns: sTk < 1 && be ? Math.min(sSp, sE) : null, st: sTk, rem: sRem, got: sReal, end: null, cl: Math.max(...B.map(b => b.high)), nm: sW != null && sW < 8 ? 'A급' : '' });
+      return o },
     _st: { S, skip, e, sp, rk, rem, real, tk, w: wL, close: b.close, hi: H[last], lo: L[last], mk, bars: S === 2 ? last - eBar : 0, wNow: wOf(last), mode, modeC: modeOf(last - 1), ma: M0 && M0.ma, old: M0 && M0.old, lo20: LN[last], hx: HX[last], sh: { S: sS, e: sE, sp: sSp, rk: sRk, rem: sRem, real: sReal, tk: sTk, w: sW, bars: sS === 2 ? last - sBar : 0 } } };
 }
 

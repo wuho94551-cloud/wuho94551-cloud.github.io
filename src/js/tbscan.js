@@ -8,7 +8,7 @@ const P = {
   id:'tb', label:'추세 돌파 스캐너', icon:'<path d="M3 17h5l3-9 3 6h7"/><path d="M17 5h4v4"/><path d="M21 5l-6 6"/>',
   cfg: Object.assign({ tf:'1d', max:5, alert:false }, store.get('tbScan', {}), { tf:'1d' }),   /* 원본 최신판이 일봉 전용이라 12시간봉은 뺐어요 */ rows: null, at: 0, busy: false, seen: store.get('tbSeen', {}), mine: store.get('tbMine', {}), prev: store.get('tbPrev', {}),
   save(){ store.set('tbScan', this.cfg) },
-  params(){ const v = this.app && this.app.v, i = v && v.inds.find(x => x.key === 'TBREAK'); return { ...LC.IND.DEFS.TBREAK.params, ...(i ? i.params : {}) } },
+  params(){ const v = this.app && this.app.v, i = v && v.inds.find(x => x.key === 'TBREAK' && !x._tmp); return { ...LC.IND.DEFS.TBREAK.params, ...(i ? i.params : {}) } },
   mount(el, app){
     this.el = el; this.app = app;
     el.innerHTML = `<div class="flow-ctl tb-ctl"><span class="seg"><button data-tf="1d" title="원본 최신판은 일봉 전용이에요 (손절 폭 등급을 일봉으로만 검증)">일봉</button></span>
@@ -48,7 +48,7 @@ const P = {
   info(){ return { name: '추세 돌파', label: LC.IND.DEFS.TBREAK.label, tf: this.cfg.tf } },
   /* 보유 중인 줄을 공통 신호 모양으로 (🔔 · 📒). 1차 익절을 마쳤으면 목표는 없고 손절선만 */
   item(r){ const k = r ? this.kind(r) : ''; if(!/^hold/.test(k)) return null; const S = k === 'holdS', x = S ? r.st.sh : r.st, p = this.p || this.params(), q = S ? +p.tp1Rs : +p.tp1r, d = S ? -1 : 1, t = r.t - x.bars * 86400;
-    return { s: r.s, d, k: x.bars ? 'hold' : 'new', t, at: t, rk: x.rk, age: x.bars, px: x.e, e: x.e, sl: x.sp, tp: x.tk >= 1 || !(q > 0) ? NaN : x.e + d * q * x.rk, tpN: '1차 익절가', close: r.st.close, memo: `추세 돌파 · 일봉 ${S ? '숏' : '롱'} (${new Date(t * 1000).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' })} 시가 진입 신호, 위험 ${this.mul(r)}배)` } },
+    return { by: 'tb', s: r.s, d, k: x.bars ? 'hold' : 'new', t, at: t, rk: x.rk, age: x.bars, px: x.e, e: x.e, sl: x.sp, tp: x.tk >= 1 || !(q > 0) ? NaN : x.e + d * q * x.rk, tpN: '1차 익절가', close: r.st.close, memo: `추세 돌파 · 일봉 ${S ? '숏' : '롱'} (${new Date(t * 1000).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' })} 시가 진입 신호, 위험 ${this.mul(r)}배)` } },
   /* "지금" 탭에 보낼 신호: 자리를 얻은 보유(내 보유 ★ 포함)와, 오늘 일봉이 이대로 마감되면 확정될 신호(빈자리 수만큼, 손절 폭이 좁은 것부터) */
   nowItems(){ if(!this.rows) return []; const LG = this.ledger(), my = Object.keys(this.mine).length, free = (+this.cfg.max || 5) - (my || LG.open.size), rkOf = r => this.kind(r) === 'sigS' ? r.st.sh.rk : r.st.rk;
     const sig = this.rows.filter(r => /^sig/.test(this.kind(r))).sort((a, b) => rkOf(a) / a.st.close - rkOf(b) / b.st.close).slice(0, Math.max(0, free)).map(r => { const d = this.kind(r) === 'sigS' ? -1 : 1; return { s: r.s, d, k: 'soon', t: r.t, at: r.t + 86400, e: r.st.close, sl: r.st.close - d * rkOf(r), tp: NaN, close: r.st.close } });
@@ -84,9 +84,11 @@ const P = {
       LC.bigAlert({ tag:'돌파 알림', title:`${nm(r.b)} 추세 돌파 롱 신호 확정${r.st.w != null && r.st.w < 8 ? ' ★' : ''}`, sub:`${TFN[this.cfg.tf]} · 이번 봉 시가 ${LC.fmtPx(r.st.e)}에 진입 · 손절 ${LC.fmtPx(r.st.sp)}${this.mul(r) !== 1 ? ` · 위험 ${this.mul(r)}배 (A급)` : ''}${tail}`, dir:'up', dirText:'▲ 돌파', tone:'up', sym:r.s, sig: { src:'tb', tf: this.cfg.tf, d: 1, t: r.t } }) });
     if(off.length) LC.bigAlert({ tag:'돌파 알림', title:`자리가 없어 건너뛸 신호 ${off.length}개`, sub:`${off.slice(0, 8).map(r => nm(r.b) + (this.kind(r) === 'holdS' ? ' 숏' : ' 롱')).join(', ')}${off.length > 8 ? ` 외 ${off.length - 8}개` : ''} · ${my ? '내 보유가' : '규칙대로면'} 이미 ${max}자리가 찼어요`, dir:'', tone:'alert', go: () => this.app.openScan('tb') });
     if(ch) store.set('tbSeen', this.seen); this.watch() },
+  /* 내 보유(★) 표시하기 · 지우기 ("내가 든 것"으로 표시하면 같이 켜져요) */
+  star(s, on){ if(on) this.mine[s] = 1; else delete this.mine[s]; store.set('tbMine', this.mine); this.render() },
   /* 보유 중이던 코인의 변화: 지난번 확인 때의 상태와 견줘 1차 익절·손절·청산을 알려요. 내 보유(★)가 하나라도 있으면 그 코인만, 없으면 규칙에서 자리를 얻은 코인만 */
   watch(){ if(!this.rows) return; const LG = this.ledger(), tf = this.cfg.tf, only = Object.keys(this.mine).length > 0, R = n => (n >= 0 ? '+' : '−') + Math.abs(n).toFixed(2) + 'R';
-    this.rows.forEach(r => { if(!r.st) return; const id = tf + ':' + r.s, was = this.prev[id], kd = this.kind(r), sh = kd === 'holdS', s = sh ? r.st.sh : r.st, hold = kd === 'hold' || sh, wasS = !!(was && was.d < 0), inS = hold ? this.seated(r, LG) : !r.lt || r.lt.t0 == null || LG.took.has(r.s + '|' + r.lt.dir + '|' + r.lt.t0), say = this.cfg.alert && (only ? this.mine[r.s] : inS);
+    this.rows.forEach(r => { if(!r.st) return; const id = tf + ':' + r.s, was = this.prev[id], kd = this.kind(r), sh = kd === 'holdS', s = sh ? r.st.sh : r.st, hold = kd === 'hold' || sh, wasS = !!(was && was.d < 0), inS = hold ? this.seated(r, LG) : !r.lt || r.lt.t0 == null || LG.took.has(r.s + '|' + r.lt.dir + '|' + r.lt.t0), say = this.cfg.alert && (only ? this.mine[r.s] : inS) && !(LC.held && LC.held.on && LC.held.follows('tb', r.s, wasS ? -1 : 1));   /* "내가 든 것"으로 표시한 코인은 거기서 알려요 */
       if(was && was.h && say){ const same = hold && sh === wasS && Math.abs(s.e - was.e) < 1e-12 * Math.max(1, s.e), mineTxt = this.mine[r.s] ? '내 보유 · ' : '';
         if(same && s.tk >= 1 && !(was.tk >= 1)) LC.bigAlert({ tag:'돌파 알림', title:`${nm(r.b)} ${sh ? '숏 ' : ''}1차 익절 자리 도달`, sub:`${mineTxt}${TFN[tf]} · 진입 ${LC.fmtPx(s.e)} · 지금 손절 ${LC.fmtPx(s.sp)}`, dir: sh ? 'down' : 'up', dirText: sh ? '▼ 익절' : '▲ 익절', tone:'up', sym:r.s, sig: { src:'tb', tf } });
         else if(!same && r.lt && (r.lt.dir < 0) === wasS && Math.abs(r.lt.e - was.e) < 1e-12 * Math.max(1, was.e)) LC.bigAlert({ tag:'돌파 알림', title:`${nm(r.b)} ${wasS ? '숏 ' : ''}${r.lt.kind === 1 ? (r.lt.net >= 0 ? '손절선에서 정리' : '손절') : r.lt.kind === 4 ? '정리 (큰 하락장 끝)' : '청산선 이탈'}`, sub:`${mineTxt}${TFN[tf]} · 규칙상 결과 ${R(r.lt.net)}${r.lt.kind === 1 ? '' : ' · 봉 마감 전이면 바뀔 수 있어요'}`, dir: wasS ? 'up' : 'down', dirText: `${wasS ? '▲' : '▼'} ${r.lt.kind === 1 ? '손절' : '청산'}`, tone:'down', sym:r.s, sig: { src:'tb', tf } }) }

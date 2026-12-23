@@ -381,6 +381,7 @@ function ict(c, p, st, v){
   const x = ev[n - 2];
   return { x: [], _sh:{ boxes: outBoxes, lines: outLines, marks: marks.slice(-200), texts: texts.filter(keep).slice(-300).concat(dots.slice(-300)), panel }, _sig: sig,
     _ev: x ? { t: c[n - 2].time, ...x } : null, _hist: () => past,
+    _open: () => { if(stt !== 4) return []; const one = tp1 === tp2 || tp1Pct >= 100 || tp1Pct <= 0, w1 = one ? 1 : tp1Pct / 100; return [{ t0: c[hBar].time, d: dir, e: ent, rk: risk, sl: curSL, tp: tp1Hit ? tp2 : tp1, f: tp1Hit ? 1 - w1 : w1, ns: !one && !tp1Hit && beMove ? ent : null, st: tp1Hit ? 1 : 0, rem: tp1Hit ? 1 - w1 : 1, got: tp1Hit ? real : 0, end: null, nm: '' }] },
     _st: { tfOk: true, wait, biasTf, chopTf, poiTf, h4Dir, h1Dir, biasDir, chop, h4Mid, pdh, pdl, poi: { bT: poiBT, bB: poiBB, sT: poiST, sB: poiSB }, asia: [asiaH, asiaL, asiaDone], lon: [lonH, lonL, lonDone],
       stt, dir, ent, sl: curSL != null && stt === 4 ? curSL : sl, tp1, tp2, nSw, nSet, nFil, nT, nW, sumR, rej: rejN.map((k, i) => [k, rejC[i]]), cats: cN.slice(), plan: planTxt } };
 }

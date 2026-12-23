@@ -233,8 +233,8 @@ const alertHush = () => +store.get('alertQuiet', 0) > Date.now();
 /* 짧은 한 번 소리도 알림 설정의 소리 크기 · 소리 끔 · "잠깐 조용히"를 따라요 (소리 크기 60%일 때 vol 그대로) */
 function ping(freq, dur = .15, vol = .12){ const v = Math.max(0, Math.min(1, +store.get('alertVol', 0.6))); if(!v || alertHush() || store.get('alertTone', 'auto') === 'off') return; beep(freq, dur, vol * v / .6) }
 let bigQ = [], bigOn = false;
-/* 알림 종류: 가격·작도선 / 지표 / 호가 벽. 종류별로 끄거나, 잠깐 조용히 해 둘 수 있고, 울린 건 기록에 남아요 */
-const alKind = o => o.tag === '호가 벽' ? 'wall' : o.tag === '급등락' ? 'move' : o.tag === '청산' ? 'liq' : o.tag === '김프' ? 'kimp' : o.tag && o.tag !== '알림' && / 알림$/.test(o.tag) ? 'ind' : 'price';
+/* 알림 종류: 가격·작도선 / 지표 / 내가 든 것 / 호가 벽. 종류별로 끄거나, 잠깐 조용히 해 둘 수 있고, 울린 건 기록에 남아요 */
+const alKind = o => o.tag === '호가 벽' ? 'wall' : o.tag === '급등락' ? 'move' : o.tag === '청산' ? 'liq' : o.tag === '김프' ? 'kimp' : o.tag === '내가 든 것' ? 'held' : o.tag && o.tag !== '알림' && / 알림$/.test(o.tag) ? 'ind' : 'price';
 /* 알림을 눌렀을 때 갈 곳: 정해 준 곳(go) → 스캐너 신호면 그 시간봉 · 지표로 연 차트(sig) → 그 코인 차트. 이미 그 차트를 보고 있으면 없음 */
 function alGo(o){ const A = LC.app, v = A && A.v, m = o.m || 'futures'; if(o.go) return { t:'자세히 보기', tip:'누르면 그 창을 열어요', f: o.go }; if(!o.sym || !v) return null; const c = LC.assets ? LC.assets.base(o.sym) : o.sym;
   if(o.sig) return { t:`${c} 신호 차트 보기`, tip:'누르면 이 신호의 시간봉과 지표로 차트를 열어요', f: () => A.openSig({ ...o.sig, s: o.sym, m }) }; return v.sym === o.sym && v.market === m ? null : { t:`${c} 차트 보기`, tip:'누르면 이 코인 차트를 열어요', f: () => A.openSymbol(o.sym, m) } }

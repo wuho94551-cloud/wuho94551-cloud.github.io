@@ -32,11 +32,11 @@ const X = LC.chartx = {
   },
   win(v){ try{ return v.chart.timeScale().getVisibleLogicalRange() }catch(e){ return null } },
   go(v, from, w){ const n = v.shown.length; from = Math.max(-w * .5, Math.min(n - 1 - w * .2, from)); v.chart.timeScale().setVisibleLogicalRange({ from, to: from + w }) },
-  layout(v){ if(!v._mm) return; const on = this.mmOn(); v.box.classList.toggle('mm-on', on); v._mm.hidden = !on; this.sync(v); setTimeout(() => { this.sync(v); this.drawMM(v) }, 60) },
+  layout(v){ if(!v._mm) return; const on = this.mmOn() && !v._rv; v.box.classList.toggle('mm-on', on); v._mm.hidden = !on; this.sync(v); setTimeout(() => { this.sync(v); this.drawMM(v) }, 60) },
   /* 구석 단추 자리와 켜짐 표시를 눈금 크기에 맞춰요 */
   /* 휴대폰은 A · L을 손가락 크기로 키워서 가격 칸 맨 아래(시간 칸 바로 위)에 둬요 */
   sync(v){ const cn = v._cn; if(!cn) return; let pw = 60, th = 26; try{ pw = v.chart.priceScale('right').width() || 60; th = v.chart.timeScale().height() || 26 }catch(e){}
-    const bottom = this.mmOn() ? MMH : 0, ph = phone(), css = ph ? `width:${pw}px;height:${th + 42}px;bottom:${bottom}px;--th:${th}px` : `width:${pw}px;height:${th}px;bottom:${bottom}px`;
+    const bottom = v._rv ? LC.review.H(v) : this.mmOn() ? MMH : 0, ph = phone(),   /* 복기 막대가 있으면 그 위로 */ css = ph ? `width:${pw}px;height:${th + 42}px;bottom:${bottom}px;--th:${th}px` : `width:${pw}px;height:${th}px;bottom:${bottom}px`;
     if(cn._css !== css){ cn._css = css; cn.style.cssText = css } cn.classList.toggle('narrow', pw < 64 || ph); cn.classList.toggle('ph', ph);
     let auto = true; try{ auto = v.chart.priceScale('right').options().autoScale !== false }catch(e){}
     const B = k => cn.querySelector(`[data-c="${k}"]`); B('auto').classList.toggle('on', auto); B('log').classList.toggle('on', !!v.log); B('hilo').classList.toggle('on', this.hiloOn()); B('mm').classList.toggle('on', this.mmOn());
@@ -76,6 +76,6 @@ const X = LC.chartx = {
 LC.overlays = LC.overlays || []; LC.overlays.push({ draw: (ctx, d, A) => X.drawHiLo(ctx, d, A) });
 LC.overlaysTop = LC.overlaysTop || []; LC.overlaysTop.push({ draw: (ctx, d, A) => X.drawPct(ctx, d, A) });
 /* 차트 칸이 새로 생기면 붙이고, 1초마다 미니맵과 구석 단추를 맞춰요 */
-setInterval(() => { if(!LC.app || !LC.app.views) return; LC.app.views.forEach(v => { if(!v._x) X.attach(v); else { if(v._mm && v._mm.hidden !== !X.mmOn()) X.layout(v); X.sync(v); X.drawMM(v) } }) }, 1000);
+setInterval(() => { if(!LC.app || !LC.app.views) return; LC.app.views.forEach(v => { if(!v._x) X.attach(v); else if(v._rv) LC.review.fitBar(v); else { if(v._mm && v._mm.hidden !== !X.mmOn()) X.layout(v); X.sync(v); X.drawMM(v) } }) }, 1000);
 document.addEventListener('DOMContentLoaded', () => setTimeout(() => LC.app && LC.app.views.forEach(v => X.attach(v)), 300));
 })();

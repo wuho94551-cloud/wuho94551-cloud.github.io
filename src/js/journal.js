@@ -235,7 +235,10 @@ const J = {
       if(!isNew) q('#jfDel').onclick = () => { this.list = this.list.filter(x => x.id !== r.id); const o = imgsAll(); delete o[r.id]; imgsSave(o); close() };
       q('#jfRuEd').onclick = () => this.rulesModal();
       q('#jfCancel').onclick = close;
-      q('#jfOk').onclick = () => { read(); const L = this.list.filter(x => x.id !== r.id); r.upd = Date.now(); L.push(r);
+      q('#jfOk').onclick = () => { read(); const L = this.list.filter(x => x.id !== r.id), z = this.list.find(x => x.id === r.id);
+        /* "내가 든 것"이 적는 값은 창을 연 뒤에 바뀌었을 수 있어서 지금 것으로. 손절을 고쳤으면 그 손절부터 다시 봐요 */
+        if(z && z.sig){ ['rem', 'rem0', 'got0', 'sl', 'tg', 'td', 'x', 'b0', 'late', 'free'].forEach(k => { if(k in z) r[k] = z[k]; else delete r[k] }); if(z.stop !== r.stop) delete r.sl }
+        r.upd = Date.now(); L.push(r);
         if(r.setup && !setups().includes(r.setup)) store.set('jrSetups', [...store.get('jrSetups', []), r.setup].slice(-20));
         const wasClosed = !isNew && (this.list.find(x => x.id === r.id) || {}).status === 'closed';
         if(isNew && !IMG[0] && !pre?.noShot){ const d = snap(r.sym); if(d){ IMG[0] = d; imgDirty = true } }
@@ -365,8 +368,9 @@ const J = {
       ctx.globalAlpha = 1; ctx.fillStyle = long ? '#5b9cf6' : '#f0616d'; ctx.beginPath();
       if(long){ ctx.moveTo(x0, y0 + 3); ctx.lineTo(x0 - 6, y0 + 12); ctx.lineTo(x0 + 6, y0 + 12) } else { ctx.moveTo(x0, y0 - 3); ctx.lineTo(x0 - 6, y0 - 12); ctx.lineTo(x0 + 6, y0 - 12) }
       ctx.closePath(); ctx.fill();
-      if(r.status === 'open' && r.stop){ const ys = d.pToY(r.stop); if(ys != null){ ctx.strokeStyle = '#f0616d'; ctx.globalAlpha = .7; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(x0, ys); ctx.lineTo(A.w, ys); ctx.stroke(); ctx.setLineDash([]) } }
-      if(r.status === 'open' && r.target){ const yt = d.pToY(r.target); if(yt != null){ ctx.strokeStyle = '#5b9cf6'; ctx.globalAlpha = .7; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(x0, yt); ctx.lineTo(A.w, yt); ctx.stroke(); ctx.setLineDash([]) } }
+      const sl = r.sig && r.sl > 0 ? r.sl : r.stop, tg = r.sig && r.tg !== undefined ? r.tg : r.target;   /* "내가 든 것"이면 옮긴 손절과 다음 목표 */
+      if(r.status === 'open' && sl){ const ys = d.pToY(sl); if(ys != null){ ctx.strokeStyle = '#f0616d'; ctx.globalAlpha = .7; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(x0, ys); ctx.lineTo(A.w, ys); ctx.stroke(); ctx.setLineDash([]) } }
+      if(r.status === 'open' && tg){ const yt = d.pToY(tg); if(yt != null){ ctx.strokeStyle = '#5b9cf6'; ctx.globalAlpha = .7; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(x0, yt); ctx.lineTo(A.w, yt); ctx.stroke(); ctx.setLineDash([]) } }
     });
     ctx.restore();
   }

@@ -157,6 +157,7 @@ LC.alertFresh = () => { const seen = store.get('alertSeen', 0) || Date.now() - 3
 /* ── ⑤ 알림 설정: 한눈에 보기 · 공통 설정 · 최근 기록 ── */
 LC.alertHub = () => { const KIND = [['price', '가격 · 작도선 알림', () => { const n = LC.srv && LC.srv.lineAlerts ? LC.srv.lineAlerts().length : 0; return n ? `걸어 둔 것 ${n}개` : LC.app && LC.app.isPhone ? '걸어 둔 것 없음 · 알림 탭에서 가격을 적어 추가해요' : '걸어 둔 것 없음 · 차트에서 Alt+A로 선을 그어요' }],
     ['ind', '지표 알림', () => { const n = LC.app.views.reduce((s, v) => s + v.inds.filter(i => i.style.alert).length, 0); const a = Object.values(LC.IND.DEFS).filter(d => d.alert && !d.noPick).length; return n ? `켜 둔 지표 ${n}개` : `차트에 넣은 지표의 ⚙ 설정에서 켜요 (알림이 되는 지표 ${a}개)` }],
+    ['held', '내가 든 것 알림', () => { const n = LC.held ? LC.held.recs().length : 0; return n ? `지금 ${n}개 · 손절을 옮기거나 정리할 때` : '"지금" 탭에서 신호 옆의 📌를 누르면 손절을 옮기거나 정리할 때 알려요' }],
     ['wall', '호가 벽 알림', () => '큰 매수벽 · 매도벽이 가까이 생기거나 사라질 때']];
   const POS = [['tc', '위 가운데'], ['tr', '오른쪽 위'], ['tl', '왼쪽 위'], ['br', '오른쪽 아래']], hm = t => new Date(t).toLocaleTimeString('ko-KR', { timeZone:'Asia/Seoul', hour:'2-digit', minute:'2-digit', hour12:false });
   LC.modal('알림 설정', '<div class="ah" id="ahB"></div>', mb => { const B = mb.querySelector('#ahB');
@@ -181,7 +182,7 @@ LC.alertHub = () => { const KIND = [['price', '가격 · 작도선 알림', () =
     B.onclick = e => { const go = e.target.closest('.ah-log .go'); if(go){ document.querySelectorAll('.modal-bg').forEach(x => x._close && x._close()); LC.alertOpen(go.dataset); return }
       const t = e.target.closest('button'); if(!t) return;
       if(t.dataset.mv){ const M = LC.panels.find(p => p.id === 'move'); M.set(t.dataset.mv, !M.cfg[t.dataset.mv]); draw() } else if(t.dataset.wsw){ LC.watch.set(t.dataset.wsw, !LC.watch.cfg()[t.dataset.wsw]); draw() } else if(t.dataset.wk){ LC.watch.set(t.dataset.wk, isNaN(+t.dataset.wv) ? t.dataset.wv : +t.dataset.wv); draw() }
-      else if(t.dataset.mute){ const m = store.get('alertMute', {}); m[t.dataset.mute] = !m[t.dataset.mute]; store.set('alertMute', m); draw() }
+      else if(t.dataset.mute){ const m = store.get('alertMute', {}); m[t.dataset.mute] = !m[t.dataset.mute]; store.set('alertMute', m); if(t.dataset.mute === 'held'){ if(LC.srv && LC.srv.pushAlerts) LC.srv.pushAlerts(); if(LC.held) LC.held.paint() } draw() }
       else if(t.dataset.quiet != null){ store.set('alertQuiet', +t.dataset.quiet ? Date.now() + t.dataset.quiet * 6e4 : 0); draw() }
       else if(t.dataset.pos){ store.set('alertPos', t.dataset.pos); draw(); LC.bigAlert({ tag:'미리 보기', title:'알림이 여기에 떠요', sub:'누르면 닫혀요', ms:2500, _test:true }) }
       else if(t.id === 'ahStrip'){ store.set('alStrip', !store.get('alStrip', true)); store.set('alStripHide', 0); LC.alStrip && LC.alStrip.draw(); draw() } else if(t.id === 'ahTest') LC.chime('alert'); else if(t.id === 'ahDesk'){ store.set('alertDesk', !store.get('alertDesk', true)); draw() }

@@ -149,6 +149,7 @@ const S = LC.srv = {
   /* 매매 일지에서 진행 중인 기록의 손절가·목표가도 서버 알림으로 */
   journalAlerts(){ if(!store.get('jrTg', true)) return [];
     return (store.get('journal', []) || []).filter(r => r.status === 'open' && r.entry && r.sym).flatMap(r => { const long = r.side !== 'short', m = r.m || 'futures', nm = LC.assets ? LC.assets.base(r.sym) : r.sym, o = [];
+      if(r.sig && LC.held) return LC.held.alarms(r).map(q => ({ id: q.id, sym:r.sym, m, kind:'price', lv: q.lv, dir: long === !!q.up ? 'up' : 'dn', name:nm, alt:this.altOf(r.sym, m), note: q.note }));   /* "내가 든 것"으로 표시한 신호: 옮긴 손절과 다음 목표, 닿으면 할 일 */
       if(r.stop) o.push({ id:'j' + r.id + 's', sym:r.sym, m, kind:'price', lv:r.stop, dir: long ? 'dn' : 'up', name:nm, alt:this.altOf(r.sym, m), note:`📒 일지 ${long ? '롱' : '숏'} 손절가 도달 (진입 ${r.entry})` });
       if(r.target) o.push({ id:'j' + r.id + 't', sym:r.sym, m, kind:'price', lv:r.target, dir: long ? 'up' : 'dn', name:nm, alt:this.altOf(r.sym, m), note:`📒 일지 ${long ? '롱' : '숏'} 목표가 도달 (진입 ${r.entry})` });
       return o }) },

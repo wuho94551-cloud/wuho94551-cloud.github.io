@@ -216,18 +216,18 @@ const app = LC.app = {
   ctabs: store.get('ctabs', null) || [{ sym:'BTCUSDT', market:'futures', tf:'1m' }], ctabOn: store.get('ctabOn', 0),
   saveTabs(){ store.set('ctabs', this.ctabs); store.set('ctabOn', this.ctabOn); this.renderTabs() },
   renderTabs(){ const ap = document.querySelector('.app'), on = this.ctabs.length > 1; if(ap.classList.contains('tabs-on') !== on){ ap.classList.toggle('tabs-on', on); window.dispatchEvent(new Event('resize')) } $('ctabs').innerHTML = this.ctabs.map((t, i) => `<div class="ctab ${i === this.ctabOn ? 'on' : ''}" data-i="${i}"><b>${esc(LC.assets.base(t.sym))}</b><span class="dim">${t.market === 'futures' ? '선물' : t.market === 'hl' ? 'HL' : '현물'} · ${esc(t.tf)}</span>${this.ctabs.length > 1 ? '<span class="x" title="탭 닫기">✕</span>' : ''}</div>`).join('') },
-  goTab(i){ const t = this.ctabs[i], v = this.v; if(!t || !v) return; this.ctabOn = i; this.saveTabs();
+  goTab(i){ const t = this.ctabs[i], v = this.v; if(!t || !v) return; if(v._rv) LC.review.drop(v); this.ctabOn = i; this.saveTabs();
     if(v.tf !== t.tf){ v.tf = t.tf; v.inds.forEach(x => v.applyIndStyle(x)); v.renderLegendInds() } this.openSymbol(t.sym, t.market) },
-  tabSync(){ const t = this.ctabs[this.ctabOn], v = this.v; if(!t || !v) return; if(t.sym !== v.sym || t.market !== v.market || t.tf !== v.tf){ Object.assign(t, { sym:v.sym, market:v.market, tf:v.tf }); this.saveTabs() } },
+  tabSync(){ const t = this.ctabs[this.ctabOn], v = this.v; if(!t || !v || v._rv) return; if(t.sym !== v.sym || t.market !== v.market || t.tf !== v.tf){ Object.assign(t, { sym:v.sym, market:v.market, tf:v.tf }); this.saveTabs() } },
   /* 종목 찾기 창 */
   /* 종목과 분봉을 한 번에 (찾기에서 "eth 15"처럼 쳤을 때) */
-  openSymTf(sym, market, tf){ const v = this.active; if(v && tf && tf !== v.tf && LC.tfOk(market || v.market, tf)){ v.tf = tf; v.inds.forEach(x => v.applyIndStyle(x)); v.renderLegendInds() } this.openSymbol(sym, market) },
+  openSymTf(sym, market, tf){ const v = this.active; if(v && v._rv) LC.review.drop(v); if(v && tf && tf !== v.tf && LC.tfOk(market || v.market, tf)){ v.tf = tf; v.inds.forEach(x => v.applyIndStyle(x)); v.renderLegendInds() } this.openSymbol(sym, market) },
   /* 스캐너 신호의 차트로: 그 스캐너의 시간봉과 지표로 열고, 신호 봉이 화면 밖으로 지나갔으면 그 봉으로 옮겨요. 스캐너 줄 · 알림 · 알림 기록 · 휴대폰 알림이 모두 이 길로 열어요.
      x = { s 코인, src 스캐너 id(js/nowsig.js의 SRC), tf 시간봉, d 방향, t 신호 봉(초) }. 이미 그 차트면 다시 받지 않아요 */
   /* 주소에 적힌 신호 읽기: ?s=SOLUSDT&sig=sc_bss&t=15m&d=-1&at=1797900000 */
   sigOf(q){ const s = q.get('s') || '', src = q.get('sig'), t = q.get('t'); return src && /^[A-Za-z0-9]{2,24}$/.test(s) && LC.nowSig.SRC.some(x => x.id === src) ? { s, src, tf: LC.TF.some(x => x[0] === t) ? t : undefined, d: +q.get('d') || 0, t: +q.get('at') || 0 } : null },
   openSig(x){ const v = this.active, z = LC.nowSig.SRC.find(q => q.id === x.src); if(!v || !x.s) return; const m = x.m || 'futures', tf = x.tf || (z ? z.P.info().tf : v.tf), key = z && (Array.isArray(z.ind) ? z.ind[x.d < 0 ? 1 : 0] : z.ind);
-    if(v.sym !== x.s || v.market !== m || v.tf !== tf) this.openSymTf(x.s, m, tf); else { if(v.replay) v.replayExit(); if(this.isPhone && this.mPn) this.mPanel(false) }
+    if(v._rv || v.sym !== x.s || v.market !== m || v.tf !== tf) this.openSymTf(x.s, m, tf); else { if(v.replay) v.replayExit(); if(this.isPhone && this.mPn) this.mPanel(false) }
     const me = this._sig = {}, t0 = Date.now(), on = () => { if(this._sig !== me || v.dead || v.sym !== x.s || v.tf !== tf || Date.now() - t0 > 3e4) return; if(!v.loadedSym || v._bfBusy) return void setTimeout(on, 120);   /* 저장해 둔 봉 뒤를 채우는 중이면 그것까지 끝난 뒤에 (다시 그리면서 자리가 처음으로 돌아가요) */
       if(key && !v.inds.some(i => i.key === key)) v.addInd(key); if(x.t > 0) v.showAt(x.t) }; on() },
   /* 스캐너 창 열기 (돌파 · 페이드 · 엘리엇은 제 창, 나머지는 "내 지표 스캐너"의 탭) */
@@ -415,6 +415,7 @@ const app = LC.app = {
     else if((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'z' || e.code === 'KeyZ') && v){ /* 방금(30초 안) 지표 묶음을 바꿨으면 그것부터 되돌려요 */ if(!(this._indUndo && Date.now() - this._indUndo.t < 3e4 && this.indUndo && this.indUndo())) v.drawings.undo(); e.preventDefault() }
     else if(e.altKey && !e.ctrlKey){ const m = {t:'trend', h:'hline', v:'vline', f:'fib', a:'alert', r:'rect'}[e.key.toLowerCase()]; if(m){ this.setTool(m); e.preventDefault() } }
     else if(e.shiftKey && e.key === 'ArrowRight' && v && v.replay){ v.replayStep(); e.preventDefault() }
+    else if(e.shiftKey && e.key === 'ArrowLeft' && v && v.replay){ v.replayBack(); e.preventDefault() }
     else if(e.key === '/' && !e.ctrlKey){ this.symSearch(); e.preventDefault() }
     else if(e.key === '?' && !e.ctrlKey && !document.querySelector('.modal-bg')){ this.keysHelp(); e.preventDefault() }
     /* 차트에서 그냥 치기: 숫자는 분봉 칸(15 → 15분, 60 → 1시간, 4h, 1d · Enter), 글자는 그 글자로 종목 찾기. I는 지표 창 그대로 */

@@ -21,12 +21,14 @@ const retry = {
 const stTxt = P => P.busy ? `불러오는 중 ${P.prog || ''}` : P.at ? `${Math.max(0, Math.round((Date.now() - P.at) / 60000))}분 전 확인${retry.txt(P)}` : '';
 /* 신호 하나(x)를 어느 스캐너든 같은 모양으로 다뤄요 (줄의 🔔 · 📒 단추가 써요). 스캐너마다 item(줄)이 만들어 줘요
    { s 코인, d 1 롱 · -1 숏, k 'new' 방금 나온 타점 · 'hold' 보유 중 · 'pend' 대기 주문, t 신호 봉 시각, age 지난 봉 수, e 진입, sl 손절, tp 목표, tpN 목표 이름, close 지금 가격,
-     at 신호가 확정된 시각, rk 1R 폭(손절이 옮겨졌을 때), fin 이미 끝난 신호, ref 참고 신호, ks 통합 타점의 규칙 이름, weak 약한 타점, al [[가격, 이름, 메모]] 걸 알림선 (없으면 손절 · 목표), memo 일지 메모 } */
+     at 신호가 확정된 시각, rk 1R 폭(손절이 옮겨졌을 때), fin 이미 끝난 신호, ref 참고 신호, ks 통합 타점의 규칙 이름, weak 약한 타점, al [[가격, 이름, 메모]] 걸 알림선 (없으면 손절 · 목표), memo 일지 메모, by 스캐너 id } */
+/* 📌 "들어감"을 붙일 수 있는 신호인지: 이미 들어간 것(대기 주문 · 마감 전 신호는 아님)이고 손절가가 있을 때 (js/held.js) */
+const canHold = x => !!(LC.held && x && x.by && (x.k === 'new' || x.k === 'hold') && x.fin !== 'sl' && x.fin !== 'end' && x.sl > 0 && x.e > 0), isHeld = x => LC.held.has(x.by, x.s, x.d, x.t);
 const linesOf = x => (x.al || [[x.sl, '손절가'], [x.tp, x.tpN || '목표가']]).filter(q => q[0] > 0 && isFinite(q[0]));
 const acts = x => { if(!x) return ''; const L = linesOf(x), nmL = L.map(q => q[1]).join(' · ');
-  return `<span class="tb-act">${L.length ? `<button class="tb-a" data-a="al" title="${esc(nmL)}에 알림선 걸기 (서버를 켜 두면 사이트를 닫아도 와요)">🔔 알림</button>` : ''}${x.k === 'pend' && !(x.sl > 0) ? '' : '<button class="tb-a" data-a="jr" title="진입·손절·목표를 채워서 매매 일지에 적기">📒 일지</button>'}</span>` };
+  return `<span class="tb-act">${canHold(x) ? (on => `<button class="tb-a${on ? ' on' : ''}" data-a="hd" title="${on ? '들고 있는 것으로 표시했어요. 누르면 정리하거나 표시를 지울 수 있어요' : '이 신호로 들어갔으면 누르세요. 지금 몇 R인지 보여 주고, 손절을 옮기거나 정리할 때 알려요'}">📌 ${on ? '들고 있음' : '들어감'}</button>`)(isHeld(x)) : ''}${L.length ? `<button class="tb-a" data-a="al" title="${esc(nmL)}에 알림선 걸기 (서버를 켜 두면 사이트를 닫아도 와요)">🔔 알림</button>` : ''}${x.k === 'pend' && !(x.sl > 0) ? '' : '<button class="tb-a" data-a="jr" title="진입·손절·목표를 채워서 매매 일지에 적기">📒 일지</button>'}</span>` };
 /* 🔔 = 손절가 · 목표가(대기 주문이면 그 가격)에 알림선, 📒 = 진입 · 손절 · 목표를 채운 일지. I = { name 지표 이름, label 일지에 적을 지표, tf 시간봉 } */
-const doAct = (app, a, x, I) => { if(!x) return; const s = x.s, L = x.d > 0, side = L ? '롱' : '숏', pr = app && app.precOf ? app.precOf(s, 'futures') : null, rd = v => v == null || !isFinite(v) ? undefined : pr != null ? +(+v).toFixed(pr) : +(+v).toPrecision(6);
+const doAct = (app, a, x, I) => { if(!x) return; if(a === 'hd') return canHold(x) ? LC.held.open(x, I) : undefined; const s = x.s, L = x.d > 0, side = L ? '롱' : '숏', pr = app && app.precOf ? app.precOf(s, 'futures') : null, rd = v => v == null || !isFinite(v) ? undefined : pr != null ? +(+v).toFixed(pr) : +(+v).toPrecision(6);
   if(a === 'al'){ if(!LC.srv || !LC.srv.addAlert) return; const want = linesOf(x); if(!want.length) return;
     const n = want.filter(q => LC.srv.addAlert(s, 'futures', rd(q[0]), x.close, q[2] || `${I.name} ${side} ${q[1]}`)).length;
     LC.toast && LC.toast(n ? `${nm(s)} 알림선 ${n}개를 걸었어요 (${want.map(q => `${q[1].replace(/가$/, '')} ${LC.fmtPx(q[0])}`).join(' · ')}). ${LC.srv.on && (store.get('srvTg', false) || store.get('srvWp', false)) ? '사이트를 닫아도 서버가 알려 줘요' : '사이트가 열려 있을 때 울려요'}` : `${nm(s)} 같은 자리에 알림선이 이미 있어요`, 'ok'); return }
@@ -35,7 +37,7 @@ const doAct = (app, a, x, I) => { if(!x) return; const s = x.s, L = x.d > 0, sid
 const finOf = (c, k, d, L) => { for(let j = k + 1; j < c.length; j++){ if(d > 0 ? c[j].low <= L.s : c[j].high >= L.s) return 'sl'; if(isFinite(L.t) && (d > 0 ? c[j].high >= L.t : c[j].low <= L.t)) return 'tp' } return null };
 /* 수량 글자: 1,000개가 넘으면 정수로 (값싼 코인이 1.2e+4처럼 보이지 않게) */
 const qtyT = q => !(q > 0) ? '-' : q >= 1000 ? Math.round(q).toLocaleString('en-US') : String(+q.toPrecision(4));
-LC.scanUi = { busyBtn, busyMsg, retry, stTxt, acts, act: doAct, lines: linesOf, finOf, qty: qtyT, COINS };
+LC.scanUi = { busyBtn, busyMsg, retry, stTxt, acts, canHold, isHeld, act: doAct, lines: linesOf, finOf, qty: qtyT, COINS };
 /* 선물 USDT 무기한 전체를 두 가지 순서로 (10분 보관, 모든 탭이 같이 씀). 탭에서 상위 몇 개를 쓸지 골라요
    list = 24시간 거래대금 순 · vol = 변동성 순 (24시간 고가·저가 폭 %, 거래대금 VOL_MIN 미만인 거의 안 거래되는 코인은 빼요) */
 let TOP = { at: 0, list: null, vol: null, pr: null };
@@ -80,7 +82,7 @@ const make = ({ id, key, rail, tf: tf0, tfs, recent, icon, note, lv, perf, src0,
     cfg: Object.assign({ alert:false, src: src0 || 'base', ...(many ? {} : { recent }), sort:'new', only:false, topN: topN0 || 100, ...(core ? { al: core.alert[0][0], ref: false } : {}) }, store.get(SK, {})), rows: null, at: 0, qAt: 0, busy: false, prog: '', seen: store.get(SK + 'Seen', {}),
     save(){ store.set(SK, this.cfg) },
     def(){ return LC.IND.DEFS[key] },
-    params(){ const v = this.app && this.app.v, i = v && v.inds.find(x => x.key === key); return { ...this.def().params, ...(i ? i.params : {}) } },
+    params(){ const v = this.app && this.app.v, i = v && v.inds.find(x => x.key === key && !x._tmp); return { ...this.def().params, ...(i ? i.params : {}) } },
     async coins(){ if(this.cfg.src === 'top' || this.cfg.src === 'vol'){ const A = await topAll(this.cfg.src); return +this.cfg.topN > 0 ? A.slice(0, +this.cfg.topN) : A } if(this.cfg.src !== 'my') return COINS; const L = LC.panels.find(x => x.id === 'list'), fav = (L && L.favs ? L.favs('futures') : store.get('favs_futures', [])).filter(s => s && /USDT$/.test(s) && !s.includes(':')); return fav.length ? [...new Set(fav)].slice(0, 300) : COINS },
     mount(el, app){
       this.el = el; this.app = app; this.build();
@@ -108,7 +110,7 @@ const make = ({ id, key, rail, tf: tf0, tfs, recent, icon, note, lv, perf, src0,
     vis(){ return !!(this.el && !this.el.hidden && W.el && !W.el.hidden && !this.app.asideHidden) },
     onShow(on){ if(on){ this.render(); if(!this.rows || Date.now() - this.at > 6e5) this.load(false) } },
     info(){ const l = this.def().label; return { name: l.replace(/\s*v[\d.]+.*$/, ''), label: l, tf: this.tf_ } },
-    item(r){ return !r || r.err || !r.sig ? null : { s: r.s, d: r.sig.d, k: 'new', t: r.sig.t, at: r.sig.t + SEC[this.tf_], age: r.sig.age, px: r.sig.px, e: r.lv ? r.lv.e : r.sig.px, sl: r.lv ? r.lv.s : NaN, tp: r.lv ? r.lv.t : NaN, close: r.close, f: (r.ex && r.ex.f) || '', ks: r.ex && r.ex.ks, weak: !!(r.ex && r.ex.ks && r.ex.ks.length && r.ex.ks.every(LC.IND.UNI3_.isWeak)), ref: !!r.ref, fin: r.fin || null } },
+    item(r){ return !r || r.err || !r.sig ? null : { by: id, s: r.s, d: r.sig.d, k: 'new', t: r.sig.t, at: r.sig.t + SEC[this.tf_], age: r.sig.age, px: r.sig.px, e: r.lv ? r.lv.e : r.sig.px, sl: r.lv ? r.lv.s : NaN, tp: r.lv ? r.lv.t : NaN, close: r.close, f: (r.ex && r.ex.f) || '', ks: r.ex && r.ex.ks, weak: !!(r.ex && r.ex.ks && r.ex.ks.length && r.ex.ks.every(LC.IND.UNI3_.isWeak)), ref: !!r.ref, fin: r.fin || null } },
     /* 신호 줄의 🔔(손절가·목표가에 알림선) · 📒(진입·손절·목표를 채운 일지) */
     act(a, s){ doAct(this.app, a, this.item((this.rows || []).find(x => x.s === s)), this.info()) },
     open(sym, tf = this.tf_){ this.app.openSig({ s: sym, src: id, tf }) },
@@ -217,7 +219,7 @@ SC.bs4 = make({ id:'sc_bs4', key:'BSFS', rail:'스윕4H', tf:'4h', recent:6, ico
 Object.assign(SC.bs4, {
   def(){ return { label: '박스 스윕 실패 v2 (4시간봉)' } },
   /* k = 'S' 숏 · 'L' 롱 (없으면 우선순위가 높은 쪽). fin은 진행 중인 봉에서 손절이나 목표에 닿은 신호 */
-  item(r, k){ if(!r || !r.x) return null; const z = k ? r.x[k] : this.side(r) > 0 ? r.x.L : r.x.S, P = z.pos, go = z.pr >= 6; return P ? { s: r.s, d: z.d, k: go ? 'new' : 'hold', t: P.at, at: P.at + 14400, age: Math.round((Math.floor(Date.now() / 144e5) * 14400 - P.at) / 14400), px: P.e, e: P.e, sl: P.s, tp: P.t, close: r.close, f: '', now: z.now, lim: go ? late(P) : undefined, fin: z.kind === 'stop' ? 'sl' : z.kind === 'tgt' ? 'tp' : null } : null },
+  item(r, k){ if(!r || !r.x) return null; const z = k ? r.x[k] : this.side(r) > 0 ? r.x.L : r.x.S, P = z.pos, go = z.pr >= 6; return P ? { by: this.id, s: r.s, d: z.d, k: go ? 'new' : 'hold', t: P.at, at: P.at + 14400, age: Math.round((Math.floor(Date.now() / 144e5) * 14400 - P.at) / 14400), px: P.e, e: P.e, sl: P.s, tp: P.t, close: r.close, f: '', now: z.now, lim: go ? late(P) : undefined, fin: z.kind === 'stop' ? 'sl' : z.kind === 'tgt' ? 'tp' : null } : null },
   nowItems(){ return (this.rows || []).flatMap(r => ['S', 'L'].map(k => this.item(r, k))).filter(Boolean) },
   act(a, s, k){ doAct(this.app, a, this.item((this.rows || []).find(x => x.s === s), k), this.info()) },
   async coins(){ return this.cfg.src === 'my' ? coins0.call(this) : BC },

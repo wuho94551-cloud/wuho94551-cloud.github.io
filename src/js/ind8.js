@@ -155,6 +155,7 @@ function wyk(c, p, st, v){
       panel.push(['주의', `${String(D.getUTCFullYear()).slice(2)}-${String(D.getUTCMonth() + 1).padStart(2, '0')}-${String(D.getUTCDate()).padStart(2, '0')}부터 불러온 봉만 집계 · 수수료 왕복 ${nf(feePct, 2)}% · 돈 버는 타점으로 확인된 신호가 아니에요 (4년 백테스트 건당 −0.05R)`, GY]) } }
   const xe = ev[n - 2];
   return { x: [], _sh:{ boxes: boxes.slice(-60), lines: lines.slice(-300), marks: marks.slice(-200), texts: texts.slice(-200), panel }, _sig: sig, _ev: xe ? { t: c[n - 2].time, ...xe } : null, _hist: () => past,
+    _open: () => { if(!pDir) return []; const rk = Math.abs(pEnt - pSl), f1 = tp1Pct / 100, one = pTp1 === pTp2; return [{ t0: c[pBar].time, d: pDir, e: pEnt, rk, sl: pCurSl, tp: pTp1Done ? pTp2 : pTp1, f: pTp1Done ? 1 - f1 : one ? 1 : f1, ns: !pTp1Done && !one && beMove ? pEnt : null, st: pTp1Done ? 1 : 0, rem: pTp1Done ? 1 - f1 : 1, got: pTp1Done ? f1 * Math.abs(pTp1 - pEnt) / rk : 0, end: null, nm: pDir === 1 ? 'Spring' : 'UTAD' }] },
     _st: { locked, bTop, bBot, stL, stS, oDir, oEnt, pDir, pEnt, pSl, pTp1, pTp2, nBox, nSweep, nSetup, cN, cW, cR, jN } };
 }
 

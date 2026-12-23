@@ -294,6 +294,9 @@ function bwj(c, p, st, v){
   if(ST && n > 3 && !ev[n - 2] && +p.showStFlip){ const a = ST.at(n - 2), b0 = ST.at(n - 3); if(a && b0 && a.flip && a.j !== b0.j) ev[n - 2] = { up: a.s === 1, msg: `${v && v.sym ? v.sym + ' ' : ''}스탠스 전환: ${momLen}일 추세가 ${a.s === 1 ? '롱' : '숏'}으로 바뀌었어요. 반대 기본 포지션은 정리${ST.wait ? `, 새 방향은 ${ST.wait}일 확인 뒤` : ''}` } }
   const xe = ev[n - 2];
   return { x: [], _sh:{ boxes, lines: outLines, segs, marks: marks.slice(-200), texts: outTexts, panel }, _sig: sig, _ev: xe ? { t: c[n - 2].time, ...xe } : null, _hist: () => past,
+    _open: () => { if(!tDir) return []; const rk = Math.abs(tEntry - tSL0), t0 = c[tBar].time, o = { t0, d: tDir, e: tEntry, rk, sl: tSL, tp: null, f: tRemain, ns: null, st: tHit2 ? 2 : tHit1 ? 1 : 0, rem: tRemain, got: tRealR, end: null, nm: tKind }; if(swing) return [{ ...o, end: t0 + (swMax + 1) * cSec }];
+      const pe = !tHit1 && !tEarly && earlyPct > 0, lv = pe ? [tEntry + (tTP1 - tEntry) * earlyAt, earlyPct, tEntry] : !tHit1 ? [tTP1, tp1Pct, beOnTp1 ? tEntry : null] : !tHit2 ? [tTP2, tp2Pct, trailTp2 ? tTP1 : null] : [tTP3, 100, null];
+      return [{ ...o, tp: lv[0], f: Math.min(lv[1] / 100, tRemain), ns: lv[2], end: useTime && tDL != null && (!tHit1 || tDLFull) ? t0 + (tDL - tBar + 1) * cSec : null }] },
     _st: { tDir, tKind, tEntry, tSL, tTP1, tTP2, tTP3, pDir, pKind, pTrig, hiStruct, low: fStructTxt(), htfDir, mom: momA ? momA[n - 1] : null, stance: ST ? ST.at(n - 1) : null, nSkip, nTrades, nWin, nBE, nLoss, nTimeOut, sumR, nPiv: pvP.length, nHi: hpP.length, tlDir, tlBroken, w4Dir, poc: [pocBot, pocTop] } };
 }
 

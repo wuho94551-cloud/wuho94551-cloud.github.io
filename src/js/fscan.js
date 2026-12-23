@@ -8,7 +8,7 @@ const P = {
   cfg: Object.assign({ alert:false, src:'tb' }, store.get('fScan', {})), rows: null, at: 0, busy: false, seen: store.get('fSeen', {}),
   save(){ store.set('fScan', this.cfg) },
   /* 차트에 페이드 지표를 넣어 설정을 바꿨다면 그 설정으로 훑어요 */
-  params(){ const v = this.app && this.app.v, i = v && v.inds.find(x => x.key === 'EFADE'); return { ...LC.IND.DEFS.EFADE.params, ...(i ? i.params : {}) } },
+  params(){ const v = this.app && this.app.v, i = v && v.inds.find(x => x.key === 'EFADE' && !x._tmp); return { ...LC.IND.DEFS.EFADE.params, ...(i ? i.params : {}) } },
   coins(){ const base = (LC.tbScan ? LC.tbScan.COINS : ['ETH', 'SOL', 'XRP', 'DOGE']).filter(b => b !== 'BTC').map(b => b + 'USDT'); if(this.cfg.src !== 'my') return base;
     const L = LC.panels.find(x => x.id === 'list'), fav = (L && L.favs ? L.favs('futures') : store.get('favs_futures', [])).filter(s => s && /USDT$/.test(s) && s !== 'BTCUSDT' && !s.includes(':')); return fav.length ? [...new Set(fav)].slice(0, 40) : base },
   mount(el, app){
@@ -30,7 +30,7 @@ const P = {
   info(){ return { name: '엘리어트 페이드', label: LC.IND.DEFS.EFADE.label, tf: '1h' } },
   /* 줄을 공통 신호 모양으로 (🔔 · 📒): 지정가 대기면 걸어 둘 가격과 손절가, 보유 중이면 손절가와 다음 익절가 */
   item(r){ const k = r ? this.kind(r) : ''; if(k !== 'pend' && k !== 'hold') return null; const a = r.st.act, side = a.dir > 0 ? '롱' : '숏', tp = a.stage === 0 ? a.t1 : a.stage === 1 ? a.t2 : NaN;
-    return { s: r.s, d: a.dir, k, t: a.id, at: a.id + 3600, rk: a.risk, age: k === 'hold' ? a.bars : 0, px: a.eP, e: a.eP, sl: a.sP, tp, tpN: a.stage === 1 ? 'TP2' : 'TP1', close: r.st.close, f: a.kind === 'B' ? 'B' : '', ...(k === 'pend' ? { al: [[a.eP, '지정가'], [a.sP, '손절가']] } : {}), memo: `엘리어트 페이드 · 1시간봉 ${side} ${k === 'pend' ? '지정가 대기' : '보유'} (진입 ${LC.fmtPx(a.eP)})` } },
+    return { by: 'fs', s: r.s, d: a.dir, k, t: a.id, at: a.id + 3600, rk: a.risk, age: k === 'hold' ? a.bars : 0, px: a.eP, e: a.eP, sl: a.sP, tp, tpN: a.stage === 1 ? 'TP2' : 'TP1', close: r.st.close, f: a.kind === 'B' ? 'B' : '', ...(k === 'pend' ? { al: [[a.eP, '지정가'], [a.sP, '손절가']] } : {}), memo: `엘리어트 페이드 · 1시간봉 ${side} ${k === 'pend' ? '지정가 대기' : '보유'} (진입 ${LC.fmtPx(a.eP)})` } },
   open(sym){ this.app.openSig({ s: sym, src: 'fs', tf: '1h' }) },
   async load(force){
     if(this.busy){ if(force) this.again = true; return } if(!force && this.rows && Date.now() - this.at < 6e4) return; this.busy = true; const src = this.cfg.src, p = this.params(), D = LC.IND.DEFS.EFADE, list = this.coins(), out = [], old = force === 'retry' && this.rows ? new Map(this.rows.filter(r => !r.err).map(r => [r.s, r])) : new Map(); let done = 0; this.prog = `0 / ${list.length}`; this.render();

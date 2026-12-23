@@ -16,9 +16,13 @@ const againAt = (e, ep) => /^\d{3}$/.test((e && e.message) || '') ? Date.now() +
 /* 이 자료를 기다리던 차트들을 다시 계산해요 (한 차트의 오류가 받은 자료를 버리게 하지 않아요) */
 const redo = W => { if(W) W.forEach(w => { try{ if(!w.dead && w.updateInds) w.updateInds(true) }catch(e){ console.error(e) } }) };
 const HIST = {}, HV = { n: 0, s: {} }, bump = sym => { HV.n++; HV.s[sym] = (HV.s[sym] || 0) + 1 };   /* 받은 자료가 바뀔 때마다 하나씩 커지는 번호: 전체 · 코인마다 (계산을 잠깐 다시 쓰는 지표가 봐요) */
-const hist = (market, sym, tf, v, lim = 1000, need = 0) => { const ep = LC.EP[market]; if(!ep || !ep.rest || !sym) return null; const k = market + '|' + sym + '|' + tf, d = HIST[k], age = d ? Date.now() - d.t : 0, L = Math.max(lim, (d && d.lim) || 0);
-  if(!d || (!d.busy && (d.again ? Date.now() > d.again : age > 6e5 || (d.lim < lim && d.rows && d.rows.length >= d.lim) || (need && age > 2e4 && d.rows && d.rows.length && d.rows[d.rows.length - 1].time < need)))){ HIST[k] = { t: Date.now(), rows: d ? d.rows : null, busy: true, lim: L, vs: new Set() };
-    HIST[k].pr = LC.getJSON(`${ep.rest}/klines?symbol=${sym}&interval=${tf}&limit=${L}`).then(r => { const W = HIST[k] && HIST[k].vs; HIST[k] = { t: Date.now(), lim: L, rows: r.map(x => ({ time: Math.floor(x[0] / 1000), open: +x[1], high: +x[2], low: +x[3], close: +x[4], volume: +x[5] })) }; bump(sym); redo(W) }).catch(e => { const W = HIST[k] && HIST[k].vs; HIST[k] = { t: Date.now(), again: againAt(e, ep), lim: L, rows: d ? d.rows : [] }; bump(sym); redo(W) }) }
+/* 지난 신호 복기(js/review.js)처럼 옛 구간만 띄운 차트(v._win)는 다른 시간봉도 그 구간이 끝나는 때까지의 봉으로 받아요. 그때 차트를 켠 것과 같은 자료가 되게요.
+   끝을 100봉 단위로 맞춰서 가까운 신호끼리는 한 번 받은 것을 같이 쓰고, 오래된 것부터 지워요 */
+const endOf = (v, tf) => { const w = v && v._win, s = (BSEC[tf] || 0) * 100; return !w ? 0 : s ? Math.ceil(w.to / s) * s : w.to }, keyOf = (market, sym, tf, v) => { const e = endOf(v, tf); return market + '|' + sym + '|' + tf + (e ? '@' + e : '') }, WINK = [];
+const winKeep = k => { WINK.push(k); for(let i = 0; WINK.length > 60 && i < WINK.length; ){ const o = WINK[i]; if((HIST[o] && HIST[o].busy) || (OLDB[o] && OLDB[o].busy)){ i++; continue } WINK.splice(i, 1); delete HIST[o]; delete OLDB[o] } };
+const hist = (market, sym, tf, v, lim = 1000, need = 0) => { const ep = LC.EP[market]; if(!ep || !ep.rest || !sym) return null; const k = keyOf(market, sym, tf, v), end = endOf(v, tf), d = HIST[k], age = d ? Date.now() - d.t : 0, L = Math.max(lim, (d && d.lim) || 0), past = d && end && d.t > end * 1000 + 6e4;   /* past = 이미 다 마감된 구간이라 다시 받을 게 없어요 */
+  if(!d || (!d.busy && (d.again ? Date.now() > d.again : (age > 6e5 && !past) || (d.lim < lim && d.rows && d.rows.length >= d.lim) || (need && !past && age > 2e4 && d.rows && d.rows.length && d.rows[d.rows.length - 1].time < need)))){ if(!d && end) winKeep(k); HIST[k] = { t: Date.now(), rows: d ? d.rows : null, busy: true, lim: L, vs: new Set() };
+    HIST[k].pr = LC.getJSON(`${ep.rest}/klines?symbol=${sym}&interval=${tf}&limit=${L}${end ? '&endTime=' + (end * 1000 - 1) : ''}`).then(r => { const W = HIST[k] && HIST[k].vs; HIST[k] = { t: Date.now(), lim: L, rows: r.map(x => ({ time: Math.floor(x[0] / 1000), open: +x[1], high: +x[2], low: +x[3], close: +x[4], volume: +x[5] })) }; bump(sym); redo(W) }).catch(e => { const W = HIST[k] && HIST[k].vs; HIST[k] = { t: Date.now(), again: againAt(e, ep), lim: L, rows: d ? d.rows : [] }; bump(sym); redo(W) }) }
   if(v && HIST[k].vs) HIST[k].vs.add(v);   /* 받는 동안 물어본 차트는 모두 다 받은 뒤 다시 계산해요 (먼저 물어본 것이 스캐너라 차트가 옛 값으로 남던 일이 없게) */
   return HIST[k] && HIST[k].rows ? HIST[k].rows : null };
 const BSEC = { '1m':60, '3m':180, '5m':300, '15m':900, '30m':1800, '1h':3600, '2h':7200, '4h':14400, '6h':21600, '8h':28800, '12h':43200, '1d':86400, '3d':259200, '1w':604800 };
@@ -26,7 +30,7 @@ const toBar = x => ({ time: Math.floor(x[0] / 1000), open: +x[1], high: +x[2], l
 /* hist보다 더 옛날 봉까지 이어 두기: from(초)에서 지금까지 빈틈없이. 최신 쪽은 hist 그대로, 그보다 옛 봉은 한 번만 받아 계속 붙여 둬요.
    첫 묶음도 아직이면 null. 옛 봉을 받는 동안은 있는 만큼만 돌려주고 span.miss가 true예요 (다 받으면 차트가 다시 계산해요) */
 const OLDB = {};
-const span = (market, sym, tf, v, lim, from, need = 0) => { const R = hist(market, sym, tf, v, lim, need), k = market + '|' + sym + '|' + tf, s = BSEC[tf]; if(!R || !R.length || !s) return R;
+const span = (market, sym, tf, v, lim, from, need = 0) => { const R = hist(market, sym, tf, v, lim, need), k = keyOf(market, sym, tf, v), s = BSEC[tf]; if(!R || !R.length || !s) return R;
   let A = OLDB[k];
   if(!A || A.src !== R){ const old = A && A.rows[A.rows.length - 1].time >= R[0].time - s ? A.rows.filter(b => b.time < R[0].time) : [];
     A = OLDB[k] = old.length ? { ...A, src: R, rows: old.concat(R) } : { src: R, rows: R, none: false, busy: null, bad: 0 } }
@@ -39,8 +43,8 @@ const span = (market, sym, tf, v, lim, from, need = 0) => { const R = hist(marke
   return A.rows };
 /* from까지 있어야 할 옛 봉이 아직 없는지 (받는 중이거나 못 받음). 상장이 늦어 원래 없는 봉은 빼요 */
 /* 옛 봉 받기가 방금 실패해서 다시 받을 때를 기다리는 중인지: 기다려도 안 오니까 있는 자료로 보여 줄 때 봐요 */
-span.fail = (market, sym, tf) => { const A = OLDB[market + '|' + sym + '|' + tf]; return !!(A && !A.busy && A.bad && Date.now() - A.bad < 6e4) };
-span.miss = (market, sym, tf, from) => { const A = OLDB[market + '|' + sym + '|' + tf]; return !A || (A.rows[0].time > from && !A.none) };
+span.fail = (market, sym, tf, v) => { const A = OLDB[keyOf(market, sym, tf, v)]; return !!(A && !A.busy && A.bad && Date.now() - A.bad < 6e4) };
+span.miss = (market, sym, tf, from, v) => { const A = OLDB[keyOf(market, sym, tf, v)]; return !A || (A.rows[0].time > from && !A.none) };
 /* 차트 첫 봉(t0, 초) 바로 앞의 봉 n개: 지난 표시가 앞 봉에 기대는 지표의 준비 구간. 마감된 봉이라 한 번만 받아요.
    { rows, wait: 받는 중, bad: 못 받음 (잠시 뒤 다시), none: 상장 첫 봉까지 다 있음 } */
 const PREB = new Map(), NOPRE = { rows: [], none: true };
@@ -292,7 +296,7 @@ function ewTrades(c, S, o){
     const s5 = (at.get(i) || []).find(x => x.code === 5 && !x.tr && !x.skip);
     if(s5){ if(T){ s5.skip = true; skip++ } else if(mOf(s5) > 0) T = { s: s5, i0: i, d: -1, px: b.close, stop: s5.stop, lvl: 0, t: [s5.t1, s5.t2, s5.t3], left: [0, 1, 2], ex: [], stage: 0, m: mOf(s5), why: null } } }
   let openT = null; if(T){ const s = T.s, risk = Math.max(s.risk, 1e-12), x = c[n - 1].close; let r = 0; T.ex.forEach(([k, y]) => { r += EW_W[k] * ((y - T.px) * T.d - EW_FEE * (T.px + y)) / risk }); T.left.forEach(k => { r += EW_W[k] * ((x - T.px) * T.d - EW_FEE * (T.px + x)) / risk });
-    openT = { i0: T.i0, code: s.code, isLong: s.isLong, gr: s.isLong ? s.gr : 0, R: r, stage: T.stage, stop: T.stop }; s.tr = { ...openT, why: 'open' } }
+    openT = { i0: T.i0, code: s.code, isLong: s.isLong, gr: s.isLong ? s.gr : 0, R: r, stage: T.stage, stop: T.stop, px: T.px, rk: risk, t: T.t, keep: !!T.keep, rem: T.left.reduce((a, k) => a + EW_W[k], 0), got: T.ex.reduce((a, [k, y]) => a + EW_W[k] * (y - T.px) * T.d / risk, 0) }; s.tr = { ...openT, why: 'open' } }
   const done = out.filter(t => t.why !== 'open'), agg = L => { const k = L.length; return { n: k, win: k ? L.filter(t => t.R > 0).length / k * 100 : null, avgR: k ? L.reduce((a, t) => a + t.R, 0) / k : null, sumR: L.reduce((a, t) => a + t.R, 0) } };
   return { ...agg(done), ret: (eq - 1) * 100, mdd: mdd * 100, open: openT, skip, trades: done, A: agg(done.filter(t => t.isLong && t.gr === 1)), B: agg(done.filter(t => t.isLong && t.gr !== 1)), S: agg(done.filter(t => !t.isLong)),
     code: Object.fromEntries([1, 2, 3, 4, 5, 7].map(k => [k, agg(done.filter(t => t.code === k))])), from: c[0].time, to: c[n - 1].time };
@@ -417,8 +421,12 @@ function ewSetups(c, p, st, v){
   /* 마감한 봉의 알림(_ev)과, 봉이 열리고 1분 뒤에 보내는 알림(_evo). 새 날의 일봉까지 받아야 장세가 확정값이라 그때까지는 미뤄요 */
   const pack = L => L && L.length ? { up: L[0].up, msg: L.map(e => e.msg).join(' / '), ev: L.map(e => ({ up: e.up, id: e.id, msg: e.msg })) } : null, x = pack(ev[n - 2]), xo = pack((ev[last] || []).filter(e => e.open));
   const wait = !!v && v.market !== 'hl' && (!B || (altOn && !AR)), fresh = [B, ...(AR || [])].every(r => gotDay(r, day0));
+  const nmOf = x => MARK[x.code] + (x.isLong && x.gr ? (x.gr === 1 ? ' A급' : ' B급') : ''), histOf = x => ({ t0: c[x.i0].time, t: c[x.i1].time, d: x.isLong ? 1 : -1, e: x.px, rk: x.rk, g: x.g, nm: nmOf(x) });
   return { x: [], _sh:{ boxes, lines, segs, marks, texts: texts.slice(-160), panel }, _sig: sig, _ev: x ? { t: c[n - 2].time, ...x } : null, _evo: xo && fresh && !wait && Date.now() / 1000 >= c[last].time + 60 ? { t: c[last].time, ...xo } : null, _sigs: S, _perf: PF,
-    _hist: () => PF.trades.map(x => ({ t0: c[x.i0].time, t: c[x.i1].time, d: x.isLong ? 1 : -1, e: x.px, rk: x.rk, g: x.g, nm: MARK[x.code] + (x.isLong && x.gr ? (x.gr === 1 ? ' A급' : ' B급') : '') })),
+    _hist: () => PF.trades.map(histOf),
+    /* 최근 신호를 하나씩 따로 굴린 결과 ("내가 든 것"용): 위 성적은 한 번에 한 포지션이라, 앞의 포지션 때문에 건너뛴 신호는 거기에 없어요. open이면 아직 들고 있는 것 (모양은 다른 지표의 _open()과 같아요) */
+    _own: () => S.filter(s => s.i >= last - maxHold - 120).flatMap(s => { const q = ewTrades(c, [{ ...s, tr: undefined, skip: false }], { riskPct, mA: 1, mB: 1, mS: 1, holdA, maxHold }), x = q.open; if(!x) return q.trades.map(histOf);
+      const k = x.stage, z = x.keep || k > 1; return [{ open: 1, t0: c[x.i0].time, d: x.isLong ? 1 : -1, e: x.px, rk: x.rk, sl: x.stop, tp: x.t[x.keep ? 2 : k], f: z ? x.rem : EW_W[k], ns: z ? null : k ? x.t[0] : x.px, st: k, rem: x.rem, got: x.got, end: c[x.i0].time + (maxHold + 1) * int, nw: 1, nm: nmOf(x) }] }),
     _st: { wait, late: ls ? { ...late, code: ls.code } : null, regime, grade: R.gr, alt: R.alt ? R.alt.rel : null, lag: R.lag, gap: R.gap, s3Z: R.s3Z, pend: ORD.filter(k => R.O[k].on).map(k => ({ code: k, entry: R.O[k].entry, volOK: R.O[k].volOK, pass: !!R.pass[k], grade: k <= 2 && R.pass[k] ? R.gr : 0 })), last: ls ? { code: ls.code, age: last - ls.i, entry: ls.entry, stop: ls.stop, t1: ls.t1, aligned: ls.aligned, grade: ls.grade, t: c[ls.i].time, res: ls.res, stage: ls.stage } : null, harm, wave5, n } };
 }
 

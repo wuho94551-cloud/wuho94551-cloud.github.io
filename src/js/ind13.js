@@ -171,7 +171,7 @@ const BWH = [[0, 0], [1, 1], [1, 2], [-1, 1], [-1, 2]];   /* 처음 상태로 �
 const EWK = new Map();
 function ewSeed(c, p, v, mk, sym, cSec, j, day0){
   const t0 = c[0].time, f = t0 - deepOf(p) * cSec, key = [mk, sym, v.tf, t0, j, JSON.stringify(p)].join('|'), hit = EWK.get(key), span = LC.IND.span; if(hit) return hit;
-  let wait = false, lost = false; const ask = (m, s, tf, lim, from, need) => { const r = span(m, s, tf, v, lim, from, need); if(r == null) wait = true; else if(r.length && span.miss(m, s, tf, from)){ if(span.fail(m, s, tf)) lost = true; else wait = true } return r };
+  let wait = false, lost = false; const ask = (m, s, tf, lim, from, need) => { const r = span(m, s, tf, v, lim, from, need); if(r == null) wait = true; else if(r.length && span.miss(m, s, tf, from, v)){ if(span.fail(m, s, tf, v)) lost = true; else wait = true } return r };
   const O = ask(mk, sym, v.tf, 1500, f); ask(mk, sym, '1d', v.lite ? 499 : 1000, f - 250 * 86400, day0); ask('futures', 'BTCUSDT', '1d', 1000, f - 250 * 86400, day0); ALTS.forEach(a => ask('futures', a + 'USDT', '1d', 500, f - 40 * 86400, day0));
   if(wait) return 'wait'; if(lost || !O.length) return null;
   const old = O.filter(b => b.time < t0), L = old.length, S = L ? core(old.concat(c.slice(0, j + 1)), { ...p, simple:1, showTbl:0, showStat:0, useTD:0, useBW:0, useMG:0, useEF:0 }, v, 0, 0, 'deep') : { _ew: [] };
@@ -205,7 +205,7 @@ function core(c, p, v, w = 0, hide = 0, pre = '', sd = !!pre && pre !== 'mask'){
   /* ── 자료: 일봉(이 코인 · BTC) · 4시간봉 · 큰 프레임 ── */
   /* from까지 필요한 옛 봉이 아직 없으면 miss (그동안 왼쪽 앞부분은 숨겨요). 날이 바뀌면 새 일봉을 바로 다시 받아요 (전일 종가를 쓰니까) */
   const t0 = c[0].time, tL = c[n - 1].time, day0 = Math.floor(tL / 86400) * 86400; let miss = false;
-  const span = (m, s, tf, lim, from, need) => { if(!LC.IND.span) return null; const r = LC.IND.span(m, s, tf, v, lim, from, need); if(r == null || (r.length && LC.IND.span.miss(m, s, tf, from))) miss = true; return r };
+  const span = (m, s, tf, lim, from, need) => { if(!LC.IND.span) return null; const r = LC.IND.span(m, s, tf, v, lim, from, need); if(r == null || (r.length && LC.IND.span.miss(m, s, tf, from, v))) miss = true; return r };
   const ewOn = (useEW || useEWs) && ewTfOk, mgOn = useMG && mgTfOk, efOn = useEF && efTfOk;
   const D = span(mk, sym, '1d', v && v.lite ? 499 : 1000, t0 - 250 * 86400, day0),   /* lite: 스캐너가 코인을 많이 훑을 때 (일봉 499개면 넉넉해요) */
     BD = span('futures', 'BTCUSDT', '1d', 1000, t0 - 250 * 86400, day0);
@@ -336,7 +336,7 @@ function core(c, p, v, w = 0, hide = 0, pre = '', sd = !!pre && pre !== 'mask'){
   const ret7 = Cc.map((x, i) => i >= 672 ? (x / Cc[i - 672] - 1) * 100 : null);
   /* ── 상태 ── */
   let tIn = false, tE = null, tSp = null, tRk = null, tRem = 1, tReal = 0, tTk = 0, tW = null, heldToday = false, heldPrev = false, brkPrevDay = false, tLoc = 0, tVd = false;
-  let lPh = 0, lTop = null, lBot = null, lExt = null, lLo = null, lABar = null, lRBar = null, lIn = false, lE = null, lSp = null, lTg = null, lBar = null, lLoc = 0, lVd = false, lRk = null, lSt = 0, lReal = 0, lRem = 1, lExtC = null, lAl = null, lNew = false, sNew = false, tNew = false;
+  let lPh = 0, lTop = null, lBot = null, lExt = null, lLo = null, lABar = null, lRBar = null, lIn = false, lE = null, lSp = null, lTg = null, lSc = null, lBar = null, lLoc = 0, lVd = false, lRk = null, lSt = 0, lReal = 0, lRem = 1, lExtC = null, lAl = null, lNew = false, sNew = false, tNew = false;
   let sPh = 0, sTop = null, sBot = null, sExt = null, sHi = null, sABar = null, sRBar = null, sIn = false, sE = null, sSp = null, sTg = null, sBar = null, sLoc = 0, sVd = false;
   let txPos = null, txD = 0;
   const ewZ = zzNew(), efZ = zzNew(), mjZ = zzNew(); let pA = null, pB = null, pC = null, iA = null, iB = null, iC = null; const ewPv = []; let ewLowCtx = false, ewO1 = null, ewO2 = null, ewO4 = null, ewO7 = null, ewP1 = null, ewP2 = null, ewP4 = null, ewP7 = null;
@@ -433,6 +433,7 @@ function core(c, p, v, w = 0, hide = 0, pre = '', sd = !!pre && pre !== 'mask'){
             if(alMove) ev(i, true, `스윕 롱 일부 익절 | ${sym} ${px(lTg)} 에서 33% 정리 · 남은 물량 손절을 ${px(lSp)} 로`, true) }
           lExtC = Math.max(lExtC, b.close); if(lExtC - lE >= 2 * lRk) lSp = Math.max(lSp, lExtC - lTrlK * atv, lE);
           if(lSp - lAl >= 0.25 * lRk && conf){ lAl = lSp; if(alMove) ev(i, true, `스윕 롱 손절 이동 | ${sym} 손절을 ${px(lSp)} 로`, true) } }
+        if(conf) lSc = lSp;   /* 마감된 봉까지로 정해진 손절 (진행 중인 봉에서 움직인 값은 마감까지 바뀔 수 있어요) */
         if(holdL > 0 && i - lBar >= holdL && conf){ r = lReal + lRem * (b.close - lE) / lRk; kd = 3 } }
       if(kd){ const xp = lE + (r - lReal) / lRem * lRk; r -= fee / 100 * lE / lRk; trades.push({ si: 1, R: r, vd: lVd, loc: lLoc, t: T[i], t0: T[lBar], d: 1, nm: 'L', e: lE, rk: lRk }); lIn = false;
         texts.push({ time: T[i], price: Hh[i], up: true, text: '스윕 롱 ' + fR(r), col: '#ffffff', bgc: r >= 0 ? '#00897b' : '#e53935', bga: .9, tip: `${kd === 1 ? '스윕 롱 손절' : kd === 2 ? '스윕 롱 목표 도달' : kd === 4 ? (lSt > 0 ? '스윕 롱 1/3 익절 뒤 남은 물량 정리' : '스윕 롱 본절 정리') : '스윕 롱 시간 청산'}\n진입 ${px(lE)} · 정리 ${px(xp)}\n최종 ${fR(r)} = ${sg(r)}${nf(riskUsdN * r, 2)} USDT (수수료 포함)` }); ev(i, r >= 0, `스윕 롱 종료 | ${sym} ${px(xp)} 에서 정리 · ${fR(r)}`, true) } }
@@ -443,7 +444,7 @@ function core(c, p, v, w = 0, hide = 0, pre = '', sd = !!pre && pre !== 'mask'){
     if(lSig && bullOk && conf){
       if(skipWkL && isWk[i]){ if(!simple) texts.push({ time: T[i], price: Ll[i], up: false, text: '스윕 롱 쉼', col: '#ffffff', bgc: GY, bga: .7, tip: 'L 신호가 나왔지만 주말(UTC)에 마감한 봉이라 건너뜀' }) }
       else { const stp = lLo - stopAtr * atv, rkN = b.close - stp;
-        if(rkN > 0){ lIn = true; lE = b.close; lSp = stp; lTg = b.close + (lTrail ? 2 : rrL) * rkN; lBar = i; lRk = rkN; lSt = 0; lReal = 0; lRem = 1; lExtC = b.close; lAl = stp; lNew = true; lLoc = locOf(1, true, i); lVd = vdOk(1, i, i); const q = riskUsdN / rkN;
+        if(rkN > 0){ lIn = true; lE = b.close; lSp = lSc = stp; lTg = b.close + (lTrail ? 2 : rrL) * rkN; lBar = i; lRk = rkN; lSt = 0; lReal = 0; lRem = 1; lExtC = b.close; lAl = stp; lNew = true; lLoc = locOf(1, true, i); lVd = vdOk(1, i, i); const q = riskUsdN / rkN;
           let t = `스윕 롱 (L, 박스 스윕 실패)\n박스 ${px(lBot)} ~ ${px(lTop)} 의 상단을 스윕 → 박스 안 복귀 → 스윕 고점 ${px(lExt)} 위로 마감\n\n진입: 종가 ${px(lE)}\n손절: ${px(lSp)} (${pctOf(lSp, lE)}, 스윕 이후 최저가 − ATR × ${stopAtr})` + (lTrail ? `\n익절1: ${px(lTg)} (${pctOf(lTg, lE)}, 2R) 에서 1/3 정리하고 손절을 진입가로\n나머지: 종가가 2R을 넘으면 최고 종가 − ATR×${nf(lTrlK, 1)} 로 따라가는 손절에 맡김` : `\n목표: ${px(lTg)} (${pctOf(lTg, lE)}, ${nf(rrL, 1)}R)`) + (holdL > 0 ? `\n최대 보유: ${holdL}봉` : '');
           t += `\n\n수량: 약 ${nf(q, 4)} 개 (${nf(q * lE, 0)} USDT 어치, 계좌의 ${nf(q * lE / equity, 1)}배), 손절 시 −${nf(riskUsdN, 2)} USDT\n백테스트(수수료 후, 4시간봉 2020~2026): ` + (lTrail ? '34개 코인 658건 평균 +1.00R · 안 쓴 57개 코인 505건 +0.26R (승률 38~47%, 크게 간 몇 건이 평균을 끌어올림)' : '34개 코인 731건 평균 +0.33R · 안 쓴 57개 코인 524건 +0.14R') + locTxt(1, true, i, i, HV('L')) + ctxT(i);
           if(!simple) boxes.push({ t1: T[Math.max(0, lABar - boxLen)], t2: T[i], hi: lTop, lo: lBot, col: CL, a: .1, border: true }); if(!simple) lines.push({ t1: T[lABar], t2: T[i], p: lExt, col: OR, dot: true });
@@ -504,7 +505,7 @@ function core(c, p, v, w = 0, hide = 0, pre = '', sd = !!pre && pre !== 'mask'){
     if(i === ewJ && ewSd) [ewP1, ewP2, ewP4, ewP7] = ewSd.map(q => q && { ...q });   /* 옛날에 잡아 아직 들고 있는 포지션을 이어받기 */
     OPN[i] = ewSd && ewSd.mask && i <= ewJ ? ewSd.mask[ewSd.L + i] || 0 : (tIn || lIn || ewP1 || ewP2 ? 1 : 0) | (sIn || ewP4 || ewP7 ? 2 : 0);
     { const q = [ewP2, ewP1, ewP7, ewP4].find(x => x && x.bar >= w); if(q) put(q, i); if(i === n - 1) last.vE = q || null }   /* 차트에 안 보이는 옛날 자리에서 잡은 EW는 선에서 빼고 상황판에만 적어요 */
-    if(i === n - 1) last = Object.assign(last, { tIn, tE, tSp, tTk, tRk, tNew, lIn, lE, lSp, lTg, lRk, lBar, lSt, lNew, lPh, lExt, sIn, sE, sSp, sTg, sBar, sNew, sPh, sExt, ewP: [ewP1, ewP2, ewP4, ewP7].filter(Boolean), ewPend: ew1[i] != null || ew2[i] != null || ew4[i] != null || ew7[i] != null,
+    if(i === n - 1) last = Object.assign(last, { tIn, tE, tSp, tTk, tRk, tRem, tReal, tNew, lIn, lE, lSp, lSc, lTg, lRk, lBar, lSt, lRem, lReal, lNew, lPh, lExt, sIn, sE, sSp, sTg, sBar, sNew, sPh, sExt, ewP: [ewP1, ewP2, ewP4, ewP7].filter(Boolean), ewPend: ew1[i] != null || ew2[i] != null || ew4[i] != null || ew7[i] != null,
       bullOk, bearOkS, vdOkSb, ma4h, wNow, relNow, r30, gateReg, dHiNow: at(dHH, k), regime: regime(i) });
   }
   if(pre === 'deep' || pre === 'mask') return { _ew: [ewP1, ewP2, ewP4, ewP7], _mask: OPN, _miss: miss };
@@ -513,8 +514,8 @@ function core(c, p, v, w = 0, hide = 0, pre = '', sd = !!pre && pre !== 'mask'){
   if(pre === 'wait' || (ewHold && skipOpp)) bwHold = true;
   else if(useBW && bwTfOk && v && v.sym && LC.IND.span){ const from = T[pre ? w : Math.max(0, n - 40)], all = P => BWH.map(h => bwRun(P, bwFilt, fee, h, from)), one = a => a.every(x => x === a[0]);
     const A0 = all(bwPrep(c, c.map((_, i) => dR30(i)), isWk, skipOpp ? OPN : null)); let s = one(A0) ? BWH[0] : null;
-    for(let k = 1; !s && k <= 8; k *= 2){ const f = t0 - 1500 * k * cSec, O = span(mk, sym, v.tf, 1500, f), D2 = span(mk, sym, '1d', 1000, f - 250 * 86400, day0), wait = m => LC.IND.span.miss(mk, sym, m, m === '1d' ? f - 250 * 86400 : f);
-      const lost = m => LC.IND.span.fail(mk, sym, m), gone = O && !O.length;
+    for(let k = 1; !s && k <= 8; k *= 2){ const f = t0 - 1500 * k * cSec, O = span(mk, sym, v.tf, 1500, f), D2 = span(mk, sym, '1d', 1000, f - 250 * 86400, day0), wait = m => LC.IND.span.miss(mk, sym, m, m === '1d' ? f - 250 * 86400 : f, v);
+      const lost = m => LC.IND.span.fail(mk, sym, m, v), gone = O && !O.length;
       if(!O || !D2 || (wait(v.tf) && !lost(v.tf)) || (wait('1d') && !lost('1d'))){ bwHold = !gone && !!pre; if(!gone) miss = true; break }
       const old = O.filter(b => b.time < t0 && b.time >= f), S = old.concat(c), d2 = D2.map(b => b.close), K = prevK(D2, 86400, S), r = K.map(j => j >= 30 ? d2[j] / d2[j - 30] - 1 : null), wk = S.map(b => { const d = dowUTC(b.time + cSec); return d === 6 || d === 0 });
       const mo = skipOpp && old.length ? oldMask(old, p, v, sym) : null; if(mo && mo.miss){ bwHold = !!pre; miss = true; break }
@@ -696,15 +697,17 @@ function core(c, p, v, w = 0, hide = 0, pre = '', sd = !!pre && pre !== 'mask'){
   const fresh = D[D.length - 1].time >= day0 && BD[BD.length - 1].time >= day0;
   const evN = evs.filter(e => e.i === n - 2), evO = fresh ? evs.filter(e => e.i === n - 1 && e.x && e.x.now) : [], nW = done.filter(x => x.R > 0).length;
   /* 지금 들고 있는 포지션 (스캐너의 "들고 있는 것"). end = 보유 기한이 끝나는 시각 */
-  const POS = []; if(L.tIn) POS.push({ k: 'T', d: 1, e: L.tE, s: L.tSp, rk: L.tRk, tp: L.tTk < 1 ? L.tE + tp1R * L.tRk : null, st: L.tTk, t: tT, end: null });
-  [...L.ewP, L.bwPos, L.mgPos, L.efPos, L.txPos].filter(Boolean).forEach(q => { const nx = NEXT(q); POS.push({ k: q.nm, d: q.d, e: q.e, s: q.sc ?? q.s, rk: q.rk, tp: fin(nx) ? nx : null, st: q.st, t: q.t, end: q.maxBars > 0 ? q.t + q.maxBars * cSec : null }) });
-  if(L.lIn) POS.push({ k: 'L', d: 1, e: L.lE, s: L.lSp, rk: L.lRk, tp: L.lSt < 1 ? L.lTg : null, st: L.lSt, t: T[L.lBar], end: holdL > 0 ? T[L.lBar] + holdL * cSec : null });
-  if(L.sIn) POS.push({ k: 'S', d: -1, e: L.sE, s: L.sSp, rk: L.sSp - L.sE, tp: L.sTg, st: 0, t: T[L.sBar], end: holdMult > 0 ? T[L.sBar] + boxLen * holdMult * cSec : null });
+  /* f · ns · rem · got · cl = "내가 든 것"이 쓰는 값: 다음 목표에서 파는 몫, 그 뒤 손절, 남은 물량, 이미 챙긴 R, 일봉 종가가 이 선 아래로 마감하면 정리 (모양 설명은 js/ind10.js의 openOf) */
+  const POS = []; if(L.tIn) POS.push({ k: 'T', d: 1, e: L.tE, s: L.tSp, rk: L.tRk, tp: L.tTk < 1 ? L.tE + tp1R * L.tRk : null, st: L.tTk, t: tT, end: null, f: Math.min(tp1P / 100, L.tRem), ns: L.tTk < 1 && be1 ? Math.max(L.tSp, L.tE) : null, rem: L.tRem, got: L.tReal, cl: at(dLL, dK[n - 1]) });
+  [...L.ewP, L.bwPos, L.mgPos, L.efPos, L.txPos].filter(Boolean).forEach(q => { const nx = NEXT(q), mg = q === L.mgPos, st = q.nm === 'BW' ? 0 : q.st; POS.push({ k: q.nm, d: q.d, e: q.e, s: q.sc ?? q.s, rk: q.rk, tp: fin(nx) ? nx : null, st: q.st, t: q.t, end: q.maxBars > 0 ? q.t + q.maxBars * cSec : null, f: mg || !fin(nx) ? 1 : st < 1 ? q.f1 : st < 2 ? q.f2 : q.rem, ns: mg || !fin(nx) ? null : st < 1 ? q.e : st < 2 ? q.t1 : null, rem: q.rem, got: q.real }) });
+  if(L.lIn) POS.push({ k: 'L', d: 1, e: L.lE, s: L.lSp, rk: L.lRk, tp: L.lSt < 1 ? L.lTg : null, st: L.lSt, t: T[L.lBar], end: holdL > 0 ? T[L.lBar] + holdL * cSec : null, f: lTrail ? 1 / 3 : 1, ns: lTrail && L.lSt < 1 ? L.lE : null, rem: L.lRem, got: L.lReal, sc: L.lSc });
+  if(L.sIn) POS.push({ k: 'S', d: -1, e: L.sE, s: L.sSp, rk: L.sSp - L.sE, tp: L.sTg, st: 0, t: T[L.sBar], end: holdMult > 0 ? T[L.sBar] + boxLen * holdMult * cSec : null, f: 1, ns: null, rem: 1, got: 0 });
   /* 준비 구간과 숨길 앞부분을 잘라 내고 차트 구간만 내보내요 (앞에서 시작해 차트로 이어지는 상자 · 선은 차트 첫 봉부터) */
   const cut = a => w || hide ? a.filter(x => x.t2 >= T0).map(x => x.t1 < C0 ? { ...x, t1: C0 } : x) : a, late = a => w || hide ? a.filter(x => x.time >= T0) : a;
   const arr = (a, no) => { if(!w && !hide) return a; const o = a.slice(w); for(let q = 0; q < hide && q < o.length; q++) o[q] = no; return o };
   return { x: [], _sh: { panel, boxes: cut(boxes), lines: cut(lines), texts: late(texts), dots: late(dots), pl: { t: w ? T.slice(w) : T, paths: paths.map(q => ({ ...q, v: arr(q.v, null) })), ribs: ribs.map(q => ({ ...q, a: arr(q.a, null), b: arr(q.b, null), k: arr(q.k, -1) })) } }, _trades: done, _sig: arr(sig, 0),
     _hist: () => done.map(x => ({ t0: x.t0, t: x.t, d: x.d, e: x.e, rk: x.rk, g: x.R + fee / 100 * x.e / x.rk, nm: nmK(x.nm) })),
+    _open: () => POS.map(q => ({ t0: q.t, d: q.d, e: q.e, rk: q.rk, sl: q.sc ?? q.s, tp: q.tp, f: q.f, ns: q.ns, st: q.st, rem: q.rem, got: q.got, end: q.end ? q.end + cSec : null, cl: q.cl, k: q.k, nm: nmK(q.k) })),
     _ev: +p.useAl !== 0 && evN.length ? { t: T[n - 2], up: evN[evN.length - 1].up, msg: '통합 타점 · ' + evN.map(e => e.msg).join(' / '), head: '통합 타점 · ', ev: evN.map(e => ({ up: e.up, msg: e.msg })) } : null,
     _evo: +p.useAl !== 0 && evO.length ? { t: T[n - 1], head: '통합 타점 · ', ev: evO.map(e => ({ up: e.up, msg: e.msg })) } : null,
     _st: { vd: vdN, txGo: L.txGo, ctx: ctxTf, pos: POS, ord: L.ord || [], evs: evs.filter(e => e.i >= n - 2 && e.x).map(e => ({ ...e.x, t: T[e.i], open: e.i === n - 1 })), rg: L.regime, alt: altRelA[i], btcUp: btcUp(i), fresh, ents: ents.filter(x => x.i >= w + hide).map(x => ({ ...x, i: x.i - w })), wait: miss, nT: done.length, nW, sumR: done.reduce((a, x) => a + x.R, 0), warm: w, hide } };
