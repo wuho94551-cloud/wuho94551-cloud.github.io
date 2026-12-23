@@ -34,7 +34,9 @@ function tombTrack(k, v){ if(!Array.isArray(v)) return; const old = store.get(k,
   now.forEach(id => { if(T[id]){ delete T[id]; ch = true } });
   if(ch) try{ localStorage.setItem('lc_tomb', JSON.stringify(tombPrune(T))) }catch(e){} }
 /* 사이트가 기대하는 서버 버전. 이보다 낮으면 새 서버 코드로 바꾸라고 알려요 (자동 업데이트를 켜 두면 GitHub의 "서버 코드 올리기" 작업이 대신 올려요: tools/worker-deploy.js) */
-const REPO = 'https://github.com/wuho94551-cloud/wuho94551-cloud.github.io', HOWUP = v => `내 서버 창에서 자동 업데이트를 켜거나 새 코드(v${v})를 복사해 Cloudflare에 붙여 넣으면`;
+const REPO = 'https://github.com/wuho94551-cloud/wuho94551-cloud.github.io', SECRET = 'CLOUDFLARE_API_TOKEN', HOWUP = v => `내 서버 창에서 자동 업데이트를 켜거나 새 코드(v${v})를 복사해 Cloudflare에 붙여 넣으면`;
+/* 이름과 권한(서버 코드 · 저장소 고치기, 계정 보기)을 미리 채운 Cloudflare 토큰 화면. 계정 보기가 있어서 계정 ID를 따로 안 넣어도 돼요 */
+const TOKURL = 'https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=' + encodeURIComponent(JSON.stringify([['workers_scripts', 'edit'], ['workers_kv_storage', 'edit'], ['account_settings', 'read']].map(([key, type]) => ({ key, type })))) + '&accountId=%2A&zoneId=all&name=wuho-auto-update';
 /* 웹 푸시 키를 주고받는 base64url */
 const b64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
@@ -239,11 +241,10 @@ const S = LC.srv = {
       <section><h4>서버 주소</h4><p class="dim">Cloudflare에 올린 도우미 서버 주소예요. 예: https://wuho-api.이름.workers.dev</p>
         <div class="row"><input id="sv-url" placeholder="https://…workers.dev" value="${esc(this.url)}"><button class="btn" id="sv-chk">연결 확인</button></div><div id="sv-st" class="st"></div></section>
       <section><h4>서버 코드 업데이트</h4><p class="dim">자동 업데이트를 한 번만 설정해 두면, 새 서버 코드가 나올 때마다 GitHub가 Cloudflare에 대신 올려요. 저장소 · 텔레그램 연결과 걸어 둔 알림은 그대로 두고, 새 코드가 이상하면 바로 전 코드로 되돌려요.</p>
-        <details><summary>자동 업데이트 설정하는 법 (처음 한 번, 5분쯤)</summary><ol>
-          <li>Cloudflare의 <a href="https://dash.cloudflare.com/?to=/:account/api-tokens" target="_blank" rel="noopener">API 토큰 화면 ↗</a>에서 <b>Create Token</b>을 누르고, Permission policies의 Custom 목록에서 <b>Edit Cloudflare Workers</b>를 골라 만들어요. 나온 토큰을 복사해요.</li>
-          <li>GitHub의 <a href="${REPO}/settings/secrets/actions/new" target="_blank" rel="noopener">비밀 값 만들기 ↗</a>를 열고, Name에 <code>CLOUDFLARE_API_TOKEN</code>, Secret에 그 토큰을 넣어 저장해요.</li>
-          <li>같은 화면을 한 번 더 열고, Name에 <code>CLOUDFLARE_ACCOUNT_ID</code>, Secret에 계정 ID를 넣어 저장해요. 계정 ID는 Cloudflare 화면에서 Ctrl+K(맥은 ⌘K)를 누르고 <b>Copy account ID</b>를 고르면 복사돼요.</li>
-          <li>GitHub의 <a href="${REPO}/actions/workflows/worker.yml" target="_blank" rel="noopener">서버 코드 올리기 ↗</a>를 열고 <b>Run workflow</b>를 누르면 지금 코드가 바로 올라가요. 2분쯤 뒤 위의 "연결 확인"을 눌러 새 버전(v${NEED_V})이 보이면 끝이에요. 그다음부터는 저절로 올라가요.</li></ol>
+        <details><summary>자동 업데이트 설정하는 법 (처음 한 번, 3분쯤)</summary><ol>
+          <li>Cloudflare의 <a href="${esc(TOKURL)}" target="_blank" rel="noopener">토큰 만들기 화면 ↗</a>을 열어요. 이름과 권한은 미리 채워져 있어요. <b>Continue to summary</b>와 <b>Create token</b>을 차례로 누르고, 그다음 화면에 나오는 <code>cfut_</code>로 시작하는 한 줄을 복사해요. 만들기 전 화면에 보이는 JSON은 토큰이 아니에요.</li>
+          <li>GitHub의 <a href="${REPO}/settings/secrets/actions/new" target="_blank" rel="noopener">비밀 값 만들기 ↗</a>를 열고, Name에 <code>${SECRET}</code> <button class="btn" id="sv-cn">이름 복사</button>, Secret에 그 한 줄을 넣어 저장해요. 전에 넣은 적이 있으면 <a href="${REPO}/settings/secrets/actions/${SECRET}" target="_blank" rel="noopener">값 바꾸기 ↗</a>를 열어 새 값만 넣어요.</li>
+          <li>GitHub의 <a href="${REPO}/actions/workflows/worker.yml" target="_blank" rel="noopener">서버 코드 올리기 ↗</a>를 열고 <b>Run workflow</b>를 누른 뒤, 열린 상자의 초록 단추를 한 번 더 눌러요. 2분쯤 뒤 위의 "연결 확인"을 눌러 새 버전(v${NEED_V})이 보이면 끝이에요. 그다음부터는 저절로 올라가요. 안 됐으면 그 화면의 실행 기록에 까닭과 고치는 법이 적혀 있어요.</li></ol>
         <p class="dim">토큰은 GitHub의 비밀 값에만 넣고, 이 사이트나 채팅에는 적지 마세요. 서버 코드를 직접 고쳐 쓰고 있으면 덮어쓰지 않고 멈춘 뒤 알려 줘요.</p></details>
         <details><summary>직접 붙여 넣는 법 (새 코드가 나올 때마다)</summary><ol>
           <li><button class="btn" id="sv-cp">새 서버 코드 복사 (v${NEED_V})</button> <span id="sv-cpst" class="st"></span></li>
@@ -302,6 +303,7 @@ const S = LC.srv = {
         catch(e){ box.innerHTML = `<code>${esc(link)}</code>` }
         box.hidden = false; return '휴대폰 카메라로 찍거나, 링크를 휴대폰으로 보내 열어 주세요. 코드처럼 남에게 보이지 마세요' };
       $('#sv-qr').onclick = run('#sv-lkst', showLink);
+      $('#sv-cn').onclick = async e => { const b = e.currentTarget; try{ await navigator.clipboard.writeText(SECRET); b.textContent = '복사했어요' }catch(err){ b.textContent = '글자를 길게 눌러 복사해 주세요' } };
       /* 새 서버 코드 복사: 아이폰은 누른 그 순간에만 복사를 허락해서, 코드를 받는 약속째로 넘겨요 */
       $('#sv-cp').onclick = async () => { const T = fetch('worker/wuho-api.js', { cache: 'no-cache' }).then(r => { if(!r.ok) throw new Error('code'); return r.text() }); T.catch(() => {});
         try{ if(window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': T.then(t => new Blob([t], { type: 'text/plain' })) })]); else await navigator.clipboard.writeText(await T); say('#sv-cpst', `복사했어요 (${(await T).split('\n').length.toLocaleString()}줄)`) }
