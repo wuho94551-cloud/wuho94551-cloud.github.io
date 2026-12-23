@@ -2,6 +2,10 @@
 window.LC = window.LC || {};
 LC.FONT = "-apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, Ubuntu, 'Noto Sans KR', 'Malgun Gothic', sans-serif";
 LC.panels = LC.panels || [];
+/* 다음 화면 차례에 한 번 불러요. 탭이 숨거나 창이 가려지면 화면 차례가 아예 오지 않아서, 그때는 ms 뒤에 타이머로 불러요.
+   (화면 차례만 기다리면 탭을 옮기는 순간에 걸려 있던 일이 돌아올 때까지 멈춰서, 그동안 차트의 가격 · 지표 알림이 안 와요) */
+LC.onFrame = (fn, ms = 1000) => { let raf = 0, tm = 0, done = false; const go = () => { if(done) return; done = true; clearTimeout(tm); if(raf) cancelAnimationFrame(raf); fn() };
+  tm = setTimeout(go, document.hidden ? Math.min(ms, 250) : ms); if(!document.hidden) raf = requestAnimationFrame(go) };
 /* 휴대폰에서 화면 전체가 확대된 채 굳는 것 막기 (차트 페이지만: viewport에 user-scalable=no가 있는 페이지).
    차트는 두 손가락 확대를 직접 처리하니까 화면 전체 확대는 막고, 그래도 확대돼 버리면(아이폰 입력칸 자동 확대 등) 원래 크기로 되돌려요. */
 (() => {

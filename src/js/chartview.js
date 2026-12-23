@@ -344,11 +344,10 @@ class ChartView {
     else b = { ...cur, close:p, high:Math.max(cur.high, p), low:Math.min(cur.low, p), volume:(cur.volume || 0) + q, tbv:(cur.tbv || 0) + (sellTaker ? 0 : q) };
     this.queueBar(b);
   }
-  /* 들어온 봉은 모아 뒀다가 화면 한 프레임에 한 번만 그려요. 탭이 숨어 있으면 프레임이 멈추니 타이머로 (가격 알림은 계속 돼요) */
+  /* 들어온 봉은 모아 뒀다가 화면 한 프레임에 한 번만 그려요. 탭이 숨어 있거나 숨는 순간이면 프레임이 안 오니 타이머로 (가격 알림은 계속 돼요) */
   queueBar(b){
-    (this._pend = this._pend || new Map()).set(b.time, b); if(this._flushT) return;
-    const go = () => { this._flushT = 0; const arr = [...this._pend.values()].sort((x, y) => x.time - y.time); this._pend.clear(); arr.forEach(x => this.onBar(x)) };
-    this._flushT = document.hidden ? setTimeout(go, 250) : requestAnimationFrame(go);
+    (this._pend = this._pend || new Map()).set(b.time, b); if(this._flushT) return; this._flushT = 1;
+    LC.onFrame(() => { this._flushT = 0; const arr = [...this._pend.values()].sort((x, y) => x.time - y.time); this._pend.clear(); arr.forEach(x => this.onBar(x)) });
   }
   onBar(b){
     const c = this.candles, last = c[c.length-1];
@@ -370,9 +369,9 @@ class ChartView {
     const late = defer && (this.fullCost || 0) > 16 && this.inds.some(i => !i.def.async && !i.hidden && !i.tfOff);
     if(late){ const tok = this._indTok = Math.random();
       this.inds.forEach(i => { if(i.def.async) return; i.def.series.forEach((sd, k) => { i.data[sd.key] = []; if(i.series[k]) i.series[k].setData([]) }) });
-      /* 이번 화면(캔들)이 그려진 다음 화면 차례에 바로 계산해요. 타이머로 미루면 다른 일 뒤로 밀려 늦게 나와요 */
-      requestAnimationFrame(() => requestAnimationFrame(() => { if(this._indTok !== tok || this.dead) return; this._indTok = null; this.updateInds(true);
-        if(this.drawings && this.drawings.poke) this.drawings.poke(1); this.setLegend(this.hoverBar || this.shown[this.shown.length-1]) })) }
+      /* 이번 화면(캔들)이 그려진 다음 화면 차례에 바로 계산해요. 타이머로 미루면 다른 일 뒤로 밀려 늦게 나와요 (화면이 가려져 차례가 안 오면 그때만 타이머로) */
+      LC.onFrame(() => LC.onFrame(() => { if(this._indTok !== tok || this.dead) return; this._indTok = null; this.updateInds(true);
+        if(this.drawings && this.drawings.poke) this.drawings.poke(1); this.setLegend(this.hoverBar || this.shown[this.shown.length-1]) }, 500), 500) }
     else { this._indTok = null; this.updateInds(true) }
     if(this.drawings && this.drawings.poke) this.drawings.poke(1);
     this.setLegend(this.shown[this.shown.length-1]);
