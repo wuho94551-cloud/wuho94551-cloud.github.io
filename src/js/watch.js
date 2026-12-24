@@ -2,11 +2,11 @@
    설정은 알림 설정 창의 "시장 알림"에서 해요. */
 (() => {
 const { store } = LC;
-const DEF = { move:true, movePct:5, moveScope:'all', liq:false, liqUsd:1e6, kimp:false, kimpPp:1.5 };
+const DEF = { move:true, movePct:5, moveScope:'all', moveRep:4, liq:false, liqUsd:1e6, kimp:false, kimpPp:1.5 };
 const W = LC.watch = {
   cfg(){ return Object.assign({}, DEF, store.get('watchCfg', {})) },
   set(k, v){ const c = this.cfg(); c[k] = v; store.set('watchCfg', c); this.apply() },
-  hist: {}, cool: {}, mvQ: [], mvR: [], liqWS: null, kpT: null, kp: [],
+  hist: {}, cool: {}, last: {}, mvQ: [], mvR: [], liqWS: null, kpT: null, kp: [],
   usd: x => '$' + (x >= 1e6 ? (x / 1e6).toFixed(x >= 1e7 ? 0 : 1) + 'M' : (x / 1e3).toFixed(0) + 'K'),
   /* 10초에 한 번 재요. 다른 탭을 보는 동안에는 브라우저가 타이머를 1분에 한 번까지 늦추지만 실시간 시세는 제때 들어와서, 시세가 들어올 때(tickers)도 불러요.
      선물 시세가 끊겨 있으면 안 재요 (멈춘 값과 견주면 끊긴 동안 움직인 것까지 3분 안의 일로 잘못 알려요) */
@@ -16,18 +16,20 @@ const W = LC.watch = {
   async pull(){ const A = LC.app, T = A && A.tickers.futures, now = Date.now(); if(!T || navigator.onLine === false || now - (this.plAt || 0) < 21000) return false; this.plAt = now;
     try{ const R = LC.EP.futures.rest, inf = A.info.futures; if(now - (this.qAt || 0) > 36e5){ (await LC.getJSON(`${R}/ticker/24hr`)).forEach(r => { if(/USDT$/.test(r.symbol) && +r.quoteVolume > 0 && (!inf || inf[r.symbol])) T[r.symbol] = { c:+r.lastPrice, P:+r.priceChangePercent, q:+r.quoteVolume, h:+r.highPrice, l:+r.lowPrice } }); this.qAt = now }
       else (await LC.getJSON(`${R}/ticker/price`)).forEach(r => { const t = T[r.symbol]; if(t && +r.price > 0) t.c = +r.price }); return true }catch(e){ return false } },
-  /* 급등락: 10초마다 가격을 적어 두고, 3분 전과 견줘요. 거래대금이 작은 종목(하루 $20M 아래)은 빼요. 같은 종목은 15분에 한 번만.
+  /* 급등락: 10초마다 가격을 적어 두고, 3분 전과 견줘요. 거래대금이 작은 종목(하루 $20M 아래)은 빼요. 같은 종목은 15분에 한 번만 재고,
+     한 번 알린 뒤 4시간(moveRep) 동안은 그때보다 1.5배 넘게 움직였을 때만 다시 알려요. 하루 종일 출렁이는 종목 하나가 알림을 다 차지하지 않게요.
      시장이 통째로 출렁여서 1분 안에 셋 넘게 움직이면 하나씩 울리지 않고, 1분씩 모아서 한 번에 알려요 */
   tickMove(){ const c = this.cfg(); if(!c.move) return; const T = (LC.app && LC.app.tickers.futures) || {}, now = Date.now(), Q = this.mvQ;
     const favs = c.moveScope === 'fav' ? new Set(store.get('favs_futures', ['BTCUSDT','ETHUSDT','SOLUSDT','XRPUSDT','DOGEUSDT','BNBUSDT'])) : null;
     Object.keys(T).forEach(s => { const t = T[s]; if(!t || !t.c || (t.q || 0) < 2e7 || (favs && !favs.has(s))) return; const h = this.hist[s] = this.hist[s] || [];
       h.push([now, t.c]); while(h.length && now - h[0][0] > 185000) h.shift(); if(h.length < 2 || now - h[0][0] < 60000) return;
       const pct = (t.c / h[0][1] - 1) * 100; if(Math.abs(pct) < c.movePct || (this.cool[s] || 0) > now) return; this.cool[s] = now + 15 * 6e4; this.hist[s] = [];
-      Q.push({ s, pct, p: t.c, mins: Math.max(1, Math.round((now - h[0][0]) / 6e4)) }) });
+      const o = this.last[s], near = o && now - o.t < c.moveRep * 36e5; if(near && Math.abs(pct) < Math.abs(o.pct) * 1.5){ o.n++; return } this.last[s] = { t: now, pct, n: 0 };
+      Q.push({ s, pct, p: t.c, n: near ? o.n : 0, mins: Math.max(1, Math.round((now - h[0][0]) / 6e4)) }) });
     const R = this.mvR = this.mvR.filter(t => now - t < 6e4); if(!Q.length || now < (this.mvHold || 0)) return;
     const L = Q.splice(0).sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct)); L.forEach(() => R.push(now)); if(R.length >= 3) this.mvHold = now + 6e4;
     const nm = x => `${LC.assets.base(x.s)} ${x.pct > 0 ? '+' : ''}${x.pct.toFixed(1)}%`, look = up => ({ dir: up ? 'up' : 'down', dirText: up ? '▲ 급등' : '▼ 급락', tone: up ? 'up' : 'down' });
-    if(L.length === 1){ const x = L[0]; return LC.bigAlert({ tag:'급등락', title: nm(x), sub:`${x.mins}분 만에 · 지금 ${LC.fmtPx(x.p)}`, ...look(x.pct > 0), sym:x.s }) }
+    if(L.length === 1){ const x = L[0]; return LC.bigAlert({ tag:'급등락', title: nm(x), sub:`${x.mins}분 만에 · 지금 ${LC.fmtPx(x.p)}${x.n ? ` · 앞서 알린 뒤 ${x.n}번 더 출렁임` : ''}`, ...look(x.pct > 0), sym:x.s }) }
     const up = L.filter(x => x.pct > 0).length, dn = L.length - up;
     LC.bigAlert({ tag:'급등락', title:`한꺼번에 ${[dn ? `급락 ${dn}개` : '', up ? `급등 ${up}개` : ''].filter(Boolean).join(' · ')}`, sub:`3분 안에 ${c.movePct}% 넘게 움직인 종목`, ...look(up > dn), list: L.map(x => `${nm(x)} · ${LC.fmtPx(x.p)}`), go: () => LC.app.showPanel('move'), ms: 12000 }) },
   onLiq(m){ const o = m && m.o, c = this.cfg(); if(!o || !c.liq) return; const p = +o.ap || +o.p, usd = p * +(o.z || o.q); if(!(usd >= c.liqUsd)) return; const long = o.S === 'SELL';

@@ -11,11 +11,13 @@ const leadTxt = s => s >= 60 ? (s / 60) + '분 전' : s + '초 전';
 const NYF = new Intl.DateTimeFormat('en-US', { timeZone:'America/New_York', hour12:false, year:'numeric', month:'numeric', day:'numeric', hour:'numeric', minute:'numeric', weekday:'short' });
 const ny = ms => { const o = {}; NYF.formatToParts(new Date(ms)).forEach(p => o[p.type] = p.value); return { y:+o.year, mo:+o.month, d:+o.day, h:+o.hour % 24, mi:+o.minute, wd:['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].indexOf(o.weekday) } };
 const nyToUtc = (y, mo, d, h, mi) => { const g = Date.UTC(y, mo - 1, d, h, mi), p = ny(g), back = Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi); return g + (g - back) };
-/* 평일 그 시각(동부) 중 지금 다음 것. 미국 휴장일은 따로 빼지 않아요 */
-const nyNext = (h, mi, now) => { const t = ny(now); for(let k = 0; k < 9; k++){ const base = new Date(Date.UTC(t.y, t.mo - 1, t.d + k)), wd = base.getUTCDay(); if(wd === 0 || wd === 6) continue;
-  const ms = nyToUtc(base.getUTCFullYear(), base.getUTCMonth() + 1, base.getUTCDate(), h, mi); if(ms > now) return ms } return null };
-const usState = now => { const t = ny(now), m = t.h * 60 + t.mi; if(t.wd === 0 || t.wd === 6) return ['주말 휴장', 'off'];
-  return m < 240 ? ['닫힘', 'off'] : m < 570 ? ['장전 거래 중', 'pre'] : m < 960 ? ['정규장 중', 'on'] : m < 1200 ? ['시간외 거래 중', 'pre'] : ['닫힘', 'off'] };
+/* 평일 그 시각(동부) 중 지금 다음 것. 미국 휴장일은 건너뛰고, 일찍 끝나는 날의 마감(end)은 13:00으로 봐요 (js/session.js의 표) */
+const usDay = t => LC.session.usDay(`${t.y}-${String(t.mo).padStart(2, '0')}-${String(t.d).padStart(2, '0')}`);
+const nyNext = (h, mi, now, end) => { const t = ny(now); for(let k = 0; k < 9; k++){ const base = new Date(Date.UTC(t.y, t.mo - 1, t.d + k)), wd = base.getUTCDay(); if(wd === 0 || wd === 6) continue;
+  const D = { y: base.getUTCFullYear(), mo: base.getUTCMonth() + 1, d: base.getUTCDate() }, u = usDay(D); if(u && u.off) continue;
+  const ms = nyToUtc(D.y, D.mo, D.d, end && u && u.half ? 13 : h, mi); if(ms > now) return ms } return null };
+const usState = now => { const t = ny(now), m = t.h * 60 + t.mi, u = usDay(t), half = !!(u && u.half); if(t.wd === 0 || t.wd === 6) return ['주말 휴장', 'off']; if(u && u.off) return [`휴장 (${u.off})`, 'off'];
+  return m < 240 ? ['닫힘', 'off'] : m < 570 ? ['장전 거래 중', 'pre'] : m < (half ? 780 : 960) ? ['정규장 중', 'on'] : m < (half ? 1020 : 1200) ? ['시간외 거래 중', 'pre'] : ['닫힘', 'off'] };
 
 /* 옵션 만기: 데리비트 기준 매일 08:00 UTC. 주간은 금요일, 월간은 그달 마지막 금요일, 분기는 3·6·9·12월 마지막 금요일 */
 const at8 = (y, m, d) => Date.UTC(y, m, d, 8);
@@ -47,7 +49,7 @@ const CK = LC.clock = {
     const st = usState(now);
     R.push(['us:pre', 'mk', '미국장 장전 시작', nyNext(4, 0, now), '동부 04:00']);
     R.push(['us:open', 'mk', '미국장 개장', nyNext(9, 30, now), '동부 09:30']);
-    R.push(['us:close', 'mk', '미국장 마감', nyNext(16, 0, now), '동부 16:00 · 지금 ' + st[0]]);
+    const ce = nyNext(16, 0, now, true); R.push(['us:close', 'mk', '미국장 마감', ce, `${ce && ny(ce).h === 13 ? '동부 13:00, 일찍 끝나는 날' : '동부 16:00'} · 지금 ${st[0]}`]);
     R.push(['opt:d', 'opt', '옵션 일간 만기', optNext('d', now), '매일']);
     R.push(['opt:w', 'opt', '옵션 주간 만기', optNext('w', now), '금요일']);
     R.push(['opt:m', 'opt', '옵션 월간 만기', optNext('m', now), '마지막 금요일']);
@@ -74,7 +76,7 @@ const CK = LC.clock = {
         : `<div class="empty" style="padding:10px">${LC.cal && LC.cal.need ? '경제 일정은 우호 서버를 거쳐 받아와요' : '이번 주 남은 큰 발표가 없어요'}</div>`}</div>` }).join('');
   },
   open(){
-    LC.modal('마감 시계', `<p class="muted mc-top">봉이 닫히는 시각과 시장 일정까지 남은 시간이에요. 🔕을 누르면 그 시각 전에 소리와 알림으로 알려 줘요 (탭이 열려 있어야 해요). 미국 휴장일은 따로 빼지 않아요.</p><div class="mc"></div>`, mb => {
+    LC.modal('마감 시계', `<p class="muted mc-top">봉이 닫히는 시각과 시장 일정까지 남은 시간이에요. 🔕을 누르면 그 시각 전에 소리와 알림으로 알려 줘요 (탭이 열려 있어야 해요). 미국 휴장일과 일찍 끝나는 날도 맞춰서 보여 줘요.</p><div class="mc"></div>`, mb => {
       const box = mb.querySelector('.mc'), draw = () => { if(!document.body.contains(box)) return clearInterval(t); box.innerHTML = this.html() }, t = setInterval(draw, 1000);
       box.onclick = e => { const b = e.target.closest('.mc-b'); if(!b) return; const k = b.dataset.k, i = LEADS.indexOf(this.al[k] || 0), n = LEADS[(i + 1) % LEADS.length];
         if(n) this.al[k] = n; else delete this.al[k]; store.set('ckAl', this.al); delete this.fired[k];

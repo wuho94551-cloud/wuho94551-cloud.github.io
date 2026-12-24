@@ -543,6 +543,7 @@ const app = LC.app = {
     this.bindSymSwipe($('mSym'));
     const NAV = [['list', '목록', '<path d="M4 6h16M4 12h16M4 18h16"/>'],
       ['chart', '차트', '<path d="M8 3.5v3.5M8 17v3.5M16 3.5v2.5M16 16v4.5"/><rect x="5.5" y="7" width="5" height="10" rx="1"/><rect x="13.5" y="6" width="5" height="10" rx="1"/>'],
+      ['sig', '신호', '<circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2"/><path d="M12 1.8v4.4M12 17.8v4.4M1.8 12h4.4M17.8 12h4.4"/>'],
       ['ind', '지표', '<path d="M3 17l5-6 4 4 9-10"/><path d="M15 5h6v6"/>'],
       ['al', '알림', '<path d="M6 16v-5a6 6 0 0112 0v5l2 2H4z"/><path d="M10 20.5a2 2 0 004 0"/>'],
       ['menu', '메뉴', '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>']];
@@ -553,6 +554,7 @@ const app = LC.app = {
       this.mCloseAll();
       if(k === 'chart'){ if(cur === 'chart' && !pop){ const ap = document.querySelector('.app'); if(ap && ap.scrollTop > 0) ap.scrollTo({ top: 0, behavior: 'smooth' }) } return this.mPanel(false) }   /* 차트 탭을 다시 누르면 맨 위(차트)로 */
       if(k === 'list') return this.mPn && this.panelId === 'list' && !pop ? this.mPanel(false) : this.mPanel('list');
+      if(k === 'sig') return this.mSig(cur === 'sig' && !pop);
       if(k === cur && pop) return this.mNavSync();
       this._navAt = [k, Date.now()];
       if(k === 'ind'){ if(this.mPn) this.mPanel(false); return this.indModal() }
@@ -567,6 +569,9 @@ const app = LC.app = {
     window.addEventListener('resize', navH);
     const dot = () => { const b = nav.querySelector('[data-n=al]'), d = b && b.querySelector('.al-dot'), on = store.get('alertUnseen', false); if(!b) return; if(on && !d) b.insertAdjacentHTML('beforeend', '<i class="al-dot"></i>'); else if(!on && d) d.remove() };
     window.addEventListener('lc-alert', dot); dot();
+    /* 오늘 볼 신호가 새로 생겼는데 아직 안 봤으면 "신호" 단추에 점 (js/nowsig.js) */
+    const sdot = () => { const b = nav.querySelector('[data-n=sig]'), d = b && b.querySelector('.al-dot'), on = !!(LC.nowSig && LC.nowSig.news); if(!b) return; b.setAttribute('aria-label', on ? '신호 (오늘 볼 신호가 새로 있어요)' : '신호'); if(on && !d) b.insertAdjacentHTML('beforeend', '<i class="al-dot"></i>'); else if(!on && d) d.remove() };
+    window.addEventListener('lc-now', sdot); sdot();
     const place = () => { const on = this.isPhone = mq.matches;
       if(on){ if(tfs.parentNode !== bar) bar.insertBefore(tfs, $('mSym').nextSibling); if(md && md.parentNode !== bar) bar.insertBefore(md, bar.querySelector('[data-m=undo]')) }
       else { if(tfs.parentNode === bar) home.parentNode.insertBefore(tfs, home.nextSibling); if(md && md.parentNode === bar) document.querySelector('.main').appendChild(md); if(this.mPn) this.mPanel(false) }
@@ -617,7 +622,10 @@ const app = LC.app = {
       if(up || dn) b.title = b.textContent + ' 추세: ' + (up ? '위 방향' : '아래 방향') + (d.rsi != null ? ' · RSI ' + Math.round(d.rsi) : ''); else b.removeAttribute('title') }) },
   /* 지금 보이는 아래 탭: 메뉴 시트 > 탭에서 연 창(맨 위) > 오른쪽 창 > 차트 */
   mNavCur(){ if(document.querySelector('.msheet')) return 'menu'; const M = document.querySelectorAll('.modal-bg[data-nav]'); if(M.length) return M[M.length - 1].dataset.nav;
-    return !this.mPn ? 'chart' : this.panelId === 'list' ? 'list' : 'menu' },
+    return !this.mPn ? 'chart' : this.panelId === 'list' ? 'list' : this.panelId === 'mysc' ? 'sig' : 'menu' },
+  /* 아래 "신호" 단추: 이 페이지에서 처음 누르거나 오늘 볼 신호가 새로 있으면 "지금" 탭을, 그 뒤로는 마지막에 보던 탭을 열어요 (목록과 차트를 오갈 때 보던 자리로 돌아오게).
+     열려 있을 때 다시 누르면 "지금" 탭으로, "지금" 탭이면 차트로 */
+  mSig(open){ const W = LC.panels.find(p => p.id === 'mysc'), now = 'sc_now'; if(open && W.tab() === now) return this.mPanel(false); const id = open || !this._sigOn || (LC.nowSig && LC.nowSig.news) ? now : W.tab(); this._sigOn = true; W.open(id) },
   mNavSync(){ const nav = $('mnav'); if(!nav) return; const k = this.mNavCur();
     nav.querySelectorAll('[data-n]').forEach(b => b.classList.toggle('on', b.dataset.n === k)) },
   /* 떠 있는 창 · 메뉴를 모두 닫아요 (창마다 닫을 때 할 일은 그대로) */

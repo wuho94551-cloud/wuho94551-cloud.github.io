@@ -9,7 +9,7 @@ const SEC = { '5m':300, '15m':900, '1h':3600, '4h':14400, '1d':86400 };
 const TFN = { '5m':'5분봉', '15m':'15분봉', '1h':'1시간봉', '4h':'4시간봉', '1d':'일봉' };
 const nm = s => s.replace(/^1000/, '').replace(/USDT$/, '');
 /* 새로고침 단추: 받는 중이면 "받는 중…"으로 바뀌고, 그때 누르면 다 받은 뒤 한 번 더 확인한다고 알려요 (다른 스캐너 창도 같이 써요) */
-const busyBtn = P => { const b = P.el && P.el.querySelector('[data-a=reload]'); if(!b) return; const t = P.busy ? '받는 중…' : '새로고침'; if(b.textContent !== t) b.textContent = t; b.classList.toggle('dim', !!P.busy) };
+const busyBtn = P => { const b = P.el && P.el.querySelector('[data-a=reload]'); if(!b) return; const t = P.busy ? '받는 중…' : '새로고침'; if(b.dataset.ic != null) b.setAttribute('aria-label', t); else if(b.textContent !== t) b.textContent = t; b.classList.toggle('dim', !!P.busy) };   /* data-ic = 글자 대신 그림만 있는 단추 */
 const busyMsg = P => LC.toast && LC.toast(`지금 받는 중이에요${P.prog ? ` (${P.prog})` : ''}. 다 받으면 바로 한 번 더 확인할게요`, '', 3500);
 /* 못 받은 코인만 다시 받기: 바이낸스가 쉬라고 한 시각이 지나면(아니면 20초 뒤) 시작하고, 같은 봉(key) 안에서 세 번까지 해 봐요.
    이게 없으면 그 코인은 다음 봉까지 확인하지 않아서, 그 봉의 새 타점 알림이 빠져요 */
@@ -50,15 +50,9 @@ const topAll = async kind => { const pick = () => (kind === 'vol' ? TOP.vol : TO
     if(L.length) TOP = { at: Date.now(), list: L, vol: V.length ? V : L, pr: null }; else TOP.pr = null }).catch(() => { TOP.pr = null });
   await TOP.pr; return pick() };
 LC.scanTop = topAll;
-/* 봉 보관: 코인·시간봉마다 한 번 want봉(1,000, 코인이 많으면 500)을 받고, 다음부터는 그 뒤에 새로 생긴 봉만 받아 붙여요 (같은 시간봉 탭끼리 같이 써요) */
-const KC = {};
-const kl = async (s, tf, want = 1000) => { const k = s + '|' + tf, o = KC[k], sec = SEC[tf], now = Date.now() / 1000;
-  const toC = r => r.map(x => ({ time: Math.floor(x[0] / 1000), open: +x[1], high: +x[2], low: +x[3], close: +x[4], volume: +x[5] }));
-  if(o && o.c.length > 60 && o.c.length >= Math.min(want, o.full || want) * 0.9){ const miss = Math.ceil((now - o.c[o.c.length - 1].time) / sec) + 2;
-    if(miss < 400){ const n = await LC.getJSON(`${LC.EP.futures.rest}/klines?symbol=${s}&interval=${tf}&limit=${Math.max(3, miss)}`), add = toC(n);
-      if(add.length && add[0].time <= o.c[o.c.length - 1].time){ const t0 = add[0].time, c = o.c.filter(x => x.time < t0).concat(add).slice(-1000); KC[k] = { c, full: o.full }; return c } } }
-  const c = toC(await LC.getJSON(`${LC.EP.futures.rest}/klines?symbol=${s}&interval=${tf}&limit=${want}`)); KC[k] = { c, full: c.length < want ? c.length : 0 }; return c };
-LC.scanKl = kl;   /* 돌파 · 엘리엇 · 페이드 스캐너도 같이 써요: 처음만 1,000봉을 받고, 그다음부터는 새로 생긴 봉만 */
+/* 봉은 봉 창고(js/bars.js)에서: 처음 한 번만 want봉(1,000, 코인이 많으면 500)을 받고, 그다음부터는 새로 생긴 봉만 받아요. 모든 스캐너와 지표가 같이 써요 */
+const kl = (s, tf, want = 1000) => LC.bars('futures', s, tf, want);
+LC.scanKl = kl;
 /* 화면이 멈추지 않게 코인마다 한 번 쉬어요. setTimeout은 숨은 탭에서 1초로 늘어나서 메시지로 쉬어요. 차트를 끄는 중이면 손을 멈출 때까지 쉬어요 (한 번에 3초까지) */
 const tick = LC.scanUi.tick = () => LC.moving(300) ? LC.still(3000, null, 300) : new Promise(r => { const m = new MessageChannel(); m.port1.onmessage = () => { m.port1.close(); r() }; m.port2.postMessage(0) });
 /* 서버(v2.0부터)가 사이트를 닫아도 직접 보내는 알림이면 스캐너가 텔레그램·웹 푸시로 한 번 더 보내지 않아요.
@@ -142,7 +136,7 @@ const make = ({ id, key, rail, tf: tf0, tfs, recent, icon, note, lv, perf, src0,
                 const sg = R._sig || [], last = c.length - 1; let k = -1; for(let j = last - 1; j >= Math.max(0, last - 1 - this.rec); j--) if(sg[j]){ k = j; break }
                 const a = D.alert ? D.alert(R, p, c) : null, ev = a && a.t === c[last - 1].time ? a : null;
                 const S0 = R._st || {}, k0 = k, C0 = core ? core.pick(S0, Math.max(0, last - 1 - this.rec)) : null; if(C0) k = C0.k; const d0 = k >= 0 ? (sg[k] > 0 ? 1 : -1) : 0, at = j => ({ d: sg[j] > 0 ? 1 : -1, age: last - j, t: c[j].time, px: c[j].close }); let L0 = null, F0 = null, X0 = null; try{ L0 = C0 ? C0.lv : k >= 0 && lv ? lv(S0, d0, k) : null; F0 = perf ? perf(S0) : null; X0 = exOf ? exOf(S0, k) : null }catch(_){}
-                if(L0 && !(isFinite(L0.e) && isFinite(L0.s))) L0 = null; LC.sigLog && LC.sigLog.feed(id, s, tf, c, R); row = { s, close: c[last].close, sig: k >= 0 ? at(k) : null, ev, lv: L0, pf: F0 && F0.n > 0 ? F0 : null, ex: X0,
+                if(L0 && !(isFinite(L0.e) && isFinite(L0.s))) L0 = null; LC.sigLog && LC.sigLog.feed(id, s, tf, c, R); LC.evid.put(id, s, tf, R); row = { s, close: c[last].close, sig: k >= 0 ? at(k) : null, ev, lv: L0, pf: F0 && F0.n > 0 ? F0 : null, ex: X0,
                   fin: k < 0 ? null : L0 ? finOf(c, k, d0, L0) : lv ? 'end' : null, ...(core && k >= 0 ? { ref: !C0, sig2: k0 > k ? at(k0) : null } : {}) };   /* fin: 손절 · 목표에 닿았는지, 지표가 이미 정리한 거래면 end. sig2: 검증된 신호 뒤에 나온 참고 신호 */ MEMO.set(mk, { lt: c[last].time, ps, row }); fresh++ } }catch(e){}
             out.push(row); done++; this.prog = `${done} / ${list.length}`; if(same() && (!this.rows || this.part)){ this.part = true; const nw = Date.now(); if(!this.rows || nw - lr > (list.length > 60 ? 900 : 300) || done === list.length){ lr = nw; const M = new Map(out.map(x => [x.s, x])); this.rows = list.map(x => M.get(x)).filter(Boolean); this.render() } } else if(done % 5 === 0) this.status() } };
         await Promise.all(Array.from({ length: list.length > 40 ? 8 : 5 }, one));
@@ -153,9 +147,11 @@ const make = ({ id, key, rail, tf: tf0, tfs, recent, icon, note, lv, perf, src0,
     notify(){ if(!this.cfg.alert || !this.rows) return; let ch = false; const relay = [], tf = this.tf_;
       this.rows.flatMap(r => r.sig2 ? [r, { ...r, sig: r.sig2, lv: null, ex: null, ref: true }] : [r]).forEach(r => { const x = r.sig; if(!x || x.age > 1 || (core && !core.say(this.cfg.al, r))) return; const sid = r.s + ':' + x.t + ':' + x.d + (tfs ? ':' + tf : ''); if(this.seen[sid]) return; this.seen[sid] = 1; ch = true;   /* sid: 탭 id(id)를 가리지 않게 다른 이름 */ const L = x.d > 0;
         const lvT = r.lv ? `진입 ${LC.fmtPx(r.lv.e)} · 손절 ${LC.fmtPx(r.lv.s)}${isFinite(r.lv.t) ? ' · 목표 ' + LC.fmtPx(r.lv.t) : ''}` : '종가 ' + LC.fmtPx(x.px);
-        LC.bigAlert && LC.bigAlert({ tag: rail + ' 타점 알림', title: `${nm(r.s)} ${L ? '롱' : '숏'}${r.ex && r.ex.f ? ' ' + r.ex.f : ''} 타점${r.ref ? ' (참고)' : ''}`, sub: `${TFN[tf]} · ${lvT}`, dir: L ? 'up' : 'down', dirText: L ? '▲ 롱' : '▼ 숏', tone: L ? 'up' : 'down', sym: r.s, sig: { src: id, tf, d: x.d, t: x.t } });
-        if(r.lv && LC.sigLog) LC.sigLog.add({ src: id, tf, s: r.s, d: x.d, e: r.lv.e, sl: r.lv.s, tp: r.lv.t, t: x.t, at: x.t + SEC[tf], f: r.ex && r.ex.f, ref: r.ref });
-        if(!srvHas(id, r)) relay.push({ sym: r.s, sig: { src: id, tf, d: x.d, t: x.t }, text: `${nm(r.s)} ${L ? '롱' : '숏'} 타점 · ${rail} (${TFN[tf]})\n${lvT}` }) });
+        /* 근거 줄: 참고 신호와 투매 반등 B는 근거를 세지 않아요 */
+        const f = r.ex && r.ex.f, g = { src: id, tf, d: x.d, t: x.t }, ev = r.ref || (id === 'sc_osb' && f !== 'A') ? '' : LC.evid.line(r.s, { ...g, nm: f });
+        LC.bigAlert && LC.bigAlert({ tag: rail + ' 타점 알림', title: `${nm(r.s)} ${L ? '롱' : '숏'}${f ? ' ' + f : ''} 타점${r.ref ? ' (참고)' : ''}`, sub: `${TFN[tf]} · ${lvT}`, ...(ev ? { list: [ev] } : {}), dir: L ? 'up' : 'down', dirText: L ? '▲ 롱' : '▼ 숏', tone: L ? 'up' : 'down', sym: r.s, sig: g });
+        if(r.lv && LC.sigLog) LC.sigLog.add({ src: id, tf, s: r.s, d: x.d, e: r.lv.e, sl: r.lv.s, tp: r.lv.t, t: x.t, at: x.t + SEC[tf], f, ref: r.ref });
+        if(!srvHas(id, r)) relay.push({ sym: r.s, sig: g, text: `${nm(r.s)} ${L ? '롱' : '숏'} 타점 · ${rail} (${TFN[tf]})\n${lvT}${ev ? '\n' + ev : ''}` }) });
       if(relay.length && LC.srv && LC.srv.pushSig) LC.srv.pushSig(relay);
       if(ch){ const k = Object.keys(this.seen); if(k.length > 300) k.slice(0, k.length - 300).forEach(x => delete this.seen[x]); store.set(SK + 'Seen', this.seen) } },
     status(){ busyBtn(this); const h = this.el && this.el.querySelector('.tb-st'); if(h) h.textContent = stTxt(this) },
@@ -241,15 +237,15 @@ Object.assign(SC.bs4, {
     if(this.busy){ if(force) this.again = true; return } if(!force && this.rows && Date.now() - this.at < 6e4) return; const src = this.cfg.src, B4 = LC.IND.BS4; if(!B4) return; this.busy = true; let list = BC; try{ list = await this.coins() }catch(_){}
     const out = [], q = list.slice(), old = force === 'retry' && this.rows ? new Map(this.rows.filter(r => !r.err).map(r => [r.s, r])) : new Map(); let done = 0; this.prog = `0 / ${list.length}`; this.render();
     try{ await Promise.all(Array.from({ length: 5 }, async () => { while(q.length && this.cfg.src === src){ const s = q.shift(); let row = old.get(s) || { s, err: true };
-        if(row.err) try{ const c = await kl(s, '4h', 1000); if(c.length > 60){ const x = B4.row4(c); LC.sigLog && LC.sigLog.feed('sc_bs4', s, '4h', c); row = { s, x, close: x.close }; await tick() } }catch(e){}
+        if(row.err) try{ const c = await kl(s, '4h', 1000); if(c.length > 60){ const x = B4.row4(c); LC.sigLog && LC.sigLog.feed('sc_bs4', s, '4h', c); LC.evid.put('sc_bs4', s, '4h', B4.open(c)); row = { s, x, close: x.close }; await tick() } }catch(e){}
         out.push(row); done++; this.prog = `${done} / ${list.length}`; this.status() } }));
       if(this.cfg.src === src){ this.rows = list.map(s => out.find(r => r.s === s)).filter(Boolean); this.at = Date.now(); retry.plan(this, this.rows.filter(r => r.err).length, Math.floor(Date.now() / 144e5)); this.notify(); }
     }catch(e){} finally{ this.busy = false; this.prog = ''; this.render(); if(this.again){ this.again = false; setTimeout(() => this.load(true), 50) } } },
   notify(){ if(!this.cfg.alert || !this.rows) return; const relay = []; let ch = false;
-    this.rows.forEach(r => { if(r.x) [r.x.S, r.x.L].forEach(z => { if(!z.pos || z.pos.at !== r.x.t) return; const id = r.s + ':' + z.pos.at + ':' + z.d; if(this.seen[id]) return; this.seen[id] = 1; ch = true; const L = z.d > 0, rr = Math.abs(z.pos.t - z.pos.e) / Math.abs(z.pos.e - z.pos.s), t = `진입 ${LC.fmtPx(z.pos.e)} · 손절 ${LC.fmtPx(z.pos.s)} · 목표 ${LC.fmtPx(z.pos.t)} (${+rr.toFixed(1)}R)`, w = `${H}시간 안에 ${late(z.pos).map(LC.fmtPx).join(' ~ ')} 사이면 늦게 들어가도 돼요`;
-      LC.bigAlert && LC.bigAlert({ tag: '스윕4H 타점 알림', title: `${nm(r.s)} ${L ? '롱' : '숏'} 타점 (박스 스윕 실패)`, sub: `4시간봉 · ${t}`, list: [w], dir: L ? 'up' : 'down', dirText: L ? '▲ 롱' : '▼ 숏', tone: L ? 'up' : 'down', sym: r.s, sig: { src:'sc_bs4', tf:'4h', d: z.d, t: z.pos.at } });
+    this.rows.forEach(r => { if(r.x) [r.x.S, r.x.L].forEach(z => { if(!z.pos || z.pos.at !== r.x.t) return; const id = r.s + ':' + z.pos.at + ':' + z.d; if(this.seen[id]) return; this.seen[id] = 1; ch = true; const L = z.d > 0, rr = Math.abs(z.pos.t - z.pos.e) / Math.abs(z.pos.e - z.pos.s), t = `진입 ${LC.fmtPx(z.pos.e)} · 손절 ${LC.fmtPx(z.pos.s)} · 목표 ${LC.fmtPx(z.pos.t)} (${+rr.toFixed(1)}R)`, w = `${H}시간 안에 ${late(z.pos).map(LC.fmtPx).join(' ~ ')} 사이면 늦게 들어가도 돼요`, g = { src:'sc_bs4', tf:'4h', d: z.d, t: z.pos.at }, ev = LC.evid.line(r.s, g), more = ev ? [w, ev] : [w];
+      LC.bigAlert && LC.bigAlert({ tag: '스윕4H 타점 알림', title: `${nm(r.s)} ${L ? '롱' : '숏'} 타점 (박스 스윕 실패)`, sub: `4시간봉 · ${t}`, list: more, dir: L ? 'up' : 'down', dirText: L ? '▲ 롱' : '▼ 숏', tone: L ? 'up' : 'down', sym: r.s, sig: g });
       LC.sigLog && LC.sigLog.add({ src:'sc_bs4', tf:'4h', s: r.s, d: z.d, e: z.pos.e, sl: z.pos.s, tp: z.pos.t, t: z.pos.at, at: z.pos.at + 14400 });
-      if(!srvHas(L ? 'sc_bsl' : 'sc_bs4', { s: r.s, d: z.d })) relay.push({ sym: r.s, sig: { src:'sc_bs4', tf:'4h', d: z.d, t: z.pos.at }, text: `${nm(r.s)} ${L ? '롱' : '숏'} 타점 · 박스 스윕 실패 (4시간봉)\n${t}\n${w}` }) }) });
+      if(!srvHas(L ? 'sc_bsl' : 'sc_bs4', { s: r.s, d: z.d })) relay.push({ sym: r.s, sig: g, text: `${nm(r.s)} ${L ? '롱' : '숏'} 타점 · 박스 스윕 실패 (4시간봉)\n${[t, ...more].join('\n')}` }) }) });
     if(relay.length && LC.srv && LC.srv.pushSig) LC.srv.pushSig(relay);
     if(ch){ const k = Object.keys(this.seen); if(k.length > 300) k.slice(0, k.length - 300).forEach(x => delete this.seen[x]); store.set('sc_sc_bs4Seen', this.seen) } },
   render(){
@@ -273,16 +269,20 @@ Object.assign(SC.bs4, {
 }) }
 const LIST = LC.scanUi.tabs = Object.values(SC);   /* nowsig.js가 맨 앞에 "지금" 탭을 더해요 */
 Object.assign(W, {
-  tab(){ const t = store.get('myscTab', 'sc_ict'); return LIST.find(x => x.id === t) ? t : 'sc_ict' },
+  tab(){ const t = store.get('myscTab', 'sc_now'); return LIST.find(x => x.id === t) ? t : 'sc_now' },
+  /* 1년 성적이 손해라 접어 두는 탭 (js/evid.js의 OUT). 알림을 켰거나 지금 보고 있으면 그대로 보여요 */
+  folds: x => LC.evid.OUT.has(x.id),
   mount(el, app){ this.el = el; this.app = app;
-    el.innerHTML = `<div class="seg mysc-tabs">${LIST.map(x => `<button data-t="${x.id}" title="${esc(this.tip(x))}">${esc(x.rail)}${x.cfg.alert ? ' 🔔' : ''}</button>`).join('')}</div>${LIST.map(x => `<div class="mysc-b" data-b="${x.id}"></div>`).join('')}`;
+    el.innerHTML = `<div class="seg mysc-tabs">${[...LIST.filter(x => !this.folds(x)), null, ...LIST.filter(this.folds)].map(x => x ? `<button data-t="${x.id}" title="${esc(this.tip(x))}">${esc(x.rail)}${x.cfg.alert ? ' 🔔' : ''}</button>` : '<button class="mysc-more" data-a="fold"></button>').join('')}</div>${LIST.map(x => `<div class="mysc-b" data-b="${x.id}"></div>`).join('')}`;
     LIST.forEach(x => x.mount(el.querySelector(`[data-b="${x.id}"]`), app));
-    el.querySelector('.mysc-tabs').onclick = e => { const b = e.target.closest('[data-t]'); if(b) this.go(b.dataset.t) };
+    el.querySelector('.mysc-tabs').onclick = e => { const b = e.target.closest('[data-t]'); if(b) return this.go(b.dataset.t); if(e.target.closest('[data-a=fold]')){ store.set('myscFold', !store.get('myscFold', false)); this.fold() } };
     this.go(this.tab(), true);
     el.addEventListener('change', e => { if(e.target.dataset.c === 'alert') this.marks() }) },
-  marks(){ this.el.querySelectorAll('[data-t]').forEach(b => { const x = LIST.find(y => y.id === b.dataset.t); b.textContent = x.rail + (x.cfg.alert ? ' 🔔' : ''); b.title = this.tip(x) }) },
+  marks(){ this.el.querySelectorAll('[data-t]').forEach(b => { const x = LIST.find(y => y.id === b.dataset.t); b.textContent = x.rail + (x.cfg.alert ? ' 🔔' : ''); b.title = this.tip(x) }); this.fold() },
+  fold(){ const all = store.get('myscFold', false), cur = this.tab(), F = LIST.filter(this.folds), hid = F.filter(x => !all && !x.cfg.alert && x.id !== cur), m = this.el.querySelector('.mysc-more'); F.forEach(x => { this.el.querySelector(`[data-t="${x.id}"]`).hidden = hid.includes(x) });
+    m.hidden = !F.length || (!all && !hid.length); m.textContent = all ? '접기' : `+${hid.length}`; m.setAttribute('aria-expanded', !!all); m.title = all ? '1년 성적이 손해인 스캐너를 다시 접어요' : `접어 둔 스캐너 보기: ${hid.map(x => x.rail).join(' · ')} (1년 성적이 손해예요)` },
   tip: x => x.tip || `${x.def() ? x.def().label : x.rail} · ${TFN[x.tf_]}`,
-  go(id, quiet){ store.set('myscTab', id); this.el.querySelectorAll('[data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === id));
+  go(id, quiet){ store.set('myscTab', id); this.el.querySelectorAll('[data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === id)); this.fold(); { const b = this.el.querySelector(`[data-t="${id}"]`), r = b.parentNode; if(r.scrollWidth > r.clientWidth) r.scrollLeft = b.offsetLeft - (r.clientWidth - b.offsetWidth) / 2 }   /* 휴대폰은 탭이 한 줄이라 고른 탭이 보이게 */
     LIST.forEach(x => { x.el.hidden = x.id !== id }); if(!quiet || (!this.el.hidden && !this.app.asideHidden)) LIST.forEach(x => x.id === id && x.onShow(true)) },
   onShow(on){ if(on){ const x = LIST.find(y => y.id === this.tab()); x && x.onShow(true) } },
   open(id){ this.go(id); if(this.app){ this.app.isPhone ? this.app.mPanel('mysc') : (this.app.toggleAside && this.app.asideHidden && this.app.toggleAside(false), this.app.showPanel('mysc')) } }

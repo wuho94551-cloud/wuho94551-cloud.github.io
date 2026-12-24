@@ -258,14 +258,17 @@ const alertHush = () => +store.get('alertQuiet', 0) > Date.now();
 function ping(freq, dur = .15, vol = .12){ const v = Math.max(0, Math.min(1, +store.get('alertVol', 0.6))); if(!v || alertHush() || store.get('alertTone', 'auto') === 'off') return; beep(freq, dur, vol * v / .6) }
 let bigQ = [], bigOn = false;
 /* 알림 종류: 가격·작도선 / 지표 / 내가 든 것 / 호가 벽. 종류별로 끄거나, 잠깐 조용히 해 둘 수 있고, 울린 건 기록에 남아요 */
-const alKind = o => o.tag === '호가 벽' ? 'wall' : o.tag === '급등락' ? 'move' : o.tag === '청산' ? 'liq' : o.tag === '김프' ? 'kimp' : o.tag === '내가 든 것' ? 'held' : o.tag && o.tag !== '알림' && / 알림$/.test(o.tag) ? 'ind' : 'price';
+const alKind = o => o.tag === '호가 벽' ? 'wall' : o.tag === '급등락' ? 'move' : o.tag === '청산' ? 'liq' : o.tag === '김프' ? 'kimp' : o.tag === '내가 든 것' ? 'held' : o.tag && !/^(추세선 )?알림$/.test(o.tag) && / 알림$/.test(o.tag) ? 'ind' : 'price';
+/* 울린 기록은 두 무리로 나눠서 남겨요: 시장 알림(급등락 · 청산 · 김프 · 호가 벽)은 새것 40개, 나머지(신호 · 가격 · 내가 든 것)는 120개.
+   함께 세면 급등락이 하루에 60개씩 쌓여서 신호와 가격 알림이 기록에서 밀려나요 */
+const alMk = k => /^(move|liq|kimp|wall)$/.test(k || ''), alTrim = L => { let a = 0, b = 0; return L.filter(x => alMk(x.k) ? ++a <= 40 : ++b <= 120) };
 /* 알림을 눌렀을 때 갈 곳: 정해 준 곳(go) → 스캐너 신호면 그 시간봉 · 지표로 연 차트(sig) → 그 코인 차트. 이미 그 차트를 보고 있으면 없음 */
 function alGo(o){ const A = LC.app, v = A && A.v, m = o.m || 'futures'; if(o.go) return { t:'자세히 보기', tip:'누르면 그 창을 열어요', f: o.go }; if(!o.sym || !v) return null; const c = LC.assets ? LC.assets.base(o.sym) : o.sym;
   if(o.sig) return { t:`${c} 신호 차트 보기`, tip:'누르면 이 신호의 시간봉과 지표로 차트를 열어요', f: () => A.openSig({ ...o.sig, s: o.sym, m }) }; return v.sym === o.sym && v.market === m ? null : { t:`${c} 차트 보기`, tip:'누르면 이 코인 차트를 열어요', f: () => A.openSymbol(o.sym, m) } }
 function bigAlert(o){
-  const kind = alKind(o), mute = store.get('alertMute', {}), quiet = alertHush();
+  const kind = alKind(o), mute = store.get('alertMute', {}), night = kind === 'ind' && !!LC.night && LC.night.is(), quiet = alertHush() || night;   /* 밤 신호 모아 두기를 켰으면 밤의 신호는 기록에만 남겨요 (js/night.js가 아침에 한 번에 알려요) */
   if(o._test){ bigQ.push(o); if(!bigOn) bigNext(); return }
-  try{ const L = store.get('alertLog', []); L.unshift({ t: Date.now(), k: kind, tag: o.tag || '알림', title: o.title, sub: o.sub || '', ...(o.list && o.list.length ? { list: (o.full || o.list).slice(0, 60).map(x => String(x).slice(0, 240)) } : {}), ...(o.sym ? { s: o.sym, m: o.m || 'futures' } : {}), ...(o.sym && o.sig ? { g: o.sig } : {}) }); store.set('alertLog', L.slice(0, 60)); store.set('alertUnseen', true); window.dispatchEvent(new Event('lc-alert')) }catch(e){}
+  try{ const L = store.get('alertLog', []); L.unshift({ t: Date.now(), k: kind, tag: o.tag || '알림', title: o.title, sub: o.sub || '', ...(o.list && o.list.length ? { list: (o.full || o.list).slice(0, 60).map(x => String(x).slice(0, 240)) } : {}), ...(o.sym ? { s: o.sym, m: o.m || 'futures' } : {}), ...(o.sym && o.sig ? { g: o.sig } : {}), ...(night ? { q: 1 } : {}) }); store.set('alertLog', alTrim(L)); store.set('alertUnseen', true); window.dispatchEvent(new Event('lc-alert')) }catch(e){}
   if(mute[kind] || quiet) return;
   chime(o.tone || 'alert');
   try{ if(document.hidden && store.get('alertDesk', true) && 'Notification' in window && Notification.permission === 'granted'){ const n = new Notification(`${o.tag ? '[' + o.tag + '] ' : ''}${o.title}`, { body: `${o.dirText ? o.dirText + ' · ' : ''}${o.sub || ''}${o.list && o.list.length ? '\n' + o.list.slice(0, 6).join('\n') : ''}`, tag: 'wuho-' + (o.tag || 'a'), renotify: true });
@@ -321,5 +324,5 @@ LC.LG_ICON = { eye: ic('<path d="M1.5 9S4.3 4 9 4s7.5 5 7.5 5-2.8 5-7.5 5S1.5 9 
   up: ic('<path d="M5 11l4-4 4 4"/>'), down: ic('<path d="M5 7l4 4 4-4"/>') };
 /* 불러오는 동안 보여 줄 회색 줄 */
 const skel = (n = 6, cls = '') => `<div class="skel-wrap ${cls}">${'<div class="skel-row"></div>'.repeat(n)}</div>`;
-Object.assign(LC, { alertHush, ping, tickFmt, health, hmark, clockSkew, tradeHub, tStr, tStrTxt, idb, fetchT, bigAlert, chime, skel, $, esc, store, TF, TFMS, tfEnd, tfOk, parseTf, EP, autoPrec, fmtN, fmtPx, fmtBig, fmtPct, fmtChg, pad, fmtClock, fmtDur, getJSON, netCool, netUsed, netEase, openWS, beep, toast, notify, modal, download });
+Object.assign(LC, { alMk, alertHush, ping, tickFmt, health, hmark, clockSkew, tradeHub, tStr, tStrTxt, idb, fetchT, bigAlert, chime, skel, $, esc, store, TF, TFMS, tfEnd, tfOk, parseTf, EP, autoPrec, fmtN, fmtPx, fmtBig, fmtPct, fmtChg, pad, fmtClock, fmtDur, getJSON, netCool, netUsed, netEase, openWS, beep, toast, notify, modal, download });
 })();

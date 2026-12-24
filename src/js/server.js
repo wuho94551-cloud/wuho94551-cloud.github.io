@@ -40,9 +40,9 @@ const TOKURL = 'https://dash.cloudflare.com/profile/api-tokens?permissionGroupKe
 /* 웹 푸시 키를 주고받는 base64url */
 const b64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
-const NEED_V = '2.3', oldV = i => !!(i && i.ok !== false && (parseFloat(i.v) || 0) < parseFloat(NEED_V));
+const NEED_V = '2.4', oldV = i => !!(i && i.ok !== false && (parseFloat(i.v) || 0) < parseFloat(NEED_V));
 /* 옛 서버에서 새 코드로 바꾸면 달라지는 것: v1.8 전이면 웹 푸시·X 피드, v2.0 전이면 스윕 롱·투매·엘리엇 알림, v2.0이면 하락장 숏 신호, v2.1이면 박스 스윕 숏 목표 4R · 엘리엇 오전 9시 정리, v2.2면 통합4H의 파동 · 누르면 그 신호의 차트로 */
-const newIn = i => { const v = parseFloat(i && i.v) || 0; return v < 1.8 ? '텔레그램 없이 휴대폰·PC로 알림(웹 푸시)을 받고, X 피드도 최신 글을 받아요' : v < 2 ? '사이트를 닫아도 박스 스윕 · 시장 투매 · 투매 반등 A · 엘리엇 · 추세 돌파 숏 알림을 받을 수 있어요' : v < 2.1 ? '사이트를 닫아도 하락장 숏 신호(추세 돌파 · 박스 스윕 4시간봉 · 엘리엇)와 시장 바뀜 알림이 와요' : `${v < 2.2 ? '박스 스윕 숏 알림이 새 목표(4R)로 오고, 사이트를 닫아도 엘리엇 오전 9시 정리(걸어 둘 주문 · 빼야 할 주문)가 와요. 또 ' : ''}사이트를 닫아도 통합4H의 파동 신호를 받을 수 있고, 휴대폰 알림을 누르면 그 신호가 난 차트가 바로 열려요` };
+const newIn = i => { const v = parseFloat(i && i.v) || 0; return v < 1.8 ? '텔레그램 없이 휴대폰·PC로 알림(웹 푸시)을 받고, X 피드도 최신 글을 받아요' : v < 2 ? '사이트를 닫아도 박스 스윕 · 시장 투매 · 투매 반등 A · 엘리엇 · 추세 돌파 숏 알림을 받을 수 있어요' : v < 2.1 ? '사이트를 닫아도 하락장 숏 신호(추세 돌파 · 박스 스윕 4시간봉 · 엘리엇)와 시장 바뀜 알림이 와요' : v >= 2.3 ? '신호 알림에 같은 방향인 다른 규칙과 반대 신호가 적히고, 밤에 난 신호를 모아 두었다가 아침에 한 번에 받을 수 있어요' : `${v < 2.2 ? '박스 스윕 숏 알림이 새 목표(4R)로 오고, 사이트를 닫아도 엘리엇 오전 9시 정리(걸어 둘 주문 · 빼야 할 주문)가 와요. 또 ' : ''}사이트를 닫아도 통합4H의 파동 신호를 받을 수 있고, 휴대폰 알림을 누르면 그 신호가 난 차트가 바로 열려요` };
 const S = LC.srv = {
   need: NEED_V,
   get url(){ return (store.get('srvUrl', '') || '').replace(/\/+$/, '') },
@@ -59,8 +59,9 @@ const S = LC.srv = {
     const d = await r.json().catch(() => ({})); if(!r.ok) throw new Error(d.error || ('서버 응답 ' + r.status)); return d;
   },
   /* 내 지표 스캐너 알림을 텔레그램으로 (사이트가 열려 있을 때) */
-  /* 서버는 글 하나를 1,500자(v2.2 전에는 400자)에서 잘라요. 긴 글은 줄 단위로 나눠 보내요 */
-  pushSig(items){ if(!this.on || !this.code || !store.get('srvPush', false) || !items.length) return; const max = this.atLeast(2.2) ? 1500 : 390, L = items.flatMap(x => { const o = []; String(x.text).split('\n').forEach(l => { const k = o.length - 1; if(k >= 0 && o[k].length + 1 + l.length <= max) o[k] += '\n' + l; else o.push(l.slice(0, max)) }); return o.map(text => ({ ...x, text })) });
+  /* 서버는 글 하나를 1,500자(v2.2 전에는 400자)에서 잘라요. 긴 글은 줄 단위로 나눠 보내요.
+     서버 v2.4부터는 글에 담긴 새 신호의 진입 · 손절 · 목표(q)도 같이 보내요. 밤에 모아 두었다가 아침 글을 만들 때 써요. gs = 신호가 여럿인 글의 신호들 (하나면 sig에서) */
+  pushSig(items){ if(!this.on || !this.code || !store.get('srvPush', false) || !items.length) return; const max = this.atLeast(2.2) ? 1500 : 390, nq = this.atLeast(2.4), L = items.flatMap(({ gs, q, ...x }) => { const o = []; if(nq && x.k !== 'held'){ const Q = q || LC.night.forSrv(gs || (x.sig && x.sig.t ? [{ s: x.sym, ...x.sig }] : [])); if(Q.length) x.q = Q } String(x.text).split('\n').forEach(l => { const k = o.length - 1; if(k >= 0 && o[k].length + 1 + l.length <= max) o[k] += '\n' + l; else o.push(l.slice(0, max)) }); return o.map(text => ({ ...x, text })) });
     this.api('/push/' + this.code, { method: 'POST', body: { items: L.slice(0, 10) } }).catch(() => {}) },
   /* 돌파 탭의 "최대 보유": 서버도 이 수만큼만 하나씩 알려요. 탭에서 숫자를 바꾸면 2초 뒤에 서버 설정에도 적어요 (추세 돌파 서버 알림을 켜 둔 때만) */
   tbN(){ return Math.max(1, Math.min(34, Math.round(+(store.get('tbScan', {}) || {}).max) || 5)) },
@@ -164,7 +165,7 @@ const S = LC.srv = {
     for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(!k.startsWith('lc_dr_')) continue; let items; try{ items = JSON.parse(localStorage.getItem(k)) || [] }catch(e){ continue }
       let ch = false; items.forEach(it => { if(it.type === 'alert' && it.id && set.has(it.id) && !it.fired){ it.fired = true; ch = true } }); if(ch){ localStorage.setItem(k, JSON.stringify(items)); syms.push(k.slice(6)) } }
     if(syms.length && LC.app) LC.app.views.forEach(v => syms.includes(v.sym) && v.drawings.load()) },
-  async pull(){ if(!this.on || !this.code) return null; try{ const d = await this.api('/alerts/' + this.code); this.markFired(d.done); store.set('srvHist', d.hist || []); this.remote = d; if(d.opt && d.opt.tb === true && d.opt.tbn == null) this.tbMax(); return d }catch(e){ return null } },
+  async pull(){ if(!this.on || !this.code) return null; try{ const d = await this.api('/alerts/' + this.code); this.markFired(d.done); store.set('srvHist', d.hist || []); this.remote = d; if(d.opt && d.opt.tb === true && d.opt.tbn == null) this.tbMax(); LC.night && LC.night.sync(); return d }catch(e){ return null } },
 
   /* 알림 목록 창. at: 가격 알림 칸에 미리 넣을 가격 (휴대폰 차트 옆 호가에서 줄을 누르면) */
   alerts(at){
@@ -173,12 +174,12 @@ const S = LC.srv = {
     const desc = a => a.kind === 'move' ? `${a.win}분 ${a.dir === 'up' ? '+' : a.dir === 'dn' ? '-' : '±'}${a.pct}% 변동` : a.kind === 'fund' ? `펀딩비 ${a.dir === 'dn' ? '≤ -' : a.dir === 'up' ? '≥ ' : '절댓값 ≥ '}${a.lv}%` : a.kind === 'vol' ? `5분 거래대금 ${a.x}배 급증` : `${LC.fmtN(a.lv, app ? app.precOf(a.sym, a.m) : undefined)} ${a.dir === 'up' ? '위로 돌파' : a.dir === 'dn' ? '아래로 이탈' : ''}`;
     const fresh = LC.alertFresh ? LC.alertFresh() : [];   /* 지난번에 이 창을 연 뒤로 울린 것 (빨간 점의 까닭) */
     LC.modal('알림', `<div class="al">
-      ${fresh.length ? `<div class="al-new"><div class="al-h"><b>새로 울린 알림 ${fresh.length}개</b></div><div class="ah-log">${LC.alertRows(fresh.slice(0, 5))}</div>${fresh.length > 5 ? '<span class="dim al-nmore">나머지는 아래 울린 기록에 있어요</span>' : ''}</div>` : ''}
+      ${fresh.length ? `<div class="al-new"><div class="al-h"><b>새로 울린 알림 ${fresh.length}개</b></div><div class="ah-log">${LC.alertNew(fresh)}</div></div>` : ''}
       <div class="al-add"><div class="al-sym">${v ? A.icon(v.sym, v.market, 22) : ''}<b>${v ? esc(A.base(v.sym)) : '-'}</b><span class="dim">${v ? esc(A.info(v.sym, v.market)[0]) : ''}</span><span class="dim al-hint">다른 종목은 차트에서 바꾼 뒤 추가해요</span></div>
         <div class="al-f"><select id="al-k"><option value="price">가격 도달</option><option value="move">급등락 (변동률)</option><option value="fund">펀딩비</option><option value="vol">거래대금 급증</option></select>
           <span id="al-ps"></span><button class="btn pri" id="al-go">추가</button></div><div class="st" id="al-st"></div></div>
       <div class="al-h"><b>걸어 둔 알림</b><span class="dim" id="al-srv"></span><button class="btn" id="al-hub" style="margin-left:auto">소리 · 팝업 · 종류별 설정</button></div><div id="al-list"></div>
-      <div class="al-h"><b>울린 기록</b><span class="dim">이 사이트에서 울린 것과 서버가 보낸 것</span>${LC.sigLog ? '<button class="btn" id="al-score" style="margin-left:auto" title="스캐너 알림이 손절과 목표 중 어디에 먼저 닿았는지 채점한 표">성적표</button>' : ''}</div><div id="al-hist" class="ah-log"></div></div>`, (mb, close) => {
+      <div class="al-h"><b>울린 기록</b><span class="dim">이 사이트에서 울린 것과 서버가 보낸 것</span>${LC.sigLog ? '<button class="btn" id="al-score" style="margin-left:auto" title="스캐너 알림이 손절과 목표 중 어디에 먼저 닿았는지 채점한 표">성적표</button>' : ''}</div><div id="al-hist"></div></div>`, (mb, close) => {
       const $ = s => mb.querySelector(s), say = (t, bad) => { $('#al-st').textContent = t; $('#al-st').classList.toggle('bad', !!bad) };
       $('#al-hub').onclick = () => LC.alertHub && LC.alertHub(); if($('#al-score')) $('#al-score').onclick = () => { close(); LC.sigLog.show() };
       const params = () => { const k = $('#al-k').value, px = v && v.last ? v.last.close : 0;
@@ -196,7 +197,7 @@ const S = LC.srv = {
             <span class="sv">${a.fired ? '울림' : a.on === false ? '꺼짐' : onSrv.has(a.id) ? '📨 서버' : a.line ? '화면' : '대기'}</span>
             <button data-a="go" title="차트로">차트</button>${a.cond ? `<button data-a="tg" title="켜기/끄기">${a.on === false ? '켜기' : '끄기'}</button>` : a.fired ? '<button data-a="re" title="다시 걸기">다시</button>' : ''}<button data-a="del" title="지우기">✕</button></div>`).join('')
           : `<div class="empty">아직 알림이 없어요. ${app && app.isPhone ? '위에 가격을 적고 추가를 눌러 보세요' : '위에서 추가하거나 차트에서 Alt+A로 선을 그어 보세요'}</div>`;
-        const H = LC.alertHist(); $('#al-hist').innerHTML = H.length ? LC.alertRows(H) : '<div class="empty">알림이 울리면 여기에 쌓여요</div>';
+        $('#al-hist').innerHTML = LC.alertBox();
       };
       const editLine = (sym, id, fn) => { const k = 'dr_' + sym, items = store.get(k, []); fn(items, items.findIndex(x => x.id === id)); store.set(k, items); app && app.views.forEach(o => o.sym === sym && o.drawings.load()) };
       $('#al-k').onchange = params;
@@ -207,7 +208,7 @@ const S = LC.srv = {
           const c = { id: this.newId(), sym: v.sym, m: v.market, alt: this.altOf(v.sym, v.market), name: A.base(v.sym), kind: k, dir: ($('#al-d') || {}).value || 'both', win: +(($('#al-w') || {}).value || 15), pct: p, lv: p, x: p, on: true };
           this.conds = [...this.conds, c]; say('추가했어요. 서버가 1분마다 확인해요') }
         render() };
-      mb.addEventListener('click', e => { const g = e.target.closest('.ah-log .go'); if(!g) return; close(); app && LC.alertOpen(g.dataset) });
+      mb.addEventListener('click', e => { const k = e.target.closest('[data-ag]'); if(k){ store.set('alertG', k.dataset.ag); $('#al-hist').innerHTML = LC.alertBox(); return } const g = e.target.closest('.ah-log .go'); if(!g) return; close(); app && LC.alertOpen(g.dataset) });
       $('#al-list').onclick = e => { const b = e.target.closest('button'), r = e.target.closest('.al-r'); if(!b || !r) return; const { id, s: sym, m } = r.dataset, isCond = this.conds.some(c => c.id === id);
         if(b.dataset.a === 'go'){ close(); app && app.openSymbol(sym, m); return }
         if(b.dataset.a === 'del'){ if(isCond) this.conds = this.conds.filter(c => c.id !== id); else { editLine(sym, id, (items, i) => i >= 0 && items.splice(i, 1)); this.pushAlerts() } }
@@ -262,6 +263,7 @@ const S = LC.srv = {
       <section><h4>서버 알림 · 텔레그램 · 휴대폰·PC 알림</h4><p class="dim">차트에 그은 가격 알림선이 서버로 올라가서, 사이트를 꺼 둬도 1분마다 확인하고 텔레그램이나 이 기기 알림(웹 푸시)으로 알려 줘요.</p>
         <div class="row"><label><input type="checkbox" id="sv-tg" ${store.get('srvTg', false) ? 'checked' : ''}> 알림선을 서버로 보내기</label><label title="내 지표 스캐너에서 '새 타점 알림'을 켠 탭의 알림을 텔레그램으로도 보내요. 통합4H 탭과 엘리엇 타점 스캐너도 같아요. 스캐너 계산은 사이트에서 하니까 사이트가 열려 있어야 해요. 서버 v1.6부터"><input type="checkbox" id="sv-push" ${store.get('srvPush', false) ? 'checked' : ''}> 내 지표 스캐너 알림도 텔레그램·웹 푸시로</label></div>
         <div class="row"><label><input type="checkbox" id="sv-up1"> 업비트 상장·유의 공지</label><label><input type="checkbox" id="sv-nw"> ★★★ 중요 뉴스</label><label title="매주 월요일 오전 9시, 지난 7일 매매 일지 요약"><input type="checkbox" id="sv-wk"> 주간 복기</label><label title="FOMC·CPI 같은 큰 발표 30분 전"><input type="checkbox" id="sv-cal"> 경제 발표 30분 전</label><label title="사이트를 닫아도 와요. 일봉 34코인에 추세 돌파 v5 규칙(기본값)을 돌려 롱 확정·1차 익절·손절·청산을 알려요. 큰 하락장 숏과 시장 바뀜 알림, 돌파 탭의 &quot;최대 보유&quot; 수만큼만 하나씩 알리고 나머지는 하나로 묶는 것은 서버 v2.1부터"><input type="checkbox" id="sv-tb"> 추세 돌파 롱 · 숏 (일봉 34코인)</label><label title="사이트를 닫아도 와요. 15분봉 주요 20코인에 박스 스윕 실패 숏 기본값을 돌려, 봉이 마감될 때마다 새 숏 신호(진입·손절·목표)를 알려요. 서버 v1.6부터"><input type="checkbox" id="sv-bs"> 박스 스윕 실패 숏 (15분봉 20코인)</label><label title="사이트를 닫아도 와요. 4시간봉 주요 20코인에 박스 스윕 실패 롱 v2 기본값(4시간 EMA200 위에서만)을 돌려, 4시간봉이 마감될 때마다 새 롱 신호(진입·손절·목표)를 알려요. 서버 v2.0부터"><input type="checkbox" id="sv-bl"> 박스 스윕 실패 롱 (4시간봉 20코인)</label><label title="사이트를 닫아도 와요. 4시간봉 12코인에 박스 스윕 실패 숏 v5(4시간 EMA200 + 3% 아래에서만, 주말 신호는 건너뜀)를 돌려, 4시간봉이 마감될 때마다 새 숏 신호(진입·손절·목표)를 알려요. 서버 v2.1부터, 목표 4R(스캐너 v2와 같은 값)은 v2.2부터"><input type="checkbox" id="sv-b4"> 박스 스윕 실패 숏 (4시간봉 12코인)</label><label title="사이트를 닫아도 와요. 비트코인 선물로 시장 투매(24시간 -7% 이하 또는 4시간 RSI 25 이하)를 판단해 켜지면 알리고, 2시간 넘게 이어지면 거래대금 상위 120코인의 15분봉에서 투매 반등 A(롱)를 찾아 알려요 (과매도 반등 올인원 v3 기본값). 서버 v2.0부터"><input type="checkbox" id="sv-fl"> 시장 투매 · 투매 반등 A (15분봉 상위 120코인)</label><label title="사이트를 닫아도 와요. 거래대금 상위 30코인의 4시간봉에서 엘리엇 타점을 장세에 맞춰 찾아 알려요. 회복장·상승장이고 알트가 비트코인보다 뒤처진 날은 A급 롱(① 돌파 · ② 눌림), 조정장은 숏(④ 반등 · ⑦ ABC 끝), 하락장은 비트코인이 30일 신저가로 마감한 다음 날만 숏(③ 이탈). 한 코인은 30분쯤에 한 번 봐요. 주문을 못 걸었을 때 늦게 들어가도 되는 가격을 같이 적고, 오전 9시 반쯤에는 걸어 둘 주문 · 지금 들어가도 되는 자리 · 빼야 할 주문을 한 통으로 정리해요(사이트가 먼저 보낸 날은 쉬어요). 서버 v2.0부터, 숏은 v2.1부터, 늦은 진입과 정리는 v2.2부터"><input type="checkbox" id="sv-ew"> 엘리엇 A급 롱 · 숏 · 오전 9시 정리 (4시간봉 상위 30코인)</label><label title="사이트를 닫아도 와요. 4시간봉 25코인에 통합 타점 v4.2의 파동 규칙(기본값, 통합4H 탭과 같음)을 돌려, 4시간봉이 마감될 때마다 새 진입 · 손절 이동 · 끝을 알려요. 켠 뒤에 새로 나온 것부터 따라가요. 통합4H의 추세돌파와 엘리엇은 다른 칸(추세 돌파 · 엘리엇 타점)에서 켜요. 서버 v2.3부터"><input type="checkbox" id="sv-u4"> 통합4H의 파동 (4시간봉 25코인)</label><button class="btn" id="sv-al">알림 목록 열기</button></div>
+        <p class="dim">🌙 ${(() => { const n = LC.night.cfg(); return n.on && n.a !== n.b ? `${n.a}시부터 ${n.b}시까지 난 신호는 모아 두었다가 ${n.b}시에 한 번에 보내요.` : '자는 동안 난 신호를 모아 두었다가 아침에 한 번에 받을 수도 있어요.' })()} <button class="tb-a" id="sv-night">알림 설정에서 바꾸기</button></p>
         <div class="row"><a class="btn" id="sv-link" target="_blank" rel="noopener">텔레그램 연결하기 ↗</a><button class="btn" id="sv-test">시험 알림</button><span id="sv-tgst" class="st"></span></div>
         <div class="row"><button class="btn" id="sv-wp">📱 이 기기로 알림 받기</button><button class="btn" id="sv-wpt">시험 푸시</button><span id="sv-wpst" class="st"></span></div>
         <p class="dim">📱 텔레그램 없이 이 기기 알림으로 와요 (서버 v1.8부터). 위에서 고른 공지·뉴스·신호도 같이 오고, 누르면 그 차트가 열려요. 아이폰은 Safari 공유 → "홈 화면에 추가"로 연 앱에서 켜요 (iOS 16.4 이상).</p></section>
@@ -313,7 +315,7 @@ const S = LC.srv = {
       $('#sv-tg').onchange = e => { store.set('srvTg', e.target.checked); if(e.target.checked) this.pushAlerts() };
       $('#sv-link').onclick = e => { if(!$('#sv-link').href){ e.preventDefault(); say('#sv-tgst', !this.code ? '먼저 “이 기기 설정 올리기”로 코드를 만들어 주세요' : '먼저 연결 확인을 눌러 주세요', true) } else { store.set('srvTg', true); $('#sv-tg').checked = true; this.pushAlerts(); let n = 0; const t = setInterval(async () => { if(!document.body.contains(mb) || ++n > 20) return clearInterval(t); await tgStatus(); if(/^연결됨/.test($('#sv-tgst').textContent)) clearInterval(t) }, 4000) } };
       $('#sv-auto').onchange = e => store.set('srvAuto', e.target.checked);
-      $('#sv-al').onclick = () => { this.alerts() };
+      $('#sv-al').onclick = () => { this.alerts() }; $('#sv-night').onclick = () => { mb.closest('.modal-bg')._close(); LC.alertHub() };
       const opt = () => this.code && this.api('/opt/' + this.code, { method: 'PUT', body: { upbit: $('#sv-up1').checked, news: $('#sv-nw').checked, weekly: $('#sv-wk').checked, cal: $('#sv-cal').checked, tb: $('#sv-tb').checked, bs: $('#sv-bs').checked, bl: $('#sv-bl').checked, b4: $('#sv-b4').checked, fl: $('#sv-fl').checked, ew: $('#sv-ew').checked, u4: $('#sv-u4').checked, tbn: this.tbN() } }).catch(e => say('#sv-tgst', e.message, true));
       $('#sv-up1').onchange = $('#sv-nw').onchange = $('#sv-wk').onchange = $('#sv-cal').onchange = $('#sv-tb').onchange = opt; $('#sv-bs').onchange = () => { store.set('srvBs', $('#sv-bs').checked); opt() };
       $('#sv-bl').onchange = () => { store.set('srvBl', $('#sv-bl').checked); opt() }; $('#sv-b4').onchange = () => { store.set('srvB4', $('#sv-b4').checked); opt() }; $('#sv-fl').onchange = () => { store.set('srvFl', $('#sv-fl').checked); opt() }; $('#sv-ew').onchange = () => { store.set('srvEw', $('#sv-ew').checked); opt() };
