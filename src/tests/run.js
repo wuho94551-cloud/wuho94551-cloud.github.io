@@ -617,7 +617,7 @@ test('돌파 스캐너 자리: 먼저 들어간 순서로 자리를 세고, B급
 });
 test('스캐너: 요청 한도에 걸려 못 받은 코인은 쉬는 시간이 끝나면 그 코인만 다시 받아 새 타점을 알리고, 다른 탭을 보고 있어도 알림을 확인하며, 한도에 걸린 뒤 15분은 천천히 받는다', async p => {
   let ban = true; const hit = []; await p.route(/fapi\.binance\.com\/fapi\/v1\/klines/, r => { const q = new URL(r.request().url()).searchParams; hit.push(q.get('symbol') + ' ' + q.get('interval') + ' ' + q.get('limit')); if(ban && q.get('symbol') === 'LINKUSDT') return r.fulfill({ status: 429, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ code: -1003, msg: `Way too many requests; banned until ${Date.now() - 1500}.` }) }); return r.fallback() });
-  const a = await p.evaluate(async () => { const W = LC.panels.find(x => x.id === 'mysc'), P = LC.sigScan.bsl, D = LC.IND.DEFS.BSFL, w = ms => new Promise(r => setTimeout(r, ms)); window.__hold = true; /* 30초마다 도는 정기 확인은 아래에서 직접 불러요 (준비하는 사이에 끼어들지 않게) */ LC.app.toggleAside(false); LC.app.showPanel('mysc'); W.open('sc_bsl'); for(let k = 0; k < 80 && P.busy; k++) await w(100);
+  const a = await p.evaluate(async () => { const W = LC.panels.find(x => x.id === 'mysc'), P = LC.sigScan.bsl, D = LC.IND.DEFS.BSFL, w = ms => new Promise(r => setTimeout(r, ms)); window.__hold = true; /* 20초(지금 탭) · 30초(스캐너)마다 도는 확인은 멈춰 두고 아래에서 직접 불러요 (준비하는 사이에 끼어들면 다시 받은 횟수가 달라져요). 창을 열 때 시작한 "지금" 탭의 확인도 끝날 때까지 기다려요 */ LC.app.toggleAside(false); LC.app.showPanel('mysc'); W.open('sc_bsl'); for(let k = 0; k < 150 && (P.busy || LC.nowSig.busy); k++) await w(100);
     window.__k = D.calc; window.__al = []; window.__ba = LC.bigAlert; LC.bigAlert = o => window.__al.push(o.title); localStorage.removeItem('lcx:cool:fapi.binance.com');
     /* 모든 코인에 방금 마감된 봉의 롱 타점 */
     D.calc = (c, prm, st, v) => { const s = new Array(c.length).fill(0); s[c.length - 2] = 1; return { x: [], _sig: s, _st: {} } };
@@ -633,7 +633,7 @@ test('스캐너: 요청 한도에 걸려 못 받은 코인은 쉬는 시간이 �
   /* 돌파 · 엘리엇 · 페이드: 알림을 켰으면 숨은 탭에서도 확인하고, 껐으면 안 해요 */
   const c = await p.evaluate(() => { const out = {}; for(const [id, P] of [['tb', LC.tbScan], ['ews', LC.ewScan], ['fs', LC.fScan]]){ const keep = P.load, al = P.cfg.alert; let n = 0; P.load = () => { n++ }; P.at = Date.now() - 36e5; const run = () => window.__iv.filter(x => x[1] === 60000 && /cfg\.alert/.test(String(x[0]))).forEach(x => x[0]()); P.cfg.alert = false; run(); const off = n; P.cfg.alert = true; run(); out[id] = [off, n - off]; P.cfg.alert = al; P.load = keep } delete document.hidden; return out });
   eq(c, { tb: [0, 1], ews: [0, 1], fs: [0, 1] }, '숨은 탭에서 정기 확인');
-}, { pre: p => p.addInitScript(() => { const si = window.setInterval; window.__iv = []; window.setInterval = (f, ms, ...a) => { window.__iv.push([f, ms]); return si(ms === 30000 ? (...x) => { if(!window.__hold) f(...x) } : f, ms, ...a) } }) });
+}, { pre: p => p.addInitScript(() => { const si = window.setInterval; window.__iv = []; window.setInterval = (f, ms, ...a) => { window.__iv.push([f, ms]); return si(ms === 20000 || ms === 30000 ? (...x) => { if(!window.__hold) f(...x) } : f, ms, ...a) } }) });
 test('스캐너 요청 줄이기: 돌파 · 엘리엇 · 페이드는 처음만 다 받고 다음부터는 새 봉만, 과매도 탭은 표에 쓰지 않는 주봉 · 일봉 · 1시간봉을 받지 않고 타점은 그대로', async p => {
   const hit = []; await p.route(/fapi\.binance\.com\/fapi\/v1\/klines/, r => { const q = new URL(r.request().url()).searchParams; hit.push([q.get('symbol'), q.get('interval'), +q.get('limit')]); return r.fallback() });
   const wt = L => L.reduce((s, x) => s + (x[2] < 100 ? 1 : x[2] < 500 ? 2 : x[2] <= 1000 ? 5 : 10), 0), out = {};
