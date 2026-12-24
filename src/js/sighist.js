@@ -4,6 +4,8 @@
 (() => {
 const { esc, store } = LC, SRC = LC.nowSig.SRC, DAY = 86400;
 const FROM = ['https://raw.githubusercontent.com/wuho94551-cloud/wuho94551-cloud.github.io/data/', ...(/^http/.test(location.protocol) ? ['data/'] : [])];   /* 새로 계산해 올린 것, 사이트에 같이 들어 있는 것 (더 새것을 써요) */
+/* 이 사이트의 판 (스크립트 주소에 붙은 ?v=). 판이 바뀌면 규칙도 바뀌었을 수 있어서, 받아 둔 성적이 새것이어도 다시 받아요 */
+const VER = ((document.querySelector('script[src*="bundle.js?v="]') || {}).src || '').split('?v=')[1] || '';
 const PD = { 30:'30일', 90:'90일', 365:'1년' }, TFN = { '5m':'5분봉', '15m':'15분봉', '1h':'1시간봉', '4h':'4시간봉', '1d':'일봉' }, FEW = 20;   /* FEW = 이보다 적으면 우연일 수 있다고 흐리게 */
 const nm = s => s.replace(/^1000/, '').replace(/USDT$/, ''), PICK = { id:'pick', n:'오늘 볼 신호' }, srcOf = id => id === 'pick' ? PICK : SRC.find(x => x.id === id) || { id, n: id }, cnt = n => n.toLocaleString('en-US');
 const sR = (r, n = Math.abs(r) >= 99.95 ? 0 : 1) => (r >= 0 ? '+' : '−') + Math.abs(r).toLocaleString('en-US', { minimumFractionDigits: n, maximumFractionDigits: n }) + 'R', col = v => v >= 0 ? 'up' : 'down', pc = o => o.n ? Math.round(o.w / o.n * 100) + '%' : '-';
@@ -19,10 +21,10 @@ const H = {
   PD, FEW, FROM, stat, S: good(store.get('sigLogSum', null)), T: null, D: {}, sel: '', n: 60, f: '', c: '', busy: false, tried: 0,
   cfg: Object.assign({ d: 365, sort: 'avg' }, store.get('sigLogView', {})),
   save(){ store.set('sigLogView', this.cfg) },
-  /* ── 자료 ── 화면이 물어볼 때 받아요. 받은 지 6시간이 지났으면 뒤에서 새로 확인해요 (바뀐 게 없으면 거의 안 받아요) */
-  need(){ if(this.busy || (this.S && Date.now() - this.S.got < 6 * 36e5) || Date.now() - this.tried < 6e4) return; this.load() },
+  /* ── 자료 ── 화면이 물어볼 때 받아요. 받은 지 6시간이 지났거나 사이트가 새 판이면 뒤에서 새로 확인해요 (바뀐 게 없으면 거의 안 받아요) */
+  need(){ if(this.busy || (this.S && this.S.ver === VER && Date.now() - this.S.got < 6 * 36e5) || Date.now() - this.tried < 6e4) return; this.load() },
   async load(){ if(this.busy) return; this.busy = true; this.tried = Date.now(); const A = await Promise.all(FROM.map(b => getJ(b + 'rules.json').then(j => j && { ...j, from: b }, () => null))), best = A.filter(Boolean).sort((a, b) => b.to - a.to || b.at - a.at)[0]; this.busy = false;
-    if(best){ const o = this.S, ch = !o || o.to !== best.to || o.at !== best.at; this.S = { ...best, got: Date.now() }; store.set('sigLogSum', this.S); if(!ch) return this.draw(); this.T = null; this.D = {} } this.redraw() },
+    if(best){ const o = this.S, ch = !o || o.to !== best.to || o.at !== best.at; this.S = { ...best, got: Date.now(), ver: VER }; store.set('sigLogSum', this.S); if(!ch) return this.draw(); this.T = null; this.D = {} } this.redraw() },
   async trades(){ const S = this.S; if(!S) return null; if(this.T) return this.T; if(!this.tp) this.tp = (async () => { try{ const c = await LC.idb.get('sigLogT'); if(good(c) && c.to === S.to && c.at === S.at) return c }catch(e){}
       for(const b of [S.from, ...FROM.filter(x => x !== S.from)]) try{ const j = await getJ(b + 'rules-trades.json'); if(j){ LC.idb.set('sigLogT', j).catch(() => {}); return j } }catch(e){} return null })();
     const j = await this.tp; this.tp = null; if(j){ this.T = j; this.D = {} } return j },
