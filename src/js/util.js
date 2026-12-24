@@ -290,8 +290,10 @@ function bigNext(){
 const wake = () => { try{ actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if(actx.state === 'suspended') actx.resume() }catch(e){} }, WK = { capture:true, passive:true };
 ['click', 'keydown'].forEach(ev => document.addEventListener(ev, wake, WK)); document.addEventListener('pointerdown', e => { if(e.pointerType !== 'touch') wake() }, WK);
 document.addEventListener('touchend', () => { if(!actx || actx.state === 'suspended') setTimeout(() => LC.still(5000).then(wake), 400) }, WK);
+/* 글이 여러 줄이면 첫 줄 아래에 목록으로 보여 줘요 */
 function notify(title, body, o = {}){
-  bigAlert({ tag: o.tag || '알림', title, sub: body, dir: o.dir || '', dirText: o.dirText || '', tone: o.tone || 'alert', sym: o.sym, m: o.m });
+  const [sub, ...list] = String(body).split('\n');
+  bigAlert({ tag: o.tag || '알림', title, sub, ...(list.length ? { list } : {}), dir: o.dir || '', dirText: o.dirText || '', tone: o.tone || 'alert', sym: o.sym, m: o.m });
 }
 /* 가격 눈금 숫자: 눈금끼리 필요한 만큼만 소수점을 써요 (58400.0 → 58400, 0.0012는 그대로). 한 눈금에 소수가 있으면 모두 같은 자리로 맞춰요 */
 function tickFmt(ps){ let d = 0, mx = 0; for(const p of ps) if(isFinite(p)) mx = Math.max(mx, Math.abs(p));

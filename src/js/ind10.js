@@ -65,7 +65,7 @@ const openOf = (P, T, d, sec, hold) => P ? [{ t0: T[P.i], d, e: P.ent, rk: Math.
 const stats = (tr, split) => { const a = { n: 0, w: 0, s: 0, ni: 0, wi: 0, si: 0 };
   tr.forEach(t => { a.n++; a.s += t.r; if(t.r > 0) a.w++; if(t.i < split){ a.ni++; a.si += t.r; if(t.r > 0) a.wi++ } }); return a };
 
-/* ───────── 4시간봉 규칙 (숏 v5 · 롱 v3): 업로드된 "박스 스윕 실패 스캐너 v2 (4시간봉)"의 계산을 그대로 ─────────
+/* ───────── 4시간봉 규칙 (숏 v5 · 롱 v3): 업로드된 "박스 스윕 실패 스캐너 v4 (4시간봉)"의 계산을 그대로 (매매 규칙은 v2부터 같아요) ─────────
    v2와 다른 점: 포지션이 있는 동안은 셋업을 보지 않고, 시가가 손절·목표를 넘어 열리면 그 시가로, 한 봉에 둘 다 닿으면 시가에서 가까운 쪽이 먼저.
    숏: 박스 1~12%, 4R (스캐너 v2에서 3R → 4R), 종가가 EMA200(직전 봉) + 3% 아래, 주말(UTC 토·일) 신호는 건너뜀 · 롱: 박스 1~15%, 2R, 종가가 EMA200 위.
    d = -1 숏, 1 롱 (롱은 가격을 뒤집어 같은 순서로). end = 마감된 마지막 봉. state = 그 봉의 상태: 0 없음, 1 스윕 발생, 2 준비, 3 보유, 4 방금 진입, 5 주말 건너뜀 */
@@ -93,12 +93,19 @@ function sim4(c, end, d, o, atr, ema){
     if(state === 0) state = pos ? 3 : phase }
   const live = !pos && phase ? { phase, aTop: d < 0 ? aTop : -aBot, aBot: d < 0 ? aBot : -aTop, ext: g * ext, hi: g * opp, lo: g * opp, aBar, rBar } : null;
   return { trades, pos, live, skips, state, below: 0 } }
-/* 스캐너 한 줄 (스캐너 v2): 마감된 봉의 상태에 지금 가격과 지금 시각(now, 초)을 겹쳐 읽어요. 늦게 봤을 때 아직 들어가도 되는지 = 신호 봉이 마감된 뒤 LATE4.h시간 안이고 신호가에서 손절 폭의 LATE4.r배 안 (0.1 단위로 반올림해서 비교).
-   pr = 원본의 우선순위: 7 진입!(방금 마감된 봉) · 6 진입 가능 · 5 준비 · 4 이미 감, 밀림(시간 안이지만 가격이 벗어남) · 3 보유 · 2 진행 중인 봉에서 손절, 목표 닿음 · 1 주말 건너뜀 · 0 없음 (스윕 중은 표 머리에) */
-const LATE4 = { h: 12, r: .3 };
+/* 스캐너 한 줄 (스캐너 v4): 마감된 봉의 상태에 지금 가격과 지금 시각(now, 초)을 겹쳐 읽어요. 늦게 봤을 때 아직 들어가도 되는지 = 신호 봉이 마감된 뒤 LATE4.h시간 안이고 신호가에서 손절 폭의 LATE4.r배 안 (0.1 단위로 반올림해서 비교).
+   pr = 원본의 우선순위: 7 진입!(방금 마감된 봉) · 6 진입 가능 · 5 준비 · 4 이미 감, 밀림(시간 안이지만 가격이 벗어남) · 3 보유 · 2 진행 중인 봉에서 손절, 목표 닿음 · 1 주말 건너뜀 · 0 없음 (스윕 중은 표 머리에)
+   v4에서 더해진 것: 최근 8일 박스(hi · lo · pct), 코인 · 방향마다 신호가 나올 수 있는 가장 이른 마감 시각(soon), 정리 시한(dl), 끝난 거래(fin, 수수료를 뺀 R) */
+const LATE4 = { h: 12, r: .3 }, FEE4 = .0011;
+/* 최근 48봉 박스가 기준(cap %)보다 넓을 때, 큰 봉이 박스 밖으로 빠져서 기준 안으로 들어오기까지 남은 봉 수 (0 = 지금도 기준 안). 앞으로 새 고점 · 저점이 없다고 친 가장 이른 때예요 */
+const fitIn = (c, end, cap) => { if(end < F4.bl - 1) return 0; let hi = c[end].high, lo = c[end].low;
+  for(let i = 0; i < F4.bl; i++){ const b = c[end - i]; hi = Math.max(hi, b.high); lo = Math.min(lo, b.low); if((hi - lo) / lo * 100 > cap) return F4.bl - i }
+  return 0 };
+/* 지금 장세에서 신호가 나올 수 있는 가장 이른 마감 시각: 스윕이 시작됐으면 다음 마감, 아니면 (박스가 줄어든 뒤) 스윕 봉과 실패 봉이 하나씩 더. 숏은 주말(UTC 토 · 일) 마감을 건너뛰어요 */
+const soonest = (close, d, state, fit, sec) => { let t = close + (state === 1 || state === 2 ? 1 : fit + 2) * sec; if(d < 0) for(let i = 0; i < 12 && wkAt(t); i++) t += sec; return t };
 function row4(c, sec = 14400, now = Date.now() / 1000){
-  const last = c.length - 1, end = last - 1, atr = atrOf(c, 14), ema = emaOf(c, F4.ema), em = ema[end], k = c[last], f1 = r => Math.abs(r) < .05 ? '0.0R' : (r > 0 ? '+' : '-') + Math.abs(r).toFixed(1) + 'R';
-  const one = d => { const X = sim4(c, end, d, { sec }, atr, ema), lim = d < 0 ? em * (1 + F4.S.buf / 100) : em, allow = fin(em) && (d < 0 ? k.close < lim : k.close > lim), P = X.pos, s = X.state; let txt = allow ? '대기' : '쉬는 중', kind = allow ? 'wait' : 'rest', pr = 0, r = null;
+  const last = c.length - 1, end = last - 1, atr = atrOf(c, 14), ema = emaOf(c, F4.ema), em = ema[end], k = c[last], box = c.slice(Math.max(0, end - F4.bl + 1), end + 1), hi = Math.max(...box.map(b => b.high)), lo = Math.min(...box.map(b => b.low)), f1 = r => Math.abs(r) < .05 ? '0.0R' : (r > 0 ? '+' : '-') + Math.abs(r).toFixed(1) + 'R';
+  const one = d => { const X = sim4(c, end, d, { sec }, atr, ema), cap = (d < 0 ? F4.S : F4.L).maxH, lim = d < 0 ? em * (1 + F4.S.buf / 100) : em, allow = fin(em) && (d < 0 ? k.close < lim : k.close > lim), P = X.pos, s = X.state; let txt = allow ? '대기' : '쉬는 중', kind = allow ? 'wait' : 'rest', pr = 0, r = null;
     if(P){ const hS = d < 0 ? k.high >= P.stp : k.low <= P.stp, hT = d < 0 ? k.low <= P.tgt : k.high >= P.tgt, fresh = now - (c[P.i].time + sec) <= LATE4.h * 3600; r = (P.ent - k.close) / (P.stp - P.ent);
       if(hS || hT){ txt = hS && hT ? '손절·목표 닿음' : hS ? '손절 닿음' : '목표 닿음'; kind = hS ? 'stop' : 'tgt'; pr = 2 }
       else if(fresh && Math.round(Math.abs(r) * 10) <= Math.round(LATE4.r * 10)){ txt = (s === 4 ? '진입! ' : '진입 가능 ') + f1(r); kind = s === 4 ? 'new' : 'late'; pr = s === 4 ? 7 : 6 }
@@ -107,8 +114,9 @@ function row4(c, sec = 14400, now = Date.now() / 1000){
     else if(s === 5){ txt = '주말 건너뜀'; kind = 'wk'; pr = 1 }
     else if(s === 2 && (d < 0 ? X.live.ext < lim : X.live.ext > lim)){ txt = '준비'; kind = 'ready'; pr = 5 }
     else if(s === 1 && allow){ txt = '스윕'; kind = 'sweep' }
-    return { d, txt, kind, pr, allow, now: r, lv: X.live ? X.live.ext : null, pos: P ? { e: P.ent, s: P.stp, t: P.tgt, at: c[P.i].time, i: P.i } : null, n: X.trades.length, w: X.trades.filter(t => t.r > 0).length, r: X.trades.reduce((a, t) => a + t.r, 0) } };
-  return { S: one(-1), L: one(1), close: k.close, dist: fin(em) ? (k.close / em - 1) * 100 : null, t: c[end].time } }
+    return { d, txt, kind, pr, allow, now: r, lv: X.live ? X.live.ext : null, pos: P ? { e: P.ent, s: P.stp, t: P.tgt, at: c[P.i].time, i: P.i } : null, st: s, cap, soon: soonest(c[end].time + sec, d, s, fitIn(c, end, cap), sec), dl: P && pr !== 2 ? c[P.i].time + (F4.hold + 1) * sec : null,
+      fin: X.trades.map(t => ({ t0: c[t.i].time + sec, t: c[t.j].time + sec, r: t.r - t.ent * FEE4 / t.rk })), n: X.trades.length, w: X.trades.filter(t => t.r > 0).length, r: X.trades.reduce((a, t) => a + t.r, 0) } };
+  return { S: one(-1), L: one(1), close: k.close, hi, lo, pct: (hi - lo) / lo * 100, dist: fin(em) ? (k.close / em - 1) * 100 : null, t: c[end].time } }
 LC.IND.BS4 = { sim4, row4, F4, LATE: LATE4, _ae: c => ({ a: atrOf(c, 14), e: emaOf(c, F4.ema) }),
   hist: (c, sec = 14400) => { const a = atrOf(c, 14), e = emaOf(c, F4.ema), T = c.map(b => b.time); return [-1, 1].flatMap(d => histOf(sim4(c, c.length - 2, d, { sec }, a, e).trades, T, d, 0)) },
   open: (c, sec = 14400) => { const a = atrOf(c, 14), e = emaOf(c, F4.ema), T = c.map(b => b.time); return [-1, 1].flatMap(d => openOf(sim4(c, c.length - 2, d, { sec }, a, e).pos, T, d, sec, F4.hold)) } };

@@ -488,7 +488,7 @@ class ChartView {
     if(!ind._alReady){ if(r && r._st && r._st.wait) return; ind._alReady = true; ind._alT = a ? a.t : null; ind._alO = { t: nt, base: new Set(o ? o.ev.map(idOf) : []), sent: new Set() }; ind._alP = null; return }
     if(!ind._alO || ind._alO.t !== nt){ ind._alP = ind._alO; ind._alO = { t: nt, base: new Set(), sent: new Set() } }
     const say = (up, msg) => { const tfN = (LC.TF.find(x => x[0] === this.tf) || [,''])[1];
-      LC.notify(`${this.sym} · ${tfN}`, msg, { tag: ind.def.label + ' 알림', dir: up ? 'up' : 'down', dirText: up ? '▲ 상승' : '▼ 하락', tone: up ? 'up' : 'down', sym: this.sym, m: this.market }) };
+      LC.notify(`${this.sym} · ${tfN}`, msg, { tag: ind.def.label + ' 알림', ...(up == null ? {} : { dir: up ? 'up' : 'down', dirText: up ? '▲ 상승' : '▼ 하락', tone: up ? 'up' : 'down' }), sym: this.sym, m: this.market }) };   /* 방향이 없는 소식(아침 점검)은 화살표 없이 */
     const all = (head, L) => say(L[L.length - 1].up, (head || '') + L.map(e => e.msg).join(' / '));
     if(o){ const L = o.ev.filter(e => !ind._alO.base.has(idOf(e)) && !ind._alO.sent.has(idOf(e))); if(L.length){ L.forEach(e => ind._alO.sent.add(idOf(e))); all(o.head, L) } }
     if(a && a.t === lt && a.t !== ind._alT){ ind._alT = a.t; const P = ind._alP && ind._alP.t === lt ? ind._alP.sent : null, L = P && P.size && a.ev ? a.ev.filter(e => !P.has(idOf(e))) : null;
@@ -741,7 +741,8 @@ class ChartView {
      값이 1초마다 바뀌어도 누른 단추가 사라지지 않게 카드는 그대로 두고 바뀐 글자만 고쳐요. 누름은 pointerup으로 받아요 (누르는 사이 다시 그려져도 놓치지 않게) */
   dockSync(){ const M = LC.mpage, L = (M && M.on) || !LC.bdData ? [] : LC.bdData(this); let d = this._bd; if(!L.length && !d) return;
     if(!d){ d = this._bd = document.createElement('div'); d.className = 'cbd'; d.hidden = true; (this.q('.lg') || this.box).appendChild(d); this._bdC = new Map(); let p0 = null;
-      const act = b => { const c = b.closest('.mbd-c'), ind = c && this.inds.find(i => String(i.id) === c.dataset.id); if(!ind) return;
+      const act = b => { const c = b.closest('.mbd-c'), w = c && LC.bdData(this).find(x => x.act && x.id === c.dataset.id); if(w){ w.act(b.dataset.bd === 'fold' ? 'fold' : b.dataset.c); return this.dockSync() }
+        const ind = c && this.inds.find(i => String(i.id) === c.dataset.id); if(!ind) return;
         if(b.dataset.bd === 'fold'){ const f = LC.store.get('cbdFold', []), k = ind.key; LC.store.set('cbdFold', f.includes(k) ? f.filter(x => x !== k) : [...f, k]) }
         else if(b.dataset.bd === 'chip' && ind.def.chip) ind.def.chip(b.dataset.c, ind, this);
         this.dockSync(); setTimeout(() => this.dockSync(), 300) };
@@ -750,8 +751,8 @@ class ChartView {
       d.addEventListener('click', e => { const b = e.detail === 0 && e.target.closest('[data-bd]'); if(b) act(b) });   /* 키보드 Enter·Space */
       d.addEventListener('wheel', e => { if(d.scrollHeight <= d.clientHeight + 1) return; e.stopPropagation() }, { passive: true }) }
     const fold = LC.store.get('cbdFold', []), C = this._bdC, seen = new Set();
-    const open = L.filter(b => !fold.includes(b.key) && b.chips.length).map(b => '|' + b.id + '|').join(''); if(open !== this._bdOpen){ this._bdOpen = open; this.lgDup() }
-    L.forEach((b, n) => { let c = C.get(b.id); const f = fold.includes(b.key), s = b.rows[0];
+    const open = L.filter(b => !LC.bdFold(b, fold) && b.chips.length).map(b => '|' + b.id + '|').join(''); if(open !== this._bdOpen){ this._bdOpen = open; this.lgDup() }
+    L.forEach((b, n) => { let c = C.get(b.id); const f = LC.bdFold(b, fold), s = b.rows[0];
       if(!c){ c = document.createElement('div'); c.className = 'mbd-c'; c.dataset.id = b.id; C.set(b.id, c);
         c.innerHTML = '<button type="button" class="mbd-t" data-bd="fold"><i class="cv"></i><b></b><em></em></button><div class="mbd-g"></div><div class="mbd-x"></div>' }
       if(d.children[n] !== c) d.insertBefore(c, d.children[n] || null); seen.add(b.id);
@@ -764,7 +765,7 @@ class ChartView {
     C.forEach((c, id) => { if(!seen.has(id)){ c.remove(); C.delete(id) } });
     d.hidden = !L.length; if(L.length){ const top = d.getBoundingClientRect().top - this.box.getBoundingClientRect().top; d.style.maxHeight = Math.max(72, this.box.clientHeight - top - 40) + 'px' } }
   tick(){ /* 1초마다 */
-    this.showLat(); this.dockSync();
+    this.showLat(); this.dockSync(); if(LC.waveChk) LC.waveChk.live(this);
     const ms = LC.TFMS[this.tf], now = Date.now(); const b = this.last;
     const left = b && /^(1w|3d|1M)$/.test(this.tf) ? LC.tfEnd(this.tf, b.time) - now : ms - (now % ms);
     const el = this.q('.cv-cd'); el.textContent = this.replay ? '' : cdFmt(left); this.placeCd();

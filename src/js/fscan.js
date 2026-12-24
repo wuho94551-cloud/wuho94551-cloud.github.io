@@ -3,13 +3,15 @@
 (() => {
 const { esc, store } = LC;
 const nm = s => s.replace(/^1000/, '').replace(/USDT$/, '');
+/* 주요 알트 33개. 돌파 탭과 따로 정해요 (그쪽 목록은 원본 추세 돌파가 고른 코인이라 해마다 바뀌어요). tools/rules.js도 이 줄을 읽어요 */
+const COINS = 'ETH SOL XRP DOGE BNB 1000PEPE NEAR ENA LINK ADA SUI UNI XMR AVAX AAVE BCH TAO WLD ZEC LTC TRX XLM ETC DOT FIL HBAR 1000SHIB ICP INJ OP APT QNT QTUM'.split(' ');
 const P = {
   id:'fs', label:'엘리어트 페이드 스캐너', icon:'<path d="M3 16l4-8 4 6 3-4 3 3 4-7"/><circle cx="14" cy="10" r="1.4"/>',
   cfg: Object.assign({ alert:false, src:'tb' }, store.get('fScan', {})), rows: null, at: 0, busy: false, seen: store.get('fSeen', {}),
   save(){ store.set('fScan', this.cfg) },
   /* 차트에 페이드 지표를 넣어 설정을 바꿨다면 그 설정으로 훑어요 */
   params(){ const v = this.app && this.app.v, i = v && v.inds.find(x => x.key === 'EFADE' && !x._tmp); return { ...LC.IND.DEFS.EFADE.params, ...(i ? i.params : {}) } },
-  coins(){ const base = (LC.tbScan ? LC.tbScan.COINS : ['ETH', 'SOL', 'XRP', 'DOGE']).filter(b => b !== 'BTC').map(b => b + 'USDT'); if(this.cfg.src !== 'my') return base;
+  coins(){ const base = COINS.map(b => b + 'USDT'); if(this.cfg.src !== 'my') return base;
     const L = LC.panels.find(x => x.id === 'list'), fav = (L && L.favs ? L.favs('futures') : store.get('favs_futures', [])).filter(s => s && /USDT$/.test(s) && s !== 'BTCUSDT' && !s.includes(':')); return fav.length ? [...new Set(fav)].slice(0, 40) : base },
   mount(el, app){
     this.el = el; this.app = app;

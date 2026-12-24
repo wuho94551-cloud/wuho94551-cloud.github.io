@@ -16,6 +16,7 @@ const TOOLS = [
   ['pfork','피치포크 (시작점 → 위 → 아래 세 점)','<path d="M3 13l18-6M7 6.5l14-0.5M7 19.5l14-4"/><circle cx="3" cy="13" r="1.4"/><path d="M7 6.5L7 19.5" stroke-dasharray="2 2"/>'],
   ['ew5','엘리어트 충격파 (0 → 1 → 2 → 3 → 4 → 5 여섯 점을 차례로)','<path d="M2 19l4-7 3 3 5-11 3 5 5-6"/><circle cx="14" cy="4" r="1.3"/>'],
   ['ewabc','엘리어트 조정파 (0 → A → B → C 네 점을 차례로)','<path d="M3 5l6 10 5-5 7 10"/><circle cx="9" cy="15" r="1.3"/><circle cx="14" cy="10" r="1.3"/>'],
+  ['ewchk','파동 검산기 (직접 센 파동의 점을 찍으면 규칙과 확인 · 무효 가격을 검산)','<path d="M2 17l4-7 3 4 4-9 3 5"/><path d="M14.5 17.5l2.5 2.5 5-6"/>'],
   ['prange','가격 범위','<path d="M12 5v14M8.5 8.5L12 5l3.5 3.5M8.5 15.5L12 19l3.5-3.5M5 4h14M5 20h14"/>'],
   ['ellipse','원','<ellipse cx="12" cy="12" rx="8.5" ry="6.5"/>'],
   ['brush','붓 (누른 채 끌어서 자유롭게)','<path d="M3 17c3-1 4-6 7-6s3 5 6 5 4-4 5-6"/>'],
@@ -322,7 +323,7 @@ const app = LC.app = {
   /* 작도 도구 막대: 트레이딩뷰처럼 묶음별로, 오른쪽 작은 화살표를 누르면 묶음 안 도구가 펼쳐져요 */
   buildTools(){
     const svg = p => `<svg viewBox="0 0 24 24">${p}</svg>`, T = Object.fromEntries(TOOLS.map(t => [t[0], t]));
-    const GROUPS = [['cross',['cross']], ['line',['trend','ray','ext','arrow','hline','hray','vline','avwap']], ['chan',['channel','pfork','fib','fibext','prange']], ['wave',['ew5','ewabc','xabcd']],
+    const GROUPS = [['cross',['cross']], ['line',['trend','ray','ext','arrow','hline','hray','vline','avwap']], ['chan',['channel','pfork','fib','fibext','prange']], ['wave',['ew5','ewabc','ewchk','xabcd']],
       ['shape',['rect','ellipse','brush']], ['text',['text']], ['pos',['pos']], ['measure',['measure','zoom']], ['zoomOut',[]], ['alert',['alert']]];
     this.groupPick = store.get('toolPick', {});
     const btn = ([g, list]) => { if(g === 'zoomOut') return `<button data-act="zoomOut" title="축소 (확대 전 화면으로)" aria-label="축소">${svg('<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.5 10.5h6"/>')}</button>`; const k = this.groupPick[g] && list.includes(this.groupPick[g]) ? this.groupPick[g] : list[0], t = T[k];
@@ -362,11 +363,12 @@ const app = LC.app = {
   buildMobileDraw(){
     const main = document.querySelector('.main'); if(!main || $('mDraw')) return;
     const svg = p => `<svg viewBox="0 0 24 24">${p}</svg>`, T = Object.fromEntries(TOOLS.map(t => [t[0], t]));
-    const LIST = ['trend','ray','hline','vline','channel','fib','fibext','rect','ellipse','pos','measure','prange','text','alert','arrow','pfork','ew5','ewabc','brush','avwap'];
+    const LIST = ['trend','ray','hline','vline','channel','fib','fibext','rect','ellipse','pos','measure','prange','text','alert','arrow','pfork','ew5','ewabc','ewchk','brush','avwap'];
     const b = document.createElement('button'); b.id = 'mDraw'; b.setAttribute('aria-label', '그리기 도구'); main.appendChild(b);
     this.mDrawSync = () => { const on = this.tool && this.tool !== 'cross'; b.classList.toggle('on', on); if(!on && this._mOn) this.hint(''); this._mOn = on;
       b.innerHTML = on ? `${svg(T[this.tool] ? T[this.tool][2] : '')}<span>끝내기</span>` : `${svg('<path d="M4 20l1.2-4.6L16 4.6 19.4 8 8.6 18.8z"/><path d="M14 6.6l3.4 3.4"/>')}<span>그리기</span>` };
     b.onclick = () => {
+      if(this.tool === 'ewchk' && this.v && this.v.drawings.draft && this.v.drawings.draft.pts.length > 3 && this.v.drawings.endDraft()) return;   /* 파동 검산기: 점을 3개 넘게 찍었으면 여기까지로 검산해요 */
       if(this.tool && this.tool !== 'cross'){ this.setTool('cross'); this.hint(''); return }
       const sh = document.createElement('div'); sh.className = 'msheet';
       sh.innerHTML = `<div class="ms-in"><div class="ms-h"><b>그리기</b><small class="dim">고른 뒤 차트를 눌러 점을 찍거나 끌어서 그려요</small></div>
@@ -375,7 +377,7 @@ const app = LC.app = {
       document.body.appendChild(sh);
       sh.onclick = e => { const k = e.target.closest('[data-k]'), a = e.target.closest('[data-a]');
         if(e.target === sh || (a && a.dataset.a === 'close')) return sh.remove();
-        if(k){ sh.remove(); this.setTool(k.dataset.k); this.hint('차트를 눌러 점을 찍거나, 손가락으로 끌어서 그려요'); return }
+        if(k){ sh.remove(); this.setTool(k.dataset.k); if(this.tool !== 'ewchk') this.hint('차트를 눌러 점을 찍거나, 손가락으로 끌어서 그려요'); return }
         if(!a || !this.v) return; const D = this.v.drawings;
         if(a.dataset.a === 'magnet'){ this.magnet = !this.magnet; store.set('magnet', this.magnet); this.syncTools(); a.classList.toggle('on', this.magnet); a.textContent = '자석 ' + (this.magnet ? '켬' : '끔') }
         if(a.dataset.a === 'undo') D.undo();
@@ -402,14 +404,16 @@ const app = LC.app = {
       ['알림선은 남기고 지우기', () => { D.snapshot(); D.items = D.items.filter(i => i.type === 'alert'); D.sel = null; D.msel = null; D.save(); D.updateBar() }],
       ['되돌리기  Ctrl+Z', () => D.undo()]]) },
   setTool(t){
-    const G = {trend:'line',ray:'line',ext:'line',arrow:'line',hline:'line',hray:'line',vline:'line',avwap:'line',channel:'chan',pfork:'chan',fib:'chan',fibext:'chan',prange:'chan',ew5:'wave',ewabc:'wave',xabcd:'wave',rect:'shape',ellipse:'shape',brush:'shape'};
+    const G = {trend:'line',ray:'line',ext:'line',arrow:'line',hline:'line',hray:'line',vline:'line',avwap:'line',channel:'chan',pfork:'chan',fib:'chan',fibext:'chan',prange:'chan',ew5:'wave',ewabc:'wave',ewchk:'wave',xabcd:'wave',rect:'shape',ellipse:'shape',brush:'shape'};
     if(G[t] && this.groupPick && this.groupPick[G[t]] !== t && document.querySelector(`#tools .tg[data-g="${G[t]}"]`)){ this.groupPick[G[t]] = t; store.set('toolPick', this.groupPick); this.buildTools() }
-    this.tool = t; this.views.forEach(v => { v.drawings.draft = null; v.drawings._brush = null; v.box.classList.toggle('tool-on', t !== 'cross') }); this.syncTools(); if(LC.mpage && LC.mpage.touch) LC.mpage.touch() },
+    this.tool = t; this.views.forEach(v => { v.drawings.draft = null; v.drawings._brush = null; v.box.classList.toggle('tool-on', t !== 'cross') }); this.syncTools();
+    if(t === 'ewchk'){ this._wcOn = true; this.hint(LC.waveChk.hint(0, this.isPhone)) } else if(this._wcOn){ this._wcOn = false; this.hint('') } if(LC.mpage && LC.mpage.touch) LC.mpage.touch() },
 
   onKey(e){
     const tag = (e.target.tagName || '').toLowerCase(); if(tag === 'input' || tag === 'textarea' || tag === 'select') return;
     const v = this.v;
     if(e.key === 'Escape'){ this.setTool('cross'); this.hint(''); if(v){ v.replayPick = false; v.drawings.setSel([]) } }
+    else if(e.key === 'Enter' && v && v.drawings.endDraft()) e.preventDefault();   /* 파동 검산기: 여기까지 찍고 검산 */
     else if((e.key === 'Delete' || e.key === 'Backspace') && v && v.drawings.sels().length){ v.drawings.removeMany(v.drawings.sels()); e.preventDefault() }
     else if((e.ctrlKey || e.metaKey) && !e.altKey && v && /^Key[CVXA]$/.test(e.code || '') && this.drawKey(e.code.slice(3).toLowerCase(), v)) e.preventDefault();
     else if((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'z' || e.code === 'KeyZ') && v){ /* 방금(30초 안) 지표 묶음을 바꿨으면 그것부터 되돌려요 */ if(!(this._indUndo && Date.now() - this._indUndo.t < 3e4 && this.indUndo && this.indUndo())) v.drawings.undo(); e.preventDefault() }

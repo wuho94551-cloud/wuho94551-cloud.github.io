@@ -56,8 +56,8 @@ const klines = async u => { const q = new URL(u), p = q.searchParams, m = q.host
   const L = R.filter(x => x[0] <= en && (st == null || x[0] >= st)); return (st != null ? L.slice(0, lim) : live && L.length > lim ? L.filter((x, i) => i >= L.length - lim || x[0] >= far * 1000) : L.slice(-lim)).map(x => x.slice()) };
 
 /* ── 스캐너마다 ── tf 시간봉, warm 앞에 더 받는 봉 수(지표가 자리를 잡는 구간), coins 스캐너의 기본 코인 목록, run(봉, 코인) = 지표를 돌려 지난 거래 목록 [{ t0 신호 봉, t 끝난 봉, d, e 진입, rk 1R 폭, g 수수료 전 R, tp?, nm? }] */
-const listOf = (f, re) => { const m = re.exec(fs.readFileSync(path.join(ROOT, 'js', f), 'utf8')); if(!m) throw new Error(f + '에서 코인 목록을 못 찾았어요'); return m[1].replace(/['",]/g, ' ').trim().split(/\s+/).map(b => b + 'USDT') };
-const COINS = { main: listOf('sigal.js', /const COINS = \[([^\]]+)\]/), bs4: listOf('sigal.js', /const BC = \[([^\]]+)\]/), tb: listOf('tbscan.js', /const COINS = \[([^\]]+)\]/), ew: listOf('ewscan.js', /const COINS = '([^']+)'/), u4: listOf('uscan.js', /B1 = mk\('([^']+)'\)/) };
+const pull = (f, re) => { const m = re.exec(fs.readFileSync(path.join(ROOT, 'js', f), 'utf8')); if(!m) throw new Error(f + '에서 코인 목록을 못 찾았어요'); return m[1] }, listOf = (f, re) => pull(f, re).replace(/['",]/g, ' ').trim().split(/\s+/).map(b => b + 'USDT');
+const COINS = { main: listOf('sigal.js', /const COINS = \[([^\]]+)\]/), bs4: listOf('sigal.js', /const BC = \[([^\]]+)\]/), tb: listOf('tbscan.js', /const COINS = \[([^\]]+)\]/), fs: listOf('fscan.js', /const COINS = '([^']+)'/), ew: listOf('ewscan.js', /const COINS = '([^']+)'/), u4: listOf('uscan.js', /B1 = mk\('([^']+)'\)/).slice(0, +pull('uscan.js', /BIG = (\d+)/)) };
 const SRC = LC => { const D = LC.IND.DEFS, V = (c, s, tf) => ({ market:'futures', sym: s, tf, prec: LC.autoPrec(c[c.length - 1].close), candles: c }), P = (k, o) => ({ ...D[k].params, ...o });
   /* 지표가 더 받는 중이면(다른 시간봉 · 비트코인) 다 받은 뒤에 다시 계산해요. 스캐너와 같은 방법 */
   const calc = async (key, p, c, v) => { let R = D[key].calc(c, p, {}, v); for(let g = 0; g < 12 && ((R._st && R._st.wait) || LC.IND.histBusy()); g++){ await LC.IND.histPending(); await sleep(0); R = D[key].calc(c, p, {}, v) } if(R._st && R._st.wait) throw new Error('자료가 모자라요'); return R };
@@ -72,7 +72,7 @@ const SRC = LC => { const D = LC.IND.DEFS, V = (c, s, tf) => ({ market:'futures'
     { id:'sc_bs4', n:'스윕4H', tf:'4h', coins: COINS.bs4, warm: 1000, run: async c => Object.assign(LC.IND.BS4.hist(c, 14400), { op: LC.IND.BS4.open(c, 14400) }) },
     { id:'sc_bsl', n:'스윕롱', tf:'4h', coins: COINS.main, warm: 1000, run: ind('BSFL', '4h') },
     { id:'sc_bws', n:'스윙', tf:'4h', coins: COINS.main, warm: 1500, run: ind('BWS', '4h') },
-    { id:'fs', n:'페이드', tf:'1h', coins: COINS.tb.filter(s => s !== 'BTCUSDT'), warm: 1500, prep: T('1h'), run: async c => past(D.EFADE.calc(c, P('EFADE'), {}, null)) },
+    { id:'fs', n:'페이드', tf:'1h', coins: COINS.fs, warm: 1500, prep: T('1h'), run: async c => past(D.EFADE.calc(c, P('EFADE'), {}, null)) },
     { id:'sc_bss', n:'스윕숏', tf:'15m', coins: COINS.main, warm: 2000, run: ind('BSFS', '15m') },
     { id:'sc_bwj', n:'파동', tf:'1h', coins: COINS.main, warm: 2000, run: ind('BWJ', '1h') },
     { id:'sc_wyk', n:'와이코프', tf:'15m', coins: COINS.main, warm: 3000, run: ind('WYK5', '15m') },
@@ -88,7 +88,7 @@ const NC = 24, sum = (T, to, days, isUp) => { const lo = to - days * DAY, L = T.
 
 (async () => { const t0 = Date.now(), real = Math.floor(Date.now() / 1000);
   /* 자료의 끝: 비트코인 하루치 묶음이 올라와 있는 마지막 날까지 (--to로 정할 수도 있어요) */
-  const need = [['5m', COINS.main], ['15m', COINS.main], ['1h', [...COINS.main, ...COINS.tb]], ['4h', [...COINS.ew, ...COINS.u4]], ['1d', COINS.tb]].flatMap(([tf, L]) => [...new Set(L)].map(s => [s, tf])), has = (s, tf, t) => file(`futures/um/daily/klines/${s}/${tf}/${s}-${tf}-${iso(t)}.zip`, true).then(b => !!b);
+  const need = [['5m', COINS.main], ['15m', COINS.main], ['1h', [...COINS.main, ...COINS.fs]], ['4h', [...COINS.ew, ...COINS.u4]], ['1d', COINS.tb]].flatMap(([tf, L]) => [...new Set(L)].map(s => [s, tf])), has = (s, tf, t) => file(`futures/um/daily/klines/${s}/${tf}/${s}-${tf}-${iso(t)}.zip`, true).then(b => !!b);
   if(arg('to')) TO = Date.parse(arg('to') + 'T00:00:00Z') / 1000; else { TO = Math.floor(real / DAY) * DAY + DAY; for(let k = 0; k < 6; k++){ TO -= DAY; if(!await has('BTCUSDT', '5m', TO - DAY)) continue;   /* 올라오는 중이라 아직 없는 코인이 있으면 하루 앞까지만 써요 (그 전날도 없으면 거래가 끝난 코인) */
       const miss = await Promise.all(need.map(async ([s, tf]) => !await has(s, tf, TO - DAY) && await has(s, tf, TO - 2 * DAY))), n = miss.filter(Boolean).length; if(!n) break; log(`${iso(TO - DAY)} 묶음이 아직 다 안 올라왔어요 (${n}개)`) } }
   NOW = TO * 1000 + 6e4; const LC = load(), S = SRC(LC).filter(x => !ONLY.length || ONLY.includes(x.id)), out = { v: 1, to: TO, at: real, days: DAYS, fee: FEE, r0: 0, reg: '', src: {} }, all = { v: 1, to: TO, at: real, coins: [], src: {} }, ci = new Map(), cix = s => { if(!ci.has(s)){ ci.set(s, all.coins.length); all.coins.push(s) } return ci.get(s) };
@@ -110,8 +110,8 @@ const NC = 24, sum = (T, to, days, isUp) => { const lo = to - days * DAY, L = T.
     const q = out.src[D.id].p; log(`${D.n.padEnd(5)} ${D.tf.padEnd(3)} 코인 ${nc}/${D.coins.length} · ` + Object.entries(q).map(([d, z]) => `${d}일 ${z.n}회 ${z.n ? Math.round(z.w / z.n * 100) + '%' : '-'} ${z.r >= 0 ? '+' : ''}${z.r}R`).join(' · ') + ` · 계산 ${(ms / 1000).toFixed(1)}초, 모두 ${((Date.now() - t1) / 1000).toFixed(1)}초${bad.length ? ' · 빠짐 ' + bad.join(' ') : ''}`);
     for(const k of [...BK.keys()]) if(!/BTCUSDT/.test(k)) BK.delete(k) }
   if(!ONLY.length || process.argv.includes('--pick')){ const Q = LC.evid.picks(EV).filter(x => x.t != null && x.t >= TO - DAYS * DAY); out.src.pick = { tf: '', c: new Set(Q.map(x => x.s)).size, p: Object.fromEntries([30, 90, 365].filter(d => d <= DAYS).map(d => [d, sum(Q, TO, d, isUp)])) };
-    /* 거래 목록은 다른 스캐너와 같은 모양에, 어느 스캐너의 신호였는지를 열 번째 칸에 */
-    all.src.pick = { tf: '', T: Q.sort((a, b) => a.t - b.t || (a.s < b.s ? -1 : 1)).map(x => { const o = row(x); if(o.length < 9) o.push(0); return [...o, x.src] }) };
+    /* 거래 목록은 다른 스캐너와 같은 모양에, 어느 스캐너의 신호였는지를 열 번째 칸에. op = 고를 때 같이 본 "아직 들고 있는 거래" [코인, 확정된 때(분), 방향, 규칙] (위의 거래 목록들에는 끝난 거래만 있어서) */
+    all.src.pick = { tf: '', T: Q.sort((a, b) => a.t - b.t || (a.s < b.s ? -1 : 1)).map(x => { const o = row(x); if(o.length < 9) o.push(0); return [...o, x.src] }), op: EV.filter(x => x.end == null).map(x => [cix(x.s), x.at / 60, x.d, x.fam]) };
     log('오늘 볼 신호 · ' + Object.entries(out.src.pick.p).map(([d, z]) => `${d}일 ${z.n}회 ${z.n ? Math.round(z.w / z.n * 100) + '%' : '-'} ${z.r >= 0 ? '+' : ''}${z.r}R`).join(' · ')) }
   fs.mkdirSync(OUT, { recursive: true }); fs.writeFileSync(path.join(OUT, 'rules.json'), JSON.stringify(out)); fs.writeFileSync(path.join(OUT, 'rules-trades.json'), JSON.stringify(all));
   log(`끝: ${((Date.now() - t0) / 1000).toFixed(0)}초 · 새로 받음 ${nGet} · 받아 둔 것 ${nHit} · 없는 묶음 ${nMiss} · ${fs.statSync(path.join(OUT, 'rules.json')).size} / ${fs.statSync(path.join(OUT, 'rules-trades.json')).size} 바이트`) })().catch(e => { console.error(e); process.exit(1) });

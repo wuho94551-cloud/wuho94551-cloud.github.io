@@ -53,7 +53,7 @@ const PRESETS = [
   { name:'변동성·돌파', desc:'조용하다가 터지는 순간을 잡아요. 볼린저·켈트너 띠와 밴드 폭, ATR.', inds:['BB','KC','BBW','ATR'] },
   { name:'체결 흐름', desc:'실제로 누가 사고파는지 봐요. 봉별 델타와 누적 CVD, 거래량.', inds:['VOL','DELTA','CVD'] }
 ].map(p => ({ ...p, builtin:true, inds:p.inds.map(key => ({ key })) }));
-const ICON = { over:'<svg viewBox="0 0 16 16"><path d="M1.5 12l4-5 3 3 6-7"/></svg>', pane:'<svg viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M1.5 9.5h13"/></svg>', set:'<svg viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="4" rx="1"/><rect x="1.5" y="9.5" width="13" height="4" rx="1"/></svg>' };
+const ICON = { pen:'<svg viewBox="0 0 16 16"><path d="M1.5 11.5l3-6 2.5 4 3-7 2 4"/><path d="M10 12l1.8 1.8L15 10"/></svg>', over:'<svg viewBox="0 0 16 16"><path d="M1.5 12l4-5 3 3 6-7"/></svg>', pane:'<svg viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M1.5 9.5h13"/></svg>', set:'<svg viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="4" rx="1"/><rect x="1.5" y="9.5" width="13" height="4" rx="1"/></svg>' };
 
 /* 미리보기: 지금 차트 봉 120개에 지표를 그려요 (선·막대만) */
 function preview(cv, v, keys){
@@ -102,15 +102,16 @@ function open(app){
   const v = app.v; if(!v) return;
   const D = LC.IND.DEFS;
   let tab = store.get('indTab', '전체'); if(!['전체','켠 것','★','묶음'].includes(tab)) tab = '전체';
-  let favs = store.get('indFav', []), selKey = store.get('indSel', 'RSI'), selSet = null, sel = 0, rows = [], showAllSets = false;
+  let favs = store.get('indFav', []), selKey = store.get('indSel', 'RSI'), selSet = null, selTool = null, sel = 0, rows = [], showAllSets = false;
   const sets = () => [...PRESETS, ...store.get('indSets', []).map((s, i) => ({ ...s, ui:i }))];
   const count = k => v.inds.filter(i => i.key === k).length;
+  const TL = LC.waveChk ? [LC.waveChk.PICK] : [];   /* 켜고 끄는 지표가 아니라 차트에 점을 찍어 쓰는 도구 (파동 검산기) */
   const html = `<div class="ixn"><div class="ixn-l">
       <div class="ixn-q"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.8"/><path d="M10.6 10.6L14 14"/></svg><input id="ixQ" placeholder="이름이나 뜻으로 찾기 · 예: 청산, 고래, 과매수" autocomplete="off"></div>
       <div class="ixn-tabs" id="ixT"></div><div class="ixn-list" id="ixL"></div></div>
     <div class="ixn-r" id="ixR"></div></div>
     <div class="ixn-foot"><span class="dim">↑↓로 고르고 Enter로 넣어요 · 범례에서 이름을 두 번 누르면 설정</span><span id="ixU"></span></div>`;
-  LC.modal('지표', html, (mb) => {
+  LC.modal('지표', html, (mb, close) => {
     const q = mb.querySelector('#ixQ'), L = mb.querySelector('#ixL'), R = mb.querySelector('#ixR'), T = mb.querySelector('#ixT'), U = mb.querySelector('#ixU');
     /* 휴대폰: 아래 설명 칸은 접어 두고(자세히를 누르면 펴져요) 목록을 길게 보여요. 전체 탭 맨 위 묶음도 한 줄로 줄여요 */
     const narrow = matchMedia('(max-width:700px)').matches, X = mb.querySelector('.ixn'); let rc = narrow && store.get('ixRc', true); X.classList.toggle('rc', rc);
@@ -132,6 +133,8 @@ function open(app){
       return `<div class="ixn-row ${i === sel ? 'on' : ''}" data-i="${i}" data-k="${k}"><i class="ixn-ic">${d.overlay ? ICON.over : ICON.pane}</i><b>${esc(d.label)}</b>
         ${d.futuresOnly ? '<span class="ixn-b">선물</span>' : ''}${d.cat === '우호 전용' ? '<span class="ixn-b acc">우호</span>' : ''}${n > 1 ? `<span class="ixn-b acc">${n}개</span>` : ''}
         <span class="sp"></span><button class="ixn-fav ${favs.includes(k) ? 'on' : ''}" data-fav="${k}" title="즐겨찾기">★</button><button class="ixn-sw ${n ? 'on' : ''}" data-sw="${k}" title="${n ? '끄기' : '켜기'}"><i></i></button></div>` };
+    const toolRow = (t, i) => `<div class="ixn-row" data-i="${i}" data-tool="${t.k}"><i class="ixn-ic">${ICON.pen}</i><b>${esc(t.label)}</b><span class="sp"></span><button class="btn sm" data-tl="go">점 찍기</button></div>`;
+    const startTool = t => { close(); app.setTool(t.k) };
     const setRow = (s, i) => { const on = s.inds.length && s.inds.every(x => count(x.key));
       return `<div class="ixn-row set ${i === sel ? 'on' : ''}" data-i="${i}" data-set="${esc(s.name)}"><i class="ixn-ic">${ICON.set}</i><b>${esc(s.name)}</b>${s.builtin ? '' : '<span class="ixn-b">내 묶음</span>'}${on ? '<span class="ixn-b acc">켜짐</span>' : ''}<span class="sp"></span><span class="dim">지표 ${s.inds.length}개</span></div>` };
     const draw = () => {
@@ -143,6 +146,7 @@ function open(app){
       if(words.length){
         const ks = Object.keys(D).filter(k => !D[k].noPick && match(k, words)), ss = S.filter(s => words.every(w => (s.name + ' ' + (s.desc || '')).toLowerCase().includes(w)));
         if(ss.length){ h += sec('묶음'); ss.forEach(s => { h += setRow(s, rows.length); rows.push({ set:s }) }) }
+        const ts = TL.filter(t => words.every(w => `${t.label} ${t.cat} ${t.desc} ${t.tags}`.toLowerCase().includes(w))); if(ts.length){ h += sec('도구'); ts.forEach(t => { h += toolRow(t, rows.length); rows.push({ tool:t }) }) }
         if(ks.length){ h += sec('지표', ks.length + '개'); ks.forEach(k => { h += row(k, rows.length); rows.push({ k }) }) }
         if(!rows.length) h = `<div class="empty">"${esc(q.value)}"에 맞는 지표가 없어요</div>`;
       } else if(tab === '켠 것'){
@@ -160,7 +164,7 @@ function open(app){
       } else {
         const show = showAllSets ? S : S.slice(0, narrow ? 0 : 4);
         /* 내 지표가 맨 위 (최근에 넣은 것부터), 그다음 묶음, 그다음 나머지 분류 */
-        const catSec = cat => { const ks = Object.keys(D).filter(k => D[k].cat === cat && !D[k].noPick); if(!ks.length) return; if(cat === '내 지표') ks.reverse(); h += sec(cat, ks.length);
+        const catSec = cat => { const ks = Object.keys(D).filter(k => D[k].cat === cat && !D[k].noPick); if(!ks.length) return; if(cat === '내 지표') ks.reverse(); const ts = TL.filter(t => t.cat === cat); h += sec(cat, ks.length + ts.length); ts.forEach(t => { h += toolRow(t, rows.length); rows.push({ tool:t }) });
           ks.forEach(k => { h += row(k, rows.length); rows.push({ k }) }) };
         catSec('내 지표');
         if(show.length) h += sec('묶음', '한 번에 켜기'); show.forEach(s => { h += setRow(s, rows.length); rows.push({ set:s }) });
@@ -168,14 +172,16 @@ function open(app){
         catsOf(D).filter(c => c !== '내 지표').forEach(catSec);
       }
       /* 오른쪽에 보이는 지표·묶음과 왼쪽 강조 줄을 맞춰요 */
-      const at = rows.findIndex(r => selSet != null ? r.set && r.set.name === selSet : selKey && r.k === selKey);
+      const at = rows.findIndex(r => selTool ? r.tool === selTool : selSet != null ? r.set && r.set.name === selSet : selKey && r.k === selKey);
       if(!words.length && at >= 0) sel = at; sel = Math.max(0, Math.min(sel, rows.length - 1));
-      const cur = rows[sel]; if(cur && (words.length || !selSet && !selKey)) { if(cur.set){ selSet = cur.set.name; selKey = null } else { selKey = cur.k; selSet = null } }
+      const cur = rows[sel]; if(cur && (words.length || !selSet && !selKey && !selTool)) { selTool = null; if(cur.tool){ selTool = cur.tool; selKey = selSet = null } else if(cur.set){ selSet = cur.set.name; selKey = null } else { selKey = cur.k; selSet = null } }
       L.innerHTML = h.replace(/(class="ixn-row[^"]*?) on"/g, '$1"').replace(new RegExp(`(class="ixn-row[^"]*)" data-i="${sel}"`), '$1 on" data-i="' + sel + '"');
       detail(); U.innerHTML = app._indUndo && app._indUndo.v === v ? '<button class="btn sm" data-x="undo">↶ 방금 바꾼 것 되돌리기 <small class="dim">Ctrl+Z</small></button>' : '';
     };
     const detail = () => {
       const S = sets(), s = selSet != null ? S.find(x => x.name === selSet) : null;
+      if(selTool){ const t = selTool; R.innerHTML = `${tg()}<h3>${esc(t.label)}</h3><div class="ixp-meta">${ICON.pen} 차트에 찍는 도구 · ${esc(t.cat)} · 🔔 알림 지원</div><p class="ixp-desc">${esc(t.desc)}</p><div class="ixp-help"><b>쓰는 법</b>${esc(t.how)}</div>
+          <div class="sp"></div><div class="ixp-btns"><button class="btn pri" data-tl="go">차트에 점 찍기 시작</button></div>`; return }
       if(s){ const ks = s.inds.map(x => x.key).filter(k => D[k]), pn = ks.filter(k => !D[k].overlay).length, off = v.inds.filter(i => !ks.includes(i.key)), fut = ks.filter(k => D[k].futuresOnly);
         R.innerHTML = `${tg()}<div class="ixp-cv"><canvas></canvas><span>켜면 이렇게 보여요</span></div>
           <h3>${esc(s.name)}</h3><div class="ixp-meta">${ICON.set} 지표 ${ks.length}개${pn ? ` · 아래 칸 ${pn}개` : ''}${s.builtin ? '' : ' · 내 묶음'}</div>
@@ -198,16 +204,17 @@ function open(app){
           <button class="btn ixp-fav ${favs.includes(k) ? 'on' : ''}" data-fav="${k}">★ ${favs.includes(k) ? '즐겨찾기됨' : '즐겨찾기'}</button></div>`;
       if(d.async){ const cv = R.querySelector('canvas'); preview(cv, v, []) } else preview(R.querySelector('canvas'), v, [k]);
     };
-    const pick = i => { sel = i; const r = rows[i]; if(!r) return; if(r.set){ selSet = r.set.name; selKey = null } else { selKey = r.k; selSet = null; store.set('indSel', r.k) }
+    const pick = i => { sel = i; const r = rows[i]; if(!r) return; selTool = r.tool || null; if(r.tool){ selKey = selSet = null } else if(r.set){ selSet = r.set.name; selKey = null } else { selKey = r.k; selSet = null; store.set('indSel', r.k) }
       L.querySelectorAll('.ixn-row').forEach(e => e.classList.toggle('on', +e.dataset.i === i)); detail() };
-    T.onclick = e => { const b = e.target.closest('[data-t]'); if(!b) return; tab = b.dataset.t; store.set('indTab', tab); q.value = ''; sel = 0; selKey = selSet = null; showAllSets = false; draw() };
-    q.oninput = () => { sel = 0; selKey = selSet = null; draw() };
+    T.onclick = e => { const b = e.target.closest('[data-t]'); if(!b) return; tab = b.dataset.t; store.set('indTab', tab); q.value = ''; sel = 0; selKey = selSet = selTool = null; showAllSets = false; draw() };
+    q.oninput = () => { sel = 0; selKey = selSet = selTool = null; draw() };
     q.onkeydown = e => {
       if(e.key === 'ArrowDown' || e.key === 'ArrowUp'){ pick(Math.max(0, Math.min(rows.length - 1, sel + (e.key === 'ArrowDown' ? 1 : -1)))); L.querySelector('.ixn-row.on')?.scrollIntoView({ block:'nearest' }); e.preventDefault() }
-      else if(e.key === 'Enter' && rows[sel]){ const r = rows[sel]; if(r.set){ remember(); apply(r.set, true); LC.toast(`"${r.set.name}"(으)로 바꿨어요`, 'ok'); draw() } else addKey(r.k) }
+      else if(e.key === 'Enter' && rows[sel]){ const r = rows[sel]; if(r.tool) startTool(r.tool); else if(r.set){ remember(); apply(r.set, true); LC.toast(`"${r.set.name}"(으)로 바꿨어요`, 'ok'); draw() } else addKey(r.k) }
       else if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !q.value && app.indUndo()) e.preventDefault() };
     mb.addEventListener('keydown', e => { if(e.target !== q && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && app.indUndo()) e.preventDefault() });
     L.onclick = e => {
+      const tl = e.target.closest('[data-tl]'); if(tl) return startTool(TL.find(t => t.k === tl.closest('[data-tool]').dataset.tool));
       const x = e.target.closest('[data-x]'); if(x){ if(x.dataset.x === 'sets'){ if(narrow){ tab = '묶음'; store.set('indTab', tab); sel = 0; selKey = selSet = null } else showAllSets = true; draw() } else if(x.dataset.x === 'clear'){ remember(); apply({ inds:[] }, true); LC.toast('지표를 모두 껐어요 · Ctrl+Z로 되돌려요'); draw() } return }
       if(e.target.id === 'ixsSave'){ const nm = (L.querySelector('#ixsName').value || '').trim() || `묶음 ${store.get('indSets', []).length + 1}`, ss = store.get('indSets', []);
         if(PRESETS.some(p => p.name === nm)) return LC.toast('기본 묶음과 같은 이름은 쓸 수 없어요');
@@ -217,8 +224,9 @@ function open(app){
       const cur = e.target.closest('.ixn-row.cur'), a = e.target.closest('[data-a]'); if(cur && a){ const ind = v.inds.find(i => i.id === cur.dataset.id); if(!ind) return;
         if(a.dataset.a === 'set') return v.editInd(ind); if(a.dataset.a === 'del'){ remember(); v.removeInd(ind) } else v.onLegendClick({ target:v.q(`.lgr[data-id="${ind.id}"] [data-a="eye"]`) }); draw(); return }
       const r = e.target.closest('.ixn-row'); if(r) pick(+r.dataset.i) };
-    L.ondblclick = e => { const r = e.target.closest('.ixn-row[data-k]'); if(r && !e.target.closest('button')) addKey(r.dataset.k) };
+    L.ondblclick = e => { if(e.target.closest('.ixn-row[data-tool]') && selTool) return startTool(selTool); const r = e.target.closest('.ixn-row[data-k]'); if(r && !e.target.closest('button')) addKey(r.dataset.k) };
     R.onclick = e => {
+      if(selTool && e.target.closest('[data-tl=go]')) return startTool(selTool);
       const go = e.target.closest('[data-go]'); if(go){ selKey = go.dataset.go; selSet = null; detail(); return }
       const f = e.target.closest('[data-fav]'); if(f){ const k = f.dataset.fav; favs = favs.includes(k) ? favs.filter(y => y !== k) : [...favs, k]; store.set('indFav', favs); draw(); return }
       const ia = e.target.closest('[data-ia]'); if(ia){ const k = selKey && D[selKey] ? selKey : 'RSI'; if(ia.dataset.ia === 'how') return LC.indGuide(k, v.inds.find(i => i.key === k)); if(ia.dataset.ia === 'add') addKey(k);
