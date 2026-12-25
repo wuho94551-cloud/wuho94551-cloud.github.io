@@ -61,7 +61,9 @@ const SRV_BS = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'ADA', 'AVAX', 'LINK', 'BNB'
 const srvHas = (id, r) => id === 'sc_bss' ? store.get('srvBs', false) && SRV_BS.includes(r.s) : id === 'sc_bsl' ? store.get('srvBl', false) && SRV_BS.includes(r.s)
   : id === 'sc_bs4' ? store.get('srvB4', false) && r.d < 0 && BC.includes(r.s) : id === 'sc_osb' ? !!(store.get('srvFl', false) && r.ex && r.ex.f === 'A' && TOP.list && TOP.list.slice(0, 120).includes(r.s))
   : id === 'ews' ? !!(store.get('srvEw', false) && r.srv && TOP.list && TOP.list.slice(0, 30).includes(r.s)) : false;
-LC.scanSrv = { list: SRV_BS, has: srvHas, get b4(){ return BC } };
+/* 밤 9시의 "자기 전 예약할 숏"도 서버(v2.8부터)가 보내면 다시 보내지 않아요 */
+const srvBo = () => { const S = LC.srv, o = S && S.remote && S.remote.opt; return !!(S && S.atLeast && S.atLeast(2.8)) && (o ? o.bo === true : store.get('srvBo', false)) };
+LC.scanSrv = { list: SRV_BS, has: srvHas, get bo(){ return srvBo() }, get b4(){ return BC } };
 const hm = t => new Date(t * 1000).toLocaleString('ko-KR', { timeZone:'Asia/Seoul', month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit', hour12:false });
 
 /* tfs = 고를 수 있는 시간봉(없으면 tf 하나), recent = 최근으로 볼 봉 수(하나 또는 시간봉마다), lv(상태, 방향, 타점 봉) = 진입 · 손절 · 목표,
@@ -254,7 +256,7 @@ Object.assign(SC.bs4, {
         <button class="hb" data-a="reload" title="지금 다시 받기">새로고침</button></div><div class="tb-head"></div>
       <div class="flow-ctl tb-opt" hidden><label title="이날 0시(한국)부터 나온 신호만 세요. 처음 값은 규칙을 고정한 2026년 12월 25일 오전 5시예요">실전 기록 시작일 <input type="date" data-c="rec" value="${esc(this.cfg.rec || REC.day)}"></label></div><div class="feed tb-feed"></div>
       <details class="tb-foot muted"><summary>이 표 읽는 법</summary>신호가 있는 코인만 보여요. R은 손절 폭이고, 숫자는 신호가 기준 지금 손익이에요(수수료 제외). "진입!"은 방금 마감된 4시간봉에서 나온 신호, "진입 가능"은 신호 뒤 ${H}시간 안이고 가격이 아직 신호가에서 0.3R 안에 있는 것, "이미 감"과 "밀림"은 ${H}시간 안이지만 0.3R 넘게 유리하게 가 버렸거나 불리하게 밀린 것이에요. "추가!"와 "추가 가능"은 잘 가고 있는 숏에 처음과 같은 수량을 한 번 더 얹고, 두 물량 모두 손절을 줄에 적힌 가격으로 옮기라는 뜻이에요(숫자는 두 물량을 더한 손익). "보유"는 ${H}시간이 지난 신호가 아직 손절 · 목표 · 시간 청산(24일)에 닿지 않은 것으로, 새로 들어가라는 뜻이 아니에요. "준비 ▼가격"은 4시간봉이 그 가격 아래로 마감하면 숏 신호, "▲가격"은 위로 마감하면 롱 신호예요. "돌파 중"은 지금 가격이 벌써 그 가격을 넘어선 것으로, 이대로 마감하면 신호가 돼요. "주말 건너뜀"은 토 · 일(UTC)에 나온 숏 신호라 진입하지 않는 것이고, 숏 장세 · 롱 장세는 그 방향이 허용된 코인 수예요(숏은 EMA200 + 3% 아래, 롱은 EMA200 위). 목표는 숏 4R · 롱 2R이에요.<br>
-        <b>자기 전 예약</b>은 새벽 1시 · 5시 마감을 못 볼 때 쓰는 방법이에요. 준비 중인 숏의 가격에 스톱 숏 주문을 걸고, 줄에 적힌 손절 · 목표 · 수량을 같이 넣어 두세요. ${H}시간 안에 안 걸리면 취소하고, 체결됐으면 그 코인의 "진입!"은 건너뛰어요. 뒤에 "추가!"가 뜨면 그대로 하고, 아무 표시가 없으면 넣어 둔 손절 · 목표만 두고 24일 뒤에 정리해요. 원본의 과거 성적(12코인, 2020년 ~ 2026년 12월)은 새벽까지 다 보면 +298R, 자고 아침 9시에 확인하면 +268R, 숏 예약까지 걸면 +294R이었어요. 해마다 들쭉날쭉했고, 걸린 주문은 열에 일곱이 손해로 끝났어요. 롱은 예약보다 아침에 "진입 가능"을 보는 쪽이 나았어요.<br>
+        <b>자기 전 예약</b>은 새벽 1시 · 5시 마감을 못 볼 때 쓰는 방법이에요. 준비 중인 숏의 가격에 스톱 숏 주문을 걸고, 줄에 적힌 손절 · 목표 · 수량을 같이 넣어 두세요. ${H}시간 안에 안 걸리면 취소하고, 체결됐으면 그 코인의 "진입!"은 건너뛰어요. 뒤에 "추가!"가 뜨면 그대로 하고, 아무 표시가 없으면 넣어 둔 손절 · 목표만 두고 24일 뒤에 정리해요. 원본의 과거 성적(12코인, 2020년 ~ 2026년 12월)은 새벽까지 다 보면 +298R, 자고 아침 9시에 확인하면 +268R, 숏 예약까지 걸면 +294R이었어요. 해마다 들쭉날쭉했고, 걸린 주문은 열에 일곱이 손해로 끝났어요. 롱은 예약보다 아침에 "진입 가능"을 보는 쪽이 나았어요. 사이트를 닫아 둬도 밤 9시에 예약할 숏을 휴대폰으로 받을 수 있어요 (내 서버 창에서 켜기, 서버 v2.8부터).<br>
         <b>시장 펀딩비</b>는 12개 코인의 최근 3일 평균 펀딩비 가운데 값이에요(바이낸스). 0 이하면 이미 숏이 몰린 시장이라 새 숏을 쉬고, 그때 나온 신호는 "펀딩비 건너뜀"으로 보여요. 이미 들고 있는 숏은 그대로 두고, 롱에는 쓰지 않아요. 원본은 트레이딩뷰의 펀딩비를 봐서, 0에 아주 가까울 때는 판단이 다를 수 있어요. 봉도 원본은 바이비트, 여기는 바이낸스 것이라 신호와 가격이 조금 다를 수 있어요.<br>
         <b>한 번 더 얹기</b>는 숏이 4시간봉 종가로 1.5R에서 2R을 벌고 있을 때 한 번만 해요. 손절을 +0.5R 자리로 옮기기 때문에, 얹은 뒤 손절이 나가도 손실은 1R을 넘지 않아요(급하게 움직여 체결가가 밀릴 때는 빼고요). 2R을 넘겨 마감했으면 더 얹지 않고 손절만 옮겨요. 옮긴 손절에는 "(옮김)"이 붙어요.<br>
         <b>정리 시한</b>은 신호 뒤 24일이에요. 그때까지 손절도 목표도 안 닿았으면 그 시각의 4시간봉 마감가에 정리해요. <b>박스</b>는 최근 48개 4시간봉(8일)의 고가와 저가이고, 차트에 띄운 코인을 보여 줘요(목록에 없으면 첫 코인). 숏은 박스 크기가 12% 이하, 롱은 15% 이하일 때만 신호가 나와요. <b>빨라야</b>는 큰 봉이 8일 밖으로 빠져서 새 신호가 나올 수 있는 가장 이른 마감 시각이에요. 지금 장세가 이어진다고 본 것이라, 새 고점이나 저점이 나오면 더 늦어져요.<br>
@@ -294,7 +296,7 @@ Object.assign(SC.bs4, {
       if(!srvHas(L ? 'sc_bsl' : 'sc_bs4', { s: r.s, d: z.d }) || !(now || LC.srv.atLeast(2.6))) relay.push({ sym: r.s, sig: g, text: `${nm(r.s)} ${L ? '롱' : '숏'} ${what} · 박스 스윕 실패 (4시간봉)\n${[t, ...more].join('\n')}` }) }) });
     const N = this.orders().filter(r => (r.x.t + 14400 + 32400) % 86400 === NIGHT * 3600), nid = N.length ? `ord:${N[0].x.t}` : ''; if(nid && !this.seen[nid]){ this.seen[nid] = 1; ch = true; const L = N.map(r => { const o = r.x.S.ord; return `${nm(r.s)} ${pxT(r.s, o.e)}에 스톱 숏 · 손절 ${pxT(r.s, o.s)} · 목표 ${pxT(r.s, o.t)}` }), end = `${H}시간 안에 안 걸리면 취소하세요`;
       LC.bigAlert && LC.bigAlert({ tag: '스윕4H 예약 알림', title: `자기 전 예약할 숏 ${N.length}개 (박스 스윕 실패)`, sub: '새벽 1시 · 5시 마감을 못 볼 때 걸어 두세요', list: [...L, end], dir: 'down', dirText: '▼ 숏', tone: 'alert', ms: 12000, go: () => LC.app.openScan('sc_bs4') });
-      relay.push({ sym: N[0].s, pn: 'sc_bs4', text: `자기 전 예약할 숏 ${N.length}개 · 박스 스윕 실패 (4시간봉)\n${[...L, end].join('\n')}` }) }
+      if(!srvBo()) relay.push({ sym: N[0].s, pn: 'sc_bs4', text: `자기 전 예약할 숏 ${N.length}개 · 박스 스윕 실패 (4시간봉)\n${[...L, end].join('\n')}` }) }
     if(relay.length && LC.srv && LC.srv.pushSig) LC.srv.pushSig(relay);
     if(ch){ const k = Object.keys(this.seen); if(k.length > 300) k.slice(0, k.length - 300).forEach(x => delete this.seen[x]); store.set('sc_sc_bs4Seen', this.seen) } },
   /* 자기 전에 예약 주문을 걸 수 있는 숏 (js/ind10.js의 ord) */
