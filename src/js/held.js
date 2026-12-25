@@ -32,6 +32,8 @@ const trades = async (z, s, tf, c, d) => { const P = z.P, id = z.id, key = keyOf
   await SU.tick(); return (R._st && (R._st.wait || R._st.bad)) || (LC.netCool && LC.netCool()) ? null : split(R) };
 /* 표시한 신호와 같은 거래 고르기: 신호 봉과 방향이 같은 것 가운데 종류가 같고 진입가가 가장 가까운 것 */
 const pick = (L, g) => L.filter(q => (q.t0 === g.t || q.id === g.t) && q.d === g.d).sort((a, b) => (g.k ? (a.k !== g.k) - (b.k !== g.k) : 0) || Math.abs(a.e - g.e) - Math.abs(b.e - g.e))[0] || null;
+/* 끝난 거래가 끝난 때(초): 대개 그 봉이 마감된 때이고, 다르면 지표가 te로 알려 줘요 (새 날 시가에 정리하는 통합의 추세돌파) */
+const endOf = (q, sec) => q.te || q.t + sec;
 /* 목표에 닿아 일부를 정리한 뒤, 그 봉이 끝날 때까지의 상태 (pb). 그다음 목표(nx)는 진행 중인 봉까지 넣은 계산에서 가져와요 */
 const after = (o, nx) => ({ ...o, got: o.got + o.f * (o.tp - o.e) * o.d / o.rk, rem: o.rem - o.f, sl: o.nw || o.ns == null ? o.sl : o.ns, tp: nx ? nx.tp : null, f: nx ? nx.f : 0, ns: nx ? nx.ns : null, st: (o.st || 0) + 1, pb: 1 });
 
@@ -96,11 +98,11 @@ const H = LC.held = {
   judge(id){ const r = this.get(id); if(!r || r.x || r.free) return; const g = this.rule(r), s = this.st.get(id) || {}, { d } = base(r), live = this.px(r), p = live || s.close; if(!(p > 0)) return; const sec = g ? SEC[g.tf] : 0;
     if(g && !s.bar) return; let o = s.o || null;
     /* 표시하기 전에 이미 끝난 신호면 규칙은 빼고, 적어 둔 손절 · 목표만 봐요 */
-    if(g && (s.over || (s.x && (s.x.t + sec) * 1000 <= (r.openAt || 0)))){ this.st.delete(id); this.save(id, { late: 1, rem: 1, rem0: 1, got0: 0, sl: undefined, tg: undefined, td: null }); return this.judge(id) }
+    if(g && (s.over || (s.x && endOf(s.x, sec) * 1000 <= (r.openAt || 0)))){ this.st.delete(id); this.save(id, { late: 1, rem: 1, rem0: 1, got0: 0, sl: undefined, tg: undefined, td: null }); return this.judge(id) }
     if(g && r.rem == null){ const sl = stopOf(r, o); this.save(id, { rem: o ? o.rem : 1, rem0: o && !r.did ? o.rem : 1, got0: o && !r.did ? o.got : 0, ...(sl ? { sl } : {}), tg: o ? o.tp : r.target || null, ...(o && o.ad != null ? { ad0: 1 } : {}), b0: [s.bar, s.hi, s.lo] }); return this.judge(id) }
     /* 지표가 끝낸 거래 */
     if(s.x){ const q = s.x, v = s.prev, xp = q.x > 0 ? q.x : v ? v.e + d * v.rk * (q.g - v.got) / v.rem : null, near = a => a != null && Math.abs(xp - a) < a * 1e-5, R = rEnd(r, q), b = base(r);
-      const w = !v ? '?' : near(v.sl) || (xp - v.sl) * d < 0 ? 'sl' : near(v.tp) || (v.tp != null && (xp - v.tp) * d > 0) ? 'tp' : v.end && q.t + sec >= v.end - 1 ? 'end' : 'cl'; return this.done(r, { w, p: w === 'sl' || w === 'tp' ? xp : w === '?' ? q.x > 0 ? q.x : R != null ? b.E + b.d * R * b.u : p : p, R, t: q.t + sec }) }
+      const w = !v ? '?' : near(v.sl) || (xp - v.sl) * d < 0 ? 'sl' : near(v.tp) || (v.tp != null && (xp - v.tp) * d > 0) ? 'tp' : v.end && endOf(q, sec) >= v.end - 1 ? 'end' : 'cl'; return this.done(r, { w, p: w === 'sl' || w === 'tp' ? xp : w === '?' ? q.x > 0 ? q.x : R != null ? b.E + b.d * R * b.u : p : p, R, t: endOf(q, sec) }) }
     if(o){ if(o.rem < r.rem - EPS) return this.part(r, r.rem - o.rem, r.tg, o.sl, o, o.st); const sl = stopOf(r, o);
       if(!(r.sl > 0) && sl > 0){ this.save(id, { sl }); return this.judge(id) }   /* 일지에서 손절을 고친 직후 */
       if(o.ad != null && !r.ad0) return this.addOn(r, sl, o, sec);

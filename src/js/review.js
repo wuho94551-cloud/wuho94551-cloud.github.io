@@ -10,8 +10,8 @@ const hm = t => { const d = new Date(t * 1000 + 9 * 36e5), y = d.getUTCFullYear(
 const durT = s => { const h = s / 3600; return h < 1 ? '1시간 안에' : h < 48 ? `${Math.round(h)}시간 만에` : `${Math.round(h / 24)}일 만에` };   /* 성적표의 지난 신호 줄과 같은 말 */
 /* at(초)까지 보이는 차트를 만들 때 받을 구간. 끝난 봉까지 한 번에 못 담으면 담을 수 있는 데까지만 (다 보면 이어서 받아요) */
 const win = (x, tf, at) => { const s = sec(tf), from = Math.floor(at / s) * s - WARM * s; return { from, to: Math.min(Math.max(x.t + sec(x.tf), at) + TAIL * s, from + MAXW * s), at } };
-/* 신호가 확정된 때(초) = 신호 봉이 마감된 때. 돌파는 신호 다음 날 시가에 들어가서, t0(들어간 봉)이 열릴 때가 그때예요 */
-const sure = x => x.src === 'tb' ? x.t0 : x.t0 + sec(x.tf);
+/* 신호가 확정된 때(초) = 신호 봉이 마감된 때. 추세돌파는 신호 다음 날 시가에 들어가서, t0(들어간 봉)이 열릴 때가 그때예요 */
+const sure = x => LC.evid.atOf(LC.evid.famOf(x.src, '', x.nm), x.tf, x.t0);
 /* 지금 보고 있는 봉 (마지막으로 마감된 봉) */
 const cur = v => v.candles[v.replay.idx];
 /* 스윕4H 숏이 지금 보고 있는 봉까지 한 번 더 얹었으면 그 가격 (js/ind10.js의 addAt). 4시간봉 마감으로 정해져서, 더 짧은 시간봉으로 봐도 그 마감 때의 종가로 찾아요 */
@@ -26,7 +26,7 @@ const R = LC.review = {
     this.inds(v, x, key, tf);
     v.inds.forEach(i => v.applyIndStyle(i)); v.renderLegendInds(); this.bar(v); v._wp = win(x, tf, at); v.load(); LC.app.syncHeader() },
   /* 그 스캐너의 지표를 스캐너와 똑같은 설정으로 켜요 (성적표는 기본 설정, 울린 알림은 내 설정으로 나온 신호라서). 차트에 이미 같은 설정으로 켜 두었으면 그대로 쓰고, 설정이 다르면 복기하는 동안만 숨겨요 */
-  inds(v, x, key, tf){ const D = key && LC.IND.DEFS[key], mine = v.inds.filter(i => i.key === key && !i._tmp), P = D && { ...D.params, ...(x.my && mine[0] ? mine[0].params : {}), ...(x.src === 'sc_u4' ? LC.sigScan.u4.fix : {}) }; this.back(v); let ok = !D;
+  inds(v, x, key, tf){ const D = key && LC.IND.DEFS[key], mine = v.inds.filter(i => i.key === key && !i._tmp), P = D && { ...D.params, ...(x.my && mine[0] ? mine[0].params : {}) }; this.back(v); let ok = !D;
     mine.forEach(i => { if(i.hidden || (i.style.tfs || []).includes(tf)) return; if(!ok && Object.keys(P).every(k => String(i.params[k]) === String(P[k]))) ok = true; else { i._rvHid = true; i.hidden = true } });
     [...v.inds].forEach(i => { if(i._tmp && (ok || i.key !== key)) this.rm(v, i) }); if(ok) return; const n = v.inds.find(i => i._tmp) || v.addInd(key, null, null, false, true); if(n){ n._tmp = true; n.params = P } },
   back(v){ v.inds.forEach(i => { if(i._rvHid){ i._rvHid = false; i.hidden = false } }) },

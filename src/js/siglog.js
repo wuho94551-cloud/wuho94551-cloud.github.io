@@ -3,12 +3,12 @@
    알림 하나(x) = { id, src 스캐너, tf 시간봉, s 코인, d 1 롱 · -1 숏, e 진입, sl 손절, tp 목표(없으면 지표가 정리한 결과로 채점), t 신호 봉, at 확정된 시각(여기부터 채점),
      f 꼬리표, ref 참고 신호, ad 규칙이 같은 물량을 한 번 더 얹은 가격(스윕4H 숏. 채점하면서 적어요), lim 지정가 만료 시각, cx 체결 전에 닿으면 취소되는 가격, by 'srv' 서버가 보낸 것, z 결과 { k, r, t } } */
 (() => {
-const { esc, store } = LC, SU = LC.scanUi, SRC = LC.nowSig.SRC;
+const { esc, store } = LC, SU = LC.scanUi, { SRC, srcOf } = LC.nowSig;
 const SEC = { '5m':300, '15m':900, '1h':3600, '4h':14400, '1d':86400 }, TFN = { '5m':'5분봉', '15m':'15분봉', '1h':'1시간봉', '4h':'4시간봉', '1d':'일봉' };
-const nm = s => s.replace(/^1000/, '').replace(/USDT$/, ''), srcOf = id => SRC.find(x => x.id === id) || { id, n: id };
+const nm = s => s.replace(/^1000/, '').replace(/USDT$/, '');
 const hm = t => new Date(t * 1000).toLocaleString('ko-KR', { timeZone:'Asia/Seoul', month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit', hour12:false });
-/* FEE = 왕복 수수료 % (시장가 0.05% × 2). HOLD = 이만큼 봉이 지나도 손절 · 목표에 안 닿으면 그때 가격으로 정리 (원본에 시간 청산이 있으면 그 봉 수, 없으면 300봉) */
-const FEE = .1, MAX = 500, HOLD = { sc_bss: 144, sc_bsl: 144, sc_bs4: 144, sc_osb: 96, ews: 200 }, holdOf = x => HOLD[x.src] || 300;
+/* FEE = 왕복 수수료 % (시장가 0.05% × 2). HOLD = 이만큼 봉이 지나도 손절 · 목표에 안 닿으면 그때 가격으로 정리 (원본에 시간 청산이 있으면 그 봉 수, 없으면 300봉. 통합의 1시간봉 신호는 투매 반등이에요) */
+const FEE = .1, MAX = 500, HOLD = { sc_bss: 144, sc_bsl: 144, sc_bs4: 144, sc_osb: 96, ews: 200, 'sc_u4 1h': 24 }, holdOf = x => HOLD[x.src] || HOLD[x.src + ' ' + x.tf] || 300;
 const key = x => [x.src, x.tf, x.s, x.d, x.t].join('|'), ok = v => v > 0 && isFinite(v), r8 = v => ok(+v) ? +(+v).toPrecision(8) : undefined;
 const rOf = (x, p) => ((p - x.e + (x.ad ? p - x.ad : 0)) * x.d - FEE / 100 * (x.e + (x.ad || 0))) / Math.abs(x.e - x.sl);
 const sR = (r, n = 1) => (r >= 0 ? '+' : '−') + Math.abs(r).toFixed(n) + 'R';
@@ -38,7 +38,7 @@ const T = {
     if(this.all().some(y => y.id === x.id)) return false; this.L.unshift(x); this.dirty(); return true },
   mark(x, z){ if(x.z || z === undefined) return; if(z === null){ x.ck = Math.floor(Date.now() / 1000); return } x.z = { k: z.k, r: z.r == null ? undefined : +z.r.toFixed(3), t: z.t }; delete x.ck; this.dirty() },
   clear(){ clearTimeout(this._w); this._w = 0; this.L = []; store.set('sigLog', []); store.set('sigLogSrv', Math.floor(Date.now() / 1000)); this.render() },
-  /* 스캐너가 그 코인의 봉을 받았을 때. 목표가 없는 알림(통합의 파동 · 통합4H)은 지표가 정리한 거래(R._trades)에서 결과를 찾아요 */
+  /* 스캐너가 그 코인의 봉을 받았을 때. 목표가 없는 알림(통합의 추세돌파 · 엘리엇 · 파동)은 지표가 정리한 거래(R._trades)에서 결과를 찾아요 */
   feed(src, s, tf, c, R){ this.open(src, s, tf).forEach(x => { const q = !x.tp && R && R._trades ? R._trades.find(y => y.t0 === x.t && y.d === x.d && (!y.nm || !x.f || x.f.includes(LC.IND.UNI3_.nmK(y.nm)))) : null; this.mark(x, q ? { k:'rule', r: q.R, t: q.t } : grade(x, c)) }) },
   /* 추세 돌파는 목표가가 따로 없어서(5R에 일부 익절 뒤 청산선까지) 스캐너가 규칙대로 정리한 결과를 써요. 봉 마감으로 정리되는 것은 그 일봉이 마감된 뒤에 */
   feedTb(rows){ this.open('tb').forEach(x => { const r = (rows || []).find(y => y.s === x.s && y.st); if(!r) return; const q = (r.tr || []).find(y => y.t0 === x.t && y.d === x.d);
@@ -48,7 +48,7 @@ const T = {
   async fromSrv(force){ const S = LC.srv; if(!S || !S.code || !S.atLeast(2.1) || (!force && Date.now() - (this.srvAt || 0) < 3e5)) return; this.srvAt = Date.now();
     try{ const now = Math.floor(Date.now() / 1000), d = await S.api(`/signals/${S.code}?since=${store.get('sigLogSrv', 0)}`); (d.list || []).slice().reverse().forEach(x => this.add({ ...x, by:'srv' })); store.set('sigLogSrv', now - 180) }catch(e){} },   /* 서버 저장소는 1분쯤 늦게 보일 수 있어서 3분 겹쳐 받아요 */
   /* ── 예전에 울린 기록에서 한 번 옮겨 오기 ── 알림 글에 적힌 진입 · 손절 · 목표를 읽어요 */
-  seed(){ if(store.get('sigLogSeed', 0)) return; store.set('sigLogSeed', 1); const RAIL = Object.fromEntries(Object.values(LC.sigScan).map(P => [P.rail, P.id])), TK = Object.fromEntries(Object.entries(TFN).map(([k, v]) => [v, k]));
+  seed(){ if(store.get('sigLogSeed', 0)) return; store.set('sigLogSeed', 1); const RAIL = { ...Object.fromEntries(Object.values(LC.sigScan).map(P => [P.rail, P.id])), 통합:'sc_uni' /* 합치기 전의 "통합" 탭 */ }, TK = Object.fromEntries(Object.entries(TFN).map(([k, v]) => [v, k]));
     (store.get('alertLog', []) || []).slice().reverse().forEach(l => { try{ const sub = String(l.sub || ''), ttl = String(l.title || ''), g = k => { const q = new RegExp(k + ' ([\\d,.]*\\d)').exec(sub); return q ? +q[1].replace(/,/g, '') : NaN }; if(!l.s || !l.t) return;
         const m = /^(.+) 타점 알림$/.exec(l.tag), d = /숏/.test(ttl) ? -1 : /롱/.test(ttl) ? 1 : 0, at = tf => Math.floor(l.t / 1000 / SEC[tf]) * SEC[tf]; let o = null; if(!d) return;
         if(m && RAIL[m[1]]){ const tf = TK[(/^(\S+봉)/.exec(sub) || [])[1]], fx = /(?:롱|숏) (A|B) 타점/.exec(ttl); if(tf) o = { src: RAIL[m[1]], tf, e: g('진입'), sl: g('손절'), tp: g('목표'), f: fx ? fx[1] : '', ref: /\(참고\)/.test(ttl) } }
@@ -65,7 +65,7 @@ const T = {
       <div class="rl-head v-rule"></div><div class="feed tb-feed rl-feed v-rule"></div>
       <details class="tb-foot muted v-rule"><summary>이 표 읽는 법</summary>스캐너마다 지난 신호를 모두 규칙대로 거래했다고 친 결과예요. 신호마다 똑같이 1R(손절까지의 폭)을 걸고, 왕복 수수료를 똑같이 뺐어요. 펀딩비와 미끄러짐은 넣지 않았어요. 기간은 거래가 끝난 날로 세고, 지표는 기본 설정을 써요. 추세 돌파도 자리 제한 없이 모든 신호를 세서, 돌파 창의 "자리 성적"과는 달라요. 과매도는 원본에서 검증된 투매 반등 A만, 주요 20개 코인에서만 세요(스캐너는 거래대금 상위 120개를 봐요). "회당"은 거래 한 번에 평균 몇 R을 벌었는지, "낙폭"은 가장 높았던 합계에서 가장 깊이 내려간 폭이에요. 상승장은 전날 비트코인 종가가 100일 평균보다 위인 날이에요. 끝난 거래가 20번이 안 되면 우연일 수 있어서 흐리게 아래에 둬요. 코인은 지금 스캐너가 보는 목록이라 그동안 살아남아 인기 있는 코인들이고, 그래서 실제보다 좋게 나올 수 있어요. 과거 성적이라 앞으로도 같다는 보장은 없어요. 매일 저녁 9시 20분쯤 다시 계산해요. 시세는 바이낸스가 공개하는 지난 봉이고 하루치가 다음 날 저녁에 올라와서, 성적은 하루이틀 늦어요.</details>
       <div class="tb-head v-log"></div><div class="feed tb-feed sl-feed v-log"></div>
-      <details class="tb-foot muted sl-foot v-log"><summary>채점하는 법</summary>스캐너의 "새 타점 알림"이 울리면 여기에 저절로 적혀요. 알림에 적힌 손절가와 목표가 중 먼저 닿은 쪽이 결과이고, 한 봉에서 둘 다 닿았으면 손절로 쳐요. 1R은 손절까지의 폭이고, 왕복 수수료 ${FEE}%를 뺐어요. 원본에 시간 청산이 있으면 그때, 없으면 300봉이 지났을 때 그 가격으로 정리해요. 목표가가 없는 추세 돌파와 통합의 파동, 1/3씩 나눠 익절하는 통합4H는 지표가 규칙대로 정리한 결과를 쓰고, 스윕4H 숏은 손절을 옮기고 한 번 더 얹는 것까지 세고, 페이드 지정가는 체결된 것만 세요. "규칙 성적"은 같은 스캐너의 최근 1년 결과예요. 끝난 알림이 10개가 안 되면 우연이 커서 흐리게 보여요. 기록은 이 브라우저에 최근 ${MAX}개까지 남아요. <button class="tb-a" data-a="clear">기록 지우기</button></details>`;
+      <details class="tb-foot muted sl-foot v-log"><summary>채점하는 법</summary>스캐너의 "새 타점 알림"이 울리면 여기에 저절로 적혀요. 알림에 적힌 손절가와 목표가 중 먼저 닿은 쪽이 결과이고, 한 봉에서 둘 다 닿았으면 손절로 쳐요. 1R은 손절까지의 폭이고, 왕복 수수료 ${FEE}%를 뺐어요. 원본에 시간 청산이 있으면 그때, 없으면 300봉이 지났을 때 그 가격으로 정리해요. 나눠 익절하거나 손절이 따라가는 추세 돌파와 통합은 지표가 규칙대로 정리한 결과를 쓰고, 스윕4H 숏은 손절을 옮기고 한 번 더 얹는 것까지 세고, 페이드 지정가는 체결된 것만 세요. "규칙 성적"은 같은 스캐너의 최근 1년 결과예요. 끝난 알림이 10개가 안 되면 우연이 커서 흐리게 보여요. 기록은 이 브라우저에 최근 ${MAX}개까지 남아요. <button class="tb-a" data-a="clear">기록 지우기</button></details>`;
     LC.sigHist.mount(el); this.tabs();
     el.querySelector('.tb-ctl').onclick = e => { const b = e.target.closest('button'); if(!b) return; if(b.dataset.v) this.view(b.dataset.v); else if(b.dataset.d){ LC.sigHist.cfg.d = +b.dataset.d; LC.sigHist.save(); this.tabs(); this.render() } else if(b.dataset.days != null){ this.cfg.days = +b.dataset.days; this.save(); this.tabs(); this.render() } else if(b.dataset.a === 'reload'){ if(this.busy) SU.busyMsg(this); this.run(true) } };
     el.querySelector('.sl-foot').onclick = e => { const b = e.target.closest('[data-a=clear]'); if(!b) return; e.preventDefault(); if(b.dataset.sure){ this.clear(); b.textContent = '기록 지우기'; delete b.dataset.sure; LC.toast && LC.toast('알림 성적 기록을 지웠어요', 'ok') } else { b.dataset.sure = 1; b.textContent = '한 번 더 누르면 지워요'; setTimeout(() => { if(b.dataset.sure){ delete b.dataset.sure; b.textContent = '기록 지우기' } }, 4000) } };
@@ -82,14 +82,14 @@ const T = {
   nowR(x){ const p = this.px(x.s); if(!p || x.lim) return null; if(x.src === 'tb'){ const S = this.tbPos(x, ((LC.tbScan && LC.tbScan.rows) || []).find(r => r.s === x.s)); if(S && S.rk > 0) return (S.real || 0) + S.rem * (p - S.e) * x.d / S.rk } return rOf(x, p) },
   /* 채점할 봉이 새로 마감됐는지. 목표가 없는 알림은 스캐너가 확인할 때 채점돼요 */
   due(x, now){ return now >= x.at + 30 && (!x.ck || Math.floor(now / SEC[x.tf]) > Math.floor(x.ck / SEC[x.tf])) },
-  async run(force){ if(this.cfg.view !== 'log') return; if(this.busy){ if(force) this.again = true; return } if(!force && !this.vis()) return; this.busy = true; await this.fromSrv(force); this.busy = false; const now = Date.now() / 1000, O = this.open(), L = O.filter(x => x.src !== 'tb' && x.tp > 0 && (force || this.due(x, now))), TB = LC.tbScan, tb = O.some(x => x.src === 'tb') && TB && (force || !TB.rows || Date.now() - TB.at > 9e5), uni = force ? ['uni', 'u4'].filter(k => O.some(x => x.src === 'sc_' + k && !x.tp)) : [];
-    if(!L.length && !tb && !uni.length){ this.at = Date.now(); this.status(); if(this.again){ this.again = false; return this.run(true) } return } this.busy = true; let n = 0; const tot = L.length + (tb ? 1 : 0) + uni.length, step = () => { this.prog = `${n} / ${tot}`; this.status() }; step();
+  async run(force){ if(this.cfg.view !== 'log') return; if(this.busy){ if(force) this.again = true; return } if(!force && !this.vis()) return; this.busy = true; await this.fromSrv(force); this.busy = false; const now = Date.now() / 1000, O = this.open(), L = O.filter(x => x.src !== 'tb' && (x.tp > 0 || !SRC.includes(srcOf(x.src))) && (force || this.due(x, now))), TB = LC.tbScan, tb = O.some(x => x.src === 'tb') && TB && (force || !TB.rows || Date.now() - TB.at > 9e5), uni = !!force && O.some(x => x.src === 'sc_u4' && !x.tp);   /* 없어진 스캐너의 알림은 목표가 없어도 봉으로 채점해요 */
+    if(!L.length && !tb && !uni){ this.at = Date.now(); this.status(); if(this.again){ this.again = false; return this.run(true) } return } this.busy = true; let n = 0; const tot = L.length + (tb ? 1 : 0) + (uni ? 1 : 0), step = () => { this.prog = `${n} / ${tot}`; this.status() }; step();
     try{ const q = L.slice(), one = async () => { while(q.length && (force || this.vis())){ const x = q.shift(), sec = SEC[x.tf]; try{
             const lim = Math.max(2, Math.min(holdOf(x) + (x.lim ? Math.ceil((x.lim - x.at) / sec) : 0) + 2, Math.ceil((Date.now() / 1000 - x.at) / sec) + 1)), r = await LC.getJSON(`${LC.EP.futures.rest}/klines?symbol=${x.s}&interval=${x.tf}&startTime=${x.at * 1000}&limit=${lim}`);
             this.mark(x, grade(x, r.map(k => ({ time: Math.floor(k[0] / 1000), open: +k[1], high: +k[2], low: +k[3], close: +k[4] })))) }catch(e){ if(/^4\d\d$/.test(e && e.message)) this.mark(x, { k:'none' }) } n++; step() } };   /* 상장 폐지처럼 그 코인의 봉이 아예 없으면 채점하지 않아요 */
       await Promise.all([one(), one(), one(), one()]);
       if(tb){ await TB.load(false); for(let k = 0; k < 600 && TB.busy; k++) await new Promise(r => setTimeout(r, 200)); this.feedTb(TB.rows); n++; step() }
-      for(const k of uni){ const U = LC.sigScan[k]; await U.load(true); for(let j = 0; j < 600 && U.busy; j++) await new Promise(r => setTimeout(r, 200)); n++; step() }
+      if(uni){ const U = LC.sigScan.u4; await U.load(true); for(let j = 0; j < 600 && U.busy; j++) await new Promise(r => setTimeout(r, 200)); n++; step() }
       this.at = Date.now() }catch(e){} finally{ this.busy = false; this.prog = ''; if(this._w) this.put(); this.render(); if(this.again){ this.again = false; setTimeout(() => this.run(true), 50) } } },
   /* 묶어 세기: n 끝난 수, w 이긴 수, r 합, live 진행 중, none 체결 안 됨 */
   sum(L){ const E = L.filter(x => x.z && x.z.k !== 'none'), o = { n: E.length, w: 0, tp: 0, sl: 0, r: 0, live: 0, none: 0, all: L.length }; E.forEach(x => { o.r += x.z.r; if(x.z.r > 0) o.w++; if(x.z.k === 'tp') o.tp++; if(x.z.k === 'sl') o.sl++ }); L.forEach(x => { if(!x.z) o.live++; else if(x.z.k === 'none') o.none++ }); return o },
@@ -102,7 +102,7 @@ const T = {
     head.innerHTML = `<div class="tb-sum"><b>끝난 알림 ${S.n}개</b><span class="up">목표 ${S.tp}</span><span class="down">손절 ${S.sl}</span>${S.n - S.tp - S.sl ? `<span class="dim">정리 ${S.n - S.tp - S.sl}</span>` : ''}<span class="dim tb-st"></span></div>
       <div class="tb-mk"><span class="${!S.n ? 'dim' : S.r >= 0 ? 'up' : 'down'}">${S.n ? `합 ${sR(S.r)} · 평균 ${sR(S.r / S.n, 2)} · 승률 ${pc(S)}` : '아직 끝난 알림이 없어요'}</span><span class="dim">진행 중 ${S.live}${S.none ? ` · 체결 안 됨 ${S.none}` : ''}${first ? ` · ${new Date(first * 1000).toLocaleDateString('ko-KR', { timeZone:'Asia/Seoul', month:'long', day:'numeric' })}부터` : ''}</span></div>`;
     const G = new Map(); A.forEach(x => { const k = x.src + (x.ref ? ':ref' : ''); G.has(k) ? G.get(k).push(x) : G.set(k, [x]) });
-    const ord = k => SRC.findIndex(s => s.id === k.split(':')[0]) + (/:ref$/.test(k) ? .5 : 0), sel = G.has(this.cfg.src) ? this.cfg.src : '', name = k => srcOf(k.split(':')[0]).n + (/:ref$/.test(k) ? ' 참고' : '');
+    const ord = k => (SRC.indexOf(srcOf(k.split(':')[0])) + 1 || 99) + (/:ref$/.test(k) ? .5 : 0), sel = G.has(this.cfg.src) ? this.cfg.src : '', name = k => srcOf(k.split(':')[0]).n + (/:ref$/.test(k) ? ' 참고' : '');
     if(!A.length){ const on = SRC.filter(s => s.P.cfg.alert).map(s => s.n); feed.innerHTML = `<div class="empty sl-em">${this.all().length ? '이 기간에 울린 알림이 없어요. 위에서 기간을 늘려 보세요.' : on.length ? `알림을 켜 둔 스캐너: ${on.join(' · ')}. 알림이 울리면 여기에 적고 저절로 채점해요.` : '아직 울린 알림이 없어요. 옆 탭의 스캐너에서 "새 타점 알림"을 켜 두면, 울린 알림을 여기에 적고 저절로 채점해요.'}</div>`; this.status(); return }
     const col = v => v >= 0 ? 'up' : 'down', tr = [...G.keys()].sort((a, b) => ord(a) - ord(b)).map(k => { const o = this.sum(G.get(k)), rt = /:ref$/.test(k) ? '' : LC.sigHist.long(k);
       return `<button class="sl-r${sel === k ? ' on' : ''}${o.n < 10 ? ' few' : ''}" data-src="${k}" aria-pressed="${sel === k}" title="${sel === k ? '모든 알림 보기' : '이 스캐너의 알림만 보기'}"><b>${esc(name(k))}</b><span>${o.n}${o.live ? `<i>+${o.live}</i>` : ''}</span><span>${pc(o)}</span><span class="${o.n ? col(o.r) : 'dim'}">${o.n ? sR(o.r / o.n, 2) : '-'}</span><span class="${o.n ? col(o.r) : 'dim'}">${o.n ? sR(o.r) : '-'}</span>${rt ? `<small>1년 규칙 성적 ${rt}</small>` : ''}</button>` }).join('');

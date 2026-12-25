@@ -9,8 +9,7 @@ const nm = s => s.replace(/^1000/, '').replace(/USDT$/, ''), TFN = { '5m':'5분�
 const SRC = [
   { id:'tb', n:'돌파', P: LC.tbScan, ind:'TBREAK', keep: 9e5 },
   { id:'ews', n:'엘리엇', P: LC.ewScan, ind:'EWS' },
-  { id:'sc_u4', n:'통합4H', P: S.u4, ind:'UNI3' },
-  { id:'sc_uni', n:'통합', P: S.uni, ind:'UNI3' },
+  { id:'sc_u4', n:'통합', P: S.u4, ind:'UNI3' },
   { id:'sc_bs4', n:'스윕4H', P: S.bs4, ind:['BSFL', 'BSFS'] },
   { id:'sc_bsl', n:'스윕롱', P: S.bsl, ind:'BSFL' },
   { id:'sc_bws', n:'스윙', P: S.bws, ind:'BWS' },
@@ -20,6 +19,8 @@ const SRC = [
   { id:'sc_bwj', n:'파동', P: S.bwj, ind:'BWJ', cand: true },
   { id:'sc_wyk', n:'와이코프', P: S.wyk, ind:'WYK5', cand: true },
   { id:'sc_ict', n:'ICT', P: S.ict, ind:'ICT3' }], RANK = new Map(SRC.map((s, i) => [s.id, i]));
+/* 스캐너 하나 (예전 기록에만 남은 스캐너면 이름만) */
+const srcOf = id => SRC.find(x => x.id === id) || { id, n: id === 'sc_uni' ? '통합(옛 탭)' : id };
 const DAY = 86400, NEAR = .3;   /* NEAR = 진입가에서 1R의 몇 배까지를 "아직 진입가 근처"로 볼지 (1년 치에서 하루 안에 이만큼 안에서 늦게 들어가도 결과가 나빠지지 않았어요) */
 const ago = s => { const m = Math.max(0, Math.round((Date.now() / 1000 - s) / 60)); return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 2880 ? `${Math.round(m / 60)}시간 전` : `${Math.round(m / 1440)}일 전` }, held = s => { const t = ago(s); return t === '방금' ? '방금 진입' : t.replace(' 전', '째 보유') };
 const SECN = ['오늘 볼 신호', '두 가지 이상이 같은 방향', '새 신호 (이틀 안)', '대기 주문 · 마감 전', '오래 들고 있는 것', '방향이 엇갈림'];
@@ -39,7 +40,7 @@ const N = {
     el.innerHTML = `<div class="flow-ctl tb-ctl"><span class="seg"><button data-d="all">전체</button><button data-d="1">롱</button><button data-d="-1">숏</button></span><label class="chk" title="서로 다른 규칙 두 가지 이상이 같은 방향을 가리키는 코인만"><input type="checkbox" data-c="both" ${c.both ? 'checked' : ''}>겹침만</label><button class="hb nw-pk" data-a="pick" aria-expanded="${!!c.pick}" title="볼 스캐너 고르기와 스캐너마다 찾은 신호 수"></button>
 <button class="hb nw-re" data-a="reload" data-ic title="모든 스캐너를 지금 다시 확인해요" aria-label="새로고침">↻</button></div>
       <div class="nw-held" hidden></div><div class="nw-src"></div><div class="tb-head"></div><div class="feed tb-feed nw-feed"></div>
-      <details class="tb-foot muted"><summary>이 표 읽는 법</summary><b>오늘 볼 신호</b>는 새로 나온 신호에 다른 규칙 두 가지 이상이 14일 안에 같은 방향으로 나와 있고, 반대 방향 신호가 하나도 없는 코인이에요. 하루 동안 맨 위에 둬요. 뿌리가 같은 지표(통합 타점의 추세돌파와 돌파 스캐너, 스윕숏 · 스윕롱과 스윕4H, 파동과 스윙)는 한 가지로 세요. 지난 1년에 이 조건이 다른 신호보다 나았지만, 과거 성적이라 앞으로도 같다는 보장은 없어요. 자세한 숫자는 "성적" 탭 맨 위에 있어요.<br>신호 옆의 📌를 눌러 "들어감"으로 표시하면 맨 위 "내가 든 것"에 올라가요. 지금 몇 R인지 보여 주고, 규칙대로라면 손절을 옮기거나 정리할 때 알려요(사이트가 열려 있는 동안. 서버를 켜 두면 지금 손절가와 목표가는 사이트를 닫아도 와요). 거래소 계좌는 보지 않으니, 정리했으면 "정리함"을 눌러 주세요. 결과가 매매 일지에 남아요.<br>이미 손절이나 목표에 닿았거나 지표가 정리한 신호, 과매도 탭의 참고 신호는 빼요. 방향 · 진입가 · 손절가가 같은 신호는 같은 매매라서 한 줄로 합쳐요. 스윕숏은 혼자 나온 신호의 1년 성적이 본전이라 접어 두고, 다른 규칙과 겹칠 때만 보여요. 파동 · 와이코프 · ICT는 1년 성적이 손해라 빼 뒀어요. "스캐너" 단추에서 다시 넣을 수 있지만 근거로는 세지 않아요. "지금 +0.3R"은 진입가에서 손절 폭의 몇 배만큼 움직였는지예요. 1R에 가까우면 이미 많이 간 자리라 지금 따라 들어가면 손익비가 나빠져요. 코인 이름 옆의 "1년 회당 +0.5R"은 그 스캐너의 지난 1년 신호를 모두 규칙대로 거래했다면 한 번에 평균 몇 R이었는지예요. 켜자마자 보이는 것은 지난번에 찾은 신호이고, 뒤에서 새로 확인하는 대로 바뀌어요. 서로 다른 두 근거라도 같은 시세를 보고 만든 규칙이라, 셋이 겹친다고 세 배로 믿을 수 있는 것은 아니에요.</details>`;
+      <details class="tb-foot muted"><summary>이 표 읽는 법</summary><b>오늘 볼 신호</b>는 새로 나온 신호에 다른 규칙 두 가지 이상이 14일 안에 같은 방향으로 나와 있고, 반대 방향 신호가 하나도 없는 코인이에요. 하루 동안 맨 위에 둬요. 뿌리가 같은 신호(통합의 추세돌파 · 엘리엇 · 파동 · 투매 반등과 돌파 · 엘리엇 · 스윙 · 과매도 스캐너, 스윕숏 · 스윕롱과 스윕4H)는 한 가지로 세요. 지난 1년에 이 조건이 다른 신호보다 나았지만, 과거 성적이라 앞으로도 같다는 보장은 없어요. 자세한 숫자는 "성적" 탭 맨 위에 있어요.<br>신호 옆의 📌를 눌러 "들어감"으로 표시하면 맨 위 "내가 든 것"에 올라가요. 지금 몇 R인지 보여 주고, 규칙대로라면 손절을 옮기거나 정리할 때 알려요(사이트가 열려 있는 동안. 서버를 켜 두면 지금 손절가와 목표가는 사이트를 닫아도 와요). 거래소 계좌는 보지 않으니, 정리했으면 "정리함"을 눌러 주세요. 결과가 매매 일지에 남아요.<br>이미 손절이나 목표에 닿았거나 지표가 정리한 신호, 과매도 탭의 참고 신호는 빼요. 방향 · 진입가 · 손절가가 같은 신호는 같은 매매라서 한 줄로 합쳐요. 스윕숏은 혼자 나온 신호의 1년 성적이 본전이라 접어 두고, 다른 규칙과 겹칠 때만 보여요. 파동 · 와이코프 · ICT는 1년 성적이 손해라 빼 뒀어요. "스캐너" 단추에서 다시 넣을 수 있지만 근거로는 세지 않아요. "지금 +0.3R"은 진입가에서 손절 폭의 몇 배만큼 움직였는지예요. 1R에 가까우면 이미 많이 간 자리라 지금 따라 들어가면 손익비가 나빠져요. 코인 이름 옆의 "1년 회당 +0.5R"은 그 스캐너의 지난 1년 신호를 모두 규칙대로 거래했다면 한 번에 평균 몇 R이었는지예요. 켜자마자 보이는 것은 지난번에 찾은 신호이고, 뒤에서 새로 확인하는 대로 바뀌어요. 서로 다른 두 근거라도 같은 시세를 보고 만든 규칙이라, 셋이 겹친다고 세 배로 믿을 수 있는 것은 아니에요.</details>`;
     const seg = () => el.querySelectorAll('[data-d]').forEach(b => b.classList.toggle('on', b.dataset.d === String(this.cfg.side))); seg();
     el.querySelector('.tb-ctl').onclick = e => { const b = e.target.closest('button'); if(!b) return; if(b.dataset.d){ this.cfg.side = b.dataset.d; this.save(); seg(); this.render() } else if(b.dataset.a === 'pick'){ this.cfg.pick = !this.cfg.pick; b.setAttribute('aria-expanded', this.cfg.pick); this.save(); this.chips() } else if(b.dataset.a === 'reload'){ if(this.busy) LC.toast && LC.toast('지금 확인하는 중이에요. 끝나면 한 번 더 확인할게요', '', 3000); this.run(true) } };
     el.addEventListener('change', e => { const k = e.target.dataset.c, on = e.target.checked; if(k === 'both'){ this.cfg.both = on; this.save(); this.render() } else if(k === 'alert') this.setAlert(on) });
@@ -53,10 +54,10 @@ const N = {
   setAlert(on){ this.cfg.alert = on; this.save(); if(!on) return; this.notify(true); LC.toast && LC.toast('"오늘 볼 신호" 알림을 켰어요. 사이트가 열려 있는 동안 스캐너를 뒤에서 확인하다가, 새로 생기면 알려요', 'ok'); if(window.Notification && Notification.permission === 'default') try{ Notification.requestPermission() }catch(_){} this.run(false) },
   onShow(on){ if(on){ this.render(); this.dot(); this.run(false) } },
 
-  /* ── 적어 두기 ── 스캐너마다 마지막으로 찾은 신호와 근거 장부(js/evid.js)를 브라우저 저장소에 적어 두고, 다음에 열 때 그것부터 보여 줘요 (하루 안의 것만) */
-  async restore(){ let k = null; try{ k = await LC.idb.get('nowKeep') }catch(e){} if(!k || k.v !== 1 || Date.now() - k.t > DAY * 1000) return; EV.load(k.ev); this.keep = { ...k.by, ...this.keep }; if(!this.at) this.at = k.t; this.render(); this.dot() },
+  /* ── 적어 두기 ── 스캐너마다 마지막으로 찾은 신호와 근거 장부(js/evid.js)를 브라우저 저장소에 적어 두고, 다음에 열 때 그것부터 보여 줘요 (하루 안의 것만. v = 규칙이 크게 바뀌면 올려서 옛 규칙의 신호를 버려요) */
+  async restore(){ let k = null; try{ k = await LC.idb.get('nowKeep') }catch(e){} if(!k || k.v !== 2 || Date.now() - k.t > DAY * 1000) return; EV.load(k.ev); this.keep = { ...k.by, ...this.keep }; if(!this.at) this.at = k.t; this.render(); this.dot() },
   note(s){ const P = s.P; if(!P.rows || P.part) return; (this.keep = this.keep || {})[s.id] = { at: P.at, tf: P.info().tf, q: !!s.quiet, L: s.quiet ? [] : this.raw(s).filter(x => x && !x.ref && !x.fin) } },
-  store(){ try{ LC.idb.set('nowKeep', { v: 1, t: this.at || Date.now(), by: this.keep || {}, ev: EV.dump() }).catch(() => {}) }catch(e){} },
+  store(){ try{ LC.idb.set('nowKeep', { v: 2, t: this.at || Date.now(), by: this.keep || {}, ev: EV.dump() }).catch(() => {}) }catch(e){} },
   raw(s){ const P = s.P; return P.nowItems ? P.nowItems() : P.rows.map(r => P.item(r)) },
   /* 한 스캐너의 신호: 이번에 받은 것. 아직 다 못 받았으면 지난번에 적어 둔 것 */
   items(s){ const P = s.P, k = this.keep && this.keep[s.id], old = k && Date.now() - k.at < DAY * 1000 ? k : null; if(P.rows && !(P.part && old)) return { tf: P.info().tf, L: s.quiet ? [] : this.raw(s) }; return old ? { tf: old.tf, L: old.L, old: true } : null },
@@ -81,8 +82,8 @@ const N = {
   collect(){ const M = new Map(), cnt = {}, now = Date.now() / 1000; let gone = 0;
     SRC.forEach(s => { cnt[s.id] = 0; if(!this.on(s)) return; const K = this.items(s); if(!K) return;
       K.L.forEach(x => { if(!x || x.ref) return; if(x.fin || this.past(x, this.px(x.s, x))){ gone++; return } cnt[s.id]++;
-        const o = M.get(x.s) || { s: x.s, L: [] }; M.set(x.s, o); o.L.push({ ...x, src: s, tf: K.tf, fam: famsOf(s, x), weak0: !!(s.gate && x.f === 'B'), cand: !!(s.cand || x.weak || (s.gate && x.f === 'B')) }) }) });
-    M.forEach(o => { o.L = o.L.filter(x => x.src.id !== 'sc_uni' || !o.L.some(y => y.src.id === 'sc_u4' && y.d === x.d && Math.abs(y.t - x.t) < 14400 && x.ks && x.ks.length && x.ks.every(k => (y.ks || []).includes(k))) || (cnt.sc_uni--, false)); o.L = this.merge(o.L) });   /* 규칙이 같은 두 탭의 같은 신호는 하나만 */
+        const o = M.get(x.s) || { s: x.s, L: [] }; M.set(x.s, o); o.L.push({ ...x, src: s, tf: x.tf || K.tf, fam: famsOf(s, x), weak0: !!(s.gate && x.f === 'B'), cand: !!(s.cand || (s.gate && x.f === 'B')) }) }) });
+    M.forEach(o => { o.L = this.merge(o.L) });
     const L = [...M.values()].map(o => this.judge(o, now)); L.sort((a, b) => a.g - b.g || (a.g === 1 ? b.n - a.n : 0) || b.at - a.at || (a.s < b.s ? -1 : 1)); return { L, cnt, gone } },
   /* 방향 · 진입가 · 손절가가 같으면 같은 매매예요: 한 줄로 합치고 스캐너 이름을 같이 적어요 */
   merge(L){ const near = (a, b, e) => Math.abs(a - b) <= e * 5e-4, out = []; L.slice().sort((a, b) => RANK.get(a.src.id) - RANK.get(b.src.id)).forEach(x => { const o = out.find(y => y.d === x.d && y.sl > 0 && x.sl > 0 && (y.k === 'pend') === (x.k === 'pend') && (y.k === 'soon') === (x.k === 'soon') && near(y.e, x.e, x.e) && near(y.sl, x.sl, x.e));
@@ -155,5 +156,5 @@ const N = {
 };
 /* 1년 성적이 손해인 셋은 처음 한 번만 빼 둬요 (그 뒤에 다시 넣으면 그대로 둬요) */
 if(!N.cfg.v2){ N.cfg.off = [...new Set([...N.cfg.off, ...EV.OUT])]; N.cfg.v2 = 1; if(store.get('nowSig', null)) N.save() }
-Object.assign(N, { SRC, NEAR, ago }); SU.tabs.unshift(N); LC.nowSig = N;
+Object.assign(N, { SRC, srcOf, NEAR, ago }); SU.tabs.unshift(N); LC.nowSig = N;
 })();

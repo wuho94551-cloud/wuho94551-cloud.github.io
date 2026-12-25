@@ -480,7 +480,7 @@ class ChartView {
       ind._sg = out.slice(-400); ind._sgK = key }
     if((had || (ind._sg && ind._sg.length)) && this.sigP && this.sigP.req) this.sigP.req() }
   /* 지표 알림: 처음 계산할 땐 기준만 잡고(자료를 더 받는 중이면 다 받을 때까지 미뤄요), 그 뒤 새로 마감된 봉에서 바뀌면 알려요.
-     r._evo = 봉이 열리자마자 정해지는 일(새 날 시가 진입, 날이 바뀌며 조건에 들어오거나 벗어난 주문)이라 마감을 기다리지 않고 바로 알려요.
+     r._evo = 마감을 기다리지 않아도 정해지는 일(새 날 시가 진입, 날이 바뀌며 조건에 들어오거나 벗어난 주문, 봉 중간에 손절 · 익절에 닿은 것)이라 바로 알려요.
      그렇게 알린 것(id나 문장이 같은 것)은 봉이 마감될 때 다시 보내지 않아요 */
   indAlert(ind, r){
     const s = this.shown, n = s.length, lt = n > 1 ? s[n - 2].time : null, nt = n ? s[n - 1].time : null, o = r && r._evo && r._evo.t === nt ? r._evo : null, idOf = e => e.id || e.msg;

@@ -8,7 +8,7 @@ const palette = {
     const app = LC.app, v = app.v, D = LC.IND.DEFS, out = [], add = (kind, name, run, hint, words) => out.push({ kind, name, run, hint: hint || '', key: (name + ' ' + (words || '')).toLowerCase() });
     /* 화면·기능 */
     LC.nowSig && add('창', '지금 신호 열기', () => LC.panels.find(x => x.id === 'mysc').open('sc_now'), '모든 스캐너의 신호를 한 화면에', '신호 타점 스캐너 모아 보기');
-    LC.sigHist && add('창', '스캐너 규칙 성적 비교', () => LC.sigHist.show(), '스캐너 13개를 최근 30일 · 90일 · 1년으로', '성적 승률 비교 백테스트 지난 신호 낙폭 스캐너');
+    LC.sigHist && add('창', '스캐너 규칙 성적 비교', () => LC.sigHist.show(), '스캐너 12개를 최근 30일 · 90일 · 1년으로', '성적 승률 비교 백테스트 지난 신호 낙폭 스캐너');
     LC.sigLog && add('창', '알림 성적표 열기', () => LC.sigLog.show(), '울린 알림이 익절됐는지 손절됐는지', '알림 성적 채점 승률 타점 결과');
     app.panels.forEach(p => add('창', p.label + ' 열기', () => { app.toggleAside(false); app.showPanel(p.id) }, '오른쪽 창', p.id === 'journal' ? '일지 기록 매매일지' : ''));
     add('기능', '지표 넣기·빼기', () => app.indModal(), 'I', '지표 인디케이터');

@@ -1,13 +1,13 @@
-/* 스캐너 규칙 성적: 스캐너 13개를 모두 같은 기간(최근 30일 · 90일 · 1년)에, 신호마다 똑같이 1R씩 걸고 규칙대로 거래했다고 친 결과.
+/* 스캐너 규칙 성적: 스캐너 12개를 모두 같은 기간(최근 30일 · 90일 · 1년)에, 신호마다 똑같이 1R씩 걸고 규칙대로 거래했다고 친 결과.
    계산은 미리 해 둬요 (tools/rules.js가 이 사이트의 지표 파일을 그대로 돌려서 파일 두 개로 올려요). 여기서는 받아서 보여 주기만 해서 휴대폰에서도 바로 떠요.
    요약(rules.json)은 "지금" 탭과 스캐너마다의 한 줄에도 쓰고, 지난 거래 목록(rules-trades.json)은 스캐너 하나를 자세히 볼 때만 받아요. 화면은 "성적" 탭(js/siglog.js) 안에 그려요. */
 (() => {
-const { esc, store } = LC, SRC = LC.nowSig.SRC, DAY = 86400;
+const { esc, store } = LC, N = LC.nowSig, SRC = N.SRC, DAY = 86400;
 const FROM = ['https://raw.githubusercontent.com/wuho94551-cloud/wuho94551-cloud.github.io/data/', ...(/^http/.test(location.protocol) ? ['data/'] : [])];   /* 새로 계산해 올린 것, 사이트에 같이 들어 있는 것 (더 새것을 써요) */
 /* 이 사이트의 판 (스크립트 주소에 붙은 ?v=). 판이 바뀌면 규칙도 바뀌었을 수 있어서, 받아 둔 성적이 새것이어도 다시 받아요 */
 const VER = ((document.querySelector('script[src*="bundle.js?v="]') || {}).src || '').split('?v=')[1] || '';
 const PD = { 30:'30일', 90:'90일', 365:'1년' }, TFN = { '5m':'5분봉', '15m':'15분봉', '1h':'1시간봉', '4h':'4시간봉', '1d':'일봉' }, FEW = 20;   /* FEW = 이보다 적으면 우연일 수 있다고 흐리게 */
-const nm = s => s.replace(/^1000/, '').replace(/USDT$/, ''), PICK = { id:'pick', n:'오늘 볼 신호' }, srcOf = id => id === 'pick' ? PICK : SRC.find(x => x.id === id) || { id, n: id }, cnt = n => n.toLocaleString('en-US');
+const nm = s => s.replace(/^1000/, '').replace(/USDT$/, ''), PICK = { id:'pick', n:'오늘 볼 신호' }, srcOf = id => id === 'pick' ? PICK : N.srcOf(id), cnt = n => n.toLocaleString('en-US');
 const sR = (r, n = Math.abs(r) >= 99.95 ? 0 : 1) => (r >= 0 ? '+' : '−') + Math.abs(r).toLocaleString('en-US', { minimumFractionDigits: n, maximumFractionDigits: n }) + 'R', col = v => v >= 0 ? 'up' : 'down', pc = o => o.n ? Math.round(o.w / o.n * 100) + '%' : '-';
 /* 날짜(한국 시간). 올해가 아니면 앞에 몇 년인지 붙여요 */
 const kst = (t, o) => new Date(t * 1000).toLocaleString('ko-KR', { timeZone:'Asia/Seoul', hour12:false, ...o }), yr = t => kst(t, { year:'2-digit' }), yT = t => yr(t) === yr(Date.now() / 1000) ? '' : yr(t) + ' ', dT = t => yT(t) + kst(t, { month:'long', day:'numeric' }), hm = t => yT(t) + kst(t, { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit' });
@@ -30,7 +30,7 @@ const H = {
     const j = await this.tp; this.tp = null; if(j){ this.T = j; this.D = {} } return j },
   get(id, d = 365){ const s = this.S && this.S.src[id]; return (s && s.p[d]) || null },
   /* 스캐너 하나의 지난 거래 (끝난 순서) */
-  list(id){ if(this.D[id]) return this.D[id]; const X = this.T && this.T.src[id]; if(!X) return []; return this.D[id] = X.T.map(a => ({ src: a[9] || id, tf: a[9] ? this.T.src[a[9]].tf : X.tf, s: this.T.coins[a[0]], t0: a[1] * 60, t: (a[1] + a[2]) * 60, d: a[3], e: a[4], rk: a[5], R: a[6], nm: a[7], tp: a[8] || NaN })).sort((a, b) => a.t - b.t || a.t0 - b.t0) },
+  list(id){ if(this.D[id]) return this.D[id]; const X = this.T && this.T.src[id]; if(!X) return []; return this.D[id] = X.T.map(a => ({ src: a[9] || id, tf: LC.evid.tfOf(a[9] || id, a[7], a[9] ? this.T.src[a[9]].tf : X.tf), s: this.T.coins[a[0]], t0: a[1] * 60, t: (a[1] + a[2]) * 60, d: a[3], e: a[4], rk: a[5], R: a[6], nm: a[7], tp: a[8] || NaN })).sort((a, b) => a.t - b.t || a.t0 - b.t0) },
   /* 그날이 상승장이었는지 (전날 비트코인 종가가 100일 평균 위). 모르면 null */
   isUp(t){ const S = this.S, c = S && S.reg ? S.reg[Math.floor(t / DAY) - S.r0] : ''; return c === '1' ? true : c === '0' ? false : null },
   /* ── 다른 화면에 쓰는 한 줄 ── */
