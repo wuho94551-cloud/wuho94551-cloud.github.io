@@ -477,7 +477,7 @@ const dailyPack = (rows, entN, exN) => { const m = {}; if(!rows) return m; const
 
 /* ───────── 지금 장세에서 켜 둘 내 지표 (시장 상황판 · 브리핑이 같이 써요) ─────────
    지표마다 원본이 검증한 장세와 지금을 맞춰 봐요. 장세 = BTC 현물 일봉의 50일 · 200일 평균(엘리엇 타점과 같게, 전일 확정),
-   추세 돌파 = BTC 100일 평균 위, 시장 투매 = BTC 24시간 −7% 이하 또는 4시간 마감 RSI 25 이하(과매도 반등 v3와 같은 기준),
+   추세 돌파 = BTC 100일 평균 위, VWT 타점 = BTC 4시간봉 VWT가 상승(마감된 봉), 시장 투매 = BTC 24시간 −7% 이하 또는 4시간 마감 RSI 25 이하(과매도 반등 v3와 같은 기준),
    박스 스윕 롱 = 이 코인 4시간 종가가 EMA200 위(마감된 봉), 박스 스윕 숏 = BTC가 50일 평균 아래(원본이 검증한 하락 쪽 장세).
    자료를 받는 중이면 on: null (받고 나면 차트가 다시 계산해요) */
 const rsiW = (a, n) => { const o = new Array(a.length).fill(null); let g = 0, l = 0; for(let i = 1; i < a.length; i++){ const d = a[i] - a[i - 1], up = d > 0 ? d : 0, dn = d < 0 ? -d : 0;
@@ -507,6 +507,8 @@ function pickCore(o){
   if(cs) L.push({ k: 'BSFL', nm: '박스 스윕 실패 롱', tf: '4시간', on: e200, s: '', why: e200 == null ? (short ? '4시간봉이 아직 200개가 안 돼요' : wt(C)) : `${coin} 4시간 종가가 EMA200 ${e200 ? '위' : '아래'}${e200 ? '' : ' (MA 필터가 롱을 막아요)'}` });
   L.push({ k: 'BSFS', nm: '박스 스윕 실패 숏', tf: '15분 · 1시간', on: rg == null ? null : rg >= 3, s: '', why: rg == null ? wait : rg >= 3 ? 'BTC가 50일 평균 아래 (원본 검증이 하락장 위주)' : 'BTC가 50일 평균 위 (원본 검증이 하락장 위주라 쉬어요)' });
   L.push({ k: 'OSB2', nm: '과매도 반등', tf: '15분', on: flush, s: flush ? '투매 중' : '', why: flush == null ? wt(B4) : flush ? `시장 투매 중 (${mk})` : `시장 투매 때만 써요 (지금 ${mk})` });
+  /* VWT 타점: 약한 코인 숏은 BTC의 4시간봉 VWT가 상승일 때만 나와요 (지표의 기본 설정으로. BTC 차트에는 없는 타점) */
+  if(cs && coin !== 'BTC'){ const { len, mult } = LC.IND.DEFS.VWS.params, F = (B4 || []).filter(b => b.time + 14400 <= now), dir = F.length ? LC.IND.VWS_.vwt(F, len, mult).d[F.length - 1] : 0; L.push({ k: 'VWS', nm: '통합 VWT 타점', tf: '1시간', on: dir ? dir > 0 : null, s: '', why: !dir ? wt(B4) : dir > 0 ? 'BTC 4시간봉 VWT가 상승이라 약한 코인 숏을 받아요' : 'BTC 4시간봉 VWT가 하락이라 약한 코인 숏은 쉬어요' }) }
   /* 알짜 타점: ★ 급락 반등은 BTC 급락 구간(24시간 −5% 이하 또는 4시간 RSI 30 이하)에만, ◆ BTC 급등 따라 사기는 장세와 상관없이 나와요 */
   const dip = flush == null ? null : (ret != null && ret <= -5) || (r4 != null && r4 <= 30);
   if(cs) L.push({ k: 'ALZ', nm: '통합 알짜 타점', tf: '15분', all: true, on: dip == null ? null : true, s: '', why: dip == null ? wt(B4) : dip ? `BTC 급락 구간이라 ★ 급락 반등을 기다릴 때 (${mk})` : `◆ BTC 급등 따라 사기만 기다려요. ★ 급락 반등은 BTC가 급락했을 때만 나와요 (지금 ${mk})` });
@@ -631,5 +633,7 @@ if(LC.indPick){ LC.indPick.PRESETS.push({ name:'내 지표 · 엘리엇 타점',
 LC.IND.ewFlip = flipOf; LC.IND.ewFlipTxt = flipTxt; LC.IND.ewToday = ewToday; LC.IND.ewWeek = ewWeek; LC.IND.ewOwn = ewOwn; LC.IND.ewCore = ewCore; LC.IND.ewLate = ewLate; LC.IND.ewPlan = ewPlan; LC.IND.ewGot = gotDay; LC.IND.ewTrades = ewTrades; LC.IND.regimePick = regimePick; LC.IND.pickCore = pickCore; LC.IND.ewHist = hist; LC.IND.span = span; LC.IND.before = before; LC.IND.againAt = againAt; LC.IND.redo = redo; LC.IND.histVer = sym => sym ? (HV.s[sym] || 0) + '/' + (HV.s.BTCUSDT || 0) + '/' + ALTS.reduce((a, s) => a + (HV.s[s] || 0), 0) : HV.n;
 /* 스캐너가 코인을 많이 훑을 때: 다 계산한 코인의 일봉 · 4시간봉을 치워요 (같이 쓰는 BTC · 알트 12종과 지금 차트에 떠 있는 코인은 남겨요) */
 LC.IND.histDrop = (market, sym) => { if(sym === 'BTCUSDT' || ALTS.includes(sym) || (LC.app && LC.app.views || []).some(v => v.sym === sym)) return; ['1d', '4h'].forEach(tf => { const k = market + '|' + sym + '|' + tf; if(HIST[k] && !HIST[k].busy && !(OLDB[k] && OLDB[k].busy)){ delete HIST[k]; delete OLDB[k] } }); if(LC.bars) LC.bars.drop(market, sym, ['1d', '4h']) };
- LC.IND.histBusy = () => Object.values(HIST).some(d => d && d.busy && d.pr) || Object.values(OLDB).some(d => d.busy); LC.IND.histPending = () => Promise.all(Object.values(HIST).filter(d => d && d.busy && d.pr).map(d => d.pr.catch(() => {})).concat(Object.values(OLDB).map(d => d.busy))); LC.IND.ewAbove = aboveMa; LC.IND.ewPrevDay = prevDay; LC.IND.EW = { MARK, TAG, REG, regOkOf, lowFn }; LC.IND.ewAlt = { rows: altRows, fn: altFn, ALTS };
+/* 지표가 따로 받는 자료(알짜 타점의 5분봉)도 같이 기다리게 등록해요. pr은 실패해도 끝나기만 하는 약속이에요 */
+const SIDE = new Set(); LC.IND.histSide = pr => { SIDE.add(pr); pr.then(() => SIDE.delete(pr)) };
+LC.IND.histBusy = () => SIDE.size > 0 || Object.values(HIST).some(d => d && d.busy && d.pr) || Object.values(OLDB).some(d => d.busy); LC.IND.histPending = () => Promise.all([...SIDE, ...Object.values(HIST).filter(d => d && d.busy && d.pr).map(d => d.pr.catch(() => {})), ...Object.values(OLDB).map(d => d.busy)]); LC.IND.ewAbove = aboveMa; LC.IND.ewPrevDay = prevDay; LC.IND.EW = { MARK, TAG, REG, regOkOf, lowFn }; LC.IND.ewAlt = { rows: altRows, fn: altFn, ALTS };
 })();

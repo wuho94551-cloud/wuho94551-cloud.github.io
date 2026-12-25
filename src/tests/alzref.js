@@ -23,7 +23,7 @@
   /* C = 이 코인 15분봉, B = BTC 15분봉, B5 · C5 = 두 쪽의 5분봉. 마지막 봉까지 모두 마감된 것으로 (live면 마지막 봉은 진행 중).
      x = { gSel 1 A급만 · 2 A·B · 3 A·B·C · 4 전부, useF, fX, xSel 1 짧게 · 2 크게 · 3 나눠서, feeP } */
   const scan = (C, B, B5, C5, x, live) => {
-    const M = mbtc(B), LB = lower(B5), LC5 = lower(C5), out = { trades: [], log: [], sig: [], pos: null }, R4 = f_rsi4(); let au = NaN, ad = NaN, su = 0, sd = 0, atr = NaN, trs = 0, rsiPrev = NaN, rsi = NaN;
+    const M = mbtc(B), LB = lower(B5), LC5 = lower(C5), out = { trades: [], log: [], sig: [], st: [], pos: null }, R4 = f_rsi4(); let au = NaN, ad = NaN, su = 0, sd = 0, atr = NaN, trs = 0, rsiPrev = NaN, rsi = NaN;
     let pKind = 0, pAtr = NaN, pF5 = NaN, inPos = false, kd = 0, mode = 0, pe = NaN, ps = NaN, prk = NaN, pt1 = NaN, pt2 = NaN, pbar = NaN, pmax = 0, pst = 0, preal = 0, prem = 1;
     const put = (i, xp, r0, why) => { const R = r0 - x.feeP / 100 * pe / prk; out.trades.push({ k: kd, i: pbar, j: i, e: pe, rk: prk, xp, R, why, half: pst }); out.log.push(['end', i, kd, why]); inPos = false };
     for(let i = 0; i < C.length; i++){ const { open, high, low, close, volume } = C[i], time = C[i].time * 1000, ok = !live || i < C.length - 1;
@@ -51,7 +51,7 @@
         if(!na(r0)) put(i, xp, r0, why) }
       /* 3) 새 신호 (봉이 마감된 뒤에만) */
       if(warm && pKind === 0 && ok && !na(atr)){ const ct = inPos ? (kd <= 4 ? 3 : 2) : 0; if(takeG && ct < 3){ pKind = sigG; pAtr = atr; pF5 = NaN } else if(takeF && ct < 2){ pKind = 5; pAtr = atr; pF5 = f5 } }
-      out.sig.push(takeG ? sigG : takeF ? 5 : 0) }
+      out.sig.push(takeG ? sigG : takeF ? 5 : 0); out.st.push({ can: canAB ? 2 : canC ? 3 : canD ? 4 : 0, r1: ret1, r7: ret7, r4: cR4, r15: rsi }) }   /* st = 이 코인이 채운 급락 조건(2 A · B급, 3 C급, 4 D급)과 그 값 */
     out.pos = inPos ? { k: kd, i: pbar, e: pe, s: ps, rk: prk, half: pst } : null; out.next = pKind; return out };
   root.alzref = { scan, mbtc, lower, f_rsi4 };
 })(typeof window !== 'undefined' ? window : module.exports);

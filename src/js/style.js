@@ -179,9 +179,10 @@ class IndFill {
         (S.segs || []).forEach(g => { const x1 = X(g.t1), x2 = X(g.t2), y1 = Ym(g.p1), y2 = Ym(g.p2); if(x1 == null || x2 == null || y1 == null || y2 == null || (Math.max(x1, x2) < 0 && !g.ext) || Math.min(x1, x2) > W) return;
           let xe = x2, ye = y2; if(g.ext && x2 > x1 && x2 < W){ ye = y1 + (y2 - y1) * (W - x1) / (x2 - x1); xe = W }   /* 오른쪽 끝까지 늘린 추세선 */
           ctx.beginPath(); ctx.setLineDash(g.dot ? [1.5 * hr, 2.5 * hr] : g.dash ? [4 * hr, 3 * hr] : []); ctx.moveTo(x1, y1); ctx.lineTo(xe, ye); ctx.strokeStyle = col(g.col, g.a ?? .85); ctx.lineWidth = (g.w || 1.2) * hr; ctx.stroke(); ctx.setLineDash([]) });
-        (S.texts || []).forEach(t => { const x = X(t.time), y0 = Ym(t.price); if(x == null || y0 == null || x < -30 || x > W + 30) return; const y = t.mid ? y0 : y0 + (t.up ? -7 - (t.off || 0) : 7 + (t.off || 0)) * vr; ctx.textAlign = 'center'; ctx.textBaseline = t.mid ? 'middle' : t.up ? 'bottom' : 'top';
+        (S.texts || []).forEach(t => { let x = X(t.time); const y0 = Ym(t.price); if(x == null || y0 == null || x < -30 || x > W + 30) return; const y = t.mid ? y0 : y0 + (t.up ? -7 - (t.off || 0) : 7 + (t.off || 0)) * vr; ctx.textAlign = 'center'; ctx.textBaseline = t.mid ? 'middle' : t.up ? 'bottom' : 'top';
           const f1 = t.sz ? Math.round(t.sz * vr) : t.big ? Math.round(13 * vr) : fs; ctx.font = `600 ${f1}px ${LC.FONT}`;
-          if(t.bg || t.bgc){ const w = ctx.measureText(t.text).width + 8 * hr, h = f1 + 4 * vr; ctx.fillStyle = t.bgc ? col(t.bgc, t.bga ?? 1) : t.bg; ctx.fillRect(x - w / 2, t.mid ? y - h / 2 : t.up ? y - h + 1 * vr : y - 1 * vr, w, h) }
+          if(t.bg || t.bgc){ const w = ctx.measureText(t.text).width + 8 * hr, h = f1 + 4 * vr; if(x <= W) x = Math.min(x, W - w / 2 - 2 * hr);   /* 방금 나온 신호의 이름표가 오른쪽 끝에서 잘리지 않게 */
+            ctx.fillStyle = t.bgc ? col(t.bgc, t.bga ?? 1) : t.bg; ctx.fillRect(x - w / 2, t.mid ? y - h / 2 : t.up ? y - h + 1 * vr : y - 1 * vr, w, h) }
           const hasBg = !!(t.bg || t.bgc) && !t.mid; ctx.fillStyle = col(t.col, t.a ?? 1); ctx.fillText(t.text, x, t.up ? y - (hasBg ? 1 * vr : 0) : y + (hasBg ? 1 * vr : 0)) });
         /* 상태판: 지금 할 일과 가격을 왼쪽 위(지표 이름 줄 아래) 카드로. 오른쪽은 가격표가 쓰니까 비워 둬요. 좁은 화면에서도 모든 줄을 보여 주되, 글자와 줄 간격을 줄이고 긴 값은 잘라요.
            지금은 휴대폰 크게 보기에서만 여기서 앞 두 줄을 그려요. 넓은 화면은 접고 펴는 카드(chartview dockSync)로, 휴대폰 세로 화면은 아래 칸 카드로 보여요 */

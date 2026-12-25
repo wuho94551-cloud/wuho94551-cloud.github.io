@@ -18,13 +18,13 @@ const N = LC.night = {
   async sync(){ const S = LC.srv, O = S && S.remote && S.remote.opt; if(!O || this.busy || !S.code || !S.atLeast(2.4)) return; const c = this.cfg(), me = c.on && c.a !== c.b ? [c.a, c.b] : 0, sv = O.qh || 0;
     if(J(sv) !== J(store.get('srvQh', 0))){ store.set('srvQh', sv); if(J(sv) !== J(me)) this.put(sv ? { on: true, a: sv[0], b: sv[1] } : { on: false }); return } if(J(me) === J(sv)) return;
     this.busy = true; try{ const d = await S.api('/opt/' + S.code, { method: 'PUT', body: { ...O, qh: me } }); if(d && d.opt){ S.remote.opt = d.opt; store.set('srvQh', d.opt.qh || 0) } }catch(e){} finally{ this.busy = false } },
-  /* ── 신호 하나를 아침 글에 쓸 모양으로 ── x = 울린 신호 기록(js/siglog.js), nm 스캐너와 규칙 이름, n 근거 수, p 오늘 볼 신호, o 반대 신호 있음 */
-  one(x){ const s = LC.nowSig.SRC.find(y => y.id === x.src), r = LC.evid.OUT.has(x.src) ? null : LC.evid.of(x.s, { src: x.src, tf: x.tf, d: x.d, t: x.t, nm: x.f }), f = x.f ? x.src === 'ews' ? ' ' + x.f[0] : /^sc_u/.test(x.src) ? ' ' + x.f : '' : '';
-    return { src: x.src, tf: x.tf, s: x.s, d: x.d, e: x.e, sl: x.sl, tp: x.tp, lim: x.lim, cx: x.cx, t: x.t, at: x.at, z: x.z, nm: (s ? s.n : x.src) + f, n: r ? r.same.length + 1 : 0, ...(r && r.pick ? { p: 1 } : {}), ...(r && r.opp.length ? { o: 1 } : {}) } },
+  /* ── 신호 하나를 아침 글에 쓸 모양으로 ── x = 울린 신호 기록(js/siglog.js), nm 스캐너와 규칙 이름, tp 처음 닿을 목표(나눠 익절하면 절반을 정리하는 가격), n 근거 수, p 오늘 볼 신호, o 반대 신호 있음 */
+  one(x){ const s = LC.nowSig.SRC.find(y => y.id === x.src), r = LC.evid.OUT.has(x.src) ? null : LC.evid.of(x.s, { src: x.src, tf: x.tf, d: x.d, t: x.t, nm: x.f }), f = x.f ? x.src === 'ews' ? ' ' + x.f[0] : /^sc_(u|alz)/.test(x.src) ? ' ' + x.f : '' : '';
+    return { src: x.src, tf: x.tf, s: x.s, d: x.d, e: x.e, sl: x.sl, tp: x.h1 || x.tp, lim: x.lim, cx: x.cx, t: x.t, at: x.at, z: x.z, nm: (s ? s.n : x.src) + f, n: r ? r.same.length + 1 : 0, ...(r && r.pick ? { p: 1 } : {}), ...(r && r.opp.length ? { o: 1 } : {}) } },
   /* 휴대폰으로 보내는 글에 담긴 새 신호들 (서버가 모아 두었다가 아침 글을 만들 때 써요). L = [{ s, src, tf, d, t }] */
   forSrv(L){ const A = LC.sigLog ? LC.sigLog.all() : []; return L.map(g => A.find(x => x.src === g.src && x.s === g.s && x.d === (g.d > 0 ? 1 : -1) && x.t === g.t && !x.ref)).filter(Boolean).map(x => { const { z, ...o } = this.one(x); return o }) },
-  /* 지금 어떤지. c = 신호가 확정된 때부터의 15분봉. 끝났으면 채점 결과 그대로, 지정가가 아직이면 wait, 살아 있으면 진입가 근처(near)인지 멀어졌는지(far), 봉을 못 받았으면 '' */
-  state(x, c){ if(x.z) return { k: x.z.k }; const z = c && c.length ? LC.sigLog.grade(x, c) : undefined; if(z) return { k: z.k }; if(z === undefined) return { k:'' };
+  /* 지금 어떤지. c = 신호가 확정된 때부터의 15분봉. 끝났으면 채점 결과 그대로(절반 익절에 닿은 것도 새로 들어가기엔 늦어서 끝난 것으로 쳐요), 지정가가 아직이면 wait, 살아 있으면 진입가 근처(near)인지 멀어졌는지(far), 봉을 못 받았으면 '' */
+  state(x, c){ if(x.z) return { k: x.z.k }; const z = c && c.length ? LC.sigLog.grade(x.h1 ? { ...x, h1: undefined, tp: x.h1 } : x, c) : undefined; if(z) return { k: z.k }; if(z === undefined) return { k:'' };
     const px = c[c.length - 1].close, r = (px - x.e) * x.d / Math.abs(x.e - x.sl); return { k: x.lim && !c.some(b => b.time >= x.at && (x.d > 0 ? b.low <= x.e : b.high >= x.e)) ? 'wait' : Math.abs(r) <= NEAR ? 'near' : 'far', px, r } },
   /* a ~ b(ms)에 확정돼 울린 신호 모두와 지금 상태. 오늘 볼 신호, 근거가 많은 것, 새것 순서 */
   async list(a, b){ const L = LC.sigLog.all().filter(x => !x.ref && x.at * 1000 >= a && x.at * 1000 < b), S = [...new Set(L.filter(x => !x.z).map(x => x.s))], K = {}, now = Date.now() / 1000;

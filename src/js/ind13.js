@@ -244,7 +244,7 @@ function core(c, p, v, pre = {}){
 /* 신호는 마감된 봉에서 나와서, 같은 봉이 움직이는 동안은 1~3초에 한 번만 다시 계산해요 (key = 봉 · 설정 · 받은 자료. 바뀌면 바로) */
 const KEEP = new WeakMap(), keep = (v, key, f) => { const L = KEEP.get(v) || [], now = Date.now(), m = L.find(x => x.key === key); if(m && now - m.t < Math.min(3000, Math.max(900, m.ms * 25))) return m.r;
   const a = performance.now(), r = f(); KEEP.set(v, [{ key, t: now, ms: performance.now() - a, r }, ...L.filter(x => x.key !== key && now - x.t < 3000)].slice(0, 4)); return r };
-LC.IND.keep = keep;   /* js/ind15.js도 써요 */
+LC.IND.keep = keep;   /* js/ind15.js · js/ind16.js도 써요 */
 /* 차트에 켠 지표(다시 계산을 부를 수 있는 화면)만 앞 봉을 받아요. 스캐너와 시험은 받은 봉만으로 계산해요 */
 function uni(c, p, st, v){
   const cSec = v && SEC[v.tf], live = !!(v && v.updateInds && v.candles && cSec <= H4 && H4 % cSec === 0 && (v.market === 'spot' || v.market === 'futures') && LC.IND.before && c.length > 1); if(!live) return core(c, p, v);

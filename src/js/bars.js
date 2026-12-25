@@ -11,7 +11,7 @@ const unpack = a => { const c = []; for(let i = 0; i + 5 < a.length; i += 6) c.p
 const last = c => c[c.length - 1].time;
 /* 가진 것 꺼내기: 메모리, 없으면 저장소에서 한 번 */
 const held = async k => { if(M.has(k) || NODB.has(k)) return M.get(k); NODB.add(k); let d = null; try{ d = await LC.idb.get(PRE + k) }catch(e){} if(M.has(k)) return M.get(k);
-  if(!d || d.v !== 1 || !d.a || d.a.length < 18 || Date.now() - d.t > KEEP) return; const c = unpack(d.a), o = { c, full: d.full || 0, at: 0, sv: last(c) }; M.set(k, o); return o };
+  if(!d || d.v !== 1 || !d.a || d.a.length < 18 || Date.now() - d.t > KEEP) return; const c = unpack(d.a), o = { c, full: d.full || 0, cap: c.length, at: 0, sv: last(c) };   /* cap = 새 봉을 붙인 뒤에도 남겨 둘 봉 수 */ M.set(k, o); return o };
 const put = (k, o, sec) => { M.set(k, o); if(o.c.length > 3 && sec >= 300 && (!o.sv || (last(o.c) - o.sv) / sec >= 48)){ DIRTY.add(k); if(!tm) tm = setTimeout(flush, 4000) } return o.c };
 async function pull(k, market, sym, tf, want){
   const sec = SEC[tf], url = n => `${LC.EP[market].rest}/klines?symbol=${sym}&interval=${tf}&limit=${n}`, o = sec ? await held(k) : null, now = Date.now(), bar = t => Math.floor(t / 1000 / sec);

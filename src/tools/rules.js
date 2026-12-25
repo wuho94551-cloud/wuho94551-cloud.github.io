@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* 스캐너 성적표 만들기: 스캐너 12개의 규칙을 모두 같은 기간(최근 30일 · 90일 · 1년)에 돌려서, 지난 거래를 하나씩 뽑아 파일 두 개로 적어요.
+/* 스캐너 성적표 만들기: 스캐너 14개의 규칙을 모두 같은 기간(최근 30일 · 90일 · 1년)에 돌려서, 지난 거래를 하나씩 뽑아 파일 두 개로 적어요.
      rules.json        스캐너마다 기간별 횟수 · 이긴 횟수 · 합계 (사이트 곳곳의 "규칙 성적" 한 줄이 써요, 몇 KB). pick = "오늘 볼 신호"만 거래했을 때 (js/evid.js의 규칙)
      rules-trades.json 지난 거래 목록 (성적 탭의 자세히 보기와 지난 신호 복기가 써요)
    계산은 사이트의 지표 파일(js/ind*.js)을 그대로 불러서 해요. 그래서 차트에 뜨는 타점과 같은 규칙이고, 설정은 기본값이에요.
@@ -65,7 +65,7 @@ const klines = async u => { const q = new URL(u), p = q.searchParams, m = q.host
   const en = p.has('endTime') ? +p.get('endTime') : Infinity, st = p.has('startTime') ? +p.get('startTime') : null, t1 = Math.min(TO + sec, en / 1000), live = st == null && en === Infinity, far = TO - (DAYS + 200) * DAY, R = await bars(m, s, tf, live ? Math.min(far, Math.floor((t1 - (lim + 3) * sec) / DAY - 31) * DAY) : st != null ? Math.floor(st / 1000) : Math.floor((t1 - (lim + 3) * sec) / DAY - 31) * DAY); if(!R.length) throw new Error('400');
   const L = R.filter(x => x[0] <= en && (st == null || x[0] >= st)); return (st != null ? L.slice(0, lim) : live && L.length > lim ? L.filter((x, i) => i >= L.length - lim || x[0] >= far * 1000) : L.slice(-lim)).map(x => x.slice()) };
 
-/* ── 스캐너마다 ── tf 시간봉, warm 앞에 더 받는 봉 수(지표가 자리를 잡는 구간), coins 스캐너의 기본 코인 목록, run(봉, 코인) = 지표를 돌려 지난 거래 목록 [{ t0 신호 봉, t 끝난 봉, d, e 진입, rk 1R 폭, g 수수료 전 R, tp?, nm?, tf? 스캐너와 다른 시간봉의 신호면, te? 끝난 때가 그 봉의 마감이 아니면 }] */
+/* ── 스캐너마다 ── tf 시간봉, warm 앞에 더 받는 봉 수(지표가 자리를 잡는 구간), coins 스캐너의 기본 코인 목록, run(봉, 코인) = 지표를 돌려 지난 거래 목록 [{ t0 신호 봉, t 끝난 봉, d, e 진입, rk 1R 폭, g 수수료 전 R, tp?, nm?, tf? 스캐너와 다른 시간봉의 신호면, te? 끝난 때가 그 봉의 마감이 아니면 }], kind(거래) 요약에서 따로 셀 종류 (많이 나온 종류부터 적어요) */
 const pull = (f, re) => { const m = re.exec(fs.readFileSync(path.join(ROOT, 'js', f), 'utf8')); if(!m) throw new Error(f + '에서 코인 목록을 못 찾았어요'); return m[1] }, listOf = (f, re) => pull(f, re).replace(/['",]/g, ' ').trim().split(/\s+/).map(b => b + 'USDT');
 const COINS = { main: listOf('sigal.js', /const COINS = \[([^\]]+)\]/), bs4: listOf('sigal.js', /const BC = \[([^\]]+)\]/), tb: listOf('tbscan.js', /const COINS = \[([^\]]+)\]/), fs: listOf('fscan.js', /const COINS = '([^']+)'/), ew: listOf('ewscan.js', /const COINS = '([^']+)'/), u4: listOf('uscan.js', /B1 = mk\('([^']+)'\)/).slice(0, +pull('uscan.js', /BIG = (\d+)/)) };
 const SRC = LC => { const D = LC.IND.DEFS, V = (c, s, tf) => ({ market:'futures', sym: s, tf, prec: LC.autoPrec(c[c.length - 1].close), candles: c }), P = (k, o) => ({ ...D[k].params, ...o });
@@ -80,6 +80,8 @@ const SRC = LC => { const D = LC.IND.DEFS, V = (c, s, tf) => ({ market:'futures'
     { id:'tb', n:'돌파', tf:'1d', coins: COINS.tb, warm: 520, prep: T('1d'), run: async c => past(D.TBREAK.calc(c, P('TBREAK'), {}, null)) },
     { id:'ews', n:'엘리엇', tf:'4h', coins: COINS.ew, warm: 1500, run: ind('EWS', '4h') },
     { id:'sc_u4', n:'통합', tf:'4h', coins: COINS.u4, warm: 2000, run: uni },
+    { id:'sc_alz', n:'알짜', tf:'15m', coins: COINS.main, warm: 3000, kind: x => LC.evid.famOf('sc_alz', '', x.nm) === 'lag' ? '◆' : '★', run: ind('ALZ', '15m', { showTbl:0, bg:0, useAl:0 }) },
+    { id:'sc_vws', n:'VWT', tf:'1h', coins: COINS.main.filter(s => s !== 'BTCUSDT'), warm: 3000, run: ind('VWS', '1h', { showTbl:0, bg:0, useAl:0 }) },
     { id:'sc_bs4', n:'스윕4H', tf:'4h', coins: COINS.bs4, warm: 1000, prep: t => LC.IND.fund.ready(t), run: async c => Object.assign(LC.IND.BS4.hist(c, 14400), { op: LC.IND.BS4.open(c, 14400) }) },
     { id:'sc_bsl', n:'스윕롱', tf:'4h', coins: COINS.main, warm: 1000, run: ind('BSFL', '4h') },
     { id:'sc_bws', n:'스윙', tf:'4h', coins: COINS.main, warm: 1500, run: ind('BWS', '4h') },
@@ -116,7 +118,8 @@ const NC = 24, sum = (T, to, days, isUp) => { const lo = to - days * DAY, L = T.
         if(!LC.evid.OUT.has(D.id)) [...L, ...(L.op || [])].forEach(x => { if(!(x.e > 0) || !(x.rk > 0) || !(x.t0 > 0) || (x.t != null && x.t < TO - (DAYS + 20) * DAY)) return; const fam = LC.evid.famOf(D.id, '', x.nm), tf = x.tf || D.tf, hist = x.t != null && !x.open && isFinite(x.g); EV.push({ s, src: D.id, fam, d: x.d, at: LC.evid.atOf(fam, tf, x.t0), end: hist ? x.te || x.t + SEC[tf] : null, t0: x.t0, t: hist ? x.t : null, e: x.e, rk: x.rk, nm: x.nm, tp: x.tp, R: hist ? net(x) : null }) });
         L.forEach(x => { if(!(x.t >= TO - DAYS * DAY) || !(x.rk > 0) || !(x.e > 0) || !isFinite(x.g)) return; T.push({ s, ...x, R: net(x) }) }) }catch(e){ bad.push(s); log(D.id, s, e.stack ? e.stack.split('\n').slice(0, 3).join(' | ') : e) } ms += Date.now() - a }
     T.sort((a, b) => a.t - b.t || (a.s < b.s ? -1 : 1));
-    out.src[D.id] = { tf: D.tf, c: nc, p: Object.fromEntries([30, 90, 365].filter(d => d <= DAYS).map(d => [d, sum(T, TO, d, isUp)])) };
+    const PDS = [30, 90, 365].filter(d => d <= DAYS); out.src[D.id] = { tf: D.tf, c: nc, p: Object.fromEntries(PDS.map(d => [d, sum(T, TO, d, isUp)])) };
+    if(D.kind) out.src[D.id].k = Object.fromEntries([...new Set(T.map(D.kind))].sort((a, b) => T.filter(x => D.kind(x) === b).length - T.filter(x => D.kind(x) === a).length).map(k => [k, Object.fromEntries(PDS.map(d => { const L = T.filter(x => D.kind(x) === k && x.t >= TO - d * DAY); return [d, [L.length, L.filter(x => x.R > 0).length, r(L.reduce((a, x) => a + x.R, 0), 1)]] }))]));
     all.src[D.id] = { tf: D.tf, T: T.map(row) };
     const q = out.src[D.id].p; log(`${D.n.padEnd(5)} ${D.tf.padEnd(3)} 코인 ${nc}/${D.coins.length} · ` + Object.entries(q).map(([d, z]) => `${d}일 ${z.n}회 ${z.n ? Math.round(z.w / z.n * 100) + '%' : '-'} ${z.r >= 0 ? '+' : ''}${z.r}R`).join(' · ') + ` · 계산 ${(ms / 1000).toFixed(1)}초, 모두 ${((Date.now() - t1) / 1000).toFixed(1)}초${bad.length ? ' · 빠짐 ' + bad.join(' ') : ''}`);
     for(const k of [...BK.keys()]) if(!/BTCUSDT/.test(k)) BK.delete(k) }
