@@ -14,6 +14,8 @@ const win = (x, tf, at) => { const s = sec(tf), from = Math.floor(at / s) * s - 
 const sure = x => x.src === 'tb' ? x.t0 : x.t0 + sec(x.tf);
 /* 지금 보고 있는 봉 (마지막으로 마감된 봉) */
 const cur = v => v.candles[v.replay.idx];
+/* 스윕4H 숏이 지금 보고 있는 봉까지 한 번 더 얹었으면 그 가격 (js/ind10.js의 addAt). 4시간봉 마감으로 정해져서, 더 짧은 시간봉으로 봐도 그 마감 때의 종가로 찾아요 */
+const addOn = (v, x) => { const s = sec(v.tf), S = sec(x.tf), c = v.candles; if(x.src !== 'sc_bs4' || x.nm !== '추가' || s > S) return null; for(let i = c.findIndex(b => b.time >= x.t0 + S); i >= 0 && i <= v.replay.idx; i++) if((c[i].time + s) % S === 0){ const q = LC.IND.BS4.addAt(x.e, x.rk, c[i].close); if(q) return q.ad } return null };
 const R = LC.review = {
   /* L = 같이 넘겨 볼 신호 목록(새것부터), i = 그중 몇 번째, list = 끝내면 다시 열 화면(휴대폰) */
   open(x, L = [x], i = 0, list = null){ const app = LC.app, v = app && app.active; if(!v || !x || !(x.t0 > 0)) return; const old = v._rv; if(v.replay && !old) v.replayExit(true);
@@ -53,9 +55,9 @@ const R = LC.review = {
     v.q('.rp-t').hidden = true; v.q('[data-r=end]').hidden = false; v.q('[data-r=exit]').textContent = '끝내기'; this.label(v); this.fitBar(v) },
   /* 지금 보고 있는 봉과, 그 봉 종가로 몇 R인지. 끝난 봉에 닿으면 재생을 멈추고 결과를 보여 줘요 */
   label(v){ const V = v._rv; if(!V) return; const T = v.q('.rp-time'), B = v.q('[data-r=end]'), x = V.x, r = v.replay; v.q('.cv-replay').classList.toggle('wait', !r); if(!r || !v._win){ T.textContent = '그때 봉을 받는 중…'; B.textContent = '결과 보기'; return }
-    const b = cur(v), over = this.over(v), s = sec(v.tf), k = Math.max(0, Math.round((b.time + s - Math.ceil(sure(x) / s) * s) / s)), g = x.rk > 0 ? (b.close - x.e) * x.d / x.rk : 0;
+    const b = cur(v), over = this.over(v), s = sec(v.tf), k = Math.max(0, Math.round((b.time + s - Math.ceil(sure(x) / s) * s) / s)), A = addOn(v, x), g = x.rk > 0 ? (b.close - x.e + (A ? b.close - A : 0)) * x.d / x.rk : 0;
     if(over && !V.done){ V.done = true; if(r.timer) v.replayToggle() } if(!over) V.done = false; B.textContent = over ? '처음으로' : '결과 보기';
-    T.title = ''; T.innerHTML = over ? `<b class="${cls(x.R)}">결과 ${sR(x.R)}</b> <span class="dim">${durT(x.t - x.t0)} · 수수료 뺌</span>` : `<b class="${cls(g)}">${k ? '' : '진입 '}${sR(g)}</b> <span class="dim">${hm(b.time + s)}${k ? ` · 신호 뒤 ${k}봉` : ' · 신호 봉 마감'}</span>`; T.title = T.textContent },
+    T.title = ''; T.innerHTML = over ? `<b class="${cls(x.R)}">결과 ${sR(x.R)}</b> <span class="dim">${durT(x.t - x.t0)} · 수수료 뺌</span>` : `<b class="${cls(g)}">${k ? '' : '진입 '}${sR(g)}</b> <span class="dim">${hm(b.time + s)}${k ? ` · 신호 뒤 ${k}봉` : ' · 신호 봉 마감'}${A ? ' · 한 번 더 얹음' : ''}</span>`; T.title = T.textContent },
   /* 복기 정리. drop = 다른 차트로 가면서, exit = "끝내기"를 눌러 보던 차트로 */
   clean(v){ const V = v._rv; if(!V) return null; v._rv = null; this.back(v); [...v.inds].forEach(i => { if(i._tmp) this.rm(v, i) }); v.inds.forEach(i => v.applyIndStyle(i)); v.renderLegendInds(); v.box.classList.remove('rv-on'); const el = v.q('.cv-replay'); el.classList.remove('rv', 'wait', 'nar'); el.hidden = true; v.q('.rp-x').hidden = true; v.q('.rp-t').hidden = false; v.q('[data-r=end]').hidden = true; v.q('[data-r=exit]').textContent = '실시간으로'; v.chart.timeScale().applyOptions({ rightOffset: V.back.ro }); v._bs1 = V.back.bs; LC.chartx && LC.chartx.layout(v); return V },
   drop(v){ const V = this.clean(v); if(V && v.tf === V.tf){ v.tf = V.back.tf; v.inds.forEach(i => v.applyIndStyle(i)) } },

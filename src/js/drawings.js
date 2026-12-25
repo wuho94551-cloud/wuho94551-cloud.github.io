@@ -438,7 +438,7 @@ class Drawings {
       mb.addEventListener('input', read); mb.addEventListener('change', read);
       q('#dsDef').onclick = () => { read(); this.remember(it); q('#dsDef').textContent = '기본으로 저장했어요' };
       q('#dsCancel').onclick = close; q('#dsOk').onclick = () => { ok = true; close() };
-    }, 'mid', () => { document.querySelectorAll('.cpop').forEach(x => x.remove());
+    }, 'mid', () => { document.querySelectorAll('.cpop').forEach(x => x.remove()); if(it.type === 'ewchk') LC.waveChk.optEnd(ok);
       if(!ok){ hook.restore && hook.restore(); const o = JSON.parse(snap); Object.keys(it).forEach(k => delete it[k]); Object.assign(it, o); this.undoStack.pop(); this.save(); this.updateBar() }
       else hook.done && hook.done() });
   }

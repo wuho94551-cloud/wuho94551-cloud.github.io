@@ -10,7 +10,7 @@
 const fs = require('fs'), path = require('path'), vm = require('vm'), zlib = require('zlib');
 const ROOT = path.join(__dirname, '..'), arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d };
 const OUT = path.resolve(arg('out', path.join(ROOT, 'data'))), CACHE = path.resolve(arg('cache', '/tmp/rules-cache')), DAYS = +arg('days', 365), ONLY = arg('only', '').split(',').filter(Boolean);
-const BASE = process.env.RULES_BASE || 'https://s3-ap-northeast-1.amazonaws.com/data.binance.vision/data/', DAY = 86400, FEE = .1;   /* FEE = 왕복 수수료 % (모든 스캐너에 똑같이) */
+const BASE = process.env.RULES_BASE || 'https://s3-ap-northeast-1.amazonaws.com/data.binance.vision/data/', DAY = 86400, FEE = .1;   /* FEE = 왕복 수수료 % (모든 스캐너에 똑같이. 한 번 더 얹은 거래는 두 물량 모두) */
 const SEC = { '5m':300, '15m':900, '1h':3600, '4h':14400, '1d':DAY, '1w':7 * DAY }, sleep = ms => new Promise(r => setTimeout(r, ms)), iso = t => new Date(t * 1000).toISOString().slice(0, 10);
 const log = (...a) => console.log(...a);
 
@@ -37,6 +37,16 @@ const BK = new Map(), barsRaw = async (m, s, tf, from) => { const out = [], d0 =
 /* 봉 묶음을 한 번만 풀어서 같이 써요. 끝에 "지금 막 열린 봉"을 하나 붙여요 (지표는 마지막 봉을 아직 진행 중이라고 보고 빼니까) */
 const bars = async (m, s, tf, from) => { const k = m + '|' + s + '|' + tf, o = BK.get(k); if(o && o.from <= from) return o.pr;
   const pr = barsRaw(m, s, tf, from).then(R => { if(R.length && SEC[tf] <= DAY && R[R.length - 1][0] >= (TO - SEC[tf] * 3) * 1000){ const p = R[R.length - 1][4]; R.push([TO * 1000, p, p, p, p, '0', (TO + SEC[tf]) * 1000 - 1, '0', 0, '0', '0', '0']) } return R }); BK.set(k, { from, pr }); return pr };
+/* ── 펀딩비 (스윕4H 숏) ── 정산 기록은 달이 끝나야 한 달치 묶음으로 올라와서, 이번 달은 날마다 올라오는 프리미엄 지수 5분봉으로 계산해요 (바이낸스가 정산하는 식 그대로: 정산 사이 5분봉들을 뒤로 갈수록 무겁게 평균 낸 P에, 0.01% − P를 ±0.05% 안으로 자른 값을 더함).
+   2026년 11월 정산 89번을 실제 값과 견줬을 때 코인마다 평균 0.001~0.004% 차이였어요. 정산 간격은 마지막 묶음에 적힌 것을 써요 */
+const FK = new Map(), fundRows = s => { if(!FK.has(s)) FK.set(s, (async () => { const from = TO - (DAYS + 200) * DAY, d0 = new Date(from * 1000), P = [], o = []; let y = d0.getUTCFullYear(), mo = d0.getUTCMonth(), h = 8, done = Date.UTC(y, mo, 1) / 1000;
+    for(let t = done; t < TO; t = Date.UTC(y, ++mo, 1) / 1000){ const ym = iso(t).slice(0, 7), end = Date.UTC(y, mo + 1, 1) / 1000; P.push([end, file(`futures/um/monthly/fundingRate/${s}/${s}-fundingRate-${ym}.zip`, end > TO - 12 * DAY)]) }
+    for(const [end, p] of P){ const b = await p; if(!b) continue; for(const l of unzip(b).toString('latin1').split('\n')){ const f = l.split(','); if(!(+f[0] > 0)) continue; o.push([+f[0], f[2].trim()]); h = +f[1] || h } if(end <= TO) done = end }
+    const B = (await Promise.all(Array.from({ length: Math.round((TO - done) / DAY) }, (_, i) => file(`futures/um/daily/premiumIndexKlines/${s}/5m/${s}-5m-${iso(done + i * DAY)}.zip`, done + i * DAY > TO - 4 * DAY)))).flatMap(b => b ? rowsOf(b) : []), G = new Map(), n = h * 3600;
+    B.forEach(x => { const k = Math.floor(x[0] / 1000 / n); G.has(k) ? G.get(k).push((+x[1] + +x[4]) / 2) : G.set(k, [(+x[1] + +x[4]) / 2]) });
+    [...G].sort((a, b) => a[0] - b[0]).forEach(([k, L]) => { if(L.length < n / 300 * .9) return; let a = 0, w = 0; L.forEach((x, i) => { a += x * (i + 1); w += i + 1 }); const p = a / w; o.push([(k + 1) * n * 1000, String((p + Math.max(-.0005, Math.min(.0005, .0001 - p))) * h / 8)]) }); return o })()); return FK.get(s) };
+/* 바이낸스 정산 기록 요청과 같은 모양으로 답해요 (startTime부터 limit개) */
+const funding = async u => { const p = new URL(u).searchParams, st = +p.get('startTime') || 0, en = +p.get('endTime') || Infinity, R = await fundRows(p.get('symbol')); return R.filter(x => x[0] >= st && x[0] <= Math.min(en, TO * 1000)).slice(0, +p.get('limit') || 100).map(x => ({ symbol: p.get('symbol'), fundingTime: x[0], fundingRate: x[1] })) };
 const toBar = x => ({ time: x[0] / 1000, open: +x[1], high: +x[2], low: +x[3], close: +x[4], volume: +x[5] });
 
 /* ── 사이트의 지표 파일을 불러오기 ── 화면이 없는 곳이라 시세 요청(LC.getJSON)만 위 묶음으로 바꿔 끼워요 */
@@ -47,7 +57,7 @@ const load = () => { const RD = Date, D2 = class extends RD { constructor(...a){
   g.document = { querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, createElement: el, addEventListener(){}, removeEventListener(){}, body: el(), documentElement: el(), head: el(), hidden: false, visibilityState: 'visible' };
   g.addEventListener = g.removeEventListener = () => {}; g.requestAnimationFrame = f => setTimeout(f, 0); g.cancelAnimationFrame = clearTimeout; g.matchMedia = () => ({ matches: false, addEventListener(){} });
   const ctx = vm.createContext(g), html = fs.readFileSync(path.join(ROOT, 'index.src.html'), 'utf8'), run = f => vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', f), 'utf8'), ctx, { filename: f });
-  run('util.js'); const LC = g.LC; LC.getJSON = klines; LC.toast = () => {};
+  run('util.js'); const LC = g.LC; LC.getJSON = u => /\/fundingRate\?/.test(u) ? funding(u) : klines(u); LC.toast = () => {};
   [...html.matchAll(/<script src="js\/(ind(?:icators|\d+)?)\.js"><\/script>/g)].forEach(m => run(m[1] + '.js')); run('evid.js'); return LC };
 /* 바이낸스 봉 요청과 같은 모양으로 답해요 (startTime · endTime · limit). 지표가 "지금까지의 1,000봉"을 달라고 하는 큰 시간봉 · 비트코인 자료는 개수를 무시하고 기간 처음보다 200일 앞부터 다 줘요.
    안 그러면 1시간봉은 최근 41일, 4시간봉은 최근 166일만 있어서, 그보다 오래된 신호는 큰 흐름을 모른 채로 세게 돼요 (사이트 차트와 다르게 나와요) */
@@ -69,7 +79,7 @@ const SRC = LC => { const D = LC.IND.DEFS, V = (c, s, tf) => ({ market:'futures'
     { id:'ews', n:'엘리엇', tf:'4h', coins: COINS.ew, warm: 1500, run: ind('EWS', '4h') },
     { id:'sc_u4', n:'통합4H', tf:'4h', coins: COINS.u4, warm: 2000, run: ind('UNI3', '4h', { simple:1, onlyVal:1, useTD:0, useL:0, useS:0, useMG:0, useEF:0, showTbl:0, showStat:0, useAl:0, alMove:0 }) },
     { id:'sc_uni', n:'통합', tf:'1h', coins: COINS.main, warm: 2000, run: ind('UNI3', '1h', { showTbl:0, showStat:0, useAl:0, alMove:0 }) },
-    { id:'sc_bs4', n:'스윕4H', tf:'4h', coins: COINS.bs4, warm: 1000, run: async c => Object.assign(LC.IND.BS4.hist(c, 14400), { op: LC.IND.BS4.open(c, 14400) }) },
+    { id:'sc_bs4', n:'스윕4H', tf:'4h', coins: COINS.bs4, warm: 1000, prep: t => LC.IND.fund.ready(t), run: async c => Object.assign(LC.IND.BS4.hist(c, 14400), { op: LC.IND.BS4.open(c, 14400) }) },
     { id:'sc_bsl', n:'스윕롱', tf:'4h', coins: COINS.main, warm: 1000, run: ind('BSFL', '4h') },
     { id:'sc_bws', n:'스윙', tf:'4h', coins: COINS.main, warm: 1500, run: ind('BWS', '4h') },
     { id:'fs', n:'페이드', tf:'1h', coins: COINS.fs, warm: 1500, prep: T('1h'), run: async c => past(D.EFADE.calc(c, P('EFADE'), {}, null)) },
@@ -96,14 +106,14 @@ const NC = 24, sum = (T, to, days, isUp) => { const lo = to - days * DAY, L = T.
   const BD = (await bars('futures', 'BTCUSDT', '1d', TO - (DAYS + 420) * DAY)).map(toBar), UP = new Map(); for(let i = 100; i < BD.length; i++){ let a = 0; for(let j = i - 100; j < i; j++) a += BD[j].close; UP.set(BD[i].time / DAY, BD[i - 1].close > a / 100) }
   const isUp = t => UP.get(Math.floor(t / DAY)); out.r0 = Math.min(...UP.keys()); for(let d = out.r0; d <= TO / DAY; d++) out.reg += UP.get(d) ? '1' : '0';
   log(`자료: ${iso(TO - DAY)}까지 · 최근 ${DAYS}일 · 상승장 ${[...out.reg.slice(-DAYS - 1, -1)].filter(x => x === '1').length}일`);
-  const row = x => [cix(x.s), x.t0 / 60, (x.t - x.t0) / 60, x.d, p8(x.e), p8(x.rk), r(x.R, 2), x.nm || '', ...(x.tp > 0 ? [p8(x.tp)] : [])];
+  const net = x => r(x.g - FEE / 100 * (x.e + (x.ad || 0)) / x.rk, 2), row = x => [cix(x.s), x.t0 / 60, (x.t - x.t0) / 60, x.d, p8(x.e), p8(x.rk), r(x.R, 2), x.nm || '', ...(x.tp > 0 ? [p8(x.tp)] : [])];
   const EV = [];   /* "오늘 볼 신호"를 셀 거래들 (끝난 것과 아직 들고 있는 것) */
   for(const D of S){ const t1 = Date.now(), from = Math.floor((TO - DAYS * DAY - D.warm * SEC[D.tf]) / DAY) * DAY, T = []; let bad = [], nc = 0; if(D.prep) await D.prep(from); const btc = D.id === 'sc_osb' ? (await bars('futures', 'BTCUSDT', D.tf, from)).map(toBar) : null; let ms = 0;
     const B = D.coins.map(s => bars('futures', s, D.tf, from).catch(e => { log(s, e.message); return [] }));   /* 받기는 한꺼번에, 계산은 하나씩 */
     for(let i = 0; i < D.coins.length; i++){ const s = D.coins[i], c = (await B[i]).map(toBar); if(c.length < 100){ bad.push(s); continue } if(c[c.length - 1].time < TO - 3 * SEC[D.tf]){ bad.push(s); continue }
       const a = Date.now(); try{ const L = await D.run(c, s, btc); nc++;
-        if(!LC.evid.OUT.has(D.id)) [...L, ...(L.op || [])].forEach(x => { if(!(x.e > 0) || !(x.rk > 0) || !(x.t0 > 0) || (x.t != null && x.t < TO - (DAYS + 20) * DAY)) return; const fam = LC.evid.famOf(D.id, '', x.nm), hist = x.t != null && !x.open && isFinite(x.g); EV.push({ s, src: D.id, fam, d: x.d, at: LC.evid.atOf(fam, D.tf, x.t0), end: hist ? x.t + SEC[D.tf] : null, t0: x.t0, t: hist ? x.t : null, e: x.e, rk: x.rk, nm: x.nm, tp: x.tp, R: hist ? r(x.g - FEE / 100 * x.e / x.rk, 2) : null }) });
-        L.forEach(x => { if(!(x.t >= TO - DAYS * DAY) || !(x.rk > 0) || !(x.e > 0) || !isFinite(x.g)) return; T.push({ s, ...x, R: r(x.g - FEE / 100 * x.e / x.rk, 2) }) }) }catch(e){ bad.push(s); log(D.id, s, e.stack ? e.stack.split('\n').slice(0, 3).join(' | ') : e) } ms += Date.now() - a }
+        if(!LC.evid.OUT.has(D.id)) [...L, ...(L.op || [])].forEach(x => { if(!(x.e > 0) || !(x.rk > 0) || !(x.t0 > 0) || (x.t != null && x.t < TO - (DAYS + 20) * DAY)) return; const fam = LC.evid.famOf(D.id, '', x.nm), hist = x.t != null && !x.open && isFinite(x.g); EV.push({ s, src: D.id, fam, d: x.d, at: LC.evid.atOf(fam, D.tf, x.t0), end: hist ? x.t + SEC[D.tf] : null, t0: x.t0, t: hist ? x.t : null, e: x.e, rk: x.rk, nm: x.nm, tp: x.tp, R: hist ? net(x) : null }) });
+        L.forEach(x => { if(!(x.t >= TO - DAYS * DAY) || !(x.rk > 0) || !(x.e > 0) || !isFinite(x.g)) return; T.push({ s, ...x, R: net(x) }) }) }catch(e){ bad.push(s); log(D.id, s, e.stack ? e.stack.split('\n').slice(0, 3).join(' | ') : e) } ms += Date.now() - a }
     T.sort((a, b) => a.t - b.t || (a.s < b.s ? -1 : 1));
     out.src[D.id] = { tf: D.tf, c: nc, p: Object.fromEntries([30, 90, 365].filter(d => d <= DAYS).map(d => [d, sum(T, TO, d, isUp)])) };
     all.src[D.id] = { tf: D.tf, T: T.map(row) };

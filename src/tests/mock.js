@@ -31,6 +31,7 @@ module.exports = async (p) => {
     if(u.includes('exchangeInfo')) return j({symbols:['BTCUSDT','ETHUSDT','SOLUSDT'].map(s=>({symbol:s,baseAsset:s.slice(0,-4),contractType:'PERPETUAL',status:'TRADING',filters:[{filterType:'PRICE_FILTER',tickSize:'0.10'}]}))});
     if(u.includes('ticker/24hr')) return j(['BTCUSDT','ETHUSDT','SOLUSDT'].map(s=>({symbol:s,lastPrice:'58000',priceChangePercent:'-2.1',quoteVolume:'1000000000',highPrice:'59000',lowPrice:'57000'})));
     if(u.includes('premiumIndex')&&u.includes('symbol=')) return j({symbol:'BTCUSDT',lastFundingRate:'0.0001',nextFundingTime:now+3600000,markPrice:'58000'});
+    if(/fundingRate\?.*startTime=/.test(u)){ const q = new URL(u).searchParams, H8 = 288e5, a = Math.ceil(+q.get('startTime') / H8), b = Math.floor(Math.min(+q.get('endTime') || Infinity, Date.now()) / H8); return j(Array.from({length:Math.max(0, Math.min(+q.get('limit') || 100, b - a + 1))}, (_, i) => ({symbol:q.get('symbol'),fundingTime:(a + i) * H8 + 3,fundingRate:'0.00010000'}))) }
     if(u.includes('openInterestHist')||u.includes('LongShort')) return j([]);
     if(u.includes('alternative.me')) return j({data:[{value:'13',value_classification:'Extreme Fear'}]});
     if(u.includes('stats-data.hyperliquid')) return j({leaderboardRows:Array.from({length:8},(_,i)=>({ethAddress:'0x'+String(i).repeat(40),accountValue:String(5e6*(i+1)),displayName:null,windowPerformances:[['month',{pnl:'1000',vlm:'5000000'}]]}))});

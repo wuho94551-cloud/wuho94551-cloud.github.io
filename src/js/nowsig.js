@@ -91,7 +91,7 @@ const N = {
   nameOf(p){ return p.x ? p.x.src.n + this.fT(p.x) : EV.name(p.q) },
   judge(o, now){ const px = this.px(o.s, o.L[0]), flat = L => L.flatMap(x => x.also ? [x, ...x.also] : [x]), all = flat(o.L), has = q => all.some(x => x.src.id === q.src && x.d === q.d && (x.t === q.t || x.t === q.id)), day14 = x => now - x.at < EV.WIN;
     /* 근거 = 이 줄들 가운데 확정된 신호 + 장부에만 있는 거래 (스캐너의 "최근 신호"보다 오래됐지만 규칙대로라면 아직 들고 있는 것, 자리가 없어 건너뛴 돌파) */
-    const book = EV.trades(o.s, px).filter(q => !has(q) && this.on(SRC[RANK.get(q.src)])), real = all.filter(proof), P = [...real.flatMap(x => x.fam.map(fam => ({ fam, d: x.d, at: x.at, x }))), ...book.map(q => ({ fam: q.fam, d: q.d, at: q.at, q }))];
+    const book = EV.trades(o.s, px).filter(q => !has(q) && this.on(SRC[RANK.get(q.src)])), real = all.filter(proof), P = [...real.flatMap(x => x.fam.map(fam => ({ fam, d: x.d, at: x.at0 || x.at, x }))), ...book.map(q => ({ fam: q.fam, d: q.d, at: q.at, q }))];
     const top = P.reduce((a, p) => !a || p.at > a.at ? p : a, null), ev = top ? EV.count({ fam: top.x ? top.x.fam : top.fam, d: top.d, at: top.at }, P.filter(p => p !== top && !(top.x && p.x === top.x))) : null, fams = d => new Set(P.filter(p => p.d === d && day14(p)).map(p => p.fam)).size, dir = L => L.some(x => x.d > 0) - L.some(x => x.d < 0);
     const solid = [...real, ...book.filter(day14)], both = L => L.some(x => x.d > 0) && L.some(x => x.d < 0), mix = solid.length ? both(solid) : both(o.L), d = mix ? 0 : dir(solid.length ? solid : o.L), today = !!(top && ev.pick && !mix && now - top.at < DAY), n = today ? ev.same.length + (top.x ? top.x.fam.length : 1) : mix ? Math.max(fams(1), fams(-1)) : fams(d);
     /* 근거가 둘 이상이면 장부에만 있는 거래도 줄로 보여 줘요 */
@@ -105,9 +105,9 @@ const N = {
   past: (x, px) => x.k === 'pend' || x.k === 'soon' || !(px > 0) ? 0 : x.sl > 0 && (px - x.sl) * x.d <= 0 ? -1 : x.tp > 0 && (px - x.tp) * x.d >= 0 ? 1 : 0,
   /* 늦게 들어가도 되는 자리(x.lim)를 벗어났는지. lim = 숫자면 유리한 쪽 한도, [낮은 값, 높은 값]이면 그 사이에서만 */
   over: (x, px) => x.lim == null || !(px > 0) ? '' : Array.isArray(x.lim) ? (px < x.lim[0] || px > x.lim[1] ? '진입 범위 밖' : '') : (px - x.lim) * x.d > 0 ? '진입 한도 지남' : '',
-  limT: x => x.lim == null ? '' : Array.isArray(x.lim) ? `${LC.fmtPx(x.lim[0])} ~ ${LC.fmtPx(x.lim[1])} 안이면 진입 가능` : `${LC.fmtPx(x.lim)} ${x.d > 0 ? '이하면' : '이상이면'} 진입 가능`,
-  /* 지금 몇 R 움직였는지 (손절 폭 기준) */
-  rNow(x, px){ const rk = rkOf(x), r = rk > 0 && px > 0 ? (px - x.e) * x.d / rk : NaN; return isFinite(r) ? r : null },
+  limT: x => x.lim == null ? '' : Array.isArray(x.lim) ? `${LC.fmtPx(x.lim[0])} ~ ${LC.fmtPx(x.lim[1])} 안이면 ${x.e1 ? '한 번 더 얹기' : '진입 가능'}` : `${LC.fmtPx(x.lim)} ${x.d > 0 ? '이하면' : '이상이면'} 진입 가능`,
+  /* 지금 몇 R 움직였는지 (손절 폭 기준, 한 번 더 얹은 물량이 있으면 둘을 더해서) */
+  rNow(x, px){ const rk = rkOf(x), r = rk > 0 && px > 0 ? (px - x.e + (x.ad > 0 ? px - x.ad : 0)) * x.d / rk : NaN; return isFinite(r) ? r : null },
   /* 지금 어디쯤인지: 들고 있으면 손절 폭의 몇 배, 대기 주문이면 지금가에서 몇 % */
   where(x, px){ if(!(px > 0)) return ['', '']; if(x.k === 'pend'){ const p = (x.e / px - 1) * 100; return [`지금가에서 ${p >= 0 ? '+' : '−'}${Math.abs(p).toFixed(1)}%`, 'dim'] } if(x.k === 'soon') return ['', ''];
     const z = this.past(x, px); if(z) return z < 0 ? ['손절가를 지났어요', 'down'] : ['목표가를 지났어요', 'up'];
@@ -139,7 +139,7 @@ const N = {
       ${tb ? `<div class="tb-mk"><span class="${m === 1 ? 'up' : 'down'}">${m === 1 ? '상승장' : m === -1 ? '큰 하락장' : '약한 하락장'} · BTC 100일 평균 ${sg(tb.st.ma)}</span><span class="dim">${gone ? `끝난 신호 ${gone}개 뺌` : ''}</span></div>` : ''}${oldN ? `<div class="tb-mk"><span class="dim">${this.busy ? `${ago(oldN / 1000)}에 찾은 신호부터 보여 줘요. 새로 확인하는 대로 바뀌어요` : `${ago(oldN / 1000)}에 찾은 신호가 섞여 있어요`}</span></div>` : ''}`;
     /* 혼자 나온 신호는 그 스캐너가 최근 1년에 규칙대로 거래했다면 한 번에 평균 몇 R이었는지를 코인 이름 옆에 적어요. 어느 신호를 먼저 볼지 고르기 쉽게 */
     const rt = o => { const x = o.L[0], t = o.n < 2 && o.d && H && H.short(x.src.id); return t ? `<small class="nw-ru" title="${esc(x.src.P.info().name)}의 최근 1년 규칙 성적: ${H.long(x.src.id)} (성적 탭에서 자세히)">${t}</small>` : '' };
-    const line = (x, ix) => { const w = this.where(x, this.px(x.s, x)), pr = `<span>${x.k === 'pend' ? '대기' : x.k === 'soon' ? '지금' : '진입'} ${LC.fmtPx(x.e)}</span>${x.sl > 0 ? ` <span class="down">손절 ${LC.fmtPx(x.sl)}</span>` : ''}${x.tp > 0 ? ` <span class="up">${(x.tpN || '목표').replace(/가$/, '')} ${LC.fmtPx(x.tp)}</span>` : ''}${x.lim != null ? ` <span>${this.limT(x)}</span>` : ''}`;
+    const line = (x, ix) => { const w = this.where(x, this.px(x.s, x)), pr = `<span>${x.k === 'pend' ? '대기' : x.k === 'soon' ? '지금' : '진입'} ${LC.fmtPx(x.e)}${x.ad > 0 ? ` + ${LC.fmtPx(x.ad)}` : ''}</span>${x.sl > 0 ? ` <span class="down">손절 ${LC.fmtPx(x.sl)}</span>` : ''}${x.tp > 0 ? ` <span class="up">${(x.tpN || '목표').replace(/가$/, '')} ${LC.fmtPx(x.tp)}</span>` : ''}${x.lim != null ? ` <span>${this.limT(x)}</span>` : ''}`;
       const st = x.k === 'soon' ? '오늘 일봉이 이대로 마감되면 확정' : x.k === 'pend' ? `${x.stop ? '역지정가' : '지정가'} 대기 · ${ago(x.at)}부터` : x.k === 'hold' ? held(x.at) + (x.seat ? ' (자리 밖)' : '') : ago(x.at), f = esc(this.fT(x)), also = x.also ? x.also.map(y => y.src.n) : [];
       const mine = SU.canHold(x) && SU.isHeld(x), key = this.key(x), bt = (a, ic, t, tip, on) => `<button data-a="${a}"${on == null ? '' : ` aria-pressed="${on}"${on ? ' class="on"' : ''}`} title="${esc(tip)}" aria-label="${t}">${ic}<em>${t}</em></button>`;
       const acts = [SU.canHold(x) ? bt('hd', '📌', mine ? '들고 있음' : '들어감', mine ? '들고 있는 것으로 표시했어요. 누르면 정리하거나 표시를 지울 수 있어요' : '이 신호로 들어갔으면 누르세요. 지금 몇 R인지 보여 주고, 손절을 옮기거나 정리할 때 알려요', mine) : '', x.k === 'soon' || !SU.lines(x).length ? '' : bt('al', '🔔', '알림선', `${SU.lines(x).map(q => q[1]).join(' · ')}에 알림선 걸기`), x.k === 'soon' ? '' : bt('jr', '📒', '일지', '진입 · 손절 · 목표를 채워서 매매 일지에 적기')].join('');

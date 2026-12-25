@@ -136,7 +136,7 @@ LC.riskModal = () => { const c = Object.assign({ acct:'', pct:1 }, store.get('ri
     <div class="jf-g4" style="margin-top:14px;display:grid;grid-template-columns:1fr 1fr;gap:10px"><label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--dim)">내 계좌 (USDT)<input class="inp num" id="rkA" type="number" min="0" step="any" value="${c.acct || ''}" placeholder="예: 5000"></label>
     <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--dim)">한 번에 잃어도 되는 %<input class="inp num" id="rkP" type="number" min="0" step="0.1" value="${c.pct || 1}"></label></div>
     <div class="rk-out" id="rkO"></div>
-    <p class="ig-by">여기서 정한 값은 손절·익절 도구의 이름표(-1R = -$50)와 매매 일지의 권장 진입 규모에 같이 쓰여요. 이 기기에만 저장돼요.</p></div>`, mb => { const q = s => mb.querySelector(s);
+    <p class="ig-by">여기서 정한 값은 손절·익절 도구의 이름표(-1R = -$50)와 매매 일지의 권장 진입 규모에 같이 쓰여요. 이 기기에만 저장돼요. 돌파 탭의 수량은 그 탭의 설정에 적는 시작일의 계좌와 위험 단계로 따로 정해요.</p></div>`, mb => { const q = s => mb.querySelector(s);
     const draw = () => { const a = +q('#rkA').value || 0, p = +q('#rkP').value || 0, r = a * p / 100, f = x => (x < 0 ? '-' : '+') + '$' + Math.abs(x).toLocaleString('en-US', { maximumFractionDigits: Math.abs(x) < 100 ? 2 : 0 });
       q('#rkO').innerHTML = r ? [['-1R (손절)', -r], ['+1R', r], ['+2R', 2 * r], ['-0.05R (거의 본전)', -.05 * r]].map(([n, x]) => `<span>${n}</span><b class="${x < 0 ? 'down' : 'up'}">${f(x)}</b>`).join('') : '<span>계좌 금액을 넣으면</span><b>R이 얼마인지 보여 줘요</b>';
       store.set('riskCfg', { acct: a || null, pct: p || 1 }) };

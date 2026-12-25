@@ -1,6 +1,7 @@
 /* 파동 검산기: 직접 센 파동의 점(0번부터 5번까지)을 차트에 찍으면 규칙 · 시간 기한 · 확인 가격과 무효 가격 · 목표를 검산해요.
-   파동을 대신 세어 주는 지표가 아니에요. 규칙과 숫자는 사용자의 Pine 지표 "파동 검산기 v1.1"(2026-12-24판) 그대로예요.
+   파동을 대신 세어 주는 지표가 아니에요. 규칙과 숫자는 사용자의 Pine 지표 "파동 검산기 v2.0"(2026-12-24판) 그대로예요.
    · calc: 화면과 상관없는 계산. 자동 테스트가 원본 규칙을 따로 옮겨 적은 계산과 견줘요
+   · mine: 지난 매매 기록에서 지금 확인 방향이 약했던 자리인지 (v2.0). 설정(store wcMy)은 모든 파동 검산기가 같이 써요
    · 점 찍기와 저장은 js/drawings.js의 ewchk 도구가 하고, 결과 카드는 지표 상태판(LC.bdData)에 같이 쌓여요
    그림 하나 = { type:'ewchk', pts: 누른 점들, o: 설정(OPT), as: 알림용으로 기억해 둔 상태, fd: 카드를 접었는지 } */
 (() => {
@@ -185,12 +186,46 @@ function calc(c, raw, o, env){
 const DB = new Map(); let ver = 0;
 const redraw = () => { ver++; LC.drawPoke && LC.drawPoke(); ((LC.app && LC.app.views) || []).forEach(v => v.dockSync && v.dockSync()) };
 const dayBars = (m, s) => { if(m !== 'futures' && m !== 'spot') return null; const k = m + '|' + s, d0 = Math.floor(Date.now() / 864e5) * DAY, o = DB.get(k); if(o && (o.d === d0 || o.busy || Date.now() - o.at < 6e4)) return o.c;
-  const q = { c: o ? o.c : null, d: 0, at: Date.now(), busy: true }; DB.set(k, q); LC.bars(m, s, '1d', 1000).then(c => { q.c = c; if(c.length && c[c.length - 1].time >= d0) q.d = d0 }).catch(() => {}).finally(() => { q.busy = false; q.at = Date.now(); redraw() }); return q.c };
+  const q = { c: o ? o.c : null, d: 0, at: Date.now(), busy: true }; DB.set(k, q); q.p = LC.bars(m, s, '1d', 1000).then(c => { q.c = c; if(c.length && c[c.length - 1].time >= d0) q.d = d0 }).catch(() => {}).finally(() => { q.busy = false; q.at = Date.now(); redraw() }); return q.c };
+const dayReady = async (m, s) => { dayBars(m, s); const o = DB.get(m + '|' + s); if(o && o.busy) await o.p };
+
+/* ── 내 매매 점검 ──────────────────────────────────────
+   영상에서 말한 매매 115건(2023-04 ~ 2026-11-12)과 설정에 적은 새 기록을 네 칸(BTC 30일 방향 × 롱 · 숏)으로 나눠 익절 비율을 세고, 지금 확인 방향이 어느 칸인지 봐요.
+   두 기록을 합쳐 20건 이상이면서 익절이 절반이 안 되는 칸이 "약한 자리"예요 */
+const CELL = ['상승 중 롱', '상승 중 숏', '하락 중 롱', '하락 중 숏'], VN = [30, 47, 16, 22], VW = [22, 20, 12, 17], WK = [[1, '그대로'], [.5, '절반'], [0, '쉬기']];
+let draft = null;   /* 설정 창을 열어 둔 동안의 값. 확인을 눌러야 저장돼요 */
+const myOpt = () => { if(draft) return draft; const q = store.get('wcMy', null) || {}; return { on: q.on === 0 ? 0 : 1, wk: WK.some(w => w[0] === q.wk) ? q.wk : .5, log: typeof q.log === 'string' ? q.log : '' } };
+/* 새 매매 기록 읽기: 한 줄 = 날짜, 방향, 결과. now = 지금(초). L = [{ dy: 날짜(1970년부터 센 날), d: 1 롱 · -1 숏, w: 1 익절 · -1 손절 · 0 본절, r: 손절폭의 몇 배(안 적었으면 null) }], bad = 못 읽은 줄 수, b1 = 그 첫 줄 */
+const numOf = s => /^-?(\d+\.?\d*|\.\d+)$/.test(s) ? +s : null;
+const dayOf = (s, now) => { const m = s.match(/\d+[-/.]\d+([-/.]\d+)?/); if(!m) return null; const a = m[0].split(/[-/.]/).map(Number), two = a.length === 2, [mo, dd] = a.slice(-2); let y = two ? new Date(now * 1000 + 324e5).getUTCFullYear() : a[0]; if(y < 100) y += 2000;
+  if(y < 2017 || mo < 1 || mo > 12 || dd < 1 || dd > 31) return null; if(two && Date.UTC(y, mo - 1, dd) > now * 1000 + 864e5) y--; return Math.floor(Date.UTC(y, mo - 1, dd) / 864e5) };   /* 연도를 뺀 날짜가 앞날이면 작년으로 봐요 */
+const readLog = (text, now) => { const o = { L: [], bad: 0, b1: '' };
+  text.split('\n').forEach(q => { if(!q.trim()) return; const at = q.search(/[롱숏]/), dy = at < 0 ? null : dayOf(q.slice(0, at), now); let r = null, win = false, loss = false, even = false;
+    if(at >= 0) q.slice(at + 1).split(/\s+/).forEach(w => { const sg = /^[+-]/.test(w); let t = w.replace(/[+R]/g, ''); if(sg) t = t.replace(/배/g, ''); if(r == null) r = numOf(t); win = win || w.includes('익'); loss = loss || w.includes('손'); even = even || w.includes('본') });   /* 혼자 떨어진 숫자만 결과로 봐요 (5배, x10, 3%는 건너뛰어요) */
+    loss = loss && !win; even = even && !win && !loss; if(loss && r != null) r = -Math.abs(r);
+    if(dy == null || (r == null && !win && !loss && !even)){ o.bad++; o.b1 = o.b1 || q.trim(); return }
+    o.L.push({ dy, d: q[at] === '롱' ? 1 : -1, w: r == null ? (win ? 1 : loss ? -1 : 0) : Math.sign(r), r: r == null && even ? 0 : r }) }); return o };
+/* 어떤 날의 BTC 30일 방향: 그 전날 종가와 거기서 30일 앞 종가 (1 상승 · -1 하락 · 0 모름) */
+const btcDir = (B, dy) => { const n = B ? B.length : 0; if(!n) return 0; const i = Math.min(n - 1 - (Math.floor(B[n - 1].time / DAY) - dy), n - 1); return i < 31 ? 0 : Math.sign(B[i - 1].close - B[i - 31].close) };
+/* 새 기록을 칸마다 세기: n 승패가 있는 건수 · w 익절 · r 배수 합 · k 배수를 아는 건수 (마지막 칸은 합계). even 본절 수 · unk BTC 방향을 모르는 건수 */
+const tally = (J, B) => { const c = Array.from({ length: 5 }, () => ({ n: 0, w: 0, r: 0, k: 0 })); let even = 0, unk = 0;
+  J.L.forEach(x => { const b = btcDir(B, x.dy); if(!x.w) even++; if(!b) unk++; (b ? [4, (b === 1 ? 0 : 2) + (x.d === 1 ? 0 : 1)] : [4]).forEach(k => { const e = c[k]; if(x.w) e.n++; if(x.w === 1) e.w++; if(x.r != null){ e.r += x.r; e.k++ } }) });
+  return { c, even, unk, all: J.L.length, bad: J.bad, b1: J.b1 } };
+const cellOf = (q, k) => { const n = VN[k] + q.c[k].n, w = VW[k] + q.c[k].w; return { k, n, w, wr: w / n, weak: n >= 20 && w / n < .5 } };
+/* 계산 결과(r)에 붙일 점검: S = 설정, B = BTC 일봉, now = 지금(초), pc = 한 번에 잃을 계좌 %. 확인 가격이 없거나 무효가 됐으면 칸은 안 정해요 */
+const mine = (r, S, B, now, pc) => { if(!S.on) return null; const q = tally(readLog(S.log, now), B), bd = btcDir(B, Math.floor((r.st === 1 ? r.stT : r.now) / DAY)), o = { ...q, bd, wk: S.wk, pc };
+  if(bd && r.has && !r.badK && r.st !== -1){ Object.assign(o, cellOf(q, (bd === 1 ? 0 : 2) + (r.rd === 1 ? 0 : 1))); o.cut = o.weak ? S.wk : 1; if(!r.res) o.sz = pc / (Math.abs(r.cf - r.iv) / r.cf) } return o };
+const riskPct = () => { const p = +(store.get('riskCfg', null) || {}).pct; return p > 0 ? p : 1 };
+const run = (c, it, env) => { const r = calc(c, it.pts, it.o, env); if(r.nP > 2) r.my = mine(r, myOpt(), dayBars('futures', 'BTCUSDT'), env.now, riskPct()); return r };
+const P0 = (w, n) => Math.round(100 * w / n) + '%', cellT = o => `BTC ${CELL[o.k]}, 익절 ${Math.round(100 * o.wr)}%`, sumT = v => (v > 0 ? '+' : '') + +v.toFixed(2) + '배';
+/* 서버에 올리는 확인 가격 알림에는 그날의 BTC 방향을 미리 알 수 없어서 조건으로 적어요 */
+const weakIf = up => { const S = myOpt(); if(!S.on) return ''; const q = tally(readLog(S.log, Date.now() / 1000), dayBars('futures', 'BTCUSDT')), [a, b] = [0, 2].map(k => cellOf(q, k + (up ? 0 : 1)).weak); return a && b ? ', 내 기록에서 약한 자리' : a || b ? `, BTC가 30일 전보다 ${a ? '높으면' : '낮으면'} 약한 자리` : '' };
+
 /* 그림 하나의 계산 결과. 봉이나 점, 설정이 바뀔 때만 다시 계산해요 */
 const CA = new WeakMap();
 const of = (it, v) => { const c = v.shown; if(!c || c.length < 3 || it.pts.length < 3 || (!v.loadedSym && !v.replay)) return null; const b = c[c.length - 1], sec = LC.TFMS[v.tf] / 1000, now = v.replay ? b.time : Date.now() / 1000;
   const k = [c.length, c[0].time, b.time, b.high, b.low, b.close, sec, Math.floor(now / 60), v.prec, ver, JSON.stringify([it.pts, it.o])].join('|'), o = CA.get(it); if(o && o.k === k) return o.r;
-  const r = calc(c, it.pts, it.o, { sec, now, nf: p => LC.fmtN(p, v.prec), day: dayBars(v.market, v.sym) }); CA.set(it, { k, r }); return r };
+  const r = run(c, it, { sec, now, nf: p => LC.fmtN(p, v.prec), day: dayBars(v.market, v.sym) }); CA.set(it, { k, r }); return r };
 /* 화면에 놓을 점: 꼬리 끝에 맞춘 자리 (쓰지 않는 점은 누른 자리) */
 const ptsOf = (it, v) => { const r = of(it, v); return r ? it.pts.map((q, k) => k < r.nP ? { t: r.T[k], p: r.P[k] } : q) : it.pts };
 const names = (kd, sty) => (STYLES[sty] || STYLES.n)[kd === 'abc' || kd === 'run' || kd === 'tri' ? 2 : 1].split(' ');
@@ -231,11 +266,16 @@ function rows(r, nf){ const W = warns(r).length ? ' ⚠' : '';
   L.push(['규칙', `${r.can ? `통과 ${r.nOk} · 위반 ${r.nNg}` : '어길 규칙 없음'}${r.nRf ? ` · 참고 ${r.nRf}` : ''}${f ? `\n${f.st ? '△' : '✗'} ${f.nm}` : ''}`, r.nNg ? COL.no : r.nRf ? COL.tm : '']);
   if(r.hasD) L.push(['시간 기한', r.st === 1 ? `${r.late ? '기한 뒤에' : '기한 안에'} 회복\n${hm(r.stT)}` : r.st === -1 ? `끝점을 먼저 깸\n${hm(r.stT)}` : r.over ? `${hm(r.dlT)} 지남\n그때까지 ${pct(r.best)}만 회복` : `${hm(r.dlT)}\n${dur(r.dlT - r.now)} 남음`, r.st === 1 ? (r.late ? COL.tm : COL.ok) : r.st === -1 ? COL.dim : r.over ? COL.tm : '']);
   if(r.has){ const rr = Math.abs(r.cf - r.close) / Math.max(Math.abs(r.close - r.iv), 1e-12);
-    L.push(['확인 가격', nf(r.cf) + (r.st === 0 ? `${up(r.close, r.cf)}\n먼저 닿을 확률 ${(r.odds * 100).toFixed(0)}% · 손익비 ${rr.toFixed(1)}` : r.st === 1 ? `\n${hm(r.stT)} 닿음` : ''), r.st === -1 ? COL.dim : COL.ok]);
+    L.push(['확인 가격', nf(r.cf) + (r.st === 0 ? `${up(r.close, r.cf)}\n먼저 닿을 확률 ${(r.odds * 100).toFixed(0)}% · 손익비 ${rr < 1000 ? rr.toFixed(1) : '1000 넘음'}` : r.st === 1 ? `\n${hm(r.stT)} 닿음` : ''), r.st === -1 ? COL.dim : COL.ok]);
     L.push(['무효 가격', nf(r.iv) + (r.st === 0 ? up(r.close, r.iv) : r.st === -1 ? `\n${hm(r.stT)} 닿음` : ''), r.st === 1 ? COL.dim : COL.no]);
     if(r.st !== -1 && r.tp1 > 0) L.push(['확인 뒤 익절', `1배 ${nf(r.tp1)}${r.tp2 > 0 ? ` · 2배 ${nf(r.tp2)}` : ''}${r.st === 1 ? `\n${r.res === 1 ? `1배에 먼저 닿음 ${hm(r.resT)}` : r.res === -1 ? `손절이 먼저 ${hm(r.resT)}` : `진행 중, 지금 ${((r.close - r.cf) / (r.cf - r.iv)).toFixed(1)}배`}` : ''}`, r.res === 1 ? COL.ok : r.res === -1 ? COL.no : '']) }
   if(r.G.length && r.st !== -1){ const t = w => r.G.filter(g => g.when === w).map(g => nf(g.px) + (g.hit ? ' ✓' : '')).join(' · '), a = t('pre'), b = t('post'); L.push([r.cor ? '조정 자리' : '목표', t('at') || [a && `확인 전 ${a}`, b && `확인 뒤 ${b}`].filter(Boolean).join('\n'), '']) }
   if(r.day) L.push([r.st === 1 ? '30일 방향 (확인 때)' : '30일 방향', `${r.day.dir === 1 ? '롱' : '숏'} · 확인 방향과 ${r.day.same ? '같음' : '반대'}${r.day.avg == null ? '' : `\n과거 평균 ${r.day.avg > 0 ? '+' : r.day.avg < 0 ? '−' : ''}${Math.abs(r.day.avg).toFixed(2)}R`}`, r.day.same && !r.day.done ? COL.ok : COL.tm]);
+  const M = r.my; if(!M) return L;
+  /* 내 매매 점검 */
+  const sz = M.sz == null ? '' : M.cut ? `크기 계좌의 ${+(M.sz * M.cut).toFixed(1)}%${M.cut < 1 ? ' (절반)' : ''}` : '쉬는 자리', q = M.k == null ? [] : [M.weak ? '⚠ 약한 자리' : M.n < 20 ? `${M.n}건뿐` : '', sz].filter(Boolean);
+  L.push(['내 기록', !M.bd ? 'BTC 일봉을 아직 못 불러왔어요' : M.k == null ? `BTC ${M.bd === 1 ? '상승' : '하락'} 중\n롱 익절 ${P0(VW[M.bd === 1 ? 0 : 2], VN[M.bd === 1 ? 0 : 2])} · 숏 익절 ${P0(VW[M.bd === 1 ? 1 : 3], VN[M.bd === 1 ? 1 : 3])}` : cellT(M) + (q.length ? '\n' + q.join(' · ') : ''), M.weak ? COL.no : M.k == null ? COL.dim : '']);
+  if(M.all + M.bad){ const T = M.c[4]; L.push(['새 기록', `${M.all}건${T.n ? ` · 익절 ${P0(T.w, T.n)}` : ''}${T.k ? `\n합계 ${sumT(T.r)}` : ''}${M.bad ? `\n⚠ 못 읽은 줄 ${M.bad}개` : ''}`, M.bad ? COL.tm : T.r > 0 ? COL.ok : T.r < 0 ? COL.no : '']) }
   return L }
 
 /* 상태판에 쌓을 카드 (LC.bdData). act(k): 접기 'fold' 또는 단추 이름 */
@@ -248,7 +288,16 @@ const cards = v => { const Dw = v.drawings; if(!Dw || (LC.app && LC.app.drawHidd
 const nextPt = (it, v) => { v.drawings.extend(it); LC.toast(`차트에서 ${NEXT[it.pts.length]}을 누르세요`, 'ok') };
 
 const NOTE = '통과는 틀리지 않았다는 뜻이지 맞다는 뜻이 아니에요. 과거에 규칙을 전부 통과한 카운트의 성적은 위반이 있는 카운트와 차이가 없었어요. BTC 4시간봉을 사흘마다 보면 규칙을 전부 통과하는 5파 카운트가 늘 있었고, 88%는 위로 가는 카운트와 아래로 가는 카운트가 같이 있었어요.';
-const TEST = '바이낸스 USDT 무기한 391개 코인의 4시간봉, 2020년부터 2026년 12월까지예요. 점은 기계가 찍었고, 수수료와 미끄러짐을 넣고 펀딩비는 뺐어요. R은 확인 가격에서 무효 가격까지의 거리(손절폭)예요. 직접 고른 카운트가 더 나은지는 재 보지 못했어요. 과거 숫자이고 투자 조언이 아니에요.';
+const TEST = '바이낸스 USDT 무기한 391개 코인의 4시간봉, 2020년부터 2026년 12월까지예요. 점은 기계가 찍었고, 수수료와 미끄러짐을 넣고 펀딩비는 뺐어요. R은 확인 가격에서 무효 가격까지의 거리(손절폭)예요. 과거 숫자이고 투자 조언이 아니에요.';
+/* 자세히 창의 "내 매매 점검": 네 칸의 익절 비율과 새 기록 */
+const myHtml = (r, line) => { const M = r.my; if(!M) return ''; const T = M.c[4], p = t => `<p>${esc(t)}</p>`;
+  const rows = CELL.map((t, k) => { const e = M.c[k]; return `<tr${k === M.k ? ' class="on"' : ''}><td>${t}</td><td>${P0(VW[k], VN[k])} (${VN[k]}건 중 ${VW[k]}건)</td><td>${e.n || e.k ? [e.n ? `${e.n}건 중 ${e.w}건` : '', e.k ? sumT(e.r) : ''].filter(Boolean).join(', ') : '없음'}</td></tr>` }).join('');
+  return line('내 기록', M.k != null && M.c[M.k].n ? `새 기록까지 합치면 이 칸은 ${M.n}건 중 익절 ${M.w}건이에요.` : '', M.sz == null ? '' : `확인 가격에 들어가 무효 가격에 손절하면 계좌의 ${M.pc}%를 잃는 크기는 계좌의 ${+M.sz.toFixed(1)}%예요.${M.cut < 1 ? ` 약한 자리라 설정대로 ${M.cut ? '절반만' : '쉬는 자리로'} 적었어요.` : ''}`)
+    + line('새 기록', `설정에 적은 기록이에요. 합계는 손절폭을 1로 본 배수이고, 숫자로 적은 ${T.k}건만 더했어요.${M.even ? ` 본절 ${M.even}건은 익절 비율에서 뺐어요.` : ''}${M.unk ? ` ${M.unk}건은 그날의 BTC 방향을 몰라 합계에만 넣었어요.` : ''}`, M.bad ? `읽지 못한 첫 줄: ${M.b1.slice(0, 60)} · "12-27 숏 -1"이나 "12-27 숏 손절"처럼 날짜, 방향, 결과 순서로 적어 주세요.` : '')
+    + `<div class="wc-t wc-m"><table><tr><th>BTC와 방향</th><th>영상에서 말한 매매의 익절</th><th>새 기록</th></tr>${rows}</table></div>`
+    + p('영상 매매는 115건(2023-04 ~ 2026-11)이에요. 상승과 하락은 어제 BTC 일봉 종가를 그 30일 전과 견준 것으로, 스탠스 보드와 같은 기준이에요. 약한 자리는 두 기록을 합쳐 20건 이상이면서 익절 비율이 절반이 안 되는 칸이에요.')
+    + p('반익절도 익절로 셌고 금액은 알 수 없어요. 진입 방식과 보유 시간은 매매마다 달라요. "30일 방향" 줄은 기계가 찍은 파동으로 잰 값이고 이 줄은 사람이 한 매매라서 서로 다를 수 있어요. 건수는 기계 쪽이 훨씬 많아요. 과거 기록이고 투자 조언이 아니에요.')
+    + `<button class="btn sm" data-wc="log">새 매매 기록 ${M.all + M.bad ? '고치기' : '적기'}</button>` };
 function detail(it, v){ const r = of(it, v); if(!r) return; const nf = p => LC.fmtN(p, v.prec), o = optOf(it), lt = document.documentElement.dataset.theme === 'light', rd = c => c && LC.color && LC.color.readable ? LC.color.readable(c, lt) : c, by = Object.fromEntries(rows(r, nf).map(q => [q[0], q])), sec = (t, b, s = '') => b ? `<h6>${t}${s ? `<small>${s}</small>` : ''}</h6>${b}` : '', p = t => t ? `<p>${esc(t)}</p>` : '';
   const line = (k, ...t) => { const q = by[k]; return q ? `<div class="wc-l"><span>${esc(k)}</span><b${q[2] ? ` style="color:${rd(q[2])}"` : ''}>${esc(q[1])}</b>${t.filter(Boolean).map(p).join('')}</div>` : '' };
   const MK = ['✗', '✓', '△'], CL = ['no', 'ok', 'rf'], RL = [...r.R].sort((a, b) => [0, 2, 1][a.st] - [0, 2, 1][b.st]);   /* 위반, 참고, 통과 순서 */
@@ -264,22 +313,30 @@ function detail(it, v){ const r = of(it, v); if(!r) return; const nf = p => LC.f
   const html = `<div class="wc"><div class="wc-top"><b>${esc(r.badK || r.nP < 3 ? '점을 확인하세요' : r.nm)}</b><span>${esc(r.badK ? by[''][1] : r.stg)}${r.nxt ? ` · ${r.nP}번 점을 찍을 때예요` : ''}</span></div>${p(r.mea)}${warns(r).map(t => `<p class="wc-w">⚠ ${esc(t)}</p>`).join('')}
     ${sec('규칙', rule, r.R.length ? by['규칙'][1].split('\n')[0] : '')}
     ${sec('가격과 시간', line('시간 기한', ...dlT) + line('확인 가격', r.cfW + ' 꼬리로 닿아도 닿은 것으로 봐요.', pr) + line('무효 가격', r.ivW) + line('확인 뒤 익절', '확인 가격에 들어가 무효 가격에 손절한다고 볼 때 손절폭의 1배와 2배를 간 자리예요. 한 봉에서 둘 다 닿았으면 손절로 쳐요.') + line('30일 방향', ...dyT) + line('30일 방향 (확인 때)', ...dyT))}
-    ${sec('포지션 크기', szT)}${sec(r.cor ? '조정 자리' : '목표', tgT)}${sec('점과 파동', ptT)}
+    ${sec('내 매매 점검', myHtml(r, line))}${sec('포지션 크기', szT)}${sec(r.cor ? '조정 자리' : '목표', tgT)}${sec('점과 파동', ptT)}
     ${r.has ? sec('과거 성적', '<p>확인 가격에 들어가 무효 가격에 손절하고 1배에서 익절한 거래의 평균이에요. 30일 방향과 같으면 <b>+0.07R</b> (77,761건, 일곱 해 모두 플러스), 반대면 <b>−0.01R</b> (64,028건)이었어요. 규칙대로 완성된 임펄스 5파 뒤에 반대로 들어간 거래만 보면 같을 때 0.00R, 반대일 때 −0.07R (7,360건)이었어요.</p><p>' + TEST + '</p>') : ''}
     <div class="row-end">${it.pts.length < maxPts(it) && it.pts.length === r.nP ? `<button class="btn${r.nxt ? ' pri' : ''}" data-wc="next">${it.pts.length}번 점 찍기</button>` : ''}<button class="btn" data-wc="set">설정</button><button class="btn" data-wc="close">닫기</button></div></div>`;
   LC.modal('파동 검산', html, (mb, close) => { mb.onclick = e => { const m = e.target.closest('[data-mv]'), b = e.target.closest('[data-wc]'), Dw = v.drawings;
     if(m){ const [k, t, q] = m.dataset.mv.split('|').map(Number); if(!Dw.items.includes(it) || !it.pts[k]) return close(); Dw.snapshot(); it.pts[k] = { t, p: q }; Dw.save(); close(); LC.toast(`${k}번 점을 옮겼어요 · Ctrl+Z로 되돌려요`, 'ok'); return detail(it, v) }
-    if(!b) return; close(); if(b.dataset.wc === 'next') nextPt(it, v); else if(b.dataset.wc === 'set') Dw.settings(it) } }, 'mid') }
+    if(!b) return; close(); if(b.dataset.wc === 'next') nextPt(it, v); else if(b.dataset.wc === 'set') Dw.settings(it); else if(b.dataset.wc === 'log'){ Dw.settings(it); const t = document.getElementById('wcLogT'); if(t){ t.scrollIntoView({ block: 'center' }); t.focus() } } } }, 'mid') }
 
 /* 작도 설정 창에 붙는 검산 설정 (js/drawings.js settings) */
-const optHtml = it => { const o = optOf(it), sel = (id, L, c) => `<select id="${id}">${L.map(([k, t]) => `<option value="${k}" ${String(k) === String(c) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`, chk = (id, on, t) => `<div class="srow"><label><input type="checkbox" id="${id}" ${on ? 'checked' : ''}> ${t}</label></div>`;
+const logT = (text, now) => { const J = readLog(text, now); return J.L.length + J.bad ? `읽은 기록 ${J.L.length}건${J.bad ? ` · 못 읽은 줄 ${J.bad}개: ${J.b1.slice(0, 40)}` : ''}` : '적으면 여기에 몇 건을 읽었는지 나와요' };
+const optHtml = it => { const o = optOf(it), M = myOpt(), sel = (id, L, c) => `<select id="${id}">${L.map(([k, t]) => `<option value="${k}" ${String(k) === String(c) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`, chk = (id, on, t) => `<div class="srow"><label><input type="checkbox" id="${id}" ${on ? 'checked' : ''}> ${t}</label></div>`;
   return `<h6>검산</h6><div class="srow"><label>파동 종류</label><span class="sctl">${sel('wcKind', Object.entries(KINDS), o.kind)}</span></div>
     <div class="srow"><label>길이 재는 법</label><span class="sctl">${sel('wcLog', [[1, '퍼센트 (로그 눈금)'], [0, '가격 차이']], +!!o.log)}</span></div>
     <div class="srow"><label>꼬리 끝에 맞출 범위 (앞뒤 봉)</label><span class="sctl"><input class="inp num" type="number" id="wcSnap" min="0" max="20" step="1" value="${o.snap}"></span></div>
     <div class="srow"><label>점 이름</label><span class="sctl">${sel('wcSty', Object.entries(STYLES).map(([k, s]) => [k, s[0]]), o.sty)}</span></div>
     ${chk('wcDl', o.dl, '시간 기한 상자')}${chk('wcTg', o.tg, '목표 가격 선')}
-    <p class="muted" style="margin:6px 0 0">자동은 점 4개면 ABC, 5개나 6개면 모양을 보고 삼각수렴 · 엔딩 다이애고널 · 임펄스 중에서 골라요. 1파나 A파 자리의 다이애고널이면 "리딩"을 직접 고르세요.</p>` };
-const optRead = (it, q) => { const k = q('#wcKind'); if(!k) return; it.o = { ...(it.o || {}), kind: k.value, log: +q('#wcLog').value, snap: Math.max(0, Math.min(20, Math.round(+q('#wcSnap').value || 0))), sty: q('#wcSty').value, dl: +q('#wcDl').checked, tg: +q('#wcTg').checked } };
+    <p class="muted" style="margin:6px 0 0">자동은 점 4개면 ABC, 5개나 6개면 모양을 보고 삼각수렴 · 엔딩 다이애고널 · 임펄스 중에서 골라요. 1파나 A파 자리의 다이애고널이면 "리딩"을 직접 고르세요.</p>
+    <h6>내 매매 점검 (모든 파동 검산기가 같이 써요)</h6>${chk('wcMy', M.on, '지난 매매 기록에서 약했던 자리인지 보기')}
+    <div class="srow"><label>약한 자리에서 크기</label><span class="sctl">${sel('wcWk', WK, M.wk)}</span></div>
+    <div class="srow wc-lg"><label for="wcLogT">새 매매 기록 (한 줄에 하나)</label><textarea class="inp" id="wcLogT" rows="4" maxlength="8000" spellcheck="false" placeholder="2026-12-26 숏 -1&#10;12-27 롱 +2.3&#10;12-28 ETH 숏 익절">${esc(M.log)}</textarea><small class="dim" id="wcLogS">${esc(logT(M.log, Date.now() / 1000))}</small></div>
+    <p class="muted" style="margin:6px 0 0">날짜, 방향, 결과 순서로 적어요. 결과는 손절폭의 몇 배를 벌거나 잃었는지 숫자로 적는 것이 가장 좋고, 익절 · 손절 · 본절이라고만 적어도 돼요. 레버리지(5배, x10)나 퍼센트(3%)는 결과로 보지 않아요. 연도를 빼면 가장 가까운 지난 날짜로 봐요. 영상 기록이 2026-11-12까지라 그 뒤 매매부터 적으세요.</p>` };
+const optRead = (it, q) => { const k = q('#wcKind'); if(!k) return; it.o = { ...(it.o || {}), kind: k.value, log: +q('#wcLog').value, snap: Math.max(0, Math.min(20, Math.round(+q('#wcSnap').value || 0))), sty: q('#wcSty').value, dl: +q('#wcDl').checked, tg: +q('#wcTg').checked };
+  const D = { on: +q('#wcMy').checked, wk: +q('#wcWk').value, log: q('#wcLogT').value }; if(JSON.stringify(D) !== JSON.stringify(myOpt())){ draft = D; ver++; q('#wcLogS').textContent = logT(D.log, Date.now() / 1000) } };
+/* 설정 창이 닫힐 때: 확인이면 내 매매 점검 설정을 저장하고, 취소면 버려요 */
+const optEnd = ok => { const D = draft; draft = null; if(!D) return; if(ok){ store.set('wcMy', D); LC.srv && LC.srv.pushAlerts && LC.srv.pushAlerts() } redraw() };
 
 /* ── 알림 ──────────────────────────────────────────────
    켤 때와 점 · 설정을 바꾼 뒤에는 그때 상태만 기억하고, 그 뒤에 바뀐 것만 한 번씩 알려요. 상태는 늘 점을 찍은 시간봉(o.tf)으로 봐요.
@@ -289,7 +346,7 @@ function judge(it, r, sym, m, prec){ if(!r || r.badK || !r.has) return null; con
   const z = { g: sigOf(it), st: r.st, res: r.res, soon: +(r.hasD && r.st === 0 && r.now >= r.dlT - Math.min(DAY, Math.round((r.dlT - r.tL) / 4))), over: +(r.hasD && r.st === 0 && r.over), nxt: +r.nxt, nm: r.nm, lv: [r.cf, r.iv, r.tp1].map(p => +p.toPrecision(10)) };
   if(!a || a.g !== z.g) return { as: z, say: [] }; ['soon', 'over', 'nxt'].forEach(k => { z[k] = z[k] || a[k] || 0 }); if(JSON.stringify(a) === JSON.stringify(z)) return null;
   const c = LC.assets ? LC.assets.base(sym) : sym, say = [], put = (t, sub, up) => say.push({ tag:'파동 검산', title: `${c} ${t}`, sub: `${r.nm} · ${sub}`, sym, m, ...(up == null ? {} : { dir: up ? 'up' : 'down', dirText: up ? '▲ 위로' : '▼ 아래로', tone: up ? 'up' : 'down' }) });
-  if(z.st !== a.st && z.st === 1) put(`확인 가격 ${nf(r.cf)}에 닿았어요`, `${hm(r.stT)}${r.hasD ? (r.late ? ' (기한 뒤)' : ' (기한 안)') : ''}${r.dir0 ? ` · 30일 방향과 ${r.dir0 === r.rd ? '같음' : '반대'}` : ''} · 손절 자리 ${nf(r.iv)}`, L);
+  if(z.st !== a.st && z.st === 1) put(`확인 가격 ${nf(r.cf)}에 닿았어요`, `${hm(r.stT)}${r.hasD ? (r.late ? ' (기한 뒤)' : ' (기한 안)') : ''}${r.dir0 ? ` · 30일 방향과 ${r.dir0 === r.rd ? '같음' : '반대'}` : ''}${r.my && r.my.weak ? ` · 내 기록에서 약한 자리 (${cellT(r.my)})` : ''} · 손절 자리 ${nf(r.iv)}`, L);
   if(z.st !== a.st && z.st === -1) put(`무효 가격 ${nf(r.iv)} ${L ? '아래로 내려갔어요' : '위로 올라갔어요'}`, `${hm(r.stT)} · 점을 다시 확인하세요`, !L);
   if(z.res !== a.res && z.res === 1) put(`확인 뒤 1배 자리 ${nf(r.tp1)}에 닿았어요`, hm(r.resT), L);
   if(z.res !== a.res && z.res === -1) put(`확인된 뒤 무효 가격 ${nf(r.iv)} ${L ? '아래로 내려갔어요' : '위로 올라갔어요'}`, `${hm(r.resT)} · 확인 가격에 들어갔다면 손절 자리예요`, !L);
@@ -308,17 +365,18 @@ const live = v => { if(v.replay || !v.loadedSym || !v.drawings || v.drawings.dra
 let busy = false;
 async function sweep(){ if(busy) return; busy = true; try{ for(const [sym, L] of saved()) for(const it of L){ if(it.type !== 'ewchk' || !it.o || !it.o.al || !it.pts || it.pts.length < 3 || shownOn(it, sym) || !/^(futures|spot)$/.test(it.o.m || '')) continue; const sec = LC.TFMS[it.o.tf] / 1000; if(!(sec >= 60)) continue;
   const want = Math.max(100, Math.min(1000, Math.ceil((Date.now() / 1000 - it.pts[0].t) / sec) + 20)), c = await LC.bars(it.o.m, sym, it.o.tf, want).catch(() => null); if(!c || c.length < 3) continue;
-  const prec = LC.autoPrec(c[c.length - 1].close), j = judge(it, calc(c, it.pts, it.o, { sec, now: Date.now() / 1000, day: dayBars(it.o.m, sym) }), sym, it.o.m, prec); if(j) commit(sym, it.id, j) } } finally { busy = false } }
+  await Promise.all([dayReady(it.o.m, sym), dayReady('futures', 'BTCUSDT')]);
+  const prec = LC.autoPrec(c[c.length - 1].close), j = judge(it, run(c, it, { sec, now: Date.now() / 1000, day: dayBars(it.o.m, sym) }), sym, it.o.m, prec); if(j) commit(sym, it.id, j) } } finally { busy = false } }
 /* 알림 켜고 끄기: 켜면 지금 상태를 기억해 두고, 서버 알림을 쓰면 확인 · 무효 가격을 서버에도 올려요 */
 const setAl = (it, v, on) => { const D = v.drawings; it.o = { ...(it.o || {}), al: on ? 1 : 0, ...(on ? { tf: v.tf, m: v.market } : {}) }; delete it.as; if(on){ const j = judge(it, of(it, v), v.sym, v.market, v.prec); if(j) it.as = j.as } D.save(); const S = LC.srv; S && S.pushAlerts && S.pushAlerts();
   const srv = S && S.on && (store.get('srvTg', false) || store.get('srvWp', false)); LC.toast(on ? `알림을 켰어요. 확인 · 무효 가격, 1배 자리, 시간 기한을 한 번씩 알려요${srv ? ' (확인 · 무효 가격은 사이트를 닫아도 와요)' : ' (사이트를 열어 둔 동안)'}` : '알림을 껐어요', 'ok', 5000) };
 /* 서버에 올릴 가격 알림: 확인 전에는 확인 · 무효 가격, 확인된 뒤에는 1배 자리와 손절 자리 */
 const srvAlerts = () => saved().flatMap(([sym, L]) => L.filter(it => it.type === 'ewchk' && it.o && it.o.al && it.as && it.as.lv && it.o.m !== 'spot').flatMap(it => { const { st, res, lv: [cf, iv, tp1], nm } = it.as, up = cf > iv, m = it.o.m || 'futures', one = (k, lv, u, w) => ({ id: `w${it.id}${k}${lv}`, sym, m, kind:'price', lv, dir: u ? 'up' : 'dn', name: LC.assets ? LC.assets.base(sym) : sym, alt: LC.srv && LC.srv.altOf ? LC.srv.altOf(sym, m) : '', note: `파동 검산 · ${nm}: ${w}`.slice(0, 80) });
-  return st === 0 ? [one('c', cf, up, '확인 가격'), one('i', iv, !up, '무효 가격, 점을 다시 확인')] : st === 1 && !res ? [...(tp1 > 0 ? [one('t', tp1, up, '확인 뒤 1배 자리')] : []), one('s', iv, !up, '확인된 뒤 무효, 손절 자리')] : [] }));
+  return st === 0 ? [one('c', cf, up, '확인 가격' + weakIf(up)), one('i', iv, !up, '무효 가격, 점을 다시 확인')] : st === 1 && !res ? [...(tp1 > 0 ? [one('t', tp1, up, '확인 뒤 1배 자리')] : []), one('s', iv, !up, '확인된 뒤 무효, 손절 자리')] : [] }));
 
 /* 지표 창에서도 찾을 수 있게 (js/indpick.js). 켜는 지표가 아니라 점을 찍는 도구라, 누르면 바로 찍기를 시작해요 */
-const PICK = { k:'ewchk', label:'파동 검산기', cat:'내 지표', tags:'엘리엇 엘리어트 파동 임펄스 다이애고널 삼각수렴 abc 검산 확인 무효 카운트', desc:'직접 센 파동의 점을 차트에 차례로 찍으면 규칙을 하나씩 검사하고, 확인 가격과 무효 가격, 시간 기한, 목표를 계산해 줘요. 파동을 대신 세어 주는 지표는 아니에요.',
+const PICK = { k:'ewchk', label:'파동 검산기', cat:'내 지표', tags:'엘리엇 엘리어트 파동 임펄스 다이애고널 삼각수렴 abc 검산 확인 무효 카운트', desc:'직접 센 파동의 점을 차트에 차례로 찍으면 규칙을 하나씩 검사하고, 확인 가격과 무효 가격, 시간 기한, 목표를 계산해 줘요. 내 지난 매매에서 약했던 자리인지도 알려 줘요. 파동을 대신 세어 주는 지표는 아니에요.',
   how:'고점과 저점을 0번부터 차례로 누르세요. 근처만 눌러도 꼬리 끝에 맞춰져요. 점 3개부터 검산하고, 아직 안 나온 점은 나중에 이어서 찍을 수 있어요. 점은 끌어서 옮겨요. 큰 파동과 작은 파동을 따로 그려도 돼요.' };
-LC.waveChk = { calc, of, ptsOf, rows, cards, detail, paint, hint, maxPts, optOf, cleanOpt, optHtml, optRead, judge, live, sweep, srvAlerts, setAl, PICK, KINDS, OPT, _reset: () => DB.clear() };
+LC.waveChk = { calc, of, ptsOf, rows, cards, detail, paint, hint, maxPts, optOf, cleanOpt, optHtml, optRead, optEnd, mine, readLog, tally, judge, live, sweep, srvAlerts, setAl, PICK, KINDS, OPT, _reset: () => DB.clear() };
 if(document.addEventListener) document.addEventListener('DOMContentLoaded', () => setInterval(() => sweep().catch(() => {}), 6e4));
 })();

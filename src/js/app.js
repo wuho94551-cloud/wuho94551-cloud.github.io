@@ -81,7 +81,7 @@ const app = LC.app = {
     this.applyLayout(this.layout, cfgs); { const g = this.sigOf(Q); if(g) setTimeout(() => this.openSig(g), 0) }   /* 휴대폰 알림으로 연 스캐너 신호면 그 지표까지 */
     this.buildAside(); this.buildPhone();
     { const qw = Q.get('w'); if(qw && LC.widgets && LC.widgets.items.some(x => x[0] === qw)){ setTimeout(() => LC.widgets.open(qw), 900); history.replaceState(null, '', location.pathname + location.hash) } }   /* ?w=창: 그 창을 바로 열어요 */
-    { const qp = Q.get('panel'); if(qp && this.panels.some(p => p.id === qp)){ setTimeout(() => { if(this.isPhone) return this.mPanel(qp); this.toggleAside && this.asideHidden && this.toggleAside(false); this.showPanel(qp) }, 300); history.replaceState(null, '', location.pathname + location.hash) } }
+    { const qp = Q.get('panel'); if(qp && this.hasPanel(qp)){ setTimeout(() => this.openScan(qp), 300); history.replaceState(null, '', location.pathname + location.hash) } }
     this.loadInfo('futures'); this.loadInfo('spot'); this.watchWake(); LC.brief && LC.brief.auto();
     setInterval(() => { this.views.forEach(v => v.tick()); this.updateHeader(); this.updateFunding() }, 1000);
     document.addEventListener('keydown', e => this.onKey(e));
@@ -224,14 +224,16 @@ const app = LC.app = {
   /* 종목과 분봉을 한 번에 (찾기에서 "eth 15"처럼 쳤을 때) */
   openSymTf(sym, market, tf){ const v = this.active; if(v && v._rv) LC.review.drop(v); if(v && tf && tf !== v.tf && LC.tfOk(market || v.market, tf)){ v.tf = tf; v.inds.forEach(x => v.applyIndStyle(x)); v.renderLegendInds() } this.openSymbol(sym, market) },
   /* 스캐너 신호의 차트로: 그 스캐너의 시간봉과 지표로 열고, 신호 봉이 화면 밖으로 지나갔으면 그 봉으로 옮겨요. 스캐너 줄 · 알림 · 알림 기록 · 휴대폰 알림이 모두 이 길로 열어요.
-     x = { s 코인, src 스캐너 id(js/nowsig.js의 SRC), tf 시간봉, d 방향, t 신호 봉(초) }. 이미 그 차트면 다시 받지 않아요 */
+     x = { s 코인, src 스캐너 id(js/nowsig.js의 SRC), tf 시간봉, d 방향, t 신호 봉(초), ind 켤 지표(SRC에 없는 상대강도 목록용) }. 이미 그 차트면 다시 받지 않아요 */
   /* 주소에 적힌 신호 읽기: ?s=SOLUSDT&sig=sc_bss&t=15m&d=-1&at=1797900000 */
   sigOf(q){ const s = q.get('s') || '', src = q.get('sig'), t = q.get('t'); return src && /^[A-Za-z0-9]{2,24}$/.test(s) && LC.nowSig.SRC.some(x => x.id === src) ? { s, src, tf: LC.TF.some(x => x[0] === t) ? t : undefined, d: +q.get('d') || 0, t: +q.get('at') || 0 } : null },
-  openSig(x){ const v = this.active, z = LC.nowSig.SRC.find(q => q.id === x.src); if(!v || !x.s) return; const m = x.m || 'futures', tf = x.tf || (z ? z.P.info().tf : v.tf), key = z && (Array.isArray(z.ind) ? z.ind[x.d < 0 ? 1 : 0] : z.ind);
+  openSig(x){ const v = this.active, z = LC.nowSig.SRC.find(q => q.id === x.src); if(!v || !x.s) return; const m = x.m || 'futures', tf = x.tf || (z ? z.P.info().tf : v.tf), key = x.ind || (z && (Array.isArray(z.ind) ? z.ind[x.d < 0 ? 1 : 0] : z.ind));
     if(v._rv || v.sym !== x.s || v.market !== m || v.tf !== tf) this.openSymTf(x.s, m, tf); else { if(v.replay) v.replayExit(); if(this.isPhone && this.mPn) this.mPanel(false) }
     const me = this._sig = {}, t0 = Date.now(), on = () => { if(this._sig !== me || v.dead || v.sym !== x.s || v.tf !== tf || Date.now() - t0 > 3e4) return; if(!v.loadedSym || v._bfBusy) return void setTimeout(on, 120);   /* 저장해 둔 봉 뒤를 채우는 중이면 그것까지 끝난 뒤에 (다시 그리면서 자리가 처음으로 돌아가요) */
       if(key && !v.inds.some(i => i.key === key)) v.addInd(key); if(x.t > 0) v.showAt(x.t) }; on() },
-  /* 스캐너 창 열기 (돌파 · 페이드 · 엘리엇은 제 창, 나머지는 "내 지표 스캐너"의 탭) */
+  /* 주소의 ?panel= 로 열 수 있는 창인지 (오른쪽 창이나 "내 지표 스캐너"의 탭) */
+  hasPanel(id){ return this.panels.some(p => p.id === id) || LC.scanUi.tabs.some(x => x.id === id) },
+  /* 창 열기 (sc_로 시작하면 "내 지표 스캐너"의 탭, 나머지는 오른쪽 창) */
   openScan(id){ if(id.startsWith('sc_')) return LC.panels.find(x => x.id === 'mysc').open(id); if(this.isPhone) return this.mPanel(id); if(this.asideHidden) this.toggleAside(false); this.showPanel(id) },
   /* pre: 처음부터 칸에 넣어 둘 글자 (차트에서 그냥 글자를 치면 그 글자로 열려요) */
   symSearch(pre){

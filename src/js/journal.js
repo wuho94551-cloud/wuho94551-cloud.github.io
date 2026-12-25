@@ -237,7 +237,7 @@ const J = {
       q('#jfCancel').onclick = close;
       q('#jfOk').onclick = () => { read(); const L = this.list.filter(x => x.id !== r.id), z = this.list.find(x => x.id === r.id);
         /* "내가 든 것"이 적는 값은 창을 연 뒤에 바뀌었을 수 있어서 지금 것으로. 손절을 고쳤으면 그 손절부터 다시 봐요 */
-        if(z && z.sig){ ['rem', 'rem0', 'got0', 'sl', 'tg', 'td', 'x', 'b0', 'late', 'free'].forEach(k => { if(k in z) r[k] = z[k]; else delete r[k] }); if(z.stop !== r.stop) delete r.sl }
+        if(z && z.sig){ ['rem', 'rem0', 'got0', 'sl', 'tg', 'td', 'x', 'b0', 'late', 'free', 'add', 'ad0'].forEach(k => { if(k in z) r[k] = z[k]; else delete r[k] }); if(z.stop !== r.stop) delete r.sl }
         r.upd = Date.now(); L.push(r);
         if(r.setup && !setups().includes(r.setup)) store.set('jrSetups', [...store.get('jrSetups', []), r.setup].slice(-20));
         const wasClosed = !isNew && (this.list.find(x => x.id === r.id) || {}).status === 'closed';

@@ -10,9 +10,10 @@
  *  5) 주간 복기                       매주 월요일 오전 9시(한국)에 지난 7일 매매 일지 요약을 텔레그램으로 · /week 로 바로 받기
  *  7) 추세 돌파 v5 신호            일봉 34코인의 롱 · 큰 하락장 숏 확정, 1차 익절·손절·청산, 시장 바뀜을 텔레그램으로. 먼저 들어간 코인이 자리를 차지해요 (기본 꺼짐, 사이트 서버 설정이나 /tb on 으로 켜요)
  *  8) 박스 스윕 실패 숏 v2             15분봉 주요 20코인, 봉이 마감될 때마다 확인해서 새 숏 신호를 텔레그램으로 (주말 신호는 건너뜀, 기본 꺼짐, /opt 의 bs)
- * 12) 박스 스윕 실패 롱 v2 (4시간봉 20코인) · 숏 v5 (4시간봉 12코인) · 시장 투매와 투매 반등 A (15분봉 상위 120코인) · 엘리엇 타점 A급 롱과 하락장 숏, 오전 9시 정리 (4시간봉 상위 30코인)
+ * 12) 박스 스윕 실패 롱 v2 (4시간봉 20코인) · 숏 (4시간봉 12코인, 스캐너 v5) · 시장 투매와 투매 반등 A (15분봉 상위 120코인) · 엘리엇 타점 A급 롱과 하락장 숏, 오전 9시 정리 (4시간봉 상위 30코인)
  *     사이트 지표 기본값과 같은 규칙, 기본 꺼짐 (/opt 의 bl · b4 · fl · ew). 무료 요금제 한도 안에서 1분에 조금씩 나눠 봐요
  * 14) 통합4H의 파동 (4시간봉 25코인)     4시간봉이 마감되면 새 파동 진입을, 그 뒤에는 손절 이동과 끝을 알려요 (사이트 "통합4H" 탭과 같은 규칙, 기본 꺼짐, /opt 의 u4)
+ * 17) 상대강도 14종목 (주간)          월요일 오전 9시에 주요 40종목으로 새 롱 7 · 숏 7 목록과 손절가, 정리할 종목을 한 통으로 (사이트 "상대강도" 탭과 같은 규칙, 기본 꺼짐, /opt 의 rs)
  * 13) 보낸 신호 기록                GET /signals/:code (사이트의 "성적" 탭이 받아서 채점해요)
  * 15) 신호의 근거                   새 신호 끝에 같은 코인에서 같은 방향인 다른 규칙과 반대 신호를 한 줄 적어요 (사이트 js/evid.js와 같은 규칙)
  * 16) 밤 신호 모아 두기              정한 시간(/opt 의 qh, 봇 명령 /qh)의 신호 알림을 모아 두었다가 아침에 한 통으로. 지금도 들어갈 수 있는지까지 적어요 (기본 꺼짐)
@@ -31,7 +32,7 @@
  *  - Cron 트리거: * * * * *  (1분마다)
  */
 
-const VERSION = '2.5';
+const VERSION = '2.6';
 const DEFAULT_ORIGIN = 'https://wuho94551-cloud.github.io';
 const UA = { 'user-agent': 'Mozilla/5.0 (wuho-api)', accept: 'application/json,text/html' };
 
@@ -124,6 +125,8 @@ const chartBtn = (env, a) => ({ reply_markup: { inline_keyboard: [[{ text: '📈
 /* 코인이 여럿이면 단추도 코인마다 하나씩 (8개까지). L = [{ sym, g }] */
 const chartBtns = (env, L) => { const S = L.filter((x, i) => L.findIndex(y => y.sym === x.sym) === i).slice(0, 8); if(S.length < 2) return chartBtn(env, { ...S[0], m: 'futures' });
   const B = S.map(x => ({ text: '📈 ' + coinNm(x.sym), url: linkOf(env, x.sym, 'futures', x.g) })), K = []; for(let i = 0; i < B.length; i += 4) K.push(B.slice(i, i + 4)); return { reply_markup: { inline_keyboard: K } } };
+/* 사이트의 한 칸(스캐너 탭 등)을 여는 단추 */
+const panelBtn = (env, id) => ({ reply_markup: { inline_keyboard: [[{ text: '📋 목록 보기', url: `${SITE(env)}/?panel=${id}` }]] } });
 const sgOf = sg => sg ? { src: sg[0], tf: sg[1], d: sg[2].d, t: sg[2].t } : null;   /* sigLog에 넘기는 모양에서 주소에 쓸 것만 */
 const fmt = v => { const a = Math.abs(v); return a >= 1000 ? v.toLocaleString('en-US', { maximumFractionDigits: 2 }) : a >= 1 ? v.toFixed(4).replace(/0+$/, '').replace(/\.$/, '') : v.toPrecision(5) };
 const pct = v => (v >= 0 ? '+' : '') + v.toFixed(2) + '%';
@@ -379,8 +382,8 @@ async function calAlerts(env, recs){
 }
 
 /* ---------- 봇 메시지 ---------- */
-const OPT_NM = { upbit: '업비트 상장 공지', news: '★★★ 뉴스', weekly: '월요일 주간 복기', cal: '경제 발표 30분 전', tb: '추세 돌파 신호(일봉 34코인)', bs: '박스 스윕 실패 숏(15분봉 20코인)', bl: '박스 스윕 실패 롱(4시간봉 20코인)', b4: '박스 스윕 실패 숏(4시간봉 12코인)', fl: '시장 투매 · 투매 반등 A(15분봉 상위 120코인)', ew: '엘리엇 타점 A급 롱 · 숏, 오전 9시 정리와 월요일 주간 상태(4시간봉 상위 30코인)', u4: '통합4H 파동(4시간봉 25코인)' };
-const HELP = '쓸 수 있는 명령어\n/btc, /eth 처럼 종목 이름: 지금 가격\n/list: 걸어 둔 알림\n/upbit on|off: 업비트 상장 공지 받기\n/news on|off: ★★★ 뉴스 받기\n/week: 지난 7일 매매 일지 복기\n/weekly on|off: 월요일 아침 주간 복기 받기\n/cal on|off: 큰 경제 발표 30분 전 알림\n/tb on|off: 추세 돌파 v5 신호 (일봉 34코인의 롱·숏·익절·손절·청산, 시장 바뀜)\n/bs on|off: 박스 스윕 실패 숏 (15분봉 20코인)\n/bl on|off: 박스 스윕 실패 롱 (4시간봉 20코인)\n/b4 on|off: 박스 스윕 실패 숏 (4시간봉 12코인)\n/fl on|off: 시장 투매 · 투매 반등 A (15분봉 상위 120코인)\n/ew on|off: 엘리엇 타점 A급 롱 · 숏, 오전 9시 정리와 월요일 주간 상태 (4시간봉 상위 30코인)\n/u4 on|off: 통합4H의 파동 (4시간봉 25코인의 진입 · 손절 이동 · 끝)\n/qh 23 8: 밤 23시부터 8시까지 난 신호를 모아 두었다가 아침에 한 번에 받기 (/qh off 로 꺼요)\n/help: 이 안내';
+const OPT_NM = { upbit: '업비트 상장 공지', news: '★★★ 뉴스', weekly: '월요일 주간 복기', cal: '경제 발표 30분 전', tb: '추세 돌파 신호(일봉 34코인)', bs: '박스 스윕 실패 숏(15분봉 20코인)', bl: '박스 스윕 실패 롱(4시간봉 20코인)', b4: '박스 스윕 실패 숏(4시간봉 12코인)', fl: '시장 투매 · 투매 반등 A(15분봉 상위 120코인)', ew: '엘리엇 타점 A급 롱 · 숏, 오전 9시 정리와 월요일 주간 상태(4시간봉 상위 30코인)', u4: '통합4H 파동(4시간봉 25코인)', rs: '상대강도 14종목(월요일 오전 9시 목록)' };
+const HELP = '쓸 수 있는 명령어\n/btc, /eth 처럼 종목 이름: 지금 가격\n/list: 걸어 둔 알림\n/upbit on|off: 업비트 상장 공지 받기\n/news on|off: ★★★ 뉴스 받기\n/week: 지난 7일 매매 일지 복기\n/weekly on|off: 월요일 아침 주간 복기 받기\n/cal on|off: 큰 경제 발표 30분 전 알림\n/tb on|off: 추세 돌파 v5 신호 (일봉 34코인의 롱·숏·익절·손절·청산, 시장 바뀜)\n/bs on|off: 박스 스윕 실패 숏 (15분봉 20코인)\n/bl on|off: 박스 스윕 실패 롱 (4시간봉 20코인)\n/b4 on|off: 박스 스윕 실패 숏 (4시간봉 12코인의 진입 · 한 번 더 얹기 · 손절 옮기기)\n/fl on|off: 시장 투매 · 투매 반등 A (15분봉 상위 120코인)\n/ew on|off: 엘리엇 타점 A급 롱 · 숏, 오전 9시 정리와 월요일 주간 상태 (4시간봉 상위 30코인)\n/u4 on|off: 통합4H의 파동 (4시간봉 25코인의 진입 · 손절 이동 · 끝)\n/rs on|off: 상대강도 14종목 (월요일 오전 9시에 새 목록 · 손절가 · 정리할 종목, 상승장에만)\n/qh 23 8: 밤 23시부터 8시까지 난 신호를 모아 두었다가 아침에 한 번에 받기 (/qh off 로 꺼요)\n/help: 이 안내';
 async function onMessage(env, msg){
   if(!msg || !msg.text) return; const chat = msg.chat.id, t = msg.text.trim();
   let m = t.match(/^\/start\s+([A-Za-z2-9]{10})$/);
@@ -397,7 +400,7 @@ async function onMessage(env, msg){
   m = t.match(/^\/qh(?:\s+(off|\d{1,2})(?:\D+(\d{1,2}))?\D*)?$/i);
   if(m){ if(!code) return say(env, chat, '아직 연결되지 않았어요.'); const r = await rec(env, code); r.opt = r.opt || {}; if(m[1]){ r.opt.qh = /off/i.test(m[1]) ? 0 : qhOf([m[1], m[2] == null ? 8 : m[2]]); await putRec(env, code, r) } const q = r.opt.qh;
     return say(env, chat, q ? `${q[0]}시부터 ${q[1]}시까지 난 신호는 모아 두었다가 ${q[1]}시에 한 번에 보낼게요. 가격 알림과 내가 든 것, 공지와 뉴스는 그대로 와요` : '밤 신호 모아 두기가 꺼져 있어요. 신호가 나면 바로 보내요. 켜려면 /qh 23 8 처럼 시작 시각과 끝 시각을 적어 주세요') }
-  m = t.match(/^\/(upbit|news|weekly|cal|tb|bs|bl|b4|fl|ew|u4)\s*(on|off)?$/i);
+  m = t.match(/^\/(upbit|news|weekly|cal|tb|bs|bl|b4|fl|ew|u4|rs)\s*(on|off)?$/i);
   if(m){ if(!code) return say(env, chat, '아직 연결되지 않았어요.'); const r = await rec(env, code); r.opt = r.opt || {}; const k = m[1].toLowerCase(), v = (m[2] || 'on').toLowerCase() === 'on';
     r.opt[k] = v; await putRec(env, code, r); return say(env, chat, `${OPT_NM[k]} 알림을 ${v ? '켰어요' : '껐어요'}`) }
   m = t.match(/^\/?([A-Za-z0-9]{2,12})$/);
@@ -419,28 +422,30 @@ async function pollUpdates(env){
    - 롱: 20봉 고점 위 마감 → 다음 봉 시가 매수. BTC가 100일 평균 아래면 쉬고, 손절 폭 12% 이상은 건너뛰어요. 1차 익절 5R에 33% 뒤 손절을 본절로, 10봉(A급 ★ = 손절 폭 8% 미만은 15봉) 저점 아래 마감하면 청산.
    - 숏(시험 단계): 큰 하락장(BTC가 100일 평균 아래이고 365일 전보다도 낮음)에서만 20봉 저점 아래 마감 → 다음 봉 시가 숏. 1차 익절 3R에 33% 뒤 손절을 본절로, 10봉 고점 위 마감이나 큰 하락장이 끝나면 정리.
    1분에 6코인씩 돌아가며 확인해요 (한 코인은 6분에 한 번). 하루가 바뀌면 여섯 묶음이 저마다 지난 거래를 KV(tb:bk:0~5)에 적고, 다 모이면(보통 6분) 자리 장부를 만들어
-   매매 시작일부터 먼저 들어간 순서로 자리(사이트 돌파 탭의 설정, 기본 5개 · 그중 B급 2개)를 얻은 신호만 하나씩 알려요. 익절 · 손절 · 청산도 자리를 얻은 코인만. 자리가 없는 신호는 담거나 정리할 것이 있는 날에만 한 줄로 적어요. 같은 일은 한 번만 알려요. */
+   매매 시작일부터 먼저 들어간 순서로 자리(사이트 돌파 탭의 설정, 기본 5개 · 그중 B급 2개)를 얻은 신호만 하나씩 알려요. 익절 · 손절 · 청산도 자리를 얻은 코인만. 자리가 없는 신호는 담거나 정리할 것이 있는 날에만 한 줄로 적어요. 같은 일은 한 번만 알려요.
+   v2.6: 담는 크기는 사이트 돌파 탭의 위험 단계대로 (계좌의 %로만 말해요. 계좌 금액은 서버에 오지 않아요). 단계가 바뀌거나 계좌가 많이 줄어 새 진입을 멈춘 날에는 아침에 따로 알려요. */
 const TB_COINS = ['BTC', 'ETH', 'SOL', 'ZEC', 'XRP', 'DOGE', 'NEAR', 'BNB', '1000PEPE', 'ENA', 'ADA', 'SUI', 'WLD', 'UNI', 'LINK', 'AAVE', 'TAO', 'AVAX', 'BCH', 'FIL', 'ONDO', 'LTC', 'ARB', 'INJ', 'XLM', 'XMR', 'DOT', 'TRX', 'PENGU', 'FET', '1000SHIB', 'APT', 'HBAR', 'TIA'];
-/* maxW: 손절 폭(ATR 2배 ÷ 종가 %) 상한, xA: A급 롱의 청산 기준 봉 수, mulA · mulS: A급 · 숏의 위험 배수, max · maxB: 자리 수 · 그중 B급 롱, start: 매매 시작일 (모두 사이트의 기본값) */
-const TBP = { n: 20, x: 10, xA: 15, k: 2, maN: 100, momN: 365, tp1r: 5, tp1Rs: 3, tp1p: 0.33, fee: 0.12, maxW: 12, wA: 8, mulA: 2, mulS: 0.5, max: 5, maxB: 2, start: '2026-12-23' };
-/* 사용자마다 다른 자리 규칙 (사이트 돌파 탭에서 보내요): tbn 자리 수 · tbb 그중 B급 · tbs 매매 시작일 · tbx 뺄 코인 */
-const tbOpt = b => { const n = (v, d, lo) => v == null || v === '' || !isFinite(+v) ? d : Math.max(lo, Math.min(34, Math.round(+v)));
-  return { tbn: n(b.tbn, TBP.max, 1), tbb: n(b.tbb, TBP.maxB, 0), tbs: /^\d{4}-\d\d-\d\d$/.test(b.tbs || '') ? b.tbs : TBP.start, tbx: String(b.tbx || '').split(',').filter(x => TB_COINS.includes(x)).join(',') } };
+/* maxW: 손절 폭(ATR 2배 ÷ 종가 %) 상한, xA: A급 롱의 청산 기준 봉 수, mulA · mulS: A급 · 숏의 위험 배수, max · maxB: 자리 수 · 그중 B급 롱, start: 매매 시작일, risk: 첫 단계 위험(B급, 계좌의 %), tol: 버틸 낙폭 %, stepN: 한 단계에서 끝나야 하는 거래 수 (모두 사이트의 기본값) */
+const TBP = { n: 20, x: 10, xA: 15, k: 2, maN: 100, momN: 365, tp1r: 5, tp1Rs: 3, tp1p: 0.33, fee: 0.12, maxW: 12, wA: 8, mulA: 2, mulS: 0.5, max: 5, maxB: 2, start: '2026-12-25', risk: 0.25, tol: 50, stepN: 30 };
+/* 사용자마다 다른 자리 규칙 (사이트 돌파 탭에서 보내요): tbn 자리 수 · tbb 그중 B급 · tbs 매매 시작일 · tbx 뺄 코인 · tbk 첫 단계 위험 % · tbu 위험 단계 자동 · tbt 버틸 낙폭 % */
+const tbOpt = b => { const n = (v, d, lo) => v == null || v === '' || !isFinite(+v) ? d : Math.max(lo, Math.min(34, Math.round(+v))), r = (v, d, lo, hi) => +v >= lo && +v <= hi ? +v : d;
+  return { tbn: n(b.tbn, TBP.max, 1), tbb: n(b.tbb, TBP.maxB, 0), tbs: /^\d{4}-\d\d-\d\d$/.test(b.tbs || '') ? b.tbs : TBP.start, tbx: String(b.tbx || '').split(',').filter(x => TB_COINS.includes(x)).join(','), tbk: r(b.tbk, TBP.risk, 0.01, 10), tbu: b.tbu !== false, tbt: r(b.tbt, TBP.tol, 10, 60) } };
 const dayN = t => Math.floor(t / 86400);
 /* c: [{t(초), o, h, l, c}] 오래된 것부터. MK: { 날짜 번호: [BTC가 평균 위면 1, 365일 전보다 낮으면 1 (자료가 모자라면 null)] }
-   L 롱 · S 숏 = { S 0 없음 · 1 신호(다음 봉 시가 진입) · 2 보유, e 진입, sp 손절선, rk 1R, tk 1차 익절, i0 진입 봉, tb 익절 봉, w 손절 폭 %, T 끝난 거래 } */
+   L 롱 · S 숏 = { S 0 없음 · 1 신호(다음 봉 시가 진입) · 2 보유, e 진입, sp 손절선, rk 1R, tk 1차 익절, i0 진입 봉, tb 익절 봉, w 손절 폭 %, N 들어간 봉부터 날마다의 손익 R (수수료 뺌), T 끝난 거래 }. 손익에서 빼는 수수료는 산 금액과 판 금액마다 절반씩 (사이트 js/ind3.js의 netR과 같은 셈) */
 function tbCalc(c, MK){
   const n = c.length, P = TBP, a = new Array(n).fill(null); { let s = 0; const tr = c.map((b, i) => i === 0 ? b.h - b.l : Math.max(b.h - b.l, Math.abs(b.h - c[i - 1].c), Math.abs(b.l - c[i - 1].c))); for(let i = 0; i < n; i++){ s += tr[i]; if(i >= 20) s -= tr[i - 20]; if(i >= 19) a[i] = s / 20 } }
   const hh = (i, p) => { let m = -Infinity; for(let k = i - p; k < i; k++) if(c[k].h > m) m = c[k].h; return m }, ll = (i, p) => { let m = Infinity; for(let k = i - p; k < i; k++) if(c[k].l < m) m = c[k].l; return m };
   const mk = i => MK[dayN(c[i].t)] || (i === n - 1 && MK[dayN(c[i].t) - 1]) || null;   /* 새 날이 막 시작돼 비트코인의 오늘 봉이 아직 없으면 어제 것으로 */
-  const one = d => { const up = d > 0, tp1 = up ? P.tp1r : P.tp1Rs, q = { S: 0, e: null, sp: null, rk: null, tk: 0, i0: 0, tb: -1, w: null, T: [] }; let rem = 1, real = 0;
+  const one = d => { const up = d > 0, tp1 = up ? P.tp1r : P.tp1Rs, q = { S: 0, e: null, sp: null, rk: null, tk: 0, i0: 0, tb: -1, w: null, N: [], T: [] }; let rem = 1, real = 0;
+    const net = (left, now) => real + left * d * (now - q.e) / q.rk - P.fee / 200 * ((2 - left) * q.e + d * real * q.rk) / q.rk;
     for(let i = 0; i < n; i++){ const b = c[i], m = mk(i), xn = up && q.w < P.wA ? P.xA : P.x, bear = !m ? null : m[0] ? false : m[1] == null ? null : m[1] === 1;
-      if(q.S === 1){ q.e = b.o; q.sp = q.e - d * q.rk; q.S = 2; q.tk = 0; q.i0 = i; q.tb = -1; rem = 1; real = 0 }
+      if(q.S === 1){ q.e = b.o; q.sp = q.e - d * q.rk; q.S = 2; q.tk = 0; q.i0 = i; q.tb = -1; q.N = []; rem = 1; real = 0 }
       if(q.S === 2){ const t1 = q.e + d * tp1 * q.rk; let ex = null, kind = 0;   /* kind 1 손절선 · 2 청산선 · 3 다 익절 · 4 큰 하락장 끝(숏) */
         if(up ? b.l <= q.sp : b.h >= q.sp){ ex = up ? Math.min(q.sp, b.o) : Math.max(q.sp, b.o); kind = 1 }
         else { if(!q.tk && (up ? b.h >= t1 : b.l <= t1)){ const g = up ? Math.max(t1, b.o) : Math.min(t1, b.o), f = Math.min(P.tp1p, rem); real += f * (g - q.e) * d / q.rk; rem -= f; q.tk = 1; q.tb = i; q.sp = up ? Math.max(q.sp, q.e) : Math.min(q.sp, q.e) }
           if(rem <= 0.0001){ ex = b.c; kind = 3 } else if(i >= xn && (up ? b.c < ll(i, xn) : b.c > hh(i, xn))){ ex = b.c; kind = 2 } else if(!up && bear === false){ ex = b.c; kind = 4 } }
-        if(kind){ real += rem * (ex - q.e) * d / q.rk; q.S = 0; q.T.push({ d, i0: q.i0, i1: i, e: q.e, kind, w: q.w, net: real - P.fee / 100 * q.e / q.rk }) } }
+        if(kind){ real += rem * (ex - q.e) * d / q.rk; q.S = 0; q.N.push(net(0, ex)); q.T.push({ d, i0: q.i0, i1: i, e: q.e, kind, w: q.w, net: net(0, ex), N: q.N }) } else q.N.push(net(rem, b.c)) }
       else if(i >= P.n && a[i] != null && (up ? (!m || m[0] === 1) && b.c > hh(i, P.n) : bear === true && b.c < ll(i, P.n))){ const w = 2 * a[i] / b.c * 100; if(!up || w < P.maxW){ q.S = 1; q.rk = P.k * a[i]; q.w = w } } }
     return q };
   return { L: one(1), S: one(-1) };
@@ -455,17 +460,38 @@ function tbEvents(sym, c, X){
     if(T && (T.kind === 1 ? T.i1 >= n - 2 : T.i1 === n - 2)){ const t = c[T.i0].t; ev.push({ ...base(t), ty: 'out', k: `${sym}:${t}:out${z}`, kind: T.kind, net: T.net }) } }
   return ev;
 }
-/* 자리 장부에 넣을 거래: [코인, 방향, 들어간 날, 나온 날(보유 중이면 0), 손절 폭, 보유 중이면 지금 손절선] */
-const tbRows = (sym, c, X) => [...[...X.L.T, ...X.S.T].map(t => [sym, t.d, dayN(c[t.i0].t), dayN(c[t.i1].t), +t.w.toFixed(6)]), ...[[1, X.L], [-1, X.S]].filter(([, q]) => q.S === 2).map(([d, q]) => [sym, d, dayN(c[q.i0].t), 0, +q.w.toFixed(6), +q.sp.toPrecision(8)])];
-/* 자리 장부 (사이트 돌파 탭과 같은 규칙): 매매 시작일부터 먼저 들어간 순서로, 같은 날이면 손절 폭이 좁은 것부터 tbn개까지, 그중 B급 롱은 tbb개까지. 정리한 날의 자리는 다음 날부터 비어요 */
-function tbSeats(rows, o = {}){
-  const { tbn, tbb, tbs, tbx } = tbOpt(o), from = Math.floor(Date.parse(tbs + 'T00:00:00Z') / 864e5), no = new Set(tbx.split(',')), nm = x => x[0].slice(0, -4), isB = x => x[1] > 0 && x[4] >= TBP.wA, took = new Set(); let on = [];
-  rows.filter(x => x[2] >= from && !no.has(nm(x))).sort((a, b) => a[2] - b[2] || a[4] - b[4] || TB_COINS.indexOf(nm(a)) - TB_COINS.indexOf(nm(b))).forEach(x => { on = on.filter(q => !q[3] || q[3] >= x[2]); if(on.length >= tbn || (isB(x) && on.filter(isB).length >= tbb)) return; on.push(x); took.add(`${x[0]}|${x[1]}|${x[2]}`) });
-  return { took, open: on.filter(o => !o[3]).length };
+/* 자리 장부에 넣을 거래: [코인, 방향, 들어간 날, 나온 날(보유 중이면 0), 손절 폭, 보유 중이면 지금 손절선(끝났으면 0), 날마다의 손익 R]. 손익은 from(누군가의 매매 시작일)부터 들어간 거래에만 적어요 (장부가 커지지 않게) */
+const tbRows = (sym, c, X, from = 0) => [...[...X.L.T, ...X.S.T].map(t => [t.d, t.i0, dayN(c[t.i1].t), t.w, 0, t.N]), ...[[1, X.L], [-1, X.S]].filter(([, q]) => q.S === 2).map(([d, q]) => [d, q.i0, 0, q.w, +q.sp.toPrecision(8), q.N])]
+  .map(([d, i0, d1, w, sp, N]) => { const d0 = dayN(c[i0].t); return [sym, d, d0, d1, +w.toFixed(6), sp, ...(d0 >= from ? [N.map(v => +v.toFixed(5))] : [])] });
+/* 계좌(시작일 = 1)와 위험 단계. 사이트 js/tbscan.js의 record와 같은 셈이에요 (시험이 두 곳이 같은지 봐요). L 자리를 얻은 거래 (들어간 순서), O 사용자의 설정, end 오늘 (진행 중인 날이라 단계를 정하지 않아요).
+   risk 지금 B급 하나에 거는 위험 (계좌의 %), was 바뀌기 전, moved 단계가 바뀌었거나 멈춘 날, cut 그날의 낙폭 %, halt 새 진입을 멈춘 날 */
+function tbStep(L, O, end){
+  const R = k => O.tbu ? Math.max(O.tbk, Math.min(O.tbk * 2 ** k, O.tbt / 50)) : O.tbk, mul = x => x[1] < 0 ? TBP.mulS : x[4] < TBP.wA ? TBP.mulA : 1;
+  let on = [], i = 0, eqv = 1, now = 1, peak = 1, lvl = 0, cnt = 0, base = 1, top = 0, moved = null, was = 0, cut = 0, halt = null;
+  if(O.tbu && L.length && L.every(x => x[6])) for(let t = L[0][2]; t < end && halt == null; t++){
+    for(; i < L.length && L[i][2] <= t; i++) on.push([L[i], eqv * R(lvl) / 100 * mul(L[i])]);
+    let un = 0; on = on.filter(([x, v]) => { const g = v * x[6][Math.min(t - x[2], x[6].length - 1)]; if(x[3] !== t){ un += g; return true } eqv += g; cnt++; return false });
+    now = eqv + un; peak = Math.max(peak, now); top = now >= peak ? lvl : Math.max(top, lvl);
+    const dn = (now / peak - 1) * 100, used = -dn / O.tbt, cap = used >= 0.8 ? 0 : used >= 0.6 ? Math.max(top - 1, 0) : 2; let nx = Math.min(lvl, cap);
+    if(nx === lvl && lvl < cap && R(lvl + 1) > R(lvl) && cnt >= TBP.stepN && now >= base * (1 + 5 * R(lvl) / 0.25 / 100)) nx = lvl + 1;
+    if(used >= 0.9) halt = t; if(nx !== lvl || halt != null){ moved = t; was = lvl; cut = dn }
+    if(nx !== lvl){ lvl = nx; cnt = 0; base = now } }
+  return { risk: R(lvl), was: R(was), moved, cut, halt };
 }
-function tbText(x, seat){
+/* 자리 장부 (사이트 돌파 탭과 같은 규칙): 매매 시작일부터 먼저 들어간 순서로, 같은 날이면 손절 폭이 좁은 것부터 tbn개까지, 그중 B급 롱은 tbb개까지. 정리한 날의 자리는 다음 날부터 비어요. 새 진입을 멈춘 뒤에 나온 거래는 자리를 얻지 못해요. end 오늘 */
+function tbSeats(rows, o = {}, end = Math.floor(Date.now() / 864e5)){
+  const O = tbOpt(o), { tbn, tbb, tbs, tbx } = O, from = Math.floor(Date.parse(tbs + 'T00:00:00Z') / 864e5), no = new Set(tbx.split(',')), nm = x => x[0].slice(0, -4), isB = x => x[1] > 0 && x[4] >= TBP.wA, L = []; let on = [];
+  rows.filter(x => x[2] >= from && !no.has(nm(x))).sort((a, b) => a[2] - b[2] || a[4] - b[4] || TB_COINS.indexOf(nm(a)) - TB_COINS.indexOf(nm(b))).forEach(x => { on = on.filter(q => !q[3] || q[3] >= x[2]); if(on.length >= tbn || (isB(x) && on.filter(isB).length >= tbb)) return; on.push(x); L.push(x) });
+  const Q = tbStep(L, O, end), got = Q.halt == null ? L : L.filter(x => x[2] <= Q.halt);
+  return { ...Q, took: new Set(got.map(x => `${x[0]}|${x[1]}|${x[2]}`)), open: got.filter(x => !x[3]).length };
+}
+const tbPct = v => +v.toFixed(3) + '%';
+/* 위험 단계가 어제 종가로 바뀌었거나 새 진입을 멈췄을 때 (사이트 돌파 탭의 알림과 같은 말) */
+const tbStepText = Q => Q.halt != null ? `⛔ 추세 돌파 새로 담지 않기: 계좌가 고점보다 ${Math.abs(Q.cut).toFixed(1)}% 줄었어요\n들고 있는 것만 규칙대로 정리하세요. 원인을 확인한 뒤 돌파 탭에서 매매 시작일과 계좌를 새로 적으면 다시 시작해요`
+  : `📐 추세 돌파 위험 단계가 ${tbPct(Q.was)}에서 ${tbPct(Q.risk)}로 ${Q.risk > Q.was ? '올랐어요' : '내렸어요'}\n오늘부터 새로 담는 수량에 반영돼요 (B급 기준. A급은 ${TBP.mulA}배, 숏은 ${TBP.mulS}배)`;
+function tbText(x, seat, risk){
   const nm = coinNm(x.s), S = x.d < 0, sd = S ? '숏 ' : '', A = !S && x.w < TBP.wA, R = v => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(2) + 'R';
-  if(x.ty === 'in') return `${S ? '🔻' : '🟢'} ${nm} 추세 돌파 ${S ? '숏' : '매수'} 신호 확정${A ? ' ★' : ''} (일봉${S ? ', 시험 단계' : ''})\n이번 봉 시가 ${fmt(x.e)} ${S ? '숏' : '진입'} · 손절 ${fmt(x.sl)} · 1차 익절 ${fmt(x.tp)}\n손절 폭 ${x.w.toFixed(1)}%${S ? '' : A ? ' = A급 ★' : ' = B급'} · 위험 ${S ? TBP.mulS : A ? TBP.mulA : 1}배 · 자리 ${seat}`;
+  if(x.ty === 'in') return `${S ? '🔻' : '🟢'} ${nm} 추세 돌파 ${S ? '숏' : '매수'} 신호 확정${A ? ' ★' : ''} (일봉${S ? ', 시험 단계' : ''})\n이번 봉 시가 ${fmt(x.e)} ${S ? '숏' : '진입'} · 손절 ${fmt(x.sl)} · 1차 익절 ${fmt(x.tp)}\n손절 폭 ${x.w.toFixed(1)}%${S ? '' : A ? ' = A급 ★' : ' = B급'} · 위험은 계좌의 ${tbPct(risk * (S ? TBP.mulS : A ? TBP.mulA : 1))} · 자리 ${seat}`;
   if(x.ty === 'tp1') return `🎯 ${nm} ${sd}1차 익절 자리 도달 (일봉)\n진입 ${fmt(x.e)} · 33% 익절 뒤 손절을 본절 ${fmt(x.e)}로`;
   return `${x.kind === 1 ? (x.net >= 0 ? `⚪ ${nm} ${sd}손절선에서 정리` : `🔴 ${nm} ${sd}손절`) : x.kind === 4 ? `🟠 ${nm} 숏 정리 (큰 하락장 끝)` : `🟠 ${nm} ${sd}청산선 ${S ? '위' : '아래'}로 마감, 청산`} (일봉)\n규칙상 결과 ${R(x.net)} (수수료 ${TBP.fee}% 뺌)`;
 }
@@ -480,15 +506,15 @@ const btcMk = () => memo('tb:btc:' + Math.floor(Date.now() / 864e5), 6e5, async 
 /* 그날 일봉이 마감된 장세: 상승장 1 · 큰 하락장 -1 · 약한 하락장 0 (사이트 돌파 탭과 같은 말) */
 const tbMode = m => !m ? null : m[0] ? 1 : m[1] ? -1 : 0;
 const TB_MODE = { '1': `상승장\nBTC 일봉이 ${TBP.maN}일 평균 위에서 마감했어요. 숏은 정리하고 이제 롱 신호를 봐요`, '-1': `큰 하락장\nBTC 일봉이 ${TBP.maN}일 평균과 ${TBP.momN}일 전 가격보다 낮게 마감했어요. 롱은 쉬고 숏만 봐요 (시험 단계)`, '0': '약한 하락장\n방향이 애매한 구간이에요. 숏은 정리하고 새 진입은 쉬어요' };
-const TB_BK = 2;   /* 장부의 판: 코인 목록이나 규칙이 바뀌면 올려요. 그날 아침에 예전 규칙으로 적어 둔 장부를 쓰지 않게 */
+const TB_BK = 3;   /* 장부의 판: 코인 목록이나 규칙이 바뀌면 올려요. 그날 아침에 예전 규칙으로 적어 둔 장부를 쓰지 않게 */
 async function tbAlerts(env, recs){
   const want = recs.filter(([, r]) => (r.opt || {}).tb === true); if(!want.length) return;
   const mi = Math.floor(Date.now() / 6e4), d0 = Math.floor(mi / 1440), g = mi % 6, first = (MEM.get('tb:day') || {}).v !== d0 && +(await env.WUHO.get('tb:day') || 0) !== d0;   /* first: 오늘 장부를 아직 정산하지 않았어요 */
   if(!first) MEM.set('tb:day', { at: Date.now(), v: d0 });
   const MK = await btcMk().catch(() => null); if(!MK) return;   /* 장세를 모르면 신호로 치지 않아요 */
-  const book = { d: d0, v: TB_BK, miss: 0, tr: [], ev: [] };
+  const book = { d: d0, v: TB_BK, miss: 0, tr: [], ev: [] }, from = Math.min(...want.map(([, r]) => Math.floor(Date.parse(tbOpt(r.opt).tbs + 'T00:00:00Z') / 864e5)));
   await Promise.all(TB_COINS.filter((_, i) => i % 6 === g).map(async b => { const s = b + 'USDT'; try{ const c = await dayK(s, 499); if(c.length <= 25) return; if(dayN(c[c.length - 1].t) !== d0) throw 0;   /* 새 일봉이 아직이면 다음 차례에 */
-    const X = tbCalc(c, MK); book.tr.push(...tbRows(s, c, X)); book.ev.push(...tbEvents(s, c, X)) }catch(e){ book.miss++ } }));
+    const X = tbCalc(c, MK); book.tr.push(...tbRows(s, c, X, from)); book.ev.push(...tbEvents(s, c, X)) }catch(e){ book.miss++ } }));
   /* 이 묶음의 오늘 장부: 하루에 한 번만 써요 (못 받은 코인이 줄었으면 다시) */
   const bk = 'tb:bk:' + g; let had = (MEM.get(bk) || {}).v; if(!had || had[0] !== d0){ const q = JSON.parse(await env.WUHO.get(bk) || 'null'); had = q && q.d === d0 && q.v === TB_BK ? [d0, q.miss] : null }
   if(!had || book.miss < had[1]){ await env.WUHO.put(bk, JSON.stringify(book)); had = [d0, book.miss] } MEM.set(bk, { at: Date.now(), v: had });
@@ -501,20 +527,21 @@ async function tbAlerts(env, recs){
     await env.WUHO.put('tb:day', String(d0)); MEM.set('tb:day', { at: Date.now(), v: d0 }) }
   if(E.length) await env.WUHO.put('tb:seen', JSON.stringify([...E.map(x => x.k), ...seen].slice(0, 400)));
   /* 자리는 사람마다 달라요 (자리 수 · 시작일 · 뺄 코인). on 자리를 얻은 새 신호, off 자리가 없어 건너뛰는 신호. 보낸 신호 기록에는 누구에게 보냈는지도 적어요 */
-  const IN = E.filter(x => x.ty === 'in').sort((a, b) => a.w - b.w), U = want.map(cr => { const O = tbOpt(cr[1].opt || {}), no = O.tbx.split(','), Q = tbSeats(rows, O); return { cr, max: O.tbn, Q, on: IN.filter(x => Q.took.has(x.p)), off: IN.filter(x => !Q.took.has(x.p) && !no.includes(x.s.slice(0, -4)) && x.t >= Date.parse(O.tbs + 'T00:00:00Z') / 1000) } });
+  const IN = E.filter(x => x.ty === 'in').sort((a, b) => a.w - b.w), U = want.map(cr => { const O = tbOpt(cr[1].opt || {}), no = O.tbx.split(','), Q = tbSeats(rows, O, d0); return { cr, max: O.tbn, Q, on: IN.filter(x => Q.took.has(x.p)), off: IN.filter(x => !Q.took.has(x.p) && !no.includes(x.s.slice(0, -4)) && x.t >= Date.parse(O.tbs + 'T00:00:00Z') / 1000) } });
   IN.forEach(x => { const to = U.filter(u => u.on.includes(x)).map(u => u.cr[0]); if(to.length) sigLog('tb', '1d', { ...x, to }, x.t) });
-  for(const { cr, max, Q, on, off } of U){ const out = [], G = (x, t) => ({ src: 'tb', tf: '1d', d: x.d, t });
+  for(const { cr, max, Q, on, off } of U){ const step = first && Q.moved === d0 - 1, out = [], G = (x, t) => ({ src: 'tb', tf: '1d', d: x.d, t });
     for(const x of on.slice(0, 8)) if(x.ev === undefined) x.ev = await evOf(env, { src: 'tb', s: x.s, d: x.d, t: x.t, at: x.t, e: x.e });
     if(mode != null) out.push({ s: 'BTCUSDT', text: '🧭 시장 바뀜: ' + TB_MODE[mode] });
+    if(step) out.push({ text: tbStepText(Q) });
     E.filter(x => x.ty !== 'in' && Q.took.has(x.p)).forEach(x => out.push({ s: x.s, text: tbText(x), g: G(x) }));
-    on.forEach((x, i) => { out.push({ s: x.s, text: evAdd(tbText(x, `${Q.open - on.length + i + 1}/${max}`), x.ev), g: G(x, x.t), sg: nqOf(['tb', '1d', { ...x, tp: 0 }, x.t], x.ev) }) });
-    if(off.length && (on.length || E.some(x => x.ty === 'out' && x.kind !== 1 && Q.took.has(x.p)))) out.push({ s: off[0].s, g: G(off[0], off[0].t), text: `⏭ 자리가 없어 건너뛰는 신호 ${off.length}개 (일봉)\n${off.map(x => coinNm(x.s) + (x.d < 0 ? ' 숏' : ' 롱')).join(', ')}` });
+    on.forEach((x, i) => { out.push({ s: x.s, text: evAdd(tbText(x, `${Q.open - on.length + i + 1}/${max}`, Q.risk), x.ev), g: G(x, x.t), sg: nqOf(['tb', '1d', { ...x, tp: 0 }, x.t], x.ev) }) });
+    if(off.length && (step || on.length || E.some(x => x.ty === 'out' && x.kind !== 1 && Q.took.has(x.p)))) out.push({ s: off[0].s, g: G(off[0], off[0].t), text: `⏭ ${Q.halt != null ? '새 진입을 멈춰서' : '자리가 없어'} 건너뛰는 신호 ${off.length}개 (일봉)\n${off.map(x => coinNm(x.s) + (x.d < 0 ? ' 숏' : ' 롱')).join(', ')}` });
     await sayAll(env, cr, out, '추세 돌파 (일봉)') }
 }
-/* 한 번에 셋이 넘으면 한 통으로 묶어요 (1분에 보낼 수 있는 요청 수가 정해져 있어서). 단추는 코인마다 하나씩 (8개까지) */
+/* 한 번에 셋이 넘으면 한 통으로 묶어요 (1분에 보낼 수 있는 요청 수가 정해져 있어서). 단추는 코인마다 하나씩 (8개까지). 코인이 없는 소식(s 없음)은 돌파 탭을 여는 단추 */
 async function sayAll(env, cr, L, nm){
-  if(!L.length) return; if(L.length <= 3 || quietNow(cr[1].opt)){ for(const x of L) await tellSig(env, cr, x.text, chartBtn(env, { sym: x.s, m: 'futures', g: x.g }), [x.sg]); return }
-  await tell(env, cr, `📋 ${nm} 새 소식 ${L.length}개\n\n${L.map(x => x.text).join('\n\n')}`.slice(0, 4000), chartBtns(env, L.map(x => ({ sym: x.s, g: x.g }))));
+  if(!L.length) return; if(L.length <= 3 || quietNow(cr[1].opt)){ for(const x of L) await tellSig(env, cr, x.text, x.s ? chartBtn(env, { sym: x.s, m: 'futures', g: x.g }) : panelBtn(env, 'tb'), [x.sg]); return }
+  await tell(env, cr, `📋 ${nm} 새 소식 ${L.length}개\n\n${L.map(x => x.text).join('\n\n')}`.slice(0, 4000), chartBtns(env, L.filter(x => x.s).map(x => ({ sym: x.s, g: x.g }))));
 }
 /* ---------- 13) 보낸 신호 기록 ---------- 사이트의 "성적" 탭이 받아 가서, 사이트가 닫혀 있을 때 온 알림도 채점해요 (GET /signals/:code). 1분 실행이 끝날 때 한 번만 써요 */
 const SG = [];
@@ -533,10 +560,11 @@ const EV_ON = new Set();   /* 지금 누군가 켜 둔 스캐너 (/opt 이름). 
 const evCount = (x, L) => { const same = new Map(), opp = new Map(), by = (a, b) => b.at - a.at;
   L.forEach(y => { if((y.fam === x.fam && y.d === x.d) || !(y.at <= x.at) || x.at - y.at >= EV.win) return; const M = y.d === x.d ? same : opp, o = M.get(y.fam); if(!o || y.at > o.at) M.set(y.fam, y) });
   return { same: [...same.values()].sort(by), opp: [...opp.values()].sort(by), pick: same.size >= EV.need && !opp.size } };
-/* 보낸 신호 x가 아직 살아 있는지. B = 신호 봉부터 지금까지의 봉. 엘리엇은 봉 안에서 체결되니 체결된 봉에서는 손절만 보고, 나눠 익절하는 숏은 익절1 뒤 손절을 진입가로, 익절2 뒤 익절1로 옮겨요 */
+/* 보낸 신호 x가 아직 살아 있는지. B = 신호 봉부터 지금까지의 봉. 엘리엇은 봉 안에서 체결되니 체결된 봉에서는 손절만 보고, 나눠 익절하는 숏은 익절1 뒤 손절을 진입가로, 익절2 뒤 익절1로 옮기고, 스윕4H 숏은 1.5R을 벌고 마감한 봉 뒤로 손절을 옮겨요 */
+const b4Move = (x, c) => { const q = x.src === 'sc_bs4' && x.d < 0 && x.at >= B4.since ? B4.addAt(x.e, Math.abs(x.e - x.sl), c) : null; return q ? q.sl : null };   /* 신호 x가 4시간봉 종가 c에서 옮길 손절 (아니면 null) */
 const evLive = (x, B) => { const { d, x: T } = x, ew = x.src === 'ews'; let s = x.sl;
   for(const b of B){ if(b.t < (ew ? x.t : x.at)) continue; const bad = d > 0 ? b.l : b.h, good = d > 0 ? b.h : b.l, hit = p => p > 0 && (good - p) * d >= 0; if((bad - s) * d <= 0) return false; if(ew && b.t === x.t) continue;
-    if(hit(T ? T[2] : x.tp)) return false; if(T && !T[3]){ if(hit(T[1])) s = T[0]; else if(hit(T[0]) && s === x.sl) s = x.e } } return true };
+    if(hit(T ? T[2] : x.tp)) return false; if(T && !T[3]){ if(hit(T[1])) s = T[0]; else if(hit(T[0]) && s === x.sl) s = x.e } if(s === x.sl){ const m = b4Move(x, b.c); if(m) s = m } } return true };
 /* 신호 하나의 근거. g = { src, s, d, at 확정된 때, e 진입가 }, have = 이미 받은 이 코인의 봉 { c4, c15 }, B = 이번 1분의 요청 예산. 봉을 못 받으면 null (줄을 안 적어요) */
 async function evOf(env, g, have = {}, B){ try{
   const now = Date.now() / 1000, L = [], put = (src, y) => L.push({ ...y, src, fam: EV.src[src][0] }), on = (sl, d) => !(sl > 0 && (g.e - sl) * d <= 0);
@@ -569,12 +597,13 @@ const nqIn = q => q && SRC_RE.test(q.src) && TF_RE.test(q.tf) && SYM_RE.test(q.s
 const tellSig = async (env, cr, text, extra, L, whole) => { if(!quietNow(cr[1].opt)) return tell(env, cr, text, extra); NQ.push([cr[0], { at: Math.floor(Date.now() / 1000), x: String(text).slice(0, whole ? 3900 : 1500), g: (L || []).filter(Boolean), ...(whole ? { w: 1 } : {}) }]) };
 async function nqSave(env){ if(!NQ.length) return; const M = new Map(); NQ.splice(0).forEach(([c, x]) => M.has(c) ? M.get(c).push(x) : M.set(c, [x]));
   for(const [c, L] of M){ const old = JSON.parse(await env.WUHO.get('nq:' + c) || '[]'); await env.WUHO.put('nq:' + c, JSON.stringify([...old, ...L].slice(-80))) } }
-/* 지금 어떤지: sl 손절 · tp 목표에 닿음, none 지정가가 체결되지 않고 끝남, wait 지정가가 아직 대기 중. 아니면 진입가에서 손절 폭의 몇 배(r)만큼 왔는지로 near(0.3배 안: 아직 들어갈 수 있다고 봐요) · far.
+/* 지금 어떤지: sl 손절 · tp 목표에 닿음, rule 옮긴 손절에 닿음 (스윕4H 숏), none 지정가가 체결되지 않고 끝남, wait 지정가가 아직 대기 중. 아니면 진입가에서 손절 폭의 몇 배(r)만큼 왔는지로 near(0.3배 안: 아직 들어갈 수 있다고 봐요) · far.
    사이트의 채점(js/siglog.js의 grade)과 "지금" 탭의 기준과 같아요. 체결된 봉에서는 목표를 세지 않아요 (봉 안의 순서를 몰라서) */
-const NEAR = .3, nqNow = (x, c) => { if(!c || !c.length) return { k: '' }; let on = !x.lim; const hit = (v, p) => (v - p) * x.d;
+const NEAR = .3, nqNow = (x, c) => { if(!c || !c.length) return { k: '' }; let on = !x.lim, sl = x.sl; const bs = c.length > 1 ? c[1].t - c[0].t : 900, hit = (v, p) => (v - p) * x.d;
   for(const b of c){ if(b.t < x.at) continue; const fill = !on, up = x.d > 0 ? b.h : b.l, dn = x.d > 0 ? b.l : b.h;
     if(!on){ if(b.t >= x.lim) return { k: 'none' }; on = hit(dn, x.e) <= 0; if(!on){ if(x.cx > 0 && hit(up, x.cx) >= 0) return { k: 'none' }; continue } }
-    if(hit(dn, x.sl) <= 0) return { k: 'sl' }; if(x.tp > 0 && !fill && hit(up, x.tp) >= 0) return { k: 'tp' } }
+    if(hit(dn, sl) <= 0) return { k: sl === x.sl ? 'sl' : 'rule' }; if(x.tp > 0 && !fill && hit(up, x.tp) >= 0) return { k: 'tp' };
+    if(sl === x.sl && b !== c[c.length - 1] && (b.t + bs) % 14400 === 0) sl = b4Move(x, b.c) || sl }
   const px = c[c.length - 1].c, r = hit(px, x.e) / Math.abs(x.e - x.sl); return { k: !on ? 'wait' : Math.abs(r) <= NEAR ? 'near' : 'far', px, r } };
 async function nqText(env, A, qh){
   /* 같은 신호가 두 번 모였으면(스캐너 알림과 "오늘 볼 신호") 하나만. 근거를 더 많이 센 쪽을 남겨요 */
@@ -582,12 +611,12 @@ async function nqText(env, A, qh){
   const G = [...M.values()], S = [...new Set(G.map(x => x.s))].slice(0, 15), K = {}, B = { n: 18 }, now = Date.now() / 1000;
   for(let i = 0; i < S.length; i += 5) await Promise.all(S.slice(i, i + 5).map(async s => { try{ K[s] = await kOf(s, '15m', Math.max(2, Math.min(200, Math.ceil((now - Math.min(...G.filter(x => x.s === s).map(x => x.at))) / 900) + 2)), B) }catch(e){} }));
   const R = v => Math.abs(v) < .05 ? '0R' : `${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}R`, T = G.map(x => ({ ...x, z: nqNow(x, K[x.s]) })).sort((a, b) => (b.p || 0) - (a.p || 0) || b.n - a.n || b.at - a.at), of = (...k) => T.filter(x => k.includes(x.z.k)), hd = x => `${x.p ? '⭐ ' : ''}${coinNm(x.s)} ${x.d > 0 ? '롱' : '숏'} ${x.nm}${x.o ? ' (반대 신호 있음)' : x.n > 1 ? ` (근거 ${x.n})` : ''}`;
-  const near = of('near'), far = of('far'), wait = of('wait'), fin = of('sl', 'tp', 'none'), un = of(''), pr = x => `· ${hd(x)} · ${x.lim ? '지정가' : '진입'} ${fmt(x.e)} · 손절 ${fmt(x.sl)}${x.tp > 0 ? ` · 목표 ${fmt(x.tp)}` : ''}${x.z.px ? ` · 지금 ${fmt(x.z.px)}${x.z.k === 'wait' ? '' : ` (${R(x.z.r)})`}` : ''}`;
+  const near = of('near'), far = of('far'), wait = of('wait'), fin = of('sl', 'tp', 'none', 'rule'), un = of(''), pr = x => `· ${hd(x)} · ${x.lim ? '지정가' : '진입'} ${fmt(x.e)} · 손절 ${fmt(x.sl)}${x.tp > 0 ? ` · 목표 ${fmt(x.tp)}` : ''}${x.z.px ? ` · 지금 ${fmt(x.z.px)}${x.z.k === 'wait' ? '' : ` (${R(x.z.r)})`}` : ''}`;
   /* 신호로 풀어 적지 못한 글(손절 이동 · 종료 · 사이트가 모아 보낸 글)은 앞의 몇 줄만 */
   const etc = A.filter(x => !(x.g || []).length).flatMap(x => { const L = x.x.split('\n').filter(Boolean); return ['· ' + L.slice(0, 2).join(' · ').slice(0, 160), ...L.slice(2, 5).map(y => '  ' + y.slice(0, 120))] });
   const n = T.length || A.length, W = [`☀️ 밤사이 ${T.length ? '새 신호' : '소식'} ${n}개${near.length ? ` · 아직 들어갈 수 있는 것 ${near.length}개` : ''}`, `${qh ? `${qh[0]}시부터 ${qh[1]}시까지 ` : ''}모아 둔 것이에요`];
   if(near.length) W.push('■ 아직 진입가 근처', ...near.map(pr)); if(far.length) W.push('■ 진입가에서 멀어짐 (따라 들어가면 손익비가 달라져요)', ...far.map(pr)); if(wait.length) W.push('■ 지정가 대기 중 (아직 체결 안 됨)', ...wait.map(pr)); if(un.length) W.push('■ 지금 가격을 못 받음', ...un.map(pr));
-  if(fin.length) W.push('■ 이미 끝남', '· ' + fin.map(x => `${coinNm(x.s)} ${x.d > 0 ? '롱' : '숏'} ${x.nm} ${{ sl: '손절', tp: '목표', none: '체결 안 됨' }[x.z.k]}`).join(', ')); if(etc.length) W.push('■ 그 밖의 소식', ...etc);
+  if(fin.length) W.push('■ 이미 끝남', '· ' + fin.map(x => `${coinNm(x.s)} ${x.d > 0 ? '롱' : '숏'} ${x.nm} ${{ sl: '손절', tp: '목표', none: '체결 안 됨', rule: '정리' }[x.z.k]}`).join(', ')); if(etc.length) W.push('■ 그 밖의 소식', ...etc);
   const P = [...near, ...wait, ...far, ...un]; return { text: W.join('\n').slice(0, 3900), btn: chartBtns(env, (P.length ? P : [{ s: 'BTCUSDT' }]).map(x => ({ sym: x.s, g: x.src ? { src: x.src, tf: x.tf, d: x.d, t: x.t } : undefined }))) };
 }
 /* 조용한 시간이 끝났으면(또는 껐으면) 모아 둔 것을 보내요. 5분에 한 번 봐요 (끝나는 시각은 늘 5로 나눠떨어져서 바로 가요). 보냈으면 true */
@@ -634,12 +663,12 @@ async function bsAlerts(env, recs){
   for(const x of fresh){ const r = await evOf(env, { src: x.sg[0], s: x.sym, d: -1, at: x.sg[3], e: x.sg[2].e }, { c15: x.c15 }); await Promise.all(want.map(cr => tellSig(env, cr, evAdd(x.text, r), chartBtn(env, { sym: x.sym, m: 'futures', g: sgOf(x.sg) }), [nqOf(x.sg, r)]))) }
 }
 
-/* ---------- 9) 시장 투매 · 투매 반등 A (15분봉), 박스 스윕 실패 롱 v2 · 숏 v5 (4시간봉), 엘리엇 타점 A급 롱 · 하락장 숏 (4시간봉) ----------
+/* ---------- 9) 시장 투매 · 투매 반등 A (15분봉), 박스 스윕 실패 롱 v2 · 숏 스캐너 v5 (4시간봉), 엘리엇 타점 A급 롱 · 하락장 숏 (4시간봉) ----------
    사이트 지표 기본값과 같은 규칙이에요. 모두 기본 꺼짐 (/opt 의 fl · bl · b4 · ew, 봇 명령 /fl · /bl · /b4 · /ew).
    무료 요금제 한도(1분 실행에 CPU 10ms 남짓 · 바깥 요청 50개 · KV 쓰기 하루 1,000번) 안에서 돌도록, 1분에 조금씩 시각으로 나눠 보고 KV에는 알릴 때만 써요.
    - 시장 투매: 15분봉이 마감되고 2분 뒤, 비트코인 선물 15분봉·4시간봉으로 판단해요 (24시간 -7% 이하 또는 4시간 RSI 25 이하). 켜지면 한 번 알려요.
    - 투매 반등 A: 시장 투매가 2시간 넘게 이어지는 동안만, 선물 거래대금 상위 120코인을 15분봉마다 1분에 10개씩 훑어요 (4시간 RSI 30 이하 · 7일 -30% 이하 코인의 강한 반등 캔들).
-   - 박스 스윕 실패 롱 · 숏: 4시간봉이 마감되고 2분 뒤부터 1분에 4코인씩, 새 봉을 못 받은 코인이 있으면 한 번 더 봐요 (통합4H 파동도 같은 봉으로 같이 봐요, 아래 14번). 롱은 주요 20코인에서 4시간 EMA200 위일 때만, 숏은 12코인에서 EMA200 + 3% 아래일 때만.
+   - 박스 스윕 실패 롱 · 숏: 4시간봉이 마감되고 2분 뒤부터 1분에 4코인씩, 새 봉을 못 받은 코인이 있으면 한 번 더 봐요 (통합4H 파동도 같은 봉으로 같이 봐요, 아래 14번). 롱은 주요 20코인에서 4시간 EMA200 위일 때만, 숏은 12코인에서 EMA200 + 3% 아래이고 시장 펀딩비가 0보다 클 때만. 든 숏에 한 번 더 얹거나 손절을 옮길 때도 알려요.
    - 엘리엇: 장세(비트코인 현물 일봉 50·200일 평균)에 맞는 타점이 나올 수 있는 날에만, 거래대금 상위 30코인을 1분에 1개씩 돌아가며 봐요 (한 코인은 31분에 한 번).
      하루가 바뀐 뒤 첫 바퀴에서는 걸어 둘 주문 · 지금 들어가도 되는 자리 · 빼야 할 주문도 모아서 오전 9시 정리를 한 통 보내요.
      A급 롱 ①② = 회복장·상승장이고 알트가 비트코인보다 뒤처진 날, 숏 ④⑦ = 조정장, 숏 ③ = 하락장에서 비트코인이 전일 종가로 30일 신저가를 쓴 다음 날. */
@@ -667,13 +696,13 @@ const topSyms = async (env, B) => { const m = MEM.get('uni:top'); if(m && Date.n
       L = r.filter(x => /USDT$/.test(x.symbol) && +x.quoteVolume > 0 && (!x.closeTime || Date.now() - x.closeTime < 36e5)).sort((a, b) => b.quoteVolume - a.quoteVolume).map(x => x.symbol).slice(0, 150) }catch(e){ if(!/ 400$/.test(e.message)) BN_BLOCK.at = Date.now() } }
   if(!L || !L.length) return (k && k.list) || [...new Set([...BS_COINS, ...TB_COINS])].map(b => b + 'USDT');
   await env.WUHO.put('uni:top', JSON.stringify({ at: Date.now(), list: L })); MEM.set('uni:top', { at: Date.now(), v: L }); return L };
-/* 같은 알림은 한 번만. 여러 코인은 한 통으로 묶어요 (1분에 보내는 요청 수를 줄이려고). items = [{ key, sym, sg, line, have 근거를 셀 때 쓸 이미 받은 봉 }] */
-async function alertOnce(env, want, seenKey, items, head, tf, B){
+/* 같은 알림은 한 번만. 여러 코인은 한 통으로 묶어요 (1분에 보내는 요청 수를 줄이려고). items = [{ key, sym, sg, line, have 근거를 셀 때 쓸 이미 받은 봉, g 새 신호가 아닌 소식이면 sg 대신 차트에서 열 신호 }], tail = 글 끝에 한 번 적을 말 */
+async function alertOnce(env, want, seenKey, items, head, tf, B, tail){
   const seen = JSON.parse(await env.WUHO.get(seenKey) || '[]'), fresh = items.filter(x => !seen.includes(x.key)); if(!fresh.length) return 0;
   await env.WUHO.put(seenKey, JSON.stringify([...fresh.map(x => x.key), ...seen].slice(0, 400))); fresh.forEach(x => x.sg && sigLog(...x.sg));
   for(const x of fresh.slice(0, 8)) if(x.sg) x.ev = await evOf(env, { src: x.sg[0], s: x.sym, d: x.sg[2].d, at: x.sg[3], e: x.sg[2].e }, x.have, B);
-  const one = fresh.length === 1, [ic, nm] = head, text = one ? evAdd(`${ic} ${coinNm(fresh[0].sym)} ${nm} (${tf})\n${fresh[0].line}`, fresh[0].ev) : `${ic} ${nm} ${fresh.length}개 (${tf})\n${fresh.map(x => coinNm(x.sym) + ': ' + (/\n/.test(x.line) ? evAdd(x.line, x.ev) : x.line + evTag(x.ev))).join('\n')}`;
-  const btn = chartBtns(env, fresh.map(x => ({ sym: x.sym, g: sgOf(x.sg) }))); await Promise.all(want.map(cr => tellSig(env, cr, text, btn, fresh.map(x => nqOf(x.sg, x.ev))))); return fresh.length;
+  const one = fresh.length === 1, [ic, nm] = head, text = one ? evAdd(`${ic} ${coinNm(fresh[0].sym)} ${nm} (${tf})\n${fresh[0].line}`, fresh[0].ev) : `${ic} ${nm} ${fresh.length}개 (${tf})\n${fresh.map(x => coinNm(x.sym) + ': ' + (/\n/.test(x.line) ? evAdd(x.line, x.ev) : x.line + evTag(x.ev))).join('\n')}`, msg = tail ? `${text}\n${tail}` : text;
+  const btn = chartBtns(env, fresh.map(x => ({ sym: x.sym, g: x.g || sgOf(x.sg) }))); await Promise.all(want.map(cr => tellSig(env, cr, msg, btn, fresh.map(x => nqOf(x.sg, x.ev))))); return fresh.length;
 }
 
 /* 시장 투매 · 투매 반등 A (사이트 "과매도 반등 올인원 v3" 기본값) */
@@ -743,8 +772,9 @@ function blCalc(c){
     const s = opp - P.stopAtr * atr[i], rk = b.c - s; if(rk > 0){ pos = { i, e: b.c, stp: s, tgt: b.c + P.rr * rk }; last = pos } }
   return last && last.i === end ? last : null;
 }
-/* 박스 스윕 실패 숏 v5 (4시간봉): 사이트 js/ind10.js의 sim4를 글자 그대로 옮겨 왔어요 (시험이 두 곳이 같은지 봐요). 박스 1~12% · 4R · 종가가 EMA200(직전 봉) + 3% 아래 · 주말(UTC 토·일)에 마감된 봉의 신호는 건너뜀 */
-const B4_COINS = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'BNB', 'ADA', 'LINK', 'AVAX', 'ZEC', '1000PEPE', 'SUI'];
+/* 박스 스윕 실패 숏 (4시간봉, 스캐너 v5): 사이트 js/ind10.js의 sim4 · addAt · fundMed를 글자 그대로 옮겨 왔어요 (시험이 두 곳이 같은지 봐요). 박스 1~12% · 4R · 종가가 EMA200(직전 봉) + 3% 아래 · 주말(UTC 토·일)에 마감된 봉의 신호는 건너뜀 ·
+   시장 펀딩비가 0 이하면 새 숏을 쉬고, 4시간봉이 1.5R 넘게 벌고 마감하면 한 번만 손절을 +0.5R 자리로 옮기고 같은 수량을 더 얹어요 (2R을 넘겼으면 손절만) */
+const B4_COINS = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'BNB', 'ADA', 'LINK', 'AVAX', 'ZEC', '1000PEPE', 'SUI'], B4_LATE = { h: 12, r: .3 };   /* 늦게 들어가도(얹어도) 되는 시간과 가격 폭 (손절 폭의 배수). 사이트 LATE4와 같아요 */
 const B4 = (() => {
 const fin = x => x != null && isFinite(x);
 const wkAt = t => { const d = new Date(t * 1000).getUTCDay(); return d === 0 || d === 6 };
@@ -752,17 +782,19 @@ const boxOf = (c, bl) => { const n = c.length, top = new Array(n).fill(null), bo
   for(let i = 0; i < n; i++){ if(i >= bl){ top[i] = c[qh[0]].high; bot[i] = c[ql[0]].low }
     while(qh.length && c[qh[qh.length - 1]].high <= c[i].high) qh.pop(); qh.push(i); while(qh[0] <= i - bl) qh.shift();
     while(ql.length && c[ql[ql.length - 1]].low >= c[i].low) ql.pop(); ql.push(i); while(ql[0] <= i - bl) ql.shift() } return { top, bot } };
-const F4 = { bl: 48, dev: .5, recl: 3, fail: 12, stopAtr: .25, hold: 144, minH: 1, ema: 200, S: { maxH: 12, rr: 4, buf: 3, wk: 1 }, L: { maxH: 15, rr: 2, buf: 0, wk: 0 } };
+const F4 = { bl: 48, dev: .5, recl: 3, fail: 12, stopAtr: .25, hold: 144, minH: 1, ema: 200, add: { at: 1.5, max: 2, sl: .5 }, S: { maxH: 12, rr: 4, buf: 3, wk: 1, add: 1 }, L: { maxH: 15, rr: 2, buf: 0, wk: 0, add: 0 } };
+const addAt = (e, rk, p) => { const A = F4.add; return e - p < A.at * rk ? null : { sl: e - A.sl * rk, ad: e - p <= A.max * rk ? p : null } };
 function sim4(c, end, d, o, atr, ema){
-  const R4 = d < 0 ? F4.S : F4.L, wk = o.wk == null ? R4.wk : o.wk, cost = o.cost || 0, { top, bot } = boxOf(c, F4.bl), g = d < 0 ? 1 : -1, trades = [], skips = [];
+  const R4 = d < 0 ? F4.S : F4.L, wk = o.wk == null ? R4.wk : o.wk, add = R4.add && o.add !== 0, mf = (d < 0 && o.mf) || [], cost = o.cost || 0, { top, bot } = boxOf(c, F4.bl), g = d < 0 ? 1 : -1, trades = [], skips = [];
   let phase = 0, aTop = 0, aBot = 0, ext = 0, opp = 0, aBar = 0, rBar = 0, pos = null, state = 0;
-  for(let i = 0; i <= end; i++){ const b = c[i], O = g * b.open, H = d < 0 ? b.high : -b.low, L = d < 0 ? b.low : -b.high, C = g * b.close; let flat = !pos, sig = false; state = 0;
-    if(pos){ const { E, S, T, rk } = pos; let x = null, why = '';
-      if(O >= S || O <= T){ x = O; why = O >= S ? '손절 (시가 갭)' : '목표 (시가 갭)' }
-      else if(H >= S && L <= T){ if(H - O < O - L){ x = S; why = '손절' } else { x = T; why = '목표' } }
-      else if(H >= S){ x = S; why = '손절' } else if(L <= T){ x = T; why = '목표' }
+  for(let i = 0; i <= end; i++){ const b = c[i], O = g * b.open, H = d < 0 ? b.high : -b.low, L = d < 0 ? b.low : -b.high, C = g * b.close; let flat = !pos, sig = false, held = 3; state = 0;
+    if(pos){ const { E, S, T, rk, A } = pos, sl = pos.mv ? '옮긴 손절' : '손절'; let x = null, why = '';
+      if(O >= S || O <= T){ x = O; why = O >= S ? sl + ' (시가 갭)' : '목표 (시가 갭)' }
+      else if(H >= S && L <= T){ if(H - O < O - L){ x = S; why = sl } else { x = T; why = '목표' } }
+      else if(H >= S){ x = S; why = sl } else if(L <= T){ x = T; why = '목표' }
       if(x != null) flat = true; else if(i - pos.i >= F4.hold){ x = C; why = '시간 청산' }
-      if(x != null){ trades.push({ ...pos, j: i, x: g * x, r: (E - x) / rk - pos.ent * cost / 100 / rk, why }); pos = null } }
+      if(x != null){ trades.push({ ...pos, j: i, x: g * x, r: (E - x) / rk + (A == null ? 0 : (A - x) / rk) - (pos.ent + (pos.ad || 0)) * cost / 100 / rk, why }); pos = null }
+      else { const q = add && !pos.mv ? addAt(E, rk, C) : null; if(q){ pos = { ...pos, S: q.sl, stp: g * q.sl, mv: i }; if(q.ad != null){ pos.A = q.ad; pos.ad = b.close; held = 6 } } } }
     if(flat){
       if(phase === 1){ ext = Math.min(ext, L); opp = Math.max(opp, H);
         if(ext < aBot - F4.dev * (aTop - aBot) || i - aBar >= F4.recl) phase = 0; else if(C > aBot){ phase = 2; rBar = i } }
@@ -772,35 +804,72 @@ function sim4(c, end, d, o, atr, ema){
     if(sig && atr[i] != null){ const S = opp + F4.stopAtr * atr[i], rk = S - C, e = i > 0 ? ema[i - 1] : null, ok = fin(e) && (d < 0 ? b.close < e * (1 + R4.buf / 100) : b.close > e);
       if(rk > 0 && ok){
         if(wk && wkAt(b.time + o.sec)){ state = 5; skips.push({ i, hi: g * opp, lo: g * opp }) }
-        else { const T = C - R4.rr * rk; pos = { i, E: C, S, T, rk, ent: b.close, stp: g * S, tgt: g * T, aTop: d < 0 ? aTop : -aBot, aBot: d < 0 ? aBot : -aTop, aBar, ext: g * ext, hi: g * opp, lo: g * opp }; state = 4 } } }
-    if(state === 0) state = pos ? 3 : phase }
+        else if(fin(mf[i]) && mf[i] <= 0){ state = 7; skips.push({ i, hi: g * opp, lo: g * opp, f: mf[i] }) }
+        else { const T = C - R4.rr * rk; pos = { i, E: C, S, T, rk, ent: b.close, stp: g * S, s0: g * S, tgt: g * T, aTop: d < 0 ? aTop : -aBot, aBot: d < 0 ? aBot : -aTop, aBar, ext: g * ext, hi: g * opp, lo: g * opp }; state = 4 } } }
+    if(state === 0) state = pos ? held : phase }
   const live = !pos && phase ? { phase, aTop: d < 0 ? aTop : -aBot, aBot: d < 0 ? aBot : -aTop, ext: g * ext, hi: g * opp, lo: g * opp, aBar, rBar } : null;
   return { trades, pos, live, skips, state, below: 0 } }
-return { sim4, F4 };
+/* 시장 펀딩비: 12개 코인의 최근 3일(4시간봉 18개) 평균 펀딩비 가운데 값(%). R = 코인마다 [[정산 시각(1970년부터 센 시간), 펀딩비 × 1억]], t0 = 첫 봉이 열린 때(초), n = 봉 수 */
+const FN = 18, H4 = 14400;
+const fundMed = (R, t0, n) => { const S = R.map(r => { const o = [], q = []; let j = 0, v = null, s = 0;
+    for(let k = 1 - FN; k < n; k++){ const e = (t0 + (k + 1) * H4) / 3600; while(j < r.length && r[j][0] < e) v = r[j++][1]; if(v != null){ q.push(v); s += v; if(q.length > FN) s -= q.shift() } if(k >= 0) o.push(q.length === FN ? s : null) } return o });
+  return Array.from({ length: n }, (_, k) => { const u = S.map(o => o[k]).filter(x => x != null).sort((a, b) => a - b), m = u.length; return m ? (u[(m - 1) >> 1] + u[m >> 1]) / 2 / FN / 1e6 : null }) };
+return { sim4, F4, addAt, fundMed, since: Date.UTC(2026, 11, 24, 20) / 1000 };   /* since = 옮긴 손절과 추가를 세기 시작한 때 (그 전에 난 신호는 옛 규칙 그대로) */
 })();
-/* 마지막 마감 봉에서 새로 들어간 숏이면 그 타점 */
-function b4Calc(c){
-  const end = c.length - 2, L = c.map(b => ({ time: b.t, open: b.o, high: b.h, low: b.l, close: b.c })), q = B4.sim4(L, end, -1, { sec: 14400 }, atrW(c, 14), emaW(c, B4.F4.ema)).pos;
-  return q && q.i === end ? { i: end, e: q.ent, stp: q.stp, tgt: q.tgt } : null;
+/* 마지막 마감 봉에서 할 일이 생긴 숏. mv가 없으면 새 숏, 있으면 들고 있던 숏의 손절을 옮길 때 (ad = 한 번 더 얹는 가격, 없으면 손절만). t 신호 봉 · rk 처음 손절 폭 · mf = 봉마다의 시장 펀딩비, f = 이 봉의 값 (모르면 null) */
+function b4Calc(c, mf = []){
+  const end = c.length - 2, L = c.map(b => ({ time: b.t, open: b.o, high: b.h, low: b.l, close: b.c })), q = B4.sim4(L, end, -1, { sec: 14400, mf }, atrW(c, 14), emaW(c, B4.F4.ema)).pos;
+  return q && (q.i === end || q.mv === end) ? { i: q.i, t: c[q.i].t, e: q.ent, rk: q.rk, stp: q.stp, tgt: q.tgt, f: mf[end] == null ? null : mf[end], ...(q.mv ? { mv: q.mv, ad: q.ad == null ? null : q.ad } : {}) } : null;
 }
+/* 시장 펀딩비의 봉마다 값. KV의 mf:4h = { a 첫 봉이 열린 때(초), v [가운데 값 × 3,600만 (정수)] }.
+   처음 한 번은 다섯 달 반치를 1분에 4코인씩 받아 모으고(mf:p), 그 뒤로는 봉마다 한 번, 마지막 정산까지 나온 3시간 5분 뒤에 12코인을 조금씩만 받아요 (KV에는 봉마다 한 번 써요).
+   거래소가 막혀 못 받으면 그 봉은 모르는 채로 두고(null), 숏을 쉬지 않고 알리되 확인하지 못했다고 적어요 */
+const MF = { keep: 1010, k: 36e6, per: 4, lead: 20, bad: 0 };
+const mfEnd = M => M ? M.a + (M.v.length - 1) * 14400 : -Infinity;
+const mfGet = async (env, to) => { const h = MEM.get('mf:4h'); if(h && mfEnd(h.v) >= to) return h.v; const v = JSON.parse(await env.WUHO.get('mf:4h') || 'null'); MEM.set('mf:4h', { at: Date.now(), v }); return v };
+const mfOff = () => Date.now() - BN_BLOCK.at < 6e5 || Date.now() - MF.bad < 9e4;   /* 거래소가 막혔거나 방금 실패했음 */
+const mfRow = (M, c) => c.map(b => { const x = M ? M.v[(b.t - M.a) / 14400] : null; return x == null ? null : x / MF.k });
+/* 한 코인의 정산 기록 (a초부터 지금까지). 거래소에 없는 코인(400)은 빈 기록 */
+const mfRows = async (sym, a, B) => { const o = []; for(let st = a * 1000, k = 0; k < 6; k++){ if(B.n <= 0) throw new Error('budget'); B.n--; let r; try{ r = await getJ(`https://fapi.binance.com/fapi/v1/fundingRate?symbol=${sym}&startTime=${st}&limit=1000`) }catch(e){ if(/ 400$/.test(e.message)) return []; throw e }
+    r.forEach(x => o.push([Math.round(+x.fundingTime / 36e5), Math.round(+x.fundingRate * 1e8)])); if(r.length < 1000) break; st = +r[r.length - 1].fundingTime + 1 } return o };
+/* to에 열린 봉까지 채워요. 이번 1분을 여기에 썼으면 true (다 채웠는지는 mfEnd로), 이미 알거나 지금은 못 하면 false */
+async function mfFill(env, to, B){
+  const M = await mfGet(env, to), end = mfEnd(M), S = B4_COINS.map(b => b + 'USDT'), now = Date.now(); if(end >= to || B.busy || B.n < 16 || mfOff()) return false; B.busy = true;
+  try{
+    let a = end + 14400, R, T = to; const far = !M || to - end > 60 * 14400;
+    if(!far) R = await Promise.all(S.map(s => mfRows(s, a - MF.lead * 14400, B)));
+    else { const p = JSON.parse(await env.WUHO.get('mf:p') || 'null'), P = p && to - p.to < 6 * 14400 && p.to <= to ? p : { to, R: [] }; T = P.to; a = T - (MF.keep - 1) * 14400;
+      P.R.push(...await Promise.all(S.slice(P.R.length, P.R.length + MF.per).map(s => mfRows(s, a - MF.lead * 14400, B)))); R = P.R;
+      if(R.length < S.length){ await env.WUHO.put('mf:p', JSON.stringify(P)); return true } }
+    const v = [...(far ? [] : M.v), ...B4.fundMed(R, a, (T - a) / 14400 + 1).map(x => x == null ? null : Math.round(x * MF.k))].slice(-MF.keep), N = { a: T - (v.length - 1) * 14400, v };
+    await env.WUHO.put('mf:4h', JSON.stringify(N)); MEM.set('mf:4h', { at: now, v: N }); if(far) await env.WUHO.delete('mf:p');
+  }catch(e){ MF.bad = now; if(/ (403|418|429|451)$/.test(e.message)) BN_BLOCK.at = now }
+  return true;
+}
+const fP = x => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(4)}%`;
 async function blAlerts(env, bl, b4, u4, B){
   const now = Date.now() / 1000, bar = Math.floor(now / 14400) * 14400 - 14400, k = Math.floor((now - bar - 14400) / 60) - 2, L = [...new Set([...(bl.length ? BS_COINS : []), ...(b4.length ? B4_COINS : []), ...(u4.length ? U4_COINS : [])])], G = Math.ceil(L.length / BLP.per); if(k < 0) return;
   /* 파동: 자세히 볼 것이 있으면 그것부터. 그만큼 묶음이 밀려서 파동을 켜면 세 바퀴까지 봐요. 다 본 뒤 한가할 때 오늘 쓸 장세를 미리 구해 둬요 */
   const U = u4.length && k < 60 ? await u4Load(env) : null; if(U && U.q.length && await u4Step(env, u4, U, B, bar)) return;
   /* 이번 봉에서 다 본 묶음(9)은 건너뛰고 덜 본 묶음부터. 이 서버 인스턴스가 처음부터 이어졌으면 앞에서부터, 중간에 새로 떴으면 앞의 묶음은 이미 봤을 테니 제 차례(k % G)부터 봐요 */
-  const id = [bar, bl.length > 0, b4.length > 0, u4.length > 0].join(), M = MEM.get('bl:did'), did = M && M.v.id === id ? M.v : { id, k0: k, n: {} }; MEM.set('bl:did', { at: Date.now(), v: did });
+  const id = [bar, bl.length > 0, b4.length > 0, u4.length > 0].join(), D = MEM.get('bl:did'), did = D && D.v.id === id ? D.v : { id, k0: k, n: {} }; MEM.set('bl:did', { at: Date.now(), v: did });
+  /* 숏은 이번 봉의 시장 펀딩비를 알아야 판단해요. 보통은 봉이 끝나기 전에 받아 둬요. 없으면 그것부터 (거래소가 막혔거나 3분 안에 못 받으면 모르는 채로 봐요) */
+  const F = b4.length ? await mfGet(env, bar) : null; if(b4.length && mfEnd(F) < bar && k < 3 && (await mfFill(env, bar, B) || Date.now() - BN_BLOCK.at >= 6e5)) return;
   const g = Array.from({ length: G }, (_, i) => (i + (did.k0 ? k : 0)) % G).filter(i => did.n[i] !== 9).sort((a, b) => (did.n[a] || 0) - (did.n[b] || 0))[0];
-  if(k >= G * (U ? 3 : 2) || g == null){ if(u4.length && !B.busy) await u4Ctx(env, B); return }
-  const part = L.slice(g * BLP.per, (g + 1) * BLP.per), up = [], dn = [], wv = []; if(B.n < part.length || (k >= G * 2 && B.busy)) return; B.busy = true; let ok = 0;
+  if(k >= G * (U ? 3 : 2) + (b4.length ? 3 : 0) || g == null){ if(b4.length && await mfFill(env, now >= bar + 14400 + 11100 ? bar + 14400 : bar, B)) return; if(u4.length && !B.busy) await u4Ctx(env, B); return }
+  const part = L.slice(g * BLP.per, (g + 1) * BLP.per), up = [], dn = [], ad = [], mv = [], wv = []; if(B.n < part.length || (k >= G * 2 && B.busy)) return; B.busy = true; let ok = 0;
   await Promise.all(part.map(async b => { try{ const sym = b + 'USDT', c = await kOf(sym, '4h', 1000, B); if(c.length < 300 || c[c.length - 2].t !== bar) return;
     if(U && U4_COINS.includes(b)) u4Coin(U, sym, c, wv);
-    const x = bl.length && BS_COINS.includes(b) ? blCalc(c) : null, y = b4.length && B4_COINS.includes(b) ? b4Calc(c) : null, sg = (id, d, q) => [id, '4h', { s: sym, d, e: q.e, sl: q.stp, tp: q.tgt, t: bar }, bar + 14400], lv = q => `진입 ${fmt(q.e)} · 손절 ${fmt(q.stp)} · 목표 ${fmt(q.tgt)}`;
+    const x = bl.length && BS_COINS.includes(b) ? blCalc(c) : null, y = b4.length && B4_COINS.includes(b) ? b4Calc(c, mfRow(F, c)) : null, sg = (id, d, q) => [id, '4h', { s: sym, d, e: q.e, sl: q.stp, tp: q.tgt, t: bar }, bar + 14400], lv = q => `진입 ${fmt(q.e)} · 손절 ${fmt(q.stp)} · 목표 ${fmt(q.tgt)}`;
     if(x) up.push({ key: `bl:${sym}:${bar}`, sym, have: { c4: c }, sg: sg('sc_bsl', 1, x), line: `${lv(x)} (2R) · 4시간 EMA200 위` });
-    if(y) dn.push({ key: `b4:${sym}:${bar}`, sym, have: { c4: c }, sg: sg('sc_bs4', -1, y), line: `${lv(y)} (4R) · 4시간 EMA200 + 3% 아래` }); ok++ }catch(e){} }));
+    if(y && !y.mv) dn.push({ key: `b4:${sym}:${bar}`, sym, have: { c4: c }, sg: sg('sc_bs4', -1, y), line: `${lv(y)} (4R) · 4시간 EMA200 + 3% 아래 · 시장 펀딩비 ${y.f == null ? '확인 못 함' : fP(y.f)}` });
+    if(y && y.mv){ const w = B4_LATE.r * y.rk; (y.ad == null ? mv : ad).push({ key: `b4:${sym}:${bar}:mv`, sym, g: { src: 'sc_bs4', tf: '4h', d: -1, t: y.t }, line: `${y.ad == null ? '' : `추가 ${fmt(y.ad)} (${fmt(y.ad - w)} ~ ${fmt(y.ad + w)}) · `}손절 ${fmt(y.stp)} (+${B4.F4.add.sl}R 자리) · 목표 ${fmt(y.tgt)}` }) } ok++ }catch(e){} }));
   did.n[g] = ok === part.length ? 9 : (did.n[g] || 0) + 1;
   if(U){ await u4Save(env, U); if(wv.length) await u4Say(env, u4, wv) }
   if(up.length) await alertOnce(env, bl, 'bl:seen', up, ['🟢', '박스 스윕 실패 롱'], '4시간봉', B);
-  if(dn.length) await alertOnce(env, b4, 'b4:seen', dn, ['🔻', '박스 스윕 실패 숏'], '4시간봉', B);
+  if(dn.length) await alertOnce(env, b4, 'b4:seen', dn, ['🔻', '박스 스윕 실패 숏'], '4시간봉', B, dn.some(x => /확인 못 함$/.test(x.line)) ? '시장 펀딩비가 0 이하면 새 숏을 쉬는 규칙인데 거래소에서 값을 못 받았어요. 들어가기 전에 사이트의 스윕4H 탭에서 확인해 주세요' : '');
+  if(ad.length) await alertOnce(env, b4, 'b4:seen', ad, ['➕', '박스 스윕 실패 숏 한 번 더 얹기'], '4시간봉', B, `들고 있는 숏에 처음과 같은 수량을 한 번 더 얹고, 두 물량 모두 손절을 옮기세요. ${B4_LATE.h}시간 안에 괄호 안 가격이면 늦게 얹어도 돼요. 얹지 않아도 손절은 옮기세요`);
+  if(mv.length) await alertOnce(env, b4, 'b4:seen', mv, ['↘️', '박스 스윕 실패 숏 손절 옮기기'], '4시간봉', B, `들고 있는 숏이 ${B4.F4.add.max}R을 넘겨 마감해서, 더 얹지 않고 손절만 옮겨요`);
 }
 
 /* ---------- 14) 통합4H의 파동 (4시간봉 25코인) ----------
@@ -1172,10 +1241,87 @@ async function ewAlerts(env, want, B){
   if(lg.length) await alertOnce(env, want, 'ew:seen', lg.map(item), ['🟢', '엘리엇 타점 A급 롱'], '4시간봉', B);
   if(sh.length) await alertOnce(env, want, 'ew:seen', sh.map(item), ['🔻', '엘리엇 타점 숏'], '4시간봉', B);
 }
+
+/* ---------- 17) 상대강도 14종목 (월요일 오전 9시) ----------
+   아래 RS는 사이트 js/ind14.js에서 글자 그대로 옮겨 왔어요 (시험이 두 곳이 같은지 봐요). 한 주에 한 번, 월요일 오전 9시(UTC 0시)부터 1분에 20코인씩 일봉을 받아 이번 주와 지난주에 쓸 값만 KV(rs:w)에 적고,
+   다 모이면(보통 2분) 사람마다 자기 설정(rsn 한쪽 종목 수 · rsp 한쪽 합계 % · rsk 손절 ATR 배수 · rsc 직접 적은 종목)으로 목록을 만들어 한 통 보내요. 두 주 이어서 쉬면 코인은 받지 않고 조용히 넘어가요.
+   순위라서 코인이 빠지거나 현물 값이 섞이면 목록이 달라져요. 그래서 선물 일봉만 쓰고, 못 받은 코인은 45분까지 기다렸다가 이름을 적고 빼요 */
+const RS = (() => {
+const DAY = 86400, WK = 7 * DAY, MON = 4 * DAY;   /* MON: 1970년 1월 5일이 월요일 */
+/* 원본의 종목 40개: 바이낸스 선물 30일 거래대금 순서 (2026년 12월 23일 기준, 금과 주식 연동 상품 제외). 원본은 석 달에 한 번 새 순위로 바꾸라고 해요 */
+const COINS = ['BTC', 'ETH', 'ZEC', 'SOL', 'HYPE', 'XRP', 'EVAA', 'NEAR', 'BNB', 'DOGE', 'BTW', '1000PEPE', 'EDEN', 'STRK', 'INIT', 'ENA', 'FIGHT', 'RIVER', 'SUI', 'ADA', 'POWER', 'TRUMP', 'LINK', 'UNI', 'WLD', 'MMT', 'BLESS', 'SKYAI', 'ZETA', 'TAO', 'AAVE', 'LTC', 'PIEVERSE', 'AVAX', 'WLFI', 'BULLA', 'AT', 'XMR', 'FIL', 'PUMP'];
+/* 바꿀 수 있는 값: n 한쪽 종목 수, side 한쪽 합계(계좌의 %), atr 손절(ATR 배수), coins 직접 적은 종목(비우면 위의 40개) */
+const DEF = { coins: '', n: 7, side: 25, atr: 3 };
+/* 고정 값: 90일 최고 종가를 보고, 60일은 있어야 순위를 매겨요. 거래가 일주일 넘게 끊겼거나 밤사이 가격이 3배 넘게 달라진 곳(코인 교환 · 재상장)이 있으면 그 뒤만 세요. ATR이 시가의 0.3%도 안 되면 거래가 멈춘 코인으로 보고 빼요 */
+const LIM = { max: 40, look: 90, min: 60, gap: 7 * DAY, jump: 3, atr: 14, dead: .003 };
+const weekT = t => Math.floor((t - MON) / WK) * WK + MON;   /* 그 시각이 든 주의 월요일 0시(UTC, 초) */
+/* 적어 둔 종목 읽기: 쉼표 · 띄어쓰기 · 줄바꿈으로 나누고 USDT는 떼요. 비트코인은 장세를 보는 데 꼭 필요해서 빠져 있으면 맨 앞에 넣어요. 40개까지 */
+const parse = s => { const L = [...new Set(String(s || '').toUpperCase().split(/[\s,]+/).map(x => x.replace(/(USDT)?(\.P)?$/, '')).filter(x => /^[A-Z0-9]{1,15}$/.test(x)))]; return (L.length && !L.includes('BTC') ? ['BTC', ...L] : L).slice(0, LIM.max) };
+
+/* 한 코인의 그 주 값. c = 일봉(오래된 것부터, 마지막은 진행 중), T = 월요일 0시. 그날 일봉이 없으면(거래 멈춤, 아직 안 옴) null
+   s 강도(셀 날이 모자라면 null), a 일요일까지의 ATR, o 월요일 시가 = 진입가, h · l 월요일부터의 고가와 저가, c 지금 가격 (지난주를 볼 때는 그 주의 마지막 종가) */
+const weekOf = (c, T) => { let m = c.length - 1; while(m > 0 && c[m].time > T) m--; if(m < 1 || c[m].time !== T) return null;
+  let top = 0, n = 0; for(let i = m; i > 0 && n < LIM.look; i--){ const b = c[i - 1], x = c[i]; if(x.time - b.time > LIM.gap || x.open > b.close * LIM.jump || x.open < b.close / LIM.jump) break; top = Math.max(top, b.close); n++ }
+  let a = null; if(m >= LIM.atr){ a = 0; for(let i = m - LIM.atr; i < m; i++){ const b = c[i], p = i ? c[i - 1].close : b.low; a += i ? Math.max(b.high - b.low, Math.abs(b.high - p), Math.abs(b.low - p)) : b.high - b.low } a /= LIM.atr }
+  let h = -Infinity, l = Infinity, e = m; for(let i = m; i < c.length && c[i].time < T + WK; i++){ h = Math.max(h, c[i].high); l = Math.min(l, c[i].low); e = i }
+  return { s: n >= LIM.min ? c[m - 1].close / top : null, a, o: c[m].open, h, l, c: c[e].close } };
+/* 비트코인: up = 일요일 종가가 50일선과 200일선 위였는지, need = 오늘 일봉이 이 가격 위로 끝나면 두 선 위 (자료가 모자라면 null) */
+const btcOf = (c, T) => { const avg = (k, end) => { if(end + 1 < k) return null; let s = 0; for(let i = end - k + 1; i <= end; i++) s += c[i].close; return s / k }, m = c.findIndex(b => b.time === T) - 1, y = c.length - 2, over = k => { const v = m < 0 ? null : avg(k, m); return v != null && c[m].close > v };
+  const a = avg(49, y), b = avg(199, y); return { up: over(50) && over(200), need: a == null || b == null ? null : Math.max(a, b) } };
+/* 그 주의 목록. names = 종목(거래대금 큰 순서), W = 이름 → weekOf 값. 강도가 같으면(함께 90일 신고가) 앞에 적힌 코인을 더 강한 것으로 봐요. rank = 강한 순서, on = 거래하는 주인지 (순위를 매긴 코인이 한쪽 종목 수의 세 배는 있어야 해요) */
+const listOf = (names, W, up, n) => { const v = (b, i) => W.get(b).s - i * 1e-9, rank = names.map((b, i) => [b, i]).filter(([b]) => { const w = W.get(b); return w && w.s != null && w.a > w.o * LIM.dead }).sort((x, y) => v(...y) - v(...x)).map(x => x[0]), on = !!up && rank.length >= 3 * n;
+  return { up: !!up, on, rank, L: on ? rank.slice(0, n) : [], S: on ? rank.slice(-n).reverse() : [] } };
+/* 자리 하나 (d 1 롱 · -1 숏, k = ATR 배수): sl 손절가(0 이하면 no = 손절 없이 들고 감), hit 손절에 닿았는지, r 월요일 시가에 들어갔다고 볼 때의 손익 % (닿았으면 손절가 기준) */
+const posOf = (w, d, k) => { const sl = w.o - d * k * w.a, hit = d > 0 ? w.l <= sl : w.h >= sl; return { d, e: w.o, sl, no: !(sl > 0), hit, px: w.c, r: d * ((hit ? sl : w.c) / w.o - 1) * 100 } };
+
+/* 목록에서 꺼내기. V = { T 그 주 월요일, C { names, n, side, atr }, now 이번 주 · old 지난주 { W, need, listOf 값 }, miss 못 받은 코인 } */
+const nm = b => b.replace(/^1000/, ''), sd = d => d > 0 ? '롱' : '숏', md = t => { const d = new Date((t + 32400) * 1000); return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일` };
+const pos = (V, b) => { const d = V.now.L.includes(b) ? 1 : V.now.S.includes(b) ? -1 : 0; return d ? { b, nw: !(d > 0 ? V.old.L : V.old.S).includes(b), ...posOf(V.now.W.get(b), d, V.C.atr) } : null };
+const all = V => [...V.now.L, ...V.now.S].map(b => pos(V, b));
+/* 지난주에는 있었는데 이번 주 같은 방향 목록에는 없는 코인 [이름, 방향] */
+const gone = V => [...V.old.L.filter(b => !V.now.L.includes(b)).map(b => [b, 1]), ...V.old.S.filter(b => !V.now.S.includes(b)).map(b => [b, -1])], goneT = V => gone(V).map(([b, d]) => `${nm(b)} ${sd(d)}`).join(', ');
+const each = V => `${+(V.C.side / V.C.n).toFixed(1)}%`;
+/* 쉬는 까닭 */
+const restT = V => V.now.up ? `순위를 매길 종목이 모자라요 (${V.now.rank.length}개)` : V.now.need == null ? '비트코인 일봉이 모자라서 시작 조건을 볼 수 없어요' : `비트코인 일봉이 ${Math.round(V.now.need).toLocaleString('en-US')} 위로 끝나야 시작해요 (50일선과 200일선 위)`;
+/* 월요일 알림 글을 줄마다 (px = 가격을 쓰는 법). 쉬는 주인데 지난주에도 쉬었으면 null */
+const textOf = (V, px) => { if(!V.now.on) return V.old.on ? ['상대강도 · 이번 주는 쉬어요', '지난주 목록은 모두 정리하세요', restT(V)] : null;
+  const P = all(V), g = goneT(V), line = p => `${p.nw ? '[새로]' : '[유지]'} ${nm(p.b)} ${px(p.e)} · 손절 ${p.no ? '없음' : px(p.sl)}`;
+  return [`상대강도 목록 · ${md(V.T)}(월) 오전 9시`, `코인마다 계좌의 ${each(V)}, 다음 월요일 오전 9시에 교체`, '■ 롱 (강한 코인)', ...P.filter(p => p.d > 0).map(line), '■ 숏 (약한 코인)', ...P.filter(p => p.d < 0).map(line), ...(g ? [`■ 정리할 지난주 종목: ${g}`] : []), '[유지]는 들고 가되 손절만 새 가격으로 옮기세요. 지난주에 손절된 코인이면 다시 들어가요',
+    ...(V.miss.length ? [`못 받아서 빼고 줄 세운 코인: ${V.miss.map(nm).join(', ')}`] : [])] };
+return { DEF, LIM, COINS, WK, weekT, parse, weekOf, btcOf, listOf, textOf } })();
+const RSW = { late: 12 * 3600, wait: 45 * 60, bar: 900, per: 20, max: 80 };   /* 초 · 1분에 볼 코인 수 · 여러 사람의 종목을 합친 수 */
+const rsOpt = b => { const n = (v, d, lo, hi) => v == null || v === '' || !isFinite(+v) ? d : Math.max(lo, Math.min(hi, +v));
+  return { rsn: Math.round(n(b.rsn, RS.DEF.n, 3, 10)), rsp: n(b.rsp, RS.DEF.side, 1, 1000), rsk: n(b.rsk, RS.DEF.atr, 1, 20), rsc: RS.parse(String(b.rsc || '').slice(0, 800)).join(',') } };
+const rsC = o => { const q = rsOpt(o || {}); return { names: q.rsc ? q.rsc.split(',') : RS.COINS, n: q.rsn, side: q.rsp, atr: q.rsk } };
+/* 선물 일봉 (선물에 없는 이름이면 0) */
+const rsBars = async (b, B) => { if(B.n <= 0 || Date.now() - BN_BLOCK.at < 6e5) throw new Error('budget'); B.n--;
+  try{ return (await getJ(`https://fapi.binance.com/fapi/v1/klines?symbol=${b}USDT&interval=1d&limit=110`)).map(k => ({ time: Math.floor(k[0] / 1000), open: +k[1], high: +k[2], low: +k[3], close: +k[4] })) }catch(e){ if(/ 400$/.test(e.message)) return 0; BN_BLOCK.at = Date.now(); throw e } };
+/* 모아 둔 값 D로 이 사람의 글을 만들어요. 보낼 것이 없으면 null */
+const rsText = (D, C) => { const at = (i, need) => { const W = new Map(C.names.map(b => { const q = D.c[b] && D.c[b][i]; return [b, q ? { s: q[0], a: q[1], o: q[2] } : null] })); return { W, need, ...RS.listOf(C.names, W, D.b[i] === 1, C.n) } },
+    V = { T: D.t, C, now: at(0, D.b[2]), old: at(1), miss: C.names.filter(b => (D.c[b] ?? -1) === -1) };
+  if(V.miss.length && V.now.up && !V.now.on) return `상대강도 · 이번 주 목록을 만들지 못했어요\n바이낸스 선물 시세를 ${V.miss.length}개 코인에서 받지 못했어요. 사이트의 상대강도 탭에서 확인해 주세요`;
+  if(V.miss.length && !V.now.up && D.b[1] === 1) V.old.on = true;   /* 지난주 목록을 다 알 수 없어도, 쉬는 주가 시작된 것은 알려야 해요 */
+  const L = RS.textOf(V, fmt); return L && L.join('\n') };
+/* 코인을 여럿 받았으면 true (그 1분에는 다른 스캐너가 쉬어요) */
+async function rsAlerts(env, want, B){
+  const now = Date.now() / 1000, T = RS.weekT(now), ago = now - T; if(ago > RSW.late || B.busy) return false;
+  let D = JSON.parse(await env.WUHO.get('rs:w') || 'null'); if(!D || D.t !== T) D = { t: T, b: null, c: {}, to: [] };   /* b [이번 주 상승장, 지난주 상승장, 시작 가격], c 코인마다 [이번 주, 지난주]의 [강도, ATR, 월요일 시가] · 0 선물에 없음 · -1 못 받음, to 이미 보낸 사람 */
+  const U = want.filter(([code]) => !D.to.includes(code)), save = () => env.WUHO.put('rs:w', JSON.stringify(D)); if(!U.length) return false;
+  if(!D.b){ let c = []; try{ c = (await kOf('BTCUSDT', '1d', 230, B)).map(b => ({ time: b.t, open: b.o, high: b.h, low: b.l, close: b.c })) }catch(e){} if(!c.length || c[c.length - 1].time < T) return false;   /* 새 일봉이 아직이면 다음 1분에 */
+    const x = RS.btcOf(c, T); D.b = [x.up ? 1 : 0, RS.btcOf(c, T - RS.WK).up ? 1 : 0, x.need] }
+  const names = D.b[0] || D.b[1] ? [...new Set(U.flatMap(([, r]) => rsC(r.opt).names))].slice(0, RSW.max) : [], todo = names.filter(b => D.c[b] === undefined), k = todo.length ? Math.floor(ago / 60) * RSW.per % todo.length : 0, part = [...todo.slice(k), ...todo.slice(0, k)].slice(0, Math.min(RSW.per, B.n));
+  if(todo.length){ const had = Object.keys(D.c).length; await Promise.all(part.map(async b => { let c; try{ c = await rsBars(b, B) }catch(e){ if(ago >= RSW.wait) D.c[b] = -1; return }
+      if(!c || !c.length){ D.c[b] = 0; return } if(c[c.length - 1].time === T - 86400 && ago < RSW.bar) return;   /* 이 코인의 새 일봉이 아직 */
+      const at = t => { const w = RS.weekOf(c, t); return w && [w.s, w.a, w.o] }; D.c[b] = [at(T), at(T - RS.WK)] }));
+    if(names.some(b => D.c[b] === undefined)){ if(Object.keys(D.c).length > had) await save(); return part.length > 4 } }
+  D.to.push(...U.map(cr => cr[0])); await save();
+  await Promise.all(U.map(cr => { const t = rsText(D, rsC(cr[1].opt)); return t && tellSig(env, cr, '📋 ' + t, panelBtn(env, 'sc_rs'), [], true) })); return part.length > 4;
+}
 /* 차례로(급한 것부터): 1분에 요청 24개 안, 15분봉 스윕 숏을 보는 1분과 아침 글을 보낸 1분(rest)에는 거의 쉬어요 */
 async function scanAlerts(env, recs, rest){
-  const W = k => recs.filter(([, r]) => (r.opt || {})[k] === true), fl = W('fl'), bl = W('bl'), b4 = W('b4'), ew = W('ew'), u4 = W('u4'); if(!fl.length && !bl.length && !b4.length && !ew.length && !u4.length) return;
+  const W = k => recs.filter(([, r]) => (r.opt || {})[k] === true), fl = W('fl'), bl = W('bl'), b4 = W('b4'), ew = W('ew'), u4 = W('u4'), rs = W('rs'); if(![fl, bl, b4, ew, u4, rs].some(x => x.length)) return;
   const bsNow = rest || (Math.floor(Date.now() / 6e4) % 15 === 1 && recs.some(([, r]) => (r.opt || {}).bs === true)), B = { n: bsNow ? 4 : 24, busy: bsNow };
+  if(rs.length && await rsAlerts(env, rs, B).catch(() => false)) return;   /* 월요일 오전 9시 직후의 두 번쯤 */
   if(fl.length) await flAlerts(env, fl, B).catch(() => {});
   if(bl.length || b4.length || u4.length) await blAlerts(env, bl, b4, u4, B).catch(() => {});
   if(ew.length) await ewAlerts(env, ew, B).catch(() => {});
@@ -1299,7 +1445,7 @@ export default {
       }
       if(p === '/calendar' && req.method === 'GET'){ if(!env.WUHO) return J({ error: 'KV 없음' }, 500); return J(await calendar(env)) }
       m = p.match(/^\/opt\/([A-Z2-9]{10})$/);
-      if(m && req.method === 'PUT'){ const r = await rec(env, m[1]), b = await req.json(); r.opt = { upbit: b.upbit !== false, news: b.news !== false, weekly: b.weekly !== false, cal: b.cal !== false, tb: b.tb === true, bs: b.bs === true, bl: b.bl === true, b4: b.b4 === true, fl: b.fl === true, ew: b.ew === true, u4: b.u4 === true, ...tbOpt(b), qh: 'qh' in b ? qhOf(b.qh) : (r.opt || {}).qh || 0 }; await putRec(env, m[1], r); return J({ ok: true, opt: r.opt }) }
+      if(m && req.method === 'PUT'){ const r = await rec(env, m[1]), b = await req.json(); r.opt = { upbit: b.upbit !== false, news: b.news !== false, weekly: b.weekly !== false, cal: b.cal !== false, tb: b.tb === true, bs: b.bs === true, bl: b.bl === true, b4: b.b4 === true, fl: b.fl === true, ew: b.ew === true, u4: b.u4 === true, rs: b.rs === true, ...tbOpt(b), ...rsOpt(b), qh: 'qh' in b ? qhOf(b.qh) : (r.opt || {}).qh || 0 }; await putRec(env, m[1], r); return J({ ok: true, opt: r.opt }) }
       /* 서버가 보낸 신호 가운데 이 코드가 켜 둔 것만. ?since=초 뒤에 보낸 것 */
       m = p.match(/^\/signals\/([A-Z2-9]{10})$/);
       if(m && req.method === 'GET'){ if(limited(req, 'sig', 60, 6e5)) return J({ error: '잠시 후 다시 해 주세요' }, 429);
@@ -1313,7 +1459,7 @@ export default {
         /* 엘리엇 오전 9시 정리(ew9)와 월요일 주간 상태(ew7)는 한 번만: 서버가 이미 보냈으면 빼고, 아니면 사이트 것을 보낸 뒤 서버는 쉬어요 */
         for(const k of ['ew9', 'ew7']) if(items.some(x => x.k === k)){ const key = `${k}:${m[1]}`; if(+(await env.WUHO.get(key) || 0) === d9) items = items.filter(x => x.k !== k); else await env.WUHO.put(key, String(d9)) }
         for(const x of items){ const sym = SYM_RE.test(x.sym || '') ? x.sym : 'BTCUSDT', g = x.sig, ok = g && SRC_RE.test(g.src) && TF_RE.test(g.tf);   /* 어느 스캐너의 어느 신호인지 알려 주면 그 신호의 차트로 */
-          const btn = chartBtn(env, { sym, m: 'futures', g: ok ? { src: g.src, tf: g.tf, d: g.d < 0 ? -1 : 1, t: Math.floor(+g.t) || 0 } : null });
+          const btn = !g && /^[a-z0-9_]{2,12}$/.test(x.pn || '') ? panelBtn(env, x.pn) : chartBtn(env, { sym, m: 'futures', g: ok ? { src: g.src, tf: g.tf, d: g.d < 0 ? -1 : 1, t: Math.floor(+g.t) || 0 } : null });
           /* "내가 든 것"은 밤에도 바로, 신호는 모아 두기를 켰으면 아침에 */
           if(x.k === 'held' || /^📌/.test(x.text)) await tell(env, [m[1], r], '🔔 ' + x.text.slice(0, 1500), btn); else if(quietNow(r.opt)) await tellSig(env, [m[1], r], x.text, btn, (Array.isArray(x.q) ? x.q.slice(0, 20) : []).map(nqIn), one(x)); else await tell(env, [m[1], r], '🔔 ' + x.text.slice(0, 1500), btn) }
         await nqSave(env); if(r._wpDirty) await wpSave(env, m[1], r);
