@@ -93,7 +93,7 @@ const fund = LC.IND.fund = { coins: FC, med: fundMed, R: FC.map(() => []), from:
   /* 기다릴 수 없는 곳(차트): 지금 아는 값을 주고, 모자라면 뒤에서 받은 다음 그 차트를 다시 그려요. 못 받았으면(bad) 1분 뒤에 다시 해 봐요 */
   peek(T, v){ const to = T[T.length - 2], ok = this.has(T[0], to), bad = !ok && Date.now() - this.bad < 6e4; if(!ok && !bad && v && !v._fund){ v._fund = true; const end = () => { v._fund = false; if(!v.dead && v.updateInds) v.updateInds(true) }; this.ready(T[0], to).then(end, end) } return { m: this.row(T), wait: !ok && !bad, bad } } };
 
-/* ───────── 4시간봉 규칙 (숏 v5 · 롱 v3): 업로드된 "박스 스윕 실패 스캐너 v5 (4시간봉)"의 계산을 그대로 ─────────
+/* ───────── 4시간봉 규칙 (숏 v5 · 롱 v3): 업로드된 "박스 스윕 실패 스캐너 v6 (4시간봉)"의 계산을 그대로 (매매 규칙은 스캐너 v5와 v6이 같아요) ─────────
    v2와 다른 점: 포지션이 있는 동안은 셋업을 보지 않고, 시가가 손절·목표를 넘어 열리면 그 시가로, 한 봉에 둘 다 닿으면 시가에서 가까운 쪽이 먼저.
    숏: 박스 1~12%, 4R (스캐너 v2에서 3R → 4R), 종가가 EMA200(직전 봉) + 3% 아래, 주말(UTC 토·일) 신호는 건너뜀 · 롱: 박스 1~15%, 2R, 종가가 EMA200 위.
    숏에 더해진 것 (스캐너 v5, 2026-12-25): ① o.mf = 봉마다의 시장 펀딩비. 신호 봉에서 0 이하면 들어가지 않아요 (모르면 쉬지 않아요). 이미 든 숏은 그대로 둬요
@@ -128,11 +128,12 @@ function sim4(c, end, d, o, atr, ema){
     if(state === 0) state = pos ? held : phase }
   const live = !pos && phase ? { phase, aTop: d < 0 ? aTop : -aBot, aBot: d < 0 ? aBot : -aTop, ext: g * ext, hi: g * opp, lo: g * opp, aBar, rBar } : null;
   return { trades, pos, live, skips, state, below: 0 } }
-/* 스캐너 한 줄 (스캐너 v5): 마감된 봉의 상태에 지금 가격과 지금 시각(now, 초)을 겹쳐 읽어요. 늦게 봤을 때 아직 들어가도 되는지 = 신호 봉이 마감된 뒤 LATE4.h시간 안이고 신호가에서 손절 폭의 LATE4.r배 안 (0.1 단위로 반올림해서 비교).
+/* 스캐너 한 줄 (스캐너 v6): 마감된 봉의 상태에 지금 가격과 지금 시각(now, 초)을 겹쳐 읽어요. 늦게 봤을 때 아직 들어가도 되는지 = 신호 봉이 마감된 뒤 LATE4.h시간 안이고 신호가에서 손절 폭의 LATE4.r배 안 (0.1 단위로 반올림해서 비교).
    pr = 원본의 우선순위: 7 진입!, 추가!(방금 마감된 봉) · 6 진입 가능, 추가 가능 · 5 준비 · 4 이미 감, 밀림(시간 안이지만 가격이 벗어남) · 3 보유 · 2 진행 중인 봉에서 손절, 목표 닿음 · 1 주말, 펀딩비 건너뜀 · 0 없음 (스윕 중은 표 머리에)
    v4에서 더해진 것: 최근 8일 박스(hi · lo · pct), 코인 · 방향마다 신호가 나올 수 있는 가장 이른 마감 시각(soon), 정리 시한(dl), 끝난 거래(fin, 수수료를 뺀 R)
-   v5에서 더해진 것: 시장 펀딩비(f, foff = 0 이하라 새 숏을 쉼), 추가 진입 줄(add. 숫자는 두 물량을 더한 R이고, 늦게 얹어도 되는지는 얹은 가격에서 재요), 옮긴 손절(pos.mv = 옮긴 봉, pos.ad = 얹은 가격) */
-const LATE4 = { h: 12, r: .3 }, FEE4 = .0011;
+   v5에서 더해진 것: 시장 펀딩비(f, foff = 0 이하라 새 숏을 쉼), 추가 진입 줄(add. 숫자는 두 물량을 더한 R이고, 늦게 얹어도 되는지는 얹은 가격에서 재요), 옮긴 손절(pos.mv = 옮긴 봉, pos.ad = 얹은 가격)
+   v6에서 더해진 것 (매매 규칙은 v5 그대로): 준비 줄의 brk = 지금 가격이 벌써 신호가를 넘어섬, ord = 자는 동안 걸어 둘 숏 예약 주문 { e 스톱 가격, s 손절, t 목표, rk 손절 폭 } (주말과 넘어선 가격은 없음), d60 = 최근 60일에 끝난 거래 [건수, 수수료를 뺀 R 합계] */
+const LATE4 = { h: 12, r: .3 }, FEE4 = .0011, D60 = 360;   /* D60 = 60일의 4시간봉 수 */
 /* 최근 48봉 박스가 기준(cap %)보다 넓을 때, 큰 봉이 박스 밖으로 빠져서 기준 안으로 들어오기까지 남은 봉 수 (0 = 지금도 기준 안). 앞으로 새 고점 · 저점이 없다고 친 가장 이른 때예요 */
 const fitIn = (c, end, cap) => { if(end < F4.bl - 1) return 0; let hi = c[end].high, lo = c[end].low;
   for(let i = 0; i < F4.bl; i++){ const b = c[end - i]; hi = Math.max(hi, b.high); lo = Math.min(lo, b.low); if((hi - lo) / lo * 100 > cap) return F4.bl - i }
@@ -142,7 +143,7 @@ const soonest = (close, d, state, fit, sec) => { let t = close + (state === 1 ||
 function row4(c, sec = 14400, now = Date.now() / 1000, mf = fund.row(c.map(b => b.time))){
   const last = c.length - 1, end = last - 1, atr = atrOf(c, 14), ema = emaOf(c, F4.ema), em = ema[end], k = c[last], box = c.slice(Math.max(0, end - F4.bl + 1), end + 1), hi = Math.max(...box.map(b => b.high)), lo = Math.min(...box.map(b => b.low)), f1 = r => Math.abs(r) < .05 ? '0.0R' : (r > 0 ? '+' : '-') + Math.abs(r).toFixed(1) + 'R';
   const f = mf ? mf[end] : null, foff = fin(f) && f <= 0, near = x => Math.round(Math.abs(x) * 10) <= Math.round(LATE4.r * 10), young = i => now - (c[i].time + sec) <= LATE4.h * 3600;
-  const one = d => { const X = sim4(c, end, d, { sec, mf }, atr, ema), off = d < 0 && foff, cap = (d < 0 ? F4.S : F4.L).maxH, lim = d < 0 ? em * (1 + F4.S.buf / 100) : em, allow = fin(em) && (d < 0 ? k.close < lim : k.close > lim) && !off, P = X.pos, s = X.state; let txt = allow ? '대기' : '쉬는 중', kind = allow ? 'wait' : 'rest', pr = 0, r = null, add = false;
+  const one = d => { const X = sim4(c, end, d, { sec, mf }, atr, ema), off = d < 0 && foff, cap = (d < 0 ? F4.S : F4.L).maxH, lim = d < 0 ? em * (1 + F4.S.buf / 100) : em, allow = fin(em) && (d < 0 ? k.close < lim : k.close > lim) && !off, P = X.pos, s = X.state; let txt = allow ? '대기' : '쉬는 중', kind = allow ? 'wait' : 'rest', pr = 0, r = null, add = false, brk = false, ord = null;
     if(P){ const hS = d < 0 ? k.high >= P.stp : k.low <= P.stp, hT = d < 0 ? k.low <= P.tgt : k.high >= P.tgt, fresh = !P.mv && young(P.i), rA = P.ad == null ? null : (k.close - P.ad) * d / P.rk; r = (k.close - P.ent) * d / P.rk + (rA || 0);
       if(hS || hT){ txt = hS && hT ? '손절·목표 닿음' : hS ? '손절 닿음' : '목표 닿음'; kind = hS ? 'stop' : 'tgt'; pr = 2 }
       else if(rA != null && young(P.mv) && near(rA)){ txt = (s === 6 ? '추가! ' : '추가 가능 ') + f1(r); kind = s === 6 ? 'new' : 'late'; pr = s === 6 ? 7 : 6; add = true }
@@ -150,10 +151,12 @@ function row4(c, sec = 14400, now = Date.now() / 1000, mf = fund.row(c.map(b => 
       else if(fresh){ txt = (r > 0 ? '이미 감 ' : '밀림 ') + f1(r); kind = 'gone'; pr = 4 }
       else { txt = '보유 ' + f1(r); kind = 'hold'; pr = 3 } }
     else if(s === 5 || s === 7){ txt = s === 5 ? '주말 건너뜀' : '펀딩비 건너뜀'; kind = s === 5 ? 'wk' : 'fr'; pr = 1 }
-    else if(s === 2 && !off && (d < 0 ? X.live.ext < lim : X.live.ext > lim)){ txt = '준비'; kind = 'ready'; pr = 5 }
+    else if(s === 2 && !off && (d < 0 ? X.live.ext < lim : X.live.ext > lim)){ const e = X.live.ext, sl = X.live.hi + F4.stopAtr * atr[end]; brk = d < 0 ? k.close < e : k.close > e; if(d < 0 && !brk && !wkAt(now)) ord = { e, s: sl, t: e - F4.S.rr * (sl - e), rk: sl - e };
+      txt = brk ? '준비 (돌파 중)' : ord ? '준비 (예약 가능)' : '준비'; kind = 'ready'; pr = 5 }
     else if(s === 1 && allow){ txt = '스윕'; kind = 'sweep' }
-    return { d, txt, kind, pr, allow, off, add, now: r, lv: X.live ? X.live.ext : null, pos: P ? { e: P.ent, s: P.stp, t: P.tgt, at: c[P.i].time, i: P.i, rk: P.rk, ...extra(P, c.map(b => b.time)) } : null, st: s, cap, soon: soonest(c[end].time + sec, d, s, fitIn(c, end, cap), sec), dl: P && pr !== 2 ? c[P.i].time + (F4.hold + 1) * sec : null,
-      fin: X.trades.map(t => ({ t0: c[t.i].time + sec, t: c[t.j].time + sec, r: t.r - (t.ent + (t.ad || 0)) * FEE4 / t.rk })), n: X.trades.length, w: X.trades.filter(t => t.r > 0).length, r: X.trades.reduce((a, t) => a + t.r, 0) } };
+    const fee = t => (t.ent + (t.ad || 0)) * FEE4 / t.rk, L6 = X.trades.filter(t => t.j > end - D60);
+    return { d, txt, kind, pr, allow, off, add, brk, ord, d60: [L6.length, L6.reduce((a, t) => a + t.r - fee(t), 0)], now: r, lv: X.live ? X.live.ext : null, pos: P ? { e: P.ent, s: P.stp, t: P.tgt, at: c[P.i].time, i: P.i, rk: P.rk, ...extra(P, c.map(b => b.time)) } : null, st: s, cap, soon: soonest(c[end].time + sec, d, s, fitIn(c, end, cap), sec), dl: P && pr !== 2 ? c[P.i].time + (F4.hold + 1) * sec : null,
+      fin: X.trades.map(t => ({ t0: c[t.i].time + sec, t: c[t.j].time + sec, r: t.r - fee(t) })), n: X.trades.length, w: X.trades.filter(t => t.r > 0).length, r: X.trades.reduce((a, t) => a + t.r, 0) } };
   return { S: one(-1), L: one(1), close: k.close, hi, lo, pct: (hi - lo) / lo * 100, dist: fin(em) ? (k.close / em - 1) * 100 : null, t: c[end].time, f, foff } }
 /* hist · open: mf = 봉마다의 시장 펀딩비. 부르기 전에 fund.ready로 받아 두면 저절로 넣어요 */
 const all4 = (c, sec, mf, f) => { const a = atrOf(c, 14), e = emaOf(c, F4.ema), T = c.map(b => b.time), m = mf || fund.row(T); return [-1, 1].flatMap(d => f(sim4(c, c.length - 2, d, { sec, mf: m }, a, e), T, d)) };
@@ -165,7 +168,7 @@ function bsfs(c, p, st, v){
   const n = c.length, R = Math.round, sig = new Array(n).fill(0);
   if(n < 80) return { x: [], _sh:{ panel:[['상태', '봉이 모자라요', GY]] }, _sig: sig };
   const T = c.map(b => b.time), last = n - 1, end = last - 1, sec = SEC[v && v.tf] || (T[last] - T[last - 1]) || 60, tAt = k => k <= last ? T[Math.max(0, k)] : T[last] + (k - last) * sec;
-  /* 4시간봉은 원본 최신 스캐너(v5)의 4시간봉 규칙(목표 4R, 시장 펀딩비, 추가 진입)으로 (설정에서 v2 규칙으로 되돌릴 수 있어요) */
+  /* 4시간봉은 원본 최신 스캐너(v6)의 4시간봉 규칙(목표 4R, 시장 펀딩비, 추가 진입)으로 (설정에서 v2 규칙으로 되돌릴 수 있어요) */
   const h4 = sec === 14400 && +p.rule !== 1, bl = h4 ? F4.bl : Math.max(6, R(+p.boxLen)), trig = h4 ? 1 : +p.trig, rr = h4 ? F4.S.rr : +p.rr, atr = atrOf(c, 14);
   const o = { cost: +p.cost, minH: +p.minH, maxH: +p.maxH, dev: +p.dev, recl: Math.max(1, R(+p.recl)), fail: Math.max(1, R(+p.fail)), stopAtr: +p.stopAtr, hold: Math.max(0, R(+p.hold)), ema: h4 ? emaOf(c, F4.ema) : +p.useEma ? emaOf(c, Math.max(10, R(+p.emaLen))) : null, scan: false, wk: +p.skipWk ? 1 : 0, sec };
   if(h4) o.recl = F4.recl, o.fail = F4.fail;
@@ -199,7 +202,7 @@ function bsfs(c, p, st, v){
   panel.push([`성적 (${bl}봉·${trig ? '저점이탈' : '박스이탈'}·${rr ? nf(rr, 1) + 'R' : '박스높이'})`, a.n ? `${a.n}회 · ${nf(a.w / a.n * 100, 0)}% · 합 ${fR(a.s)}R · PF ${gl > 0 ? nf(gp / gl, 2) : '-'} · 낙폭 ${nf(dd, 1)}R` : '아직 거래 없음', !a.n ? GY : a.s > 0 ? 'u' : 'd']);
   panel.push(['평균 · 최근 5건', a.n ? `평균 ${fR(a.s / a.n)}R · 최근 ${Math.min(5, a.n)}건 합 ${fR(l5)}R` : '아직 거래 없음', !a.n ? GY : l5 >= 0 ? 'u' : 'd']);
   panel.push(['계산', `종가 진입 · 같은 봉은 ${h4 ? '시가에서 가까운 쪽 먼저' : '손절'} · 비용 ${nf(o.cost, 2)}% · ` + (o.wk ? `주말 신호 ${wkN}번 건너뜀` : '주말도 진입') + (FR ? ` · 펀딩비로 ${S.skips.length - wkN}번 건너뜀` : ''), GY]);
-  if(h4) panel.push(['규칙', `4시간봉 규칙 (스캐너 v5): 박스 1~12% · 4R · EMA200 + 3% 아래에서만${FR ? ' · 시장 펀딩비가 0보다 클 때만' : ''}${+p.useA ? ' · 1.5R 벌면 한 번 더 얹기' : ''}`, GY]);
+  if(h4) panel.push(['규칙', `4시간봉 규칙 (스캐너 v6): 박스 1~12% · 4R · EMA200 + 3% 아래에서만${FR ? ' · 시장 펀딩비가 0보다 클 때만' : ''}${+p.useA ? ' · 1.5R 벌면 한 번 더 얹기' : ''}`, GY]);
   /* 연구 표: 박스 48·96·192봉 × 진입 기준 2 × 목표 3 = 18가지, 앞 구간에서 고르고 뒤 구간에서 확인 */
   if(+p.study && !+p.mini && !h4){ const split = Math.floor(last * Math.min(90, Math.max(20, +p.split)) / 100), oS = { ...o, ema: null, scan: true, wk: 0 };
     panel.push([`연구 표 (뒤 ${100 - R(+p.split)}% 확인)`, '전체 회·승률·평균R │ 뒤 회·평균R', GY]);
@@ -223,7 +226,7 @@ const LB = { rule:'4시간봉에서 쓸 규칙', useF:'시장 펀딩비가 0 이
   rr:'목표', stopAtr:'손절 여유 (ATR 배수)', hold:'최대 보유 = 박스 길이 × N (0 = 무제한)', cost:'왕복 비용 %', skipWk:'주말 진입 건너뛰기 (UTC 토·일)', useEma:'추세 필터: 종가 < EMA일 때만 숏', emaLen:'EMA 길이',
   draw:'신호 박스 · 손절/목표 선 그리기', study:'연구 표 (18가지 설정 비교)', split:'연구 표 앞 구간 비율 %' };
 DEFS.BSFS = { label:'박스 스윕 실패 숏 v2', overlay:true, params: P, labels: LB, colors:['rgba(0,0,0,0)'], series:[{ key:'x', type:'line', name:'' }], fill: SH, title:() => '스윕 실패 숏', calc: bsfs, alert: evAlert, minAll: 0,
-  ui:{ bool:['useF', 'useA', 'skipWk', 'useEma', 'draw', 'study'], sel:{ rule:[[0, '4시간봉 규칙 (스캐너 v5)'], [1, 'v2 규칙 (아래 설정 그대로)']], trig:[[1, '스윕 저점 이탈'], [0, '박스 하단 재이탈']], rr:[[3, '3R'], [2, '2R'], [1.5, '1.5R'], [0, '박스 높이만큼 (측정 이동)']] },
+  ui:{ bool:['useF', 'useA', 'skipWk', 'useEma', 'draw', 'study'], sel:{ rule:[[0, '4시간봉 규칙 (스캐너 v6)'], [1, 'v2 규칙 (아래 설정 그대로)']], trig:[[1, '스윕 저점 이탈'], [0, '박스 하단 재이탈']], rr:[[3, '3R'], [2, '2R'], [1.5, '1.5R'], [0, '박스 높이만큼 (측정 이동)']] },
     groups:[['4시간봉', ['rule', 'useF', 'useA'], '4시간봉 차트에서는 원본 최신 스캐너의 규칙(박스 1~12%, 4R, EMA200 + 3% 아래에서만)으로 계산해요. 시장 펀딩비는 12개 코인의 최근 3일 평균 가운데 값(바이낸스)이고, 0 이하면 이미 숏이 몰린 시장이라 새 숏을 쉬어요. 들고 있는 숏은 그대로 둬요. 한 번 더 얹기는 4시간봉 종가로 1.5R에서 2R을 벌고 있을 때 처음과 같은 수량을 한 번만 더하고, 두 물량 모두 손절을 +0.5R 자리로 옮기는 거예요. 2R을 넘겨 마감했으면 더 얹지 않고 손절만 옮겨요. 4시간봉에서는 비용 · 주말 건너뛰기 · 그리기 말고 아래 설정을 쓰지 않아요'], ['1. 셋업', ['boxLen', 'minH', 'maxH', 'dev', 'recl', 'fail', 'trig']],
       ['2. 청산', ['rr', 'stopAtr', 'hold', 'cost'], '손절 = 스윕 이후 최고가 + ATR(14)×여유. 같은 봉에 손절과 목표가 다 닿으면 손절로 쳐요'],
       ['3. 필터 · 표시', ['skipWk', 'useEma', 'emaLen', 'draw'], '주말 건너뛰기: 한국 시간 토요일 09:00부터 월요일 09:00 전까지 마감된 봉의 신호는 진입하지 않아요 (끄면 v1과 같아요). 12개 코인 재검증에서 주말 진입 평균이 1시간봉 -0.48R(평일 +0.38R), 15분봉 -0.10R(평일 +0.52R)이었어요. 다만 15분봉 최근 5주(11/6~)는 주말도 플러스라 확정된 사실은 아니에요. EMA 추세 필터는 재검증에서 효과가 확인되지 않아 기본은 꺼져 있어요'],
@@ -231,7 +234,7 @@ DEFS.BSFS = { label:'박스 스윕 실패 숏 v2', overlay:true, params: P, labe
 DEFS.BSFS.cat = '내 지표'; DEFS.BSFS.desc = '박스 하단을 스윕하고 박스 안으로 복귀했다가 다시 무너지면(복귀 실패) 숏. 주말(UTC 토·일) 신호는 건너뛰어요. 손절·목표 선, 이 차트 성적(평균 R · 최근 5건), 18가지 설정 연구 표(앞 구간/뒤 구간) (15분·1시간봉)';
 LC.IND.META.BSFS = [DEFS.BSFS.cat, DEFS.BSFS.desc];
 Object.assign(LC.IND.GUIDE, {
-  BSFS:{ tf:'15분봉 권장 (1시간봉도). 4시간봉에서는 원본 최신 스캐너(v5)의 규칙(박스 1~12%, 목표 4R, EMA200 + 3% 아래, 시장 펀딩비가 0보다 클 때만, 1.5R 벌면 한 번 더 얹기)으로 계산하고, 12코인을 한눈에 보는 표는 내 지표 스캐너의 "스윕4H" 탭에 있어요. 원본 메모: 연구 스캐너에서 BTC·ETH·SOL 15분봉과 BTC 1시간봉 모두 플러스였던 설정이 기본값(48봉 박스 · 스윕 저점 이탈 · 3R)이에요. 2026년 하락장(15분·1시간봉) 위주로 검증됐고, 4시간봉 2024-01~2025-06 구간은 손실이라 장세가 바뀌면 안 통할 수 있다고 적혀 있어요. 상태판의 "최근 5건"으로 요즘도 통하는지 보세요.',
+  BSFS:{ tf:'15분봉 권장 (1시간봉도). 4시간봉에서는 원본 최신 스캐너(v6)의 규칙(박스 1~12%, 목표 4R, EMA200 + 3% 아래, 시장 펀딩비가 0보다 클 때만, 1.5R 벌면 한 번 더 얹기)으로 계산하고, 12코인을 한눈에 보는 표는 내 지표 스캐너의 "스윕4H" 탭에 있어요. 원본 메모: 연구 스캐너에서 BTC·ETH·SOL 15분봉과 BTC 1시간봉 모두 플러스였던 설정이 기본값(48봉 박스 · 스윕 저점 이탈 · 3R)이에요. 2026년 하락장(15분·1시간봉) 위주로 검증됐고, 4시간봉 2024-01~2025-06 구간은 손실이라 장세가 바뀌면 안 통할 수 있다고 적혀 있어요. 상태판의 "최근 5건"으로 요즘도 통하는지 보세요.',
     col:[[MR, '붉은 박스 = 신호가 난 박스 (직전 N봉 고가·저가)'], [OR, '주황 점선 = 스윕 저점'], [RD, '빨간 선 = 손절'], [GR, '초록 선 = 목표'], [YL, '노란 박스 = 지금 진행 중인 셋업'], [GY, '회색 "주말 건너뜀" · "펀딩비 건너뜀" = 주말에 마감된 봉이거나 시장 펀딩비가 0 이하라 진입하지 않은 신호'], [YL, '노란 "추가" = 처음과 같은 수량을 한 번 더 얹고 손절을 옮긴 봉 (4시간봉)']],
     sig:'1) 직전 박스 길이만큼의 봉으로 만든 박스 하단을 저가가 뚫되 박스 높이 × 최대 깊이 안쪽까지만 → 2) 정해진 봉 수 안에 종가로 박스 안 복귀 → 3) 복귀 뒤 정해진 봉 수 안에 종가가 스윕 저점(또는 박스 하단) 아래로 마감하면 그 봉 종가에 숏. 복귀 중 종가가 박스 상단 위로 가면 셋업이 취소돼요.',
     by:'업로드한 파인 스크립트 두 개(전략판 "박스 스윕 실패 숏 v2"와 연구 스캐너)를 하나로 합친 것. v2는 주말 진입 건너뛰기(기본 켜짐)와 평균 R · 최근 5건 · 지금 상태를 더했어요. 3R 목표, 본절 이동·분할 익절 없음, 48봉 박스, 스윕 저점 이탈, EMA 필터 꺼짐은 그대로예요(바꿔 본 변형은 기대값이 내려가거나 다른 코인에서 재현되지 않았대요). 전략판의 자금 관리(1회 리스크 %, 최대 레버리지)와 백테스트 시작일은 빼고 성적을 R로 보여 줘요' } });

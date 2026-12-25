@@ -1,4 +1,4 @@
-/* 비교용: "박스 스윕 실패 스캐너 v5 (4시간봉)" 원본 파인 스크립트를 사이트 코드(js/ind10.js)를 보지 않고 줄 순서대로 따로 옮겨 적은 계산이에요.
+/* 비교용: "박스 스윕 실패 스캐너 v6 (4시간봉)" 원본 파인 스크립트를 사이트 코드(js/ind10.js)를 보지 않고 줄 순서대로 따로 옮겨 적은 계산이에요 (v6의 매매 규칙은 v5와 같고, 예약 주문 값 · 돌파 중 · 최근 60일이 더해졌어요).
    사이트 · 서버의 계산이 원본과 같은지 견줄 때만 써요 (tests/run.js). 규칙이 바뀌면 원본을 보고 여기부터 고치세요.
    함수 하나라서 브라우저에도 그대로 넘길 수 있어요: await p.evaluate(BS5) 하면 window.__bs5 에 들어가요 */
 module.exports = function BS5(){
@@ -48,7 +48,11 @@ module.exports = function BS5(){
           else if(noNew && noNew[i]){ state = 7; F.fr = (F.fr || 0) + 1 }
           else { inPos = true; ent = C; stp = st; rk = rk0; tgt = C - rr * rk0; eBar = i; eT = timeClose; moved = false; adE = null; adT = null; state = 4 } } }
       if(state === 0) state = inPos ? (adNow ? 6 : 3) : phase;
-      out.push({ st: state, lv: sg * ext, en: sg * ent, sl: sg * stp, tp: sg * tgt, tm: eT, cnt, sumR, ae: adE == null ? null : sg * adE, at: adT, rk, mv: moved, em: ema }) }
+      /* 준비 상태면 예약 주문 값(발동가 · 손절 · 목표)을 내보냄 */
+      let oE = ent, oS = stp, oT = tgt; if(state === 2){ oE = ext; oS = opp + STOPATR * atr; oT = ext - rr * (oS - ext) }
+      /* math.sum(…, 360): 이 봉까지 360봉 안에 끝난 거래의 건수와 수수료를 뺀 R */
+      let s60 = 0, n60 = 0; for(let k = log.length - 1; k >= 0 && log[k].j > i - 360; k--){ s60 += log[k].lR; n60++ }
+      out.push({ st: state, s60, n60, lv: sg * ext, en: sg * oE, sl: sg * oS, tp: sg * oT, tm: eT, cnt, sumR, ae: adE == null ? null : sg * adE, at: adT, rk, mv: moved, em: ema }) }
     return { out, F, log } };
 
   /* fitBars() · soonest(): 마지막 48봉에서 새 고점 · 저점이 없다고 칠 때 박스가 기준 안으로 줄어드는 데 걸리는 봉 수 */
@@ -69,7 +73,7 @@ module.exports = function BS5(){
       else if(fresh && !w.mv){ w.txt = (rNow > 0 ? '이미 감 ' : '밀림 ') + fmtR(rNow); w.prio = 4 }
       else { w.txt = '보유 ' + fmtR(rNow); w.prio = 3 } }
     else if(st === 5 || st === 7){ w.txt = st === 5 ? '주말 건너뜀' : '펀딩비 건너뜀'; w.prio = 1 }
-    else if(st === 2 && !w.foff && (dir < 0 ? lv < lim : lv > lim)){ w.txt = '준비'; w.prio = 5; w.en = lv }
+    else if(st === 2 && !w.foff && (dir < 0 ? lv < lim : lv > lim)){ w.brk = dir < 0 ? c < lv : c > lv; w.ord = dir < 0 && !wkend(now) && !w.brk; w.txt = w.brk ? '준비 (돌파 중)' : w.ord ? '준비 (예약 가능)' : '준비'; w.prio = 5; w.en = lv; if(w.ord){ w.sl = sl; w.tp = tp } }
     else if(st === 1 && w.allow) w.txt = '스윕';
     return w };
   const soonest = (close, dir, st, k) => { let t = close + (st === 1 || st === 2 ? 1 : k + 2) * H4; if(dir < 0) for(let i = 0; i < 12; i++) if(wkend(t)) t += H4; return t };
