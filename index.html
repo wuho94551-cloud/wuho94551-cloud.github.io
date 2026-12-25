@@ -2,6 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-P1tuChY82gY+e632wm1OEDwkFWcfu7h0RfFgyZPAU+A=' 'sha256-XcX6qORm498FCYPITtp+Vu26jC259g5BbPQ40/cF1MM=' 'sha256-a3sVTlFAFSxZ2B9V7Dp/P2upSjfDpp/5XCMOq3wq5a4=' 'sha256-kwyOnYVc7Mn8laq2/QWi5VhjfMzUhfyytbcYg2bEZjo=' 'sha256-ArziemWxaULDE3cK1E2cQY7eN8+wFd0z0qd6J7t8VMI=' 'sha256-Jd5liw7BuD5nE8/JAeb2aOtM/SlUBL9qs+W6BigCNoM='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https: wss:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"><!-- 빌드(tools/build.py)가 채워요: 사이트 파일과 이 페이지에 적힌 스크립트만 돌게 해요 -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0b0c0f"><link rel="apple-touch-icon" href="icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="우호">
 <title>우호 · 차트</title>
@@ -10,8 +11,8 @@
 <script>/* 봉 먼저 받기: 나머지 스크립트를 받는 동안 지난번에 보던 종목의 봉 요청을 미리 걸어 둬요 */
 (function(){try{var g=function(k,d){var v=localStorage.getItem("lc_"+k);return v==null?d:JSON.parse(v)};if(new URLSearchParams(location.search).get("s"))return;var V=g("views",null),c=(V&&V[0])||{sym:g("sym","BTCUSDT"),market:g("market","futures"),tf:g("tf","1m")};if(!c||c.market==="hl"||!/^[A-Z0-9]{2,24}$/.test(c.sym||"")||!/^[0-9]{1,2}[mhdwM]$/.test(c.tf||""))return;var u=(c.market==="spot"?"https://api.binance.com/api/v3":"https://fapi.binance.com/fapi/v1")+"/klines?symbol="+c.sym+"&interval="+c.tf+"&limit=1000";var h=c.market==="spot"?"api.binance.com":"fapi.binance.com";if(+(localStorage.getItem("lcx:cool:"+h)||0)>Date.now())return;try{var K="lcx:rl:"+h,n=Math.floor(Date.now()/1e3),L=JSON.parse(localStorage.getItem(K)||"[]").filter(function(x){return n-x[0]<61});L.push([n,c.market==="spot"?2:5]);localStorage.setItem(K,JSON.stringify(L))}catch(e){}window.__early={k:c.sym+"|"+(c.market||"futures")+"|"+c.tf,t:Date.now(),p:fetch(u).then(function(r){return r.ok?r.json():null}).catch(function(){return null})}}catch(e){}})();</script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="css/index.css?v=1ce01f030e">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" media="print"><script>/* 글꼴은 인쇄용으로 먼저 받아 두었다가 다 오면 입혀요 (첫 화면이 글꼴을 기다리지 않게) */(function(l){function on(){l.media="all"}l.sheet?on():l.addEventListener("load",on)})(document.currentScript.previousElementSibling);</script>
+<link rel="stylesheet" href="css/index.css?v=6fcab7370c">
 </head>
 <body>
 <div id="errBar"></div>
@@ -82,9 +83,8 @@ window.addEventListener("unhandledrejection",function(e){var r=e.reason;show(Str
   <nav id="mnav" aria-label="아래 메뉴"></nav>
 </div>
 <script src="lib/lightweight-charts-5.0.9.js?v=45ba485bcb"></script>
-<script>if(!window.LightweightCharts) document.write('<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.9/dist/lightweight-charts.standalone.production.js"><\/script>');</script>
 <script>if(!window.LightweightCharts){var b=document.getElementById("errBar");b.style.display="block";b.textContent="차트 라이브러리를 못 불러왔어요. 인터넷 연결을 확인하고 새로 고침(F5) 해 주세요.";}</script>
-<script>var LC_CL = { u: 'js/changelog.js?v=cb8200f40f', d: '2026-12-25' }   /* 업데이트 내역은 열 때 불러와요 (빌드가 주소·최신 날짜를 넣어요) */</script>
-<script src="js/index.bundle.js?v=230632821f"></script><script>if('serviceWorker' in navigator && location.protocol === 'https:') addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));</script>
+<script>var LC_CL = { u: 'js/changelog.js?v=bc901f6817', d: '2026-12-25' }   /* 업데이트 내역은 열 때 불러와요 (빌드가 주소·최신 날짜를 넣어요) */</script>
+<script src="js/index.bundle.js?v=8ff9c72f3b"></script><script>if('serviceWorker' in navigator && location.protocol === 'https:') addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));</script>
 </body>
 </html>

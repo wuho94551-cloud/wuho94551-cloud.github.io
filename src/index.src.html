@@ -2,6 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="__CSP__"><!-- 빌드(tools/build.py)가 채워요: 사이트 파일과 이 페이지에 적힌 스크립트만 돌게 해요 -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0b0c0f"><link rel="apple-touch-icon" href="icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="우호">
 <title>우호 · 차트</title>
@@ -10,7 +11,7 @@
 <script>/* 봉 먼저 받기: 나머지 스크립트를 받는 동안 지난번에 보던 종목의 봉 요청을 미리 걸어 둬요 */
 (function(){try{var g=function(k,d){var v=localStorage.getItem("lc_"+k);return v==null?d:JSON.parse(v)};if(new URLSearchParams(location.search).get("s"))return;var V=g("views",null),c=(V&&V[0])||{sym:g("sym","BTCUSDT"),market:g("market","futures"),tf:g("tf","1m")};if(!c||c.market==="hl"||!/^[A-Z0-9]{2,24}$/.test(c.sym||"")||!/^[0-9]{1,2}[mhdwM]$/.test(c.tf||""))return;var u=(c.market==="spot"?"https://api.binance.com/api/v3":"https://fapi.binance.com/fapi/v1")+"/klines?symbol="+c.sym+"&interval="+c.tf+"&limit=1000";var h=c.market==="spot"?"api.binance.com":"fapi.binance.com";if(+(localStorage.getItem("lcx:cool:"+h)||0)>Date.now())return;try{var K="lcx:rl:"+h,n=Math.floor(Date.now()/1e3),L=JSON.parse(localStorage.getItem(K)||"[]").filter(function(x){return n-x[0]<61});L.push([n,c.market==="spot"?2:5]);localStorage.setItem(K,JSON.stringify(L))}catch(e){}window.__early={k:c.sym+"|"+(c.market||"futures")+"|"+c.tf,t:Date.now(),p:fetch(u).then(function(r){return r.ok?r.json():null}).catch(function(){return null})}}catch(e){}})();</script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" media="print"><script>/* 글꼴은 인쇄용으로 먼저 받아 두었다가 다 오면 입혀요 (첫 화면이 글꼴을 기다리지 않게) */(function(l){function on(){l.media="all"}l.sheet?on():l.addEventListener("load",on)})(document.currentScript.previousElementSibling);</script>
 <style>
 :root{--bg:#0b0c0f;--panel:#111317;--panel2:#181a20;--hover:#1e2027;--line:rgba(255,255,255,.07);--line2:rgba(255,255,255,.14);--ink:#e6e8ec;--dim:#8b8f98;--faint:#7d8596;--up:#5b9cf6;--down:#f0616d;--accent:#5b9cf6;--blue:#5b9cf6;--acc-rgb:91,156,246}
 *{box-sizing:border-box;min-width:0}
@@ -73,7 +74,7 @@ header .right{margin-left:auto;display:flex;align-items:center;gap:6px}
 .al-r .ds{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.al-r .sv{font-size:12px;color:var(--dim);white-space:nowrap}.al-r button{font-size:12px;padding:3px 7px;border-radius:4px;color:var(--dim)}.al-r button:hover{background:var(--panel2);color:var(--ink)}
 .al-r.fired .ds,.al-r.off .ds{color:#5d6069;text-decoration:line-through}.al .empty{padding:14px 4px;color:var(--dim);font-size:12px}
 .srv #sv-cn{padding:1px 8px}.srv details{font-size:12px}.srv summary{cursor:pointer;color:var(--dim);padding:5px 0}.srv summary:hover{color:var(--ink)}.srv ol{margin:8px 0;padding-left:20px;line-height:1.65}.srv li{margin:5px 0}.srv code{background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:1px 5px;user-select:all;overflow-wrap:anywhere}
-.srv #sv-code{font-size:15px;letter-spacing:1px;min-width:110px}.srv .st{font-size:12px;color:var(--dim)}.srv .st.bad{color:#f0616d}
+.srv #sv-code{font-size:15px;letter-spacing:1px;min-width:110px}.srv .st{font-size:12px;color:var(--dim)}.srv .st.bad{color:#f0616d}.srv #sv-days{margin:4px 0 12px}.srv .lk-h{font-size:15px;overflow-wrap:anywhere}.srv .lk-w{padding:9px 11px;border:1px solid #f0b90b;border-radius:8px}
 .btn.pri{border-radius:8px}
 .swatch{width:32px;height:32px;border-radius:7px;border:1px solid var(--line);padding:3px;background:repeating-conic-gradient(#666 0 25%,#999 0 50%) 0 0/8px 8px}
 .swatch i{display:block;width:100%;height:100%;border-radius:4px}.swatch:hover{border-color:var(--ink)}
@@ -344,9 +345,10 @@ aside{grid-row:3/5;grid-column:3;position:relative;background:var(--panel);borde
 /* 옆으로 넘치는 표: 오른쪽 끝에 그림자가 생겨서 더 있다는 걸 알려요 (끝까지 밀면 사라져요) */
 .scroll{background:linear-gradient(to right,var(--panel) 30%,transparent) left/36px 100% no-repeat local,linear-gradient(to left,var(--panel) 30%,transparent) right/36px 100% no-repeat local,radial-gradient(farthest-side at 100% 50%,rgba(var(--acc-rgb),.45),transparent) right/16px 100% no-repeat scroll}
 .tbl th.tl,.tbl td.tl{text-align:left}
-#verBar{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:150;display:flex;align-items:center;gap:10px;width:max-content;max-width:calc(100% - 20px);padding:8px 8px 8px 16px;border-radius:12px;background:var(--panel);border:1px solid var(--line2);box-shadow:0 10px 30px rgba(0,0,0,.45);font-size:13px}
-#verBar span{min-width:0}#verBar .vb-x{width:30px;height:30px;flex:none;border:0;background:none;color:var(--dim);font-size:15px}
-@media(max-width:760px){#verBar{bottom:calc(66px + env(safe-area-inset-bottom))}}
+#lowBars{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:150;display:flex;flex-direction:column;align-items:center;gap:8px;width:max-content;max-width:calc(100% - 20px)}
+.lowbar{display:flex;align-items:center;gap:10px;max-width:100%;box-sizing:border-box;padding:8px 8px 8px 16px;border-radius:12px;background:var(--panel);border:1px solid var(--line2);box-shadow:0 10px 30px rgba(0,0,0,.45);font-size:13px}
+.lowbar span{min-width:0}.lowbar .btn{flex:none}.lowbar .vb-x{width:30px;height:30px;flex:none;border:0;background:none;color:var(--dim);font-size:15px}
+@media(max-width:760px){#lowBars{bottom:calc(66px + env(safe-area-inset-bottom))}}
 @media(max-width:760px){.scroll .tbl th:first-child,.scroll .tbl td:first-child{position:sticky;left:0;z-index:1;background:var(--panel);box-shadow:1px 0 0 var(--line)}.scroll .tbl th:first-child{z-index:2}}
 .tbl{width:100%;border-collapse:collapse;font-size:13px}
 .tbl th{font-weight:500;color:var(--dim);font-size:12px;text-align:right;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap;position:sticky;top:0;background:var(--panel)}
@@ -1406,7 +1408,6 @@ window.addEventListener("unhandledrejection",function(e){var r=e.reason;show(Str
   <nav id="mnav" aria-label="아래 메뉴"></nav>
 </div>
 <script src="lib/lightweight-charts-5.0.9.js"></script>
-<script>if(!window.LightweightCharts) document.write('<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.9/dist/lightweight-charts.standalone.production.js"><\/script>');</script>
 <script>if(!window.LightweightCharts){var b=document.getElementById("errBar");b.style.display="block";b.textContent="차트 라이브러리를 못 불러왔어요. 인터넷 연결을 확인하고 새로 고침(F5) 해 주세요.";}</script>
 <script>var LC_CL = { u: '__CL_URL__', d: '__CL_D__' }   /* 업데이트 내역은 열 때 불러와요 (빌드가 주소·최신 날짜를 넣어요) */</script>
 <script src="js/util.js"></script>
@@ -1436,6 +1437,7 @@ window.addEventListener("unhandledrejection",function(e){var r=e.reason;show(Str
 <script src="js/hl.js"></script>
 <script src="js/hlmarket.js"></script>
 <script src="js/server.js"></script>
+<script src="js/sync.js"></script>
 <script src="js/calendar.js"></script>
 <script src="js/clock.js"></script>
 <script src="js/scout.js"></script>

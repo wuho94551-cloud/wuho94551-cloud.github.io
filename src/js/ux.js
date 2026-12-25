@@ -216,27 +216,40 @@ LC.gotoDate = () => { const v = LC.app.v; if(!v || !v.candles.length) return; co
       let k = c.findIndex(b => b.time >= t); if(k < 0) k = c.length - 1; const ts = v.chart.timeScale(), r = ts.getVisibleLogicalRange(), w = r ? Math.max(40, r.to - r.from) : 120;
       ts.setVisibleLogicalRange({ from: k - w / 2, to: k + w / 2 }); close && close() };
     mb.querySelector('#gdGo').onclick = go; mb.querySelector('#gdT').onkeydown = e => { if(e.key === 'Enter') go() } }) };
-/* ── ⑦ 자동 백업: 하루에 한 번, 그날 처음 열 때의 설정을 이 기기에 따로 담아 둬요 (최근 7일). 실수로 지웠을 때 되돌려요 ── */
+/* ── ⑦ 자동 백업: 하루에 한 번, 그날 처음 열 때의 설정을 이 기기에 따로 담아 둬요 (최근 7일). 실수로 지웠을 때 되돌려요.
+   설정을 통째로 바꾸기 직전(되돌리기 · 서버에서 가져오기 · 백업 파일 불러오기)의 모습도 3개까지 따로 담아요 ── */
 LC.snap = {
-  skip: k => /^lc_(errLog|alertLog|alertUnseen|snapDay|palRecent|clSeen|sigLog\w*)$/.test(k),
+  /* 담지도 되돌리지도 않는 것: 서버 연결 · 잠깐 담아 둔 시세 · 알림 기록 · 성적 기록 */
+  skip: k => LC.marks.junk.test(k) || /^lc_(alertLog|alertUnseen|palRecent|clSeen|sigLog\w*)$/.test(k),
   day(){ return new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10) },
   collect(){ const d = {}; for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(k && k.startsWith('lc_') && !this.skip(k)) d[k] = localStorage.getItem(k) } return d },
-  async run(force){ const day = this.day(); if(!force && store.get('snapDay', '') === day) return false; const data = this.collect(); if(Object.keys(data).length < 3) return false;
-    try{ await LC.idb.set('snap:' + day, { t: Date.now(), data }); let ix = (await LC.idb.get('snapIdx')) || []; ix = ix.filter(x => x !== day); ix.push(day); while(ix.length > 7){ const old = ix.shift(); await LC.idb.set('snap:' + old, null) } await LC.idb.set('snapIdx', ix); store.set('snapDay', day); return true }catch(e){ return false } },
-  async restore(day){ const s = await LC.idb.get('snap:' + day); if(!s || !s.data) return false; await this.run(true).catch(() => {});   /* 되돌리기 전의 지금 상태도 오늘 치로 담아 둬요 */
-    Object.keys(localStorage).filter(k => k.startsWith('lc_') && !this.skip(k)).forEach(k => { if(!(k in s.data)) localStorage.removeItem(k) }); Object.entries(s.data).forEach(([k, v]) => localStorage.setItem(k, v)); return true },
-  async open(){ const ix = ((await LC.idb.get('snapIdx').catch(() => [])) || []).slice().reverse(), rows = [];
+  /* id: 하루 한 번 담는 것은 날짜, 직전 것은 날짜와 시각 */
+  async put(id, why){ const data = this.collect(); if(Object.keys(data).length < 3) return false; await LC.idb.set('snap:' + id, { t: Date.now(), data, ...(why ? { why } : {}) }); let out = [];
+    await LC.idb.change('snapIdx', cur => { const ix = (cur || []).filter(x => x !== id).concat(id).sort(); out = [...ix.filter(x => x.length === 10).slice(0, -7), ...ix.filter(x => x.length > 10).slice(0, -3)]; return ix.filter(x => !out.includes(x)) });
+    for(const x of out) await LC.idb.del('snap:' + x); return true },
+  async run(force){ const day = this.day(); if(!force && store.get('snapDay', '') === day) return false; try{ if(!(await this.put(day))) return false; store.set('snapDay', day); return true }catch(e){ return false } },
+  keep(why){ const d = new Date(Date.now() + 9 * 36e5).toISOString(); return this.put(d.slice(0, 10) + ' ' + d.slice(11, 16), why) },
+  async restore(id){ const s = await LC.idb.get('snap:' + id); if(!s || !s.data) return false; await this.keep('되돌리기 전').catch(() => {}); LC.sync.exact(s.data, this.skip); return true },
+  /* 브라우저는 저장 공간이 모자라면 사이트 자료를 지울 수 있어요. 지우지 말아 달라고 부탁해 둬요 */
+  async kept(ask){ const st = navigator.storage; if(!st || !st.persisted) return null; if(await st.persisted()) return true; return ask && st.persist ? !!(await st.persist()) : false },
+  own(){ return LC.idList(localStorage.getItem('lc_journal')).length > 0 || LC.drawSyms().some(s => LC.idList(localStorage.getItem('lc_dr_' + s)).length > 0) },
+  async open(){ const ix = ((await LC.idb.get('snapIdx').catch(() => [])) || []).slice().sort().reverse(), rows = [], safe = await this.kept().catch(() => null);
     for(const d of ix){ const s = await LC.idb.get('snap:' + d).catch(() => null); if(s && s.data) rows.push([d, s]) }
-    const info = s => { let v = [], dr = 0, j = 0; try{ v = JSON.parse(s.data.lc_views || '[]') }catch(e){} Object.keys(s.data).forEach(k => { if(k.startsWith('lc_draw')) dr++; if(k === 'lc_journal'){ try{ j = JSON.parse(s.data[k]).length }catch(e){} } });
-      return `${v[0] ? v[0].sym + ' · 지표 ' + ((v[0].inds || []).length) + '개' : ''}${dr ? ' · 그림 저장 ' + dr + '곳' : ''}${j ? ' · 일지 ' + j + '건' : ''} · 항목 ${Object.keys(s.data).length}개` };
-    LC.modal('자동 백업', `<div class="ah"><p class="muted" style="margin:0 0 12px">하루에 한 번, 그날 처음 사이트를 열 때의 설정(지표, 그림, 알림선, 목록, 일지)을 이 기기에 따로 담아 둬요. 최근 7일 치가 남아요. 브라우저 자료를 통째로 지우면 같이 사라지니, 오래 둘 것은 파일 백업도 해 두세요.</p>
-      ${rows.length ? rows.map(([d, s]) => `<div class="ah-r"><b>${esc(d)}</b><span>${esc(info(s))}</span><button class="btn" data-rs="${esc(d)}">이날로 되돌리기</button></div>`).join('') : '<div class="empty">아직 담아 둔 백업이 없어요. 내일부터 하루 한 번씩 쌓여요.</div>'}
+    const info = s => { let v = [], dr = 0, sy = 0, j = 0; try{ v = JSON.parse(s.data.lc_views || '[]') }catch(e){} Object.keys(s.data).forEach(k => { if(k.startsWith('lc_dr_')){ const n = LC.idList(s.data[k]).length; if(n){ dr += n; sy++ } } else if(k === 'lc_journal') j = LC.idList(s.data[k]).length });
+      return [s.why || '', v[0] ? v[0].sym + ' · 지표 ' + ((v[0].inds || []).length) + '개' : '', dr ? `그림 ${dr}개 (${sy}종목)` : '', j ? `일지 ${j}건` : '', `항목 ${Object.keys(s.data).length}개`].filter(Boolean).join(' · ') };
+    LC.modal('자동 백업', `<div class="ah"><p class="muted" style="margin:0 0 12px">하루에 한 번, 그날 처음 사이트를 열 때의 설정(지표, 그림, 알림선, 목록, 일지)을 이 기기에 따로 담아 둬요. 최근 7일 치가 남아요. 설정을 통째로 바꾸기 직전의 모습도 3개까지 남아요. 브라우저 자료를 통째로 지우면 같이 사라지니, 오래 둘 것은 파일 백업도 해 두세요.</p>
+      ${rows.length ? rows.map(([d, s]) => `<div class="ah-r"><b>${esc(d)}</b><span>${esc(info(s))}</span><button class="btn" data-rs="${esc(d)}">${d.length > 10 ? '이때로' : '이날로'} 되돌리기</button></div>`).join('') : '<div class="empty">아직 담아 둔 백업이 없어요. 내일부터 하루 한 번씩 쌓여요.</div>'}
+      ${safe === null ? '' : `<p class="muted" id="snSafe" style="margin:12px 0 0">${safe ? '브라우저가 이 사이트의 자료를 마음대로 지우지 않게 해 뒀어요.' : '기기의 저장 공간이 모자라면 브라우저가 이 사이트의 자료를 지울 수 있어요. <button class="btn" id="snKeep">지우지 않게 하기</button>'}</p>`}
       <div class="row-end" style="margin-top:14px"><button class="btn" id="snNow">지금 상태 담아 두기</button><button class="btn" id="snFile">파일로 백업 · 불러오기</button></div></div>`, (mb, close) => {
       mb.onclick = async e => { const b = e.target.closest('button'); if(!b) return;
-        if(b.dataset.rs){ if(b.dataset.sure !== '1'){ b.dataset.sure = '1'; b.textContent = '한 번 더 누르면 되돌려요'; b.classList.add('pri'); return } b.textContent = '되돌리는 중…'; if(await this.restore(b.dataset.rs)){ LC.toast('되돌렸어요. 화면을 새로 열게요', 'ok'); setTimeout(() => location.reload(), 700) } else LC.toast('그 백업을 못 읽었어요') }
-        else if(b.id === 'snNow'){ LC.toast(await this.run(true) ? '지금 상태를 오늘 백업으로 담았어요' : '담지 못했어요', 'ok'); close && close(); this.open() } else if(b.id === 'snFile'){ close && close(); LC.srv.open() } } }, 'mid') }
+        if(b.dataset.rs){ const t = b.dataset.t = b.dataset.t || b.textContent; if(b.dataset.sure !== '1'){ b.dataset.sure = '1'; b.textContent = '한 번 더 누르면 되돌려요'; b.classList.add('pri'); return } b.textContent = '되돌리는 중…';
+          try{ if(await this.restore(b.dataset.rs)) return LC.srv.renew('되돌렸어요. 화면을 새로 열게요'); LC.toast('그 백업을 못 읽었어요') }catch(x){ LC.toast(x.message, 'alert') } b.dataset.sure = ''; b.textContent = t; b.classList.remove('pri') }
+        else if(b.id === 'snKeep'){ const ok = await this.kept(true).catch(() => false); mb.querySelector('#snSafe').textContent = ok ? '브라우저가 이 사이트의 자료를 마음대로 지우지 않게 해 뒀어요.' : '브라우저가 아직 받아 주지 않았어요. 사이트를 홈 화면이나 앱으로 추가하거나 알림을 허용하면 되는 일이 많아요.' }
+        else if(b.id === 'snNow'){ LC.toast(await this.keep('직접 담음').catch(() => false) ? '지금 상태를 담았어요' : '담지 못했어요', 'ok'); close && close(); this.open() } else if(b.id === 'snFile'){ close && close(); LC.srv.open() } } }, 'mid') }
 };
-window.addEventListener('DOMContentLoaded', () => setTimeout(() => LC.snap.run(), 9000));
+window.addEventListener('DOMContentLoaded', () => { setTimeout(() => LC.snap.run(), 9000);
+  /* 그림이나 일지가 있으면 조용히 부탁해 둬요. 파이어폭스는 사용자에게 창을 띄워 물어서 자동 백업 창의 단추로만 해요 */
+  if(!/Firefox/.test(navigator.userAgent)) setTimeout(() => { if(LC.snap.own()) LC.snap.kept(true).catch(() => {}) }, 12000) });
 /* ── ⑧ 종목 비교: 다른 종목을 선으로 겹치고, 눈금을 퍼센트로 바꿔 같은 출발점에서 견줘요 (이 탭을 닫으면 사라져요) ── */
 LC.compare = { COLS: ['#f0b90b', '#e05bd6', '#2ec4b6', '#ff9f43'],
   list(v){ return v._cmp = v._cmp || [] },
@@ -309,8 +322,9 @@ LC.share = {
 LC.shareLink = async () => { const v = LC.app.v; if(!v) return; const base = location.origin + location.pathname + '?s=' + encodeURIComponent(v.sym) + '&m=' + v.market + '&t=' + v.tf;
   let nd = v.drawings.items.filter(x => x.type !== 'alert').length, code = await LC.share.enc(LC.share.pack(v, true)), cut = false; if(code.length > 6000){ code = await LC.share.enc(LC.share.pack(v, false)); cut = nd > 0; nd = 0 }
   const u = base + (code.length <= 6000 ? '#c=' + code : ''), ni = code.length <= 6000 ? v.inds.length : 0; LC.share.last = u;
+  const show = () => LC.modal('화면 링크', `<input class="inp" style="width:100%" value="${esc(u)}" readonly>`, mb => { const i = mb.querySelector('input'); i.onfocus = () => i.select() });
   const done = () => LC.toast('링크를 복사했어요. ' + LC.assets.base(v.sym) + ' ' + ((LC.TF.find(x => x[0] === v.tf) || [, v.tf])[1]) + '봉' + (ni ? `, 지표 ${ni}개` : '') + (nd ? `, 그림 ${Math.min(nd, 60)}개` : '') + '가 담겼어요' + (cut ? ' (그림은 너무 많아서 뺐어요)' : ''), 'ok');
-  try{ navigator.clipboard.writeText(u).then(done, () => LC.modal('화면 링크', `<input class="inp" style="width:100%" value="${esc(u)}" readonly onfocus="this.select()">`)) }catch(e){ LC.modal('화면 링크', `<input class="inp" style="width:100%" value="${esc(u)}" readonly onfocus="this.select()">`) } };
+  try{ navigator.clipboard.writeText(u).then(done, show) }catch(e){ show() } };
 setTimeout(() => { LC.share.incoming(); LC.compare.restore() }, 1200);
 
 /* ── ⑩ 목록 색 표시: 종목 줄을 오른쪽 클릭해 색을 붙여요 (관심 · 보유 · 주의처럼 내 뜻대로) ── */
@@ -358,6 +372,11 @@ document.addEventListener('click', e => { const mb = e.target.closest && e.targe
   if(window.ResizeObserver){ const ro = new ResizeObserver(run); setTimeout(() => ['header', '#bbar'].forEach(q => { const e = document.querySelector(q); if(e) ro.observe(e) }), 800) }
   if(window.MutationObserver) setTimeout(() => ['#tfs', '#ranges'].forEach(q => { const e = document.querySelector(q); if(e) new MutationObserver(run).observe(e, { childList: true }) }), 800);
   setInterval(() => { if(!document.hidden) LC.fitBars() }, 3000); setTimeout(LC.fitBars, 2500) }
+/* 화면 아래 띠: 글 · 단추 하나 · 닫기. 같은 이름의 띠는 새 글로 바뀌고, 이름이 다르면 위아래로 쌓여요 */
+LC.bar = (id, text, label, fn) => { LC.bar.off(id); let w = document.getElementById('lowBars'); if(!w){ w = document.createElement('div'); w.id = 'lowBars'; document.body.appendChild(w) }
+  const b = document.createElement('div'); b.id = id; b.className = 'lowbar'; b.setAttribute('role', 'status'); b.innerHTML = `<span>${esc(text)}</span><button class="btn pri sm" data-v="go">${esc(label)}</button><button class="vb-x" data-v="x" aria-label="닫기">✕</button>`;
+  b.onclick = e => { const t = e.target.closest('[data-v]'); if(!t) return; b.remove(); if(t.dataset.v === 'go') fn() }; w.appendChild(b) };
+LC.bar.off = id => { const b = document.getElementById(id); if(b) b.remove() };
 /* 새 버전 알림: 열어 둔 탭은 예전 코드가 계속 돌아요. 15분마다(그리고 다시 볼 때, 5분에 한 번까지) 사이트 첫 파일을 새로 받아
    스크립트 주소(?v=해시)가 바뀌었으면 아래에 "새로 고침" 띠를 띄워요 */
 LC.ver = { at: Date.now(),
@@ -365,9 +384,7 @@ LC.ver = { at: Date.now(),
   newer(html){ const m = this.mine(); if(!m) return false; const f = m.split('?')[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), r = String(html || '').match(new RegExp('src="(' + f + '\\?v=[0-9a-f]+)"')); return !!(r && r[1] !== m) },
   async check(force){ if(this.shown || (!force && location.protocol !== 'https:')) return; const now = Date.now(); if(!force && now - this.at < 5 * 60e3) return; this.at = now;
     try{ const r = await fetch(location.pathname + '?vc=' + now, { cache: 'no-store' }); if(r.ok && this.newer(await r.text())) this.show() }catch(e){} },
-  show(){ if(this.shown) return; this.shown = true; const b = document.createElement('div'); b.id = 'verBar'; b.setAttribute('role', 'status');
-    b.innerHTML = '<span>새 버전이 올라왔어요. 새로 고치면 바뀐 기능이 들어와요.</span><button class="btn pri sm" data-v="go">새로 고침</button><button class="vb-x" data-v="x" aria-label="닫기">✕</button>';
-    b.onclick = e => { const t = e.target.closest('[data-v]'); if(!t) return; if(t.dataset.v === 'go') location.reload(); else b.remove() }; document.body.appendChild(b) } };
+  show(){ if(this.shown) return; this.shown = true; LC.bar('verBar', '새 버전이 올라왔어요. 새로 고치면 바뀐 기능이 들어와요.', '새로 고침', () => location.reload()) } };
 setInterval(() => { if(!document.hidden) LC.ver.check() }, 15 * 60e3);
 document.addEventListener('visibilitychange', () => { if(!document.hidden) LC.ver.check() });
 })();

@@ -3,8 +3,8 @@
  *
  * 하는 일
  *  1) 막힌 거래소 공지 대신 가져오기   GET  /notices?ex=upbit|okx|hl
- *  2) 영어 뉴스 제목 한국어 번역        POST /translate   {titles:[...]}
- *  3) 설정 동기화 (코드로)              POST /sync/new · GET|PUT /sync/:code
+ *  2) 영어 뉴스 제목 한국어 번역        POST /translate   {titles:[...], code} (연결 코드가 있어야 해요. 주소만 아는 사람이 번역 한도를 쓰지 못하게)
+ *  3) 설정 동기화 (코드로)              POST /sync/new · GET|PUT|DELETE /sync/:code · POST /sync/:code/move (코드 바꾸기) · GET /sync/:code/days[/:id] (지난 사본)
  *  4) 텔레그램 알림                  PUT  /alerts/:code (가격·변동률·펀딩비·거래대금) · PUT /opt/:code · 1분마다 확인(cron)
  *  6) 경제 일정                       GET /calendar (이번 주·다음 주 미국 지표, 1시간 보관) · 영향 큰 발표 30분 전 텔레그램
  *  5) 주간 복기                       매주 월요일 오전 9시(한국)에 지난 7일 매매 일지 요약을 텔레그램으로 · /week 로 바로 받기
@@ -32,7 +32,7 @@
  *  - Cron 트리거: * * * * *  (1분마다)
  */
 
-const VERSION = '2.6';
+const VERSION = '2.7';
 const DEFAULT_ORIGIN = 'https://wuho94551-cloud.github.io';
 const UA = { 'user-agent': 'Mozilla/5.0 (wuho-api)', accept: 'application/json,text/html' };
 
@@ -51,12 +51,49 @@ const getJ = async (url, opt = {}) => { const r = await fetch(url, { ...opt, hea
 
 /* 같은 서버 인스턴스 안에서만 쓰는 짧은 메모리 캐시 (KV 쓰기 한도를 아끼려고) */
 const MEM = new Map();
-const memo = async (key, ttl, fn) => { const h = MEM.get(key); if(h && Date.now() - h.at < ttl) return h.v; const v = await fn(); MEM.set(key, { at: Date.now(), v }); return v };
+const memo = async (key, ttl, fn) => { const h = MEM.get(key); if(h && Date.now() - h.at < ttl) return h.v; const v = await fn(); if(MEM.size > 3000) MEM.clear(); MEM.set(key, { at: Date.now(), v }); return v };
 
 /* 아주 단순한 요청 횟수 제한 (IP별, 인스턴스 메모리) */
-const HITS = new Map();
-const limited = (req, bucket, max, winMs) => { const ip = req.headers.get('cf-connecting-ip') || '?', k = bucket + ip, now = Date.now();
+const HITS = new Map(), ipOf = req => req.headers.get('cf-connecting-ip') || '?';
+const limited = (req, bucket, max, winMs) => { const k = bucket + ipOf(req), now = Date.now(); if(HITS.size > 5000) HITS.clear();
   const a = (HITS.get(k) || []).filter(t => now - t < winMs); a.push(now); HITS.set(k, a); return a.length > max };
+/* 받은 내용 읽기: 정한 글자 수보다 길면 다 읽지 않고 413, 읽을 수 없으면 400 */
+const jsonOf = async (req, max) => { const no = (m, code) => Object.assign(new Error(m), { code }), big = '보낸 내용이 너무 커요'; if(+(req.headers.get('content-length') || 0) > max * 3) throw no(big, 413);
+  const t = await req.text(); if(t.length > max) throw no(big, 413); let v = null; try{ v = JSON.parse(t) }catch(e){} if(!v || typeof v !== 'object' || Array.isArray(v)) throw no('보낸 내용을 읽지 못했어요', 400); return v };
+
+/* ---------- 연결 코드 ----------
+   코드 하나에 딸린 것: sy 설정(동기화) · al 알림과 텔레그램 연결 · wp 웹 푸시 구독 · nq 모아 둔 밤 신호 · wk · ew9 · ew7 이미 보냈다는 표시 · so:코드:칸 지난 사본.
+   그 밖에 al:index(1분마다 볼 코드들) · ch:채팅(그 채팅의 코드) · sg:log와 rs:w의 to(받은 코드)에도 코드가 적혀요 */
+const hasCode = async (env, code) => !!(await env.WUHO.get('sy:' + code));
+/* 여러 번 물어도 되는 곳(번역)에서는 있는 코드를 10분 동안 기억해요 */
+const knownCode = async (env, code) => { if(!CODE_RE.test(code || '')) return false; const k = 'has:' + code, h = MEM.get(k); if(h && Date.now() - h.at < 6e5) return true; const ok = await hasCode(env, code); if(ok) MEM.set(k, { at: Date.now(), v: true }); return ok };
+/* 없는 코드를 자꾸 넣어 보는 곳은 10분 동안 막아요 */
+const noCode = (req, J) => { limited(req, 'bad', 0, 6e5); return J({ error: '없는 코드예요', gone: true }, 404) };
+const guessing = req => (HITS.get('bad' + ipOf(req)) || []).filter(t => Date.now() - t < 6e5).length >= 60;
+/* 저장된 설정은 {"at":…,"dev":…,"nm":…,"sum":…,"data":{…}} 모양의 글이에요. 본문(data)이 커서 머리만 풀어 봐요 */
+const headOf = v => { const i = v.indexOf(',"data":'); try{ return JSON.parse(v.slice(0, i) + '}') }catch(e){ return {} } };
+const kstDay = t => Math.floor((t + 9 * 36e5) / 864e5);
+/* 지난 사본: 하루가 바뀌고 처음 올릴 때 전날의 마지막 것을 요일 칸(0~6)에, 설정을 통째로 바꿀 때는 그 직전 것을 b 칸에 남겨요. 35일 뒤에 저절로 지워져요 */
+const SLOTS = ['0', '1', '2', '3', '4', '5', '6', 'b'];
+const putOld = (env, code, slot, v) => { const h = headOf(v); return env.WUHO.put(`so:${code}:${slot}`, v, { expirationTtl: 35 * 864e2, metadata: { at: h.at || 0, nm: h.nm || '', sum: h.sum || '' } }) };
+async function keepOld(env, code, old, at, mark){ const h = headOf(old), d = kstDay(h.at || 0), slot = d !== kstDay(at) ? String(d % 7) : mark ? 'b' : ''; if(slot && h.at > 0 && !old.endsWith(',"data":{}}')) await putOld(env, code, slot, old) }
+/* 코드에 딸린 것 모두 지우기. 1분마다 도는 확인이 그때 마침 이 코드를 보고 있었으면 끝나면서 기록을 다시 적을 수 있어서, 조금 뒤에 한 번 더 지워요 (저장소가 잠깐 못 지운 것도 그때) */
+const AGAIN = { ms: 20000 };
+async function dropCode(env, ctx, code){ const all = ['sy', 'al', 'wp', 'nq', 'wk', 'ew9', 'ew7'].map(k => k + ':' + code).concat(SLOTS.map(s => `so:${code}:${s}`)), del = () => Promise.allSettled(all.map(k => env.WUHO.delete(k)));
+  MEM.delete('has:' + code); const r = await del(); ctx.waitUntil(new Promise(ok => setTimeout(ok, AGAIN.ms)).then(del)); if(r[0].status === 'rejected') throw r[0].reason }   /* sy를 못 지웠으면 옛 코드가 아직 통해요 */
+/* 코드가 적혀 있는 곳에서 a를 b로 (b가 없으면 빼기) */
+async function swapCode(env, a, b){ const KV = env.WUHO, sw = L => L.flatMap(c => c !== a ? [c] : b ? [b] : []), one = async (key, fn) => { const v = JSON.parse(await KV.get(key) || 'null'); if(v && fn(v)) await KV.put(key, JSON.stringify(v)) };
+  await one('al:index', L => { const i = L.indexOf(a); if(i < 0) return false; L.splice(i, 1, ...(b ? [b] : [])); return true });
+  await one('sg:log', L => { let ch = false; L.forEach(x => { if(x.to && x.to.includes(a)){ x.to = sw(x.to); ch = true } }); return ch });
+  await one('rs:w', D => { if(!D.to || !D.to.includes(a)) return false; D.to = sw(D.to); return true }) }
+/* 연결 코드 바꾸기: 새 코드로 모두 옮긴 뒤에 옛 코드를 지워요. 웹 푸시는 바꾼 기기(ep)의 것만 옮겨요 (다른 기기는 새 코드로 다시 이으면 켜져요) */
+async function moveCode(env, ctx, a, ep){ const KV = env.WUHO, sy = await KV.get('sy:' + a), b = newCode(), r = await rec(env, a), wp = (await wpOf(env, a)).filter(x => ep && x.endpoint === ep);
+  try{ await KV.put('sy:' + b, sy); if(Object.keys(r).length) await putRec(env, b, r); if(wp.length) await KV.put('wp:' + b, JSON.stringify(wp));
+    await Promise.all(['nq', 'wk', 'ew9', 'ew7'].map(async k => { const v = await KV.get(k + ':' + a); if(v) await KV.put(k + ':' + b, v, k === 'wk' ? { expirationTtl: 8 * 864e2 } : undefined) }));
+    await Promise.all(SLOTS.map(async s => { const v = await KV.get(`so:${a}:${s}`); if(v) await putOld(env, b, s, v) }));
+    if(r.chat) await KV.put('ch:' + r.chat, b); await swapCode(env, a, b) }
+  catch(e){ await dropCode(env, ctx, b).catch(() => {}); throw e }
+  await dropCode(env, ctx, a).catch(() => {}); return { code: b, chat: r.chat || null } }
 
 /* ---------- 1) 거래소 공지 ---------- */
 const NOTICE = {
@@ -132,7 +169,8 @@ const fmt = v => { const a = Math.abs(v); return a >= 1000 ? v.toLocaleString('e
 const pct = v => (v >= 0 ? '+' : '') + v.toFixed(2) + '%';
 const hash = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, '0')).join('');
 const rec = async (env, code) => JSON.parse(await env.WUHO.get('al:' + code) || '{}');
-const putRec = (env, code, r) => env.WUHO.put('al:' + code, JSON.stringify({ ...r, wp: undefined, _wpDirty: undefined }));   /* 웹 푸시 구독은 따로(wp:코드) 둬요 */
+const recText = r => JSON.stringify({ ...r, wp: undefined, _wpDirty: undefined });   /* 웹 푸시 구독은 따로(wp:코드) 둬요 */
+const putRec = (env, code, r) => env.WUHO.put('al:' + code, recText(r));
 /* ---------- 11) 웹 푸시: 텔레그램 없이 휴대폰·PC로 알림 ----------
    서버 키(VAPID, P-256)는 사이트가 처음 /wp/key 를 물을 때 만들어 KV 'wp:vapid'에 넣어 둬요. 1분마다 도는 확인은 키를 만들지 않아요.
    보내는 글은 RFC 8291(aes128gcm)로 그 기기만 풀 수 있게 잠그고, RFC 8292(VAPID) 서명을 붙여 브라우저 회사의 푸시 서버로 보내요.
@@ -200,6 +238,8 @@ async function ensureWebhook(env, origin){
 
 /* ---------- 가격·캔들·펀딩 ---------- */
 const BN_BLOCK = { at: 0 };
+/* 선물 요청이 실패했을 때. 400은 선물에 없는 종목이라는 뜻이라, 그것 하나 때문에 다른 종목까지 쉬지 않아요 */
+const bnFail = e => { if(!/ 400$/.test(e.message)) BN_BLOCK.at = Date.now() };
 const okxId = sym => sym.replace(/USDT$/, '') + '-USDT-SWAP';
 async function prices(need){
   const px = {};
@@ -230,7 +270,7 @@ async function klines(a, n){
     return d.map(k => ({ t: k.t, c: +k.c, q: +k.v * +k.c })) };
   if(a.m === 'hl') return hlK(a.sym);
   if(a.m === 'spot'){ const d = await getJ(`https://data-api.binance.vision/api/v3/klines?symbol=${a.sym}&interval=1m&limit=${n}`); return d.map(k => ({ t: k[0], c: +k[4], q: +k[7] })) }
-  if(Date.now() - BN_BLOCK.at > 6e5){ try{ const d = await getJ(`https://fapi.binance.com/fapi/v1/klines?symbol=${a.sym}&interval=1m&limit=${n}`); return d.map(k => ({ t: k[0], c: +k[4], q: +k[7] })) }catch(e){ BN_BLOCK.at = Date.now() } }
+  if(Date.now() - BN_BLOCK.at > 6e5){ try{ const d = await getJ(`https://fapi.binance.com/fapi/v1/klines?symbol=${a.sym}&interval=1m&limit=${n}`); return d.map(k => ({ t: k[0], c: +k[4], q: +k[7] })) }catch(e){ bnFail(e) } }
   try{ const d = await getJ(`https://www.okx.com/api/v5/market/candles?instId=${okxId(a.sym)}&bar=1m&limit=${Math.min(n, 300)}`); if(d.data && d.data.length) return d.data.map(k => ({ t: +k[0], c: +k[4], q: +k[7] })).reverse() }catch(e){}
   if(a.alt) return hlK(a.alt);
   throw new Error('캔들 없음');
@@ -496,7 +536,7 @@ function tbText(x, seat, risk){
   return `${x.kind === 1 ? (x.net >= 0 ? `⚪ ${nm} ${sd}손절선에서 정리` : `🔴 ${nm} ${sd}손절`) : x.kind === 4 ? `🟠 ${nm} 숏 정리 (큰 하락장 끝)` : `🟠 ${nm} ${sd}청산선 ${S ? '위' : '아래'}로 마감, 청산`} (일봉)\n규칙상 결과 ${R(x.net)} (수수료 ${TBP.fee}% 뺌)`;
 }
 const dayK = async (sym, n) => { let d = null;
-  if(Date.now() - BN_BLOCK.at > 6e5){ try{ d = await getJ(`https://fapi.binance.com/fapi/v1/klines?symbol=${sym}&interval=1d&limit=${n}`) }catch(e){ BN_BLOCK.at = Date.now() } }
+  if(Date.now() - BN_BLOCK.at > 6e5){ try{ d = await getJ(`https://fapi.binance.com/fapi/v1/klines?symbol=${sym}&interval=1d&limit=${n}`) }catch(e){ bnFail(e) } }
   if(!d && !/^1000/.test(sym)) d = await getJ(`https://data-api.binance.vision/api/v3/klines?symbol=${sym}&interval=1d&limit=${n}`);
   if(!d) throw new Error('no data'); return d.map(k => ({ t: Math.floor(k[0] / 1000), o: +k[1], h: +k[2], l: +k[3], c: +k[4] })) };
 /* 비트코인 장세 (10분 보관, 하루가 바뀌면 새로: 어제 종가가 확정된 값이어야 해요) */
@@ -648,12 +688,12 @@ function bsCalc(c){
   return last && last.i === end ? last : null;
 }
 const k15 = async sym => { let d = null;
-  if(Date.now() - BN_BLOCK.at > 6e5){ try{ d = await getJ(`https://fapi.binance.com/fapi/v1/klines?symbol=${sym}&interval=15m&limit=400`) }catch(e){ BN_BLOCK.at = Date.now() } }
+  if(Date.now() - BN_BLOCK.at > 6e5){ try{ d = await getJ(`https://fapi.binance.com/fapi/v1/klines?symbol=${sym}&interval=15m&limit=400`) }catch(e){ bnFail(e) } }
   if(!d) d = await getJ(`https://data-api.binance.vision/api/v3/klines?symbol=${sym}&interval=15m&limit=400`);
   return d.map(k => ({ t: Math.floor(k[0] / 1000), o: +k[1], h: +k[2], l: +k[3], c: +k[4] })) };
 async function bsAlerts(env, recs){
   const want = recs.filter(([, r]) => (r.opt || {}).bs === true); if(!want.length) return;
-  if(new Date().getUTCMinutes() % 15 !== 1) return;
+  if(Math.floor(Date.now() / 6e4) % 15 !== 1) return;   /* scanAlerts의 bsNow와 같은 1분 */
   const found = [];
   await Promise.all(BS_COINS.map(async b => { try{ const sym = b + 'USDT', c = await k15(sym); if(c.length < 120) return; const x = bsCalc(c); if(!x) return;
     found.push({ key: `bs:${sym}:${c[x.i].t}`, sym, c15: c, sg: ['sc_bss', '15m', { s: sym, d: -1, e: x.e, sl: x.stp, tp: x.tgt, t: c[x.i].t }, c[x.i].t + 900], text: `🔻 ${b} 박스 스윕 실패 숏 (15분봉)\n진입 ${fmt(x.e)} · 손절 ${fmt(x.stp)} · 목표 ${fmt(x.tgt)} (3R)` }) }catch(e){} }));
@@ -676,7 +716,7 @@ const coinNm = s => s.replace(/USDT$/, '').replace(/^1000/, '');
 /* 바이낸스 선물 봉 (막혔으면 현물). B.n = 이번 1분에 더 보낼 수 있는 요청 수, end = 이 시각(ms)까지의 옛날 봉 */
 const kOf = async (sym, tf, lim, B, spot, end) => { let d = null; const E = end ? '&endTime=' + end : '';
   const take = () => { if(B){ if(B.n <= 0) throw new Error('budget'); B.n-- } };
-  if(!spot && Date.now() - BN_BLOCK.at > 6e5){ take(); try{ d = await getJ(`https://fapi.binance.com/fapi/v1/klines?symbol=${sym}&interval=${tf}&limit=${lim}${E}`) }catch(e){ if(!/ 400$/.test(e.message)) BN_BLOCK.at = Date.now() } }
+  if(!spot && Date.now() - BN_BLOCK.at > 6e5){ take(); try{ d = await getJ(`https://fapi.binance.com/fapi/v1/klines?symbol=${sym}&interval=${tf}&limit=${lim}${E}`) }catch(e){ bnFail(e) } }
   if(!d && !/^1000/.test(sym)){ take(); d = await getJ(`https://data-api.binance.vision/api/v3/klines?symbol=${sym}&interval=${tf}&limit=${Math.min(lim, 1000)}${E}`) }
   if(!d) throw new Error('no data'); return d.map(k => ({ t: Math.floor(k[0] / 1000), o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5] })) };
 /* 사이트와 같은 계산: ATR·RSI = RMA(첫 값은 단순 평균), EMA(첫 값은 단순 평균) */
@@ -693,7 +733,7 @@ const topSyms = async (env, B) => { const m = MEM.get('uni:top'); if(m && Date.n
   const k = JSON.parse(await env.WUHO.get('uni:top') || 'null'); if(k && Date.now() - k.at < 216e5 && k.list && k.list.length){ MEM.set('uni:top', { at: Date.now(), v: k.list }); return k.list }
   let L = null;
   if(Date.now() - BN_BLOCK.at > 6e5 && B && B.n > 0){ B.n--; try{ const r = await getJ('https://fapi.binance.com/fapi/v1/ticker/24hr');
-      L = r.filter(x => /USDT$/.test(x.symbol) && +x.quoteVolume > 0 && (!x.closeTime || Date.now() - x.closeTime < 36e5)).sort((a, b) => b.quoteVolume - a.quoteVolume).map(x => x.symbol).slice(0, 150) }catch(e){ if(!/ 400$/.test(e.message)) BN_BLOCK.at = Date.now() } }
+      L = r.filter(x => /USDT$/.test(x.symbol) && +x.quoteVolume > 0 && (!x.closeTime || Date.now() - x.closeTime < 36e5)).sort((a, b) => b.quoteVolume - a.quoteVolume).map(x => x.symbol).slice(0, 150) }catch(e){ bnFail(e) } }
   if(!L || !L.length) return (k && k.list) || [...new Set([...BS_COINS, ...TB_COINS])].map(b => b + 'USDT');
   await env.WUHO.put('uni:top', JSON.stringify({ at: Date.now(), list: L })); MEM.set('uni:top', { at: Date.now(), v: L }); return L };
 /* 같은 알림은 한 번만. 여러 코인은 한 통으로 묶어요 (1분에 보내는 요청 수를 줄이려고). items = [{ key, sym, sg, line, have 근거를 셀 때 쓸 이미 받은 봉, g 새 신호가 아닌 소식이면 sg 대신 차트에서 열 신호 }], tail = 글 끝에 한 번 적을 말 */
@@ -1387,21 +1427,13 @@ export default {
         const u = await req.json().catch(() => ({})); ctx.waitUntil(onMessage(env, u.message).catch(() => {})); return new Response('ok');
       }
       if(env.TG_TOKEN && env.WUHO) ctx.waitUntil(ensureWebhook(env, url.origin).catch(() => {}));
-      if(p === '/' || p === '/health') return J({ ok: true, v: VERSION, kv: !!env.WUHO, tg: !!env.TG_TOKEN, wp: !!env.WUHO, ai: !!(env.ANTHROPIC_API_KEY || env.AI), aiKind: env.ANTHROPIC_API_KEY ? 'claude' : env.AI ? 'workers-ai' : '', bot: env.TG_TOKEN ? await memo('bot', 36e5, async () => { const r = await tg(env, 'getMe', {}); return r.ok ? r.result.username : null }) : null });
+      if(p === '/' || p === '/health') return J({ ok: true, v: VERSION, kv: !!env.WUHO, tg: !!env.TG_TOKEN, wp: !!env.WUHO, now: Date.now(), ai: !!(env.ANTHROPIC_API_KEY || env.AI), aiKind: env.ANTHROPIC_API_KEY ? 'claude' : env.AI ? 'workers-ai' : '', bot: env.TG_TOKEN ? await memo('bot', 36e5, async () => { const r = await tg(env, 'getMe', {}); return r.ok ? r.result.username : null }) : null });
 
       if(p === '/notices'){
         const ex = (url.searchParams.get('ex') || 'upbit,okx').split(',').filter(x => NOTICE[x]);
         const r = await Promise.allSettled(ex.map(x => memo('n:' + x, 6e4, () => NOTICE[x]())));
         const items = r.flatMap(x => x.status === 'fulfilled' ? x.value : []).filter(x => x.title).sort((a, b) => b.t - a.t);
         return J({ items, fail: ex.filter((x, i) => r[i].status !== 'fulfilled') }, 200, { 'cache-control': 'public, max-age=60' });
-      }
-
-      if(p === '/translate' && req.method === 'POST'){
-        if(limited(req, 'tr', 20, 6e4)) return J({ error: '잠시 후 다시 해 주세요' }, 429);
-        const b = await req.json().catch(() => ({}));
-        const titles = [...new Set((b.titles || []).filter(t => typeof t === 'string').map(t => t.slice(0, 300)))].slice(0, 40);
-        if(!titles.length) return J({ map: {} });
-        return J({ map: await translate(env, titles) });
       }
 
       /* X 계정 글: ?u=계정1,계정2 (20개까지) */
@@ -1415,47 +1447,72 @@ export default {
       }
 
       if(!env.WUHO) return J({ error: 'KV(WUHO) 연결이 아직 안 됐어요' }, 503);
+      if(/\/[A-Z2-9]{10}(\/|$)/.test(p) && guessing(req)) return J({ error: '없는 코드를 여러 번 넣어서 잠시 막았어요. 10분 뒤에 다시 해 주세요' }, 429);
 
+      if(p === '/translate' && req.method === 'POST'){
+        if(limited(req, 'tr', 20, 6e4)) return J({ error: '잠시 후 다시 해 주세요' }, 429);
+        const b = await jsonOf(req, 4e4); if(!(await knownCode(env, b.code))) return J({ error: '연결 코드가 있어야 번역할 수 있어요. 사이트를 새로 고쳐 주세요' }, 403);
+        const titles = [...new Set((Array.isArray(b.titles) ? b.titles : []).filter(t => typeof t === 'string').map(t => t.slice(0, 300)))].slice(0, 40);
+        if(!titles.length) return J({ map: {} });
+        return J({ map: await translate(env, titles) });
+      }
+
+      /* 새 코드: 주소만 아는 사람이 저장소 쓰기 한도(하루 1,000번)를 다 쓰지 못하게 하루 20개까지 */
       if(p === '/sync/new' && req.method === 'POST'){
         if(limited(req, 'new', 10, 36e5)) return J({ error: '잠시 후 다시 해 주세요' }, 429);
-        const code = newCode(); await env.WUHO.put('sy:' + code, JSON.stringify({ at: Date.now(), data: {} })); return J({ code });
+        const day = Math.floor(Date.now() / 864e5), [d, c] = JSON.parse(await env.WUHO.get('new:n') || '[0,0]'), n = d === day ? c : 0; if(n >= 20) return J({ error: '오늘은 새 코드를 더 만들 수 없어요. 내일 오전 9시가 지나면 다시 돼요' }, 429);
+        const code = newCode(); await env.WUHO.put('new:n', JSON.stringify([day, n + 1])); await env.WUHO.put('sy:' + code, `{"at":${Date.now()},"data":{}}`); return J({ code });
       }
       let m = p.match(/^\/sync\/([A-Z2-9]{10})$/);
-      if(m){ const k = 'sy:' + m[1];
-        if(req.method === 'GET'){ const v = await env.WUHO.get(k); return v ? new Response(v, { headers: { 'content-type': 'application/json', ...cors(env, req) } }) : J({ error: '없는 코드예요' }, 404) }
-        if(req.method === 'PUT'){ if(!(await env.WUHO.get(k))) return J({ error: '없는 코드예요' }, 404);
-          const raw = await req.text(); if(raw.length > MAX_SYNC) return J({ error: '설정이 너무 커요' }, 413);
-          const b = JSON.parse(raw), at = Date.now(); await env.WUHO.put(k, JSON.stringify({ at, dev: String(b.dev || '').slice(0, 20), data: b.data || {} })); return J({ ok: true, at }) }
+      if(m){ const code = m[1], k = 'sy:' + code, old = await env.WUHO.get(k); if(!old) return noCode(req, J); const at0 = headOf(old).at || 0;
+        /* since: 지난번에 받은 것의 시각. 그대로면 내용 없이 짧게 답해요 */
+        if(req.method === 'GET') return at0 && +url.searchParams.get('since') === at0 ? J({ at: at0, same: true }) : new Response(old, { headers: { 'content-type': 'application/json', ...cors(env, req) } });
+        if(req.method === 'PUT'){ const b = await jsonOf(req, MAX_SYNC).catch(e => { throw e.code === 413 ? Object.assign(new Error('설정이 너무 커서 서버에 넣지 못해요. 안 쓰는 그림이나 오래된 일지를 지워 주세요'), { code: 413 }) : e }), D = b.data;
+          if(!D || typeof D !== 'object' || Array.isArray(D)) return J({ error: '보낸 내용을 읽지 못했어요' }, 400);
+          /* base: 합칠 때 받았던 것의 시각. 그 사이 다른 기기가 올렸으면 다시 받아서 합치게 해요 */
+          if(b.base != null && +b.base !== at0) return J({ error: '그 사이 다른 기기가 먼저 올렸어요', at: at0 }, 409);
+          /* 항목마다 바꾼 시각(lc_srvT)을 모르는 옛 화면이 새 설정을 통째로 덮어쓰지 못하게 */
+          if(!D.lc_srvT && old.includes('"lc_srvT":')) return J({ error: '옛 화면이라 올리지 않았어요. 사이트를 새로 고친 뒤에 다시 해 주세요' }, 409);
+          const body = JSON.stringify(D); if(old.endsWith(',"data":' + body + '}')) return J({ ok: true, at: at0, same: true });   /* 그대로면 적지 않아요 */
+          const at = Math.max(Date.now(), at0 + 1), s = (v, n) => JSON.stringify(String(v || '').slice(0, n)); await keepOld(env, code, old, at, b.mark);
+          await env.WUHO.put(k, `{"at":${at},"dev":${s(b.dev, 20)},"nm":${s(b.nm, 30)},"sum":${s(b.sum, 60)},"data":${body}}`); return J({ ok: true, at }) }
+        if(req.method === 'DELETE'){ const r = await rec(env, code); await dropCode(env, ctx, code); await swapCode(env, code, null); if(r.chat){ await env.WUHO.delete('ch:' + r.chat); ctx.waitUntil(say(env, r.chat, '🗑️ 사이트에서 서버 자료를 모두 지웠어요. 이 채팅으로는 더 알림이 오지 않아요. 다시 받으려면 사이트의 내 서버 창에서 “텔레그램 연결하기”를 눌러 주세요.')) } return J({ ok: true }) }
       }
+      m = p.match(/^\/sync\/([A-Z2-9]{10})\/move$/);
+      if(m && req.method === 'POST'){ if(limited(req, 'new', 10, 36e5)) return J({ error: '잠시 후 다시 해 주세요' }, 429); if(!(await hasCode(env, m[1]))) return noCode(req, J);
+        const b = await jsonOf(req, 5e3), r = await moveCode(env, ctx, m[1], typeof b.ep === 'string' ? b.ep : ''); if(r.chat) ctx.waitUntil(say(env, r.chat, '🔑 사이트에서 연결 코드를 바꿨어요. 알림은 이 채팅으로 그대로 와요. 직접 바꾼 것이 아니면 사이트의 내 서버 창에서 코드를 한 번 더 바꿔 주세요.'));
+        return J({ code: r.code, tg: !!r.chat }) }
+      m = p.match(/^\/sync\/([A-Z2-9]{10})\/days(?:\/([0-6b]))?$/);
+      if(m && req.method === 'GET'){ if(limited(req, 'days', 60, 6e5)) return J({ error: '잠시 후 다시 해 주세요' }, 429); if(!(await hasCode(env, m[1]))) return noCode(req, J); const pre = `so:${m[1]}:`;
+        if(m[2]){ const v = await env.WUHO.get(pre + m[2]); return v ? new Response(v, { headers: { 'content-type': 'application/json', ...cors(env, req) } }) : J({ error: '그 사본이 더 없어요' }, 404) }
+        return J({ list: (await env.WUHO.list({ prefix: pre })).keys.map(x => ({ id: x.name.slice(pre.length), ...x.metadata })) }) }
       m = p.match(/^\/tg\/status\/([A-Z2-9]{10})$/);
-      if(m){ let r = await rec(env, m[1]);
+      if(m){ if(!(await hasCode(env, m[1]))) return noCode(req, J); let r = await rec(env, m[1]);
         if(!r.chat && env.TG_TOKEN){ await memo('lk', 1500, () => pollUpdates(env)); r = await rec(env, m[1]) }
         return J({ linked: !!r.chat, alerts: (r.list || []).length }) }
       m = p.match(/^\/alerts\/([A-Z2-9]{10})$/);
-      if(m){ const code = m[1], r = await rec(env, code);
+      if(m){ const code = m[1], was = await env.WUHO.get('al:' + code), r = JSON.parse(was || '{}'); if((!was || req.method !== 'GET') && !(await hasCode(env, code))) return noCode(req, J);
         if(req.method === 'GET') return J({ linked: !!r.chat, wp: (await wpOf(env, code)).length, list: r.list || [], done: r.done || [], hist: r.hist || [], opt: r.opt || {} });
-        if(req.method === 'PUT'){ if(!(await env.WUHO.get('sy:' + code))) return J({ error: '없는 코드예요' }, 404);
-          const b = await req.json(); const list = (b.list || []).filter(a => a && typeof a.sym === 'string').slice(0, 200).map(clean);
+        if(req.method === 'PUT'){ const b = await jsonOf(req, 3e5); if(!Array.isArray(b.list)) return J({ error: '보낸 내용을 읽지 못했어요' }, 400); const list = b.list.filter(a => a && typeof a.sym === 'string').slice(0, 200).map(clean);
           /* 이미 울린 가격 알림은 다시 올라와도 무시해요. 사이트에서 선을 지우면 기록도 지워져요 */
           const ids = new Set(list.map(a => a.id)); r.done = (r.done || []).filter(x => ids.has(x));
           r.list = list.filter(a => !(a.kind === 'price' && r.done.includes(a.id)));
           r.cool = Object.fromEntries(Object.entries(r.cool || {}).filter(([k]) => ids.has(k)));
-          await putRec(env, code, r); if(r.chat || (await wpOf(env, code)).length) await addIndex(env, code); return J({ ok: true, n: r.list.length, linked: !!r.chat, done: r.done }) }
-        if(req.method === 'DELETE'){ await env.WUHO.delete('al:' + code); return J({ ok: true }) }
+          if(recText(r) !== was) await putRec(env, code, r); if(r.chat || (await wpOf(env, code)).length) await addIndex(env, code); return J({ ok: true, n: r.list.length, linked: !!r.chat, done: r.done }) }
       }
       if(p === '/calendar' && req.method === 'GET'){ if(!env.WUHO) return J({ error: 'KV 없음' }, 500); return J(await calendar(env)) }
       m = p.match(/^\/opt\/([A-Z2-9]{10})$/);
-      if(m && req.method === 'PUT'){ const r = await rec(env, m[1]), b = await req.json(); r.opt = { upbit: b.upbit !== false, news: b.news !== false, weekly: b.weekly !== false, cal: b.cal !== false, tb: b.tb === true, bs: b.bs === true, bl: b.bl === true, b4: b.b4 === true, fl: b.fl === true, ew: b.ew === true, u4: b.u4 === true, rs: b.rs === true, ...tbOpt(b), ...rsOpt(b), qh: 'qh' in b ? qhOf(b.qh) : (r.opt || {}).qh || 0 }; await putRec(env, m[1], r); return J({ ok: true, opt: r.opt }) }
+      if(m && req.method === 'PUT'){ if(!(await hasCode(env, m[1]))) return noCode(req, J); const was = await env.WUHO.get('al:' + m[1]), r = JSON.parse(was || '{}'), b = await jsonOf(req, 2e4); r.opt = { upbit: b.upbit !== false, news: b.news !== false, weekly: b.weekly !== false, cal: b.cal !== false, tb: b.tb === true, bs: b.bs === true, bl: b.bl === true, b4: b.b4 === true, fl: b.fl === true, ew: b.ew === true, u4: b.u4 === true, rs: b.rs === true, ...tbOpt(b), ...rsOpt(b), qh: 'qh' in b ? qhOf(b.qh) : (r.opt || {}).qh || 0 }; if(recText(r) !== was) await putRec(env, m[1], r); return J({ ok: true, opt: r.opt }) }
       /* 서버가 보낸 신호 가운데 이 코드가 켜 둔 것만. ?since=초 뒤에 보낸 것 */
       m = p.match(/^\/signals\/([A-Z2-9]{10})$/);
       if(m && req.method === 'GET'){ if(limited(req, 'sig', 60, 6e5)) return J({ error: '잠시 후 다시 해 주세요' }, 429);
-        const o = (await rec(env, m[1])).opt || {}, on = { tb: o.tb, sc_bss: o.bs, sc_bsl: o.bl, sc_bs4: o.b4, sc_osb: o.fl, ews: o.ew, sc_u4: o.u4 }, since = +url.searchParams.get('since') || 0;
+        const a = await env.WUHO.get('al:' + m[1]); if(!a && !(await hasCode(env, m[1]))) return noCode(req, J); const o = JSON.parse(a || '{}').opt || {}, on = { tb: o.tb, sc_bss: o.bs, sc_bsl: o.bl, sc_bs4: o.b4, sc_osb: o.fl, ews: o.ew, sc_u4: o.u4 }, since = +url.searchParams.get('since') || 0;
         return J({ list: JSON.parse(await env.WUHO.get('sg:log') || '[]').filter(x => on[x.src] === true && x.n > since && (!x.to || x.to.includes(m[1]))).map(({ to, ...x }) => x) }) }
       /* 사이트 스캐너 알림 전달: 사이트가 열려 있을 때 지표 칸에서 난 새 타점을 텔레그램으로 */
       m = p.match(/^\/push\/([A-Z2-9]{10})$/);
       if(m && req.method === 'POST'){ if(limited(req, 'push', 60, 6e5)) return J({ error: '잠시 후 다시 해 주세요' }, 429);
-        const r = await rec(env, m[1]); r.wp = await wpOf(env, m[1]); if(!reach(r)) return J({ error: '아직 텔레그램이나 웹 푸시가 연결되지 않았어요' }, 409);
-        const b = await req.json().catch(() => ({})), d9 = Math.floor(Date.now() / 864e5), one = x => x.k === 'ew9' || x.k === 'ew7'; let items = (b.items || []).filter(x => x && typeof x.text === 'string').slice(0, 10);
+        if(!(await hasCode(env, m[1]))) return noCode(req, J); const r = await rec(env, m[1]); r.wp = await wpOf(env, m[1]); if(!reach(r)) return J({ error: '아직 텔레그램이나 웹 푸시가 연결되지 않았어요' }, 409);
+        const b = await jsonOf(req, 2e5), d9 = Math.floor(Date.now() / 864e5), one = x => x.k === 'ew9' || x.k === 'ew7'; let items = (b.items || []).filter(x => x && typeof x.text === 'string').slice(0, 10);
         /* 엘리엇 오전 9시 정리(ew9)와 월요일 주간 상태(ew7)는 한 번만: 서버가 이미 보냈으면 빼고, 아니면 사이트 것을 보낸 뒤 서버는 쉬어요 */
         for(const k of ['ew9', 'ew7']) if(items.some(x => x.k === k)){ const key = `${k}:${m[1]}`; if(+(await env.WUHO.get(key) || 0) === d9) items = items.filter(x => x.k !== k); else await env.WUHO.put(key, String(d9)) }
         for(const x of items){ const sym = SYM_RE.test(x.sym || '') ? x.sym : 'BTCUSDT', g = x.sig, ok = g && SRC_RE.test(g.src) && TF_RE.test(g.tf);   /* 어느 스캐너의 어느 신호인지 알려 주면 그 신호의 차트로 */
@@ -1467,9 +1524,9 @@ export default {
       /* 웹 푸시: 서버 공개키 · 이 기기 구독 넣기/빼기 · 시험 알림 */
       if(p === '/wp/key'){ if(limited(req, 'wpk', 30, 6e5)) return J({ error: '잠시 후 다시 해 주세요' }, 429); return J({ key: (await wpKeys(env, true)).pub }) }
       m = p.match(/^\/wp\/([A-Z2-9]{10})(\/test)?$/);
-      if(m){ const code = m[1]; if(!(await env.WUHO.get('sy:' + code))) return J({ error: '없는 코드예요' }, 404);
+      if(m){ const code = m[1]; if(!(await hasCode(env, code))) return noCode(req, J);
         if(!m[2] && req.method === 'PUT'){ if(limited(req, 'wp', 20, 6e5)) return J({ error: '잠시 후 다시 해 주세요' }, 429);
-          const b = await req.json().catch(() => ({})), s = b.sub || {}, k = s.keys || {}; let u = null, ok = false;
+          const b = await jsonOf(req, 1e4), s = b.sub || {}, k = s.keys || {}; let u = null, ok = false;
           try{ u = new URL(s.endpoint) }catch(e){}
           if(!u || u.protocol !== 'https:' || !WP_HOST.test(u.hostname) || String(s.endpoint).length > 1000) return J({ error: '모르는 푸시 서버 주소예요' }, 400);
           try{ ok = unb64u(k.p256dh).length === 65 && unb64u(k.p256dh)[0] === 4 && unb64u(k.auth).length === 16 }catch(e){}
@@ -1477,7 +1534,7 @@ export default {
           const v = await wpKeys(env, true); if(b.key && b.key !== v.pub) return J({ error: '서버 키가 바뀌었어요. 다시 켜 주세요', key: v.pub }, 409);
           const L = [{ endpoint: s.endpoint, keys: { p256dh: k.p256dh, auth: k.auth }, dev: String(b.dev || '').slice(0, 30), k: v.pub, at: Date.now() }, ...(await wpOf(env, code)).filter(x => x.endpoint !== s.endpoint)].slice(0, 5);
           await env.WUHO.put('wp:' + code, JSON.stringify(L)); await addIndex(env, code); return J({ ok: true, n: L.length, devs: L.map(x => x.dev) }) }
-        if(!m[2] && req.method === 'DELETE'){ const b = await req.json().catch(() => ({})), L = await wpOf(env, code), keep = b.endpoint ? L.filter(x => x.endpoint !== b.endpoint) : [];
+        if(!m[2] && req.method === 'DELETE'){ const b = await jsonOf(req, 1e4).catch(() => ({})), L = await wpOf(env, code), keep = b.endpoint ? L.filter(x => x.endpoint !== b.endpoint) : [];
           if(keep.length !== L.length) await env.WUHO.put('wp:' + code, JSON.stringify(keep)); return J({ ok: true, n: keep.length }) }
         if(m[2] && req.method === 'POST'){ if(limited(req, 'wpt', 10, 6e5)) return J({ error: '잠시 후 다시 해 주세요' }, 429);
           const L = await wpOf(env, code), v = await wpKeys(env); if(!L.length || !v) return J({ error: '이 코드로 켠 웹 푸시가 없어요' }, 409);
@@ -1486,13 +1543,13 @@ export default {
           if(keep.length !== L.length) await env.WUHO.put('wp:' + code, JSON.stringify(keep));
           const sent = st.filter(x => x >= 200 && x < 300).length; return J({ ok: sent > 0, sent, n: L.length, st, devs: L.map(x => x.dev), ...(sent ? {} : { error: `보내지 못했어요 (푸시 서버 응답 ${st.join(', ')})` }) }, sent ? 200 : 502) }
       }
-      if(p === '/tg/test' && req.method === 'POST'){
-        const b = await req.json(); if(!CODE_RE.test(b.code || '')) return J({ error: '코드가 이상해요' }, 400);
+      if(p === '/tg/test' && req.method === 'POST'){ if(limited(req, 'tgt', 10, 6e5)) return J({ error: '잠시 후 다시 해 주세요' }, 429);
+        const b = await jsonOf(req, 2e3); if(!CODE_RE.test(b.code || '')) return J({ error: '코드가 이상해요' }, 400);
         const r = await rec(env, b.code); if(!r.chat) return J({ error: '아직 텔레그램이 연결되지 않았어요' }, 409);
         await say(env, r.chat, '우호 차트 시험 알림이에요 🔔', chartBtn(env, { sym: 'BTCUSDT', m: 'futures' })); return J({ ok: true });
       }
       return J({ error: 'not found' }, 404);
-    }catch(e){ return J({ error: String(e.message || e) }, e.code || 500) }
+    }catch(e){ return J({ error: String(e.message || e) }, e.code >= 400 && e.code < 600 ? e.code : 500) }
   },
   async scheduled(ev, env, ctx){ ctx.waitUntil(cron(env)) }
 };

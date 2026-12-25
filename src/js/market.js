@@ -179,7 +179,7 @@ const M = LC.market = { TABS, EVERY: {},
       <div class="card"><h4>시장 온도 · BTC</h4><div class="gauge"><b class="num" style="color:${t.color}">${t.label}</b><span class="num">${t.score.toFixed(2)}배</span></div>
         <p class="muted">최근 3분을 앞 1시간 평소(3분 평균)와 견줘요.</p>
         <div class="bars">${[['체결 수', t.trades],['거래량', t.vol],['움직임(고저폭)', t.range]].map(([n, v]) => `<div class="bar-row"><span>${n}</span><div class="bar"><i style="width:${Math.min(100, v/3*100)}%;background:${v >= 2 ? 'var(--down)' : v >= 1.2 ? 'var(--accent)' : 'var(--blue)'}"></i></div><b class="num">${v.toFixed(2)}배</b></div>`).join('')}</div></div>
-      <div class="card"><h4>공포·탐욕 지수</h4>${f ? `<div class="gauge"><b class="num" style="color:${+f.value < 25 ? 'var(--down)' : +f.value > 75 ? 'var(--up)' : 'var(--accent)'}">${f.value}</b><span>${KO[f.value_classification] || f.value_classification}</span></div>
+      <div class="card"><h4>공포·탐욕 지수</h4>${f ? `<div class="gauge"><b class="num" style="color:${+f.value < 25 ? 'var(--down)' : +f.value > 75 ? 'var(--up)' : 'var(--accent)'}">${f.value}</b><span>${KO[f.value_classification] || LC.esc(f.value_classification)}</span></div>
         <svg class="spark" viewBox="0 0 300 70" preserveAspectRatio="none">${spark(this.fng.map(x => +x.value), 300, 70)}</svg><p class="muted">최근 60일 · 0 = 극단적 공포, 100 = 극단적 탐욕 · 자료: alternative.me</p>` : '<p class="muted">지수를 못 불러왔어요</p>'}</div></div>`;
   },
   async measureTemp(){

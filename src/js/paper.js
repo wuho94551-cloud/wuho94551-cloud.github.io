@@ -13,11 +13,13 @@ function livePx(sym){
   return prices[sym];
 }
 
+/* 장부는 창이 여럿이어도 하나예요: 다른 창에서 사고팔았으면 그 장부를 이어서 써요 (LC.live) */
+const fresh = () => ({ bal:START, pos:[], orders:[], hist:[] }), BOOK = LC.live('paper', fresh);
 const PAPER = {
   id:'paper', label:'가상 매매',
-  st: store.get('paper', { bal:START, pos:[], orders:[], hist:[] }),
+  get st(){ return BOOK.get() },
   side:'long', type:'market',
-  save(){ store.set('paper', this.st) },
+  save(){ BOOK.set(this.st) },
   mount(el, app){
     this.el = el; this.app = app;
     el.innerHTML = `<div class="pp-scroll">
@@ -45,12 +47,12 @@ const PAPER = {
     q('#ppLev').oninput = () => { q('#ppLevT').textContent = q('#ppLev').value + 'x'; this.form() };
     ['#ppAmt','#ppPrice','#ppTp','#ppSl'].forEach(s => q(s).oninput = () => this.form());
     q('#ppGo').onclick = () => this.submit();
-    q('#ppReset').onclick = () => { this.st = { bal:START, pos:[], orders:[], hist:[] }; this.save(); this.render(); this.lines(); LC.toast('가상 매매를 처음부터 시작해요') };
+    q('#ppReset').onclick = () => { BOOK.set(fresh()); this.render(); this.lines(); LC.toast('가상 매매를 처음부터 시작해요') };
     el.addEventListener('click', e => { const b = e.target.closest('[data-close],[data-cancel],[data-go]'); if(!b) return;
       if(b.dataset.close){ const p = this.st.pos.find(x => x.id === b.dataset.close); if(p) this.close(p, livePx(p.sym), '직접 종료') }
       if(b.dataset.cancel){ const o = this.st.orders.find(x => x.id === b.dataset.cancel); if(o){ this.st.bal += o.margin; this.st.orders = this.st.orders.filter(x => x !== o); this.save(); this.render(); this.lines() } }
       if(b.dataset.go) app.openSymbol(b.dataset.go, 'futures') });
-    setInterval(() => this.tick(), 1000);
+    setInterval(() => this.tick(), 1000); LC.onStore(/^paper$/, () => { this.render(); this.lines() });
     this.render();
   },
   onSymbol(v){ this.sym = v.sym; this.form(); this.lines() },
@@ -116,11 +118,11 @@ const PAPER = {
     if(!this.el) return; const q = s => this.el.querySelector(s);
     let upnl = 0, used = 0;
     const pos = this.st.pos.map(p => { const px = livePx(p.sym), pnl = px ? this.pnl(p, px) : 0; upnl += pnl; used += p.margin;
-      return `<div class="pp-row"><div class="pp-r1"><button class="lnk" data-go="${esc(p.sym)}"><b>${esc(p.sym.replace(/USDT$/,''))}</b></button> <span class="tag ${p.side === 'long' ? 'up' : 'down'}">${p.side === 'long' ? '롱' : '숏'} ${p.lev}x</span>
-        <span class="num ${pnl >= 0 ? 'up' : 'down'}">${pnl >= 0 ? '+' : ''}${LC.fmtN(pnl, 2)} (${LC.fmtPct(pnl/p.margin*100)})</span><button class="btn sm" data-close="${p.id}">종료</button></div>
+      return `<div class="pp-row"><div class="pp-r1"><button class="lnk" data-go="${esc(p.sym)}"><b>${esc(p.sym.replace(/USDT$/,''))}</b></button> <span class="tag ${p.side === 'long' ? 'up' : 'down'}">${p.side === 'long' ? '롱' : '숏'} ${+p.lev}x</span>
+        <span class="num ${pnl >= 0 ? 'up' : 'down'}">${pnl >= 0 ? '+' : ''}${LC.fmtN(pnl, 2)} (${LC.fmtPct(pnl/p.margin*100)})</span><button class="btn sm" data-close="${esc(p.id)}">종료</button></div>
         <div class="pp-r2 num dim">진입 ${LC.fmtPx(p.entry)} · 지금 ${px ? LC.fmtPx(px) : '-'} · 청산 ${LC.fmtPx(this.liq(p))}${p.tp ? ' · 익절 ' + LC.fmtPx(p.tp) : ''}${p.sl ? ' · 손절 ' + LC.fmtPx(p.sl) : ''}</div></div>` }).join('');
-    const ord = this.st.orders.map(o => `<div class="pp-row"><div class="pp-r1"><b>${esc(o.sym.replace(/USDT$/,''))}</b> <span class="tag ${o.side === 'long' ? 'up' : 'down'}">${o.side === 'long' ? '롱' : '숏'} ${o.lev}x</span><span class="num">${LC.fmtPx(o.price)} · ${LC.fmtN(o.margin, 2)} USDT</span><button class="btn sm" data-cancel="${o.id}">취소</button></div></div>`).join('');
-    const hist = this.st.hist.slice(0, 20).map(h => `<div class="pp-row"><div class="pp-r1"><b>${esc(h.sym.replace(/USDT$/,''))}</b> <span class="tag">${h.side === 'long' ? '롱' : '숏'} ${h.lev}x · ${esc(h.reason)}</span><span class="num ${h.pnl >= 0 ? 'up' : 'down'}">${h.pnl >= 0 ? '+' : ''}${LC.fmtN(h.pnl, 2)} (${LC.fmtPct(h.roe)})</span></div>
+    const ord = this.st.orders.map(o => `<div class="pp-row"><div class="pp-r1"><b>${esc(o.sym.replace(/USDT$/,''))}</b> <span class="tag ${o.side === 'long' ? 'up' : 'down'}">${o.side === 'long' ? '롱' : '숏'} ${+o.lev}x</span><span class="num">${LC.fmtPx(o.price)} · ${LC.fmtN(o.margin, 2)} USDT</span><button class="btn sm" data-cancel="${esc(o.id)}">취소</button></div></div>`).join('');
+    const hist = this.st.hist.slice(0, 20).map(h => `<div class="pp-row"><div class="pp-r1"><b>${esc(h.sym.replace(/USDT$/,''))}</b> <span class="tag">${h.side === 'long' ? '롱' : '숏'} ${+h.lev}x · ${esc(h.reason)}</span><span class="num ${h.pnl >= 0 ? 'up' : 'down'}">${h.pnl >= 0 ? '+' : ''}${LC.fmtN(h.pnl, 2)} (${LC.fmtPct(h.roe)})</span></div>
       <div class="pp-r2 num dim">${LC.fmtPx(h.entry)} → ${LC.fmtPx(h.exit)} · ${new Date(h.t).toLocaleString('ko-KR', {month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'})}</div></div>`).join('');
     q('.pp-bal').textContent = LC.fmtN(this.st.bal, 2);
     q('.pp-eq').textContent = LC.fmtN(this.st.bal + used + upnl + this.st.orders.reduce((s, o) => s + o.margin, 0), 2);
@@ -145,9 +147,10 @@ const PAPER = {
 };
 
 /* 포트폴리오: 현물 보유 코인의 평단가·수량으로 손익 보기 */
+const HAVE = LC.live('pf', () => []);
 const PF = {
   id:'pf', label:'포트폴리오',
-  rows: store.get('pf', []), px:{},
+  get rows(){ return HAVE.get() }, set rows(v){ HAVE.set(v) }, px:{},
   mount(el, app){
     this.el = el; this.app = app;
     el.innerHTML = `<div class="pp-scroll"><div class="pp-acc"><div><small>평가 금액</small><b class="num pf-val">-</b></div><div><small>매수 금액</small><b class="num pf-cost">-</b></div><div><small>손익</small><b class="num pf-pnl">-</b></div></div>
@@ -160,8 +163,8 @@ const PF = {
       if(!/^[A-Z0-9]{1,15}$/.test(c) || !(qn > 0) || !(a > 0)) return LC.toast('코인, 수량, 평단가를 확인해 주세요');
       const ex = this.rows.find(r => r.c === c);
       if(ex){ const tq = ex.q + qn; ex.a = (ex.a*ex.q + a*qn) / tq; ex.q = tq } else this.rows.push({ c, q:qn, a });
-      store.set('pf', this.rows); e.target.reset(); this.refresh() };
-    el.querySelector('.pf-list').onclick = e => { const b = e.target.closest('[data-del]'); if(b){ this.rows = this.rows.filter(r => r.c !== b.dataset.del); store.set('pf', this.rows); this.render() }
+      HAVE.set(this.rows); e.target.reset(); this.refresh() };
+    el.querySelector('.pf-list').onclick = e => { const b = e.target.closest('[data-del]'); if(b){ this.rows = this.rows.filter(r => r.c !== b.dataset.del); this.render() }
       const g = e.target.closest('[data-go]'); if(g) app.openSymbol(g.dataset.go + 'USDT', 'spot') };
     setInterval(() => { if(!this.el.hidden) this.refresh() }, 5000);
   },

@@ -1,8 +1,7 @@
 /* 오른쪽 창: 지표 목록, 아비트라지, 뉴스, X 피드 */
 (() => {
-const { esc, store, getJSON } = LC;
+const { esc, plain, link, store, getJSON } = LC;
 const ago = t => { const s = Math.max(0, (Date.now() - t) / 1000); return s < 60 ? '방금' : s < 3600 ? Math.floor(s/60) + '분 전' : s < 86400 ? Math.floor(s/3600) + '시간 전' : Math.floor(s/86400) + '일 전' };
-const strip = h => { const d = document.createElement('div'); d.innerHTML = String(h || '').replace(/<br\s*\/?>/gi, '\n'); return (d.textContent || '').replace(/\s+\n/g, '\n').trim() };
 const RSS = u => `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(u)}`;
 const pTime = s => { const t = Date.parse(String(s).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? '' : 'Z')); return isNaN(t) ? Date.now() : t };
 
@@ -104,14 +103,14 @@ const NEWS = {
   render(){ if(this.el.hidden) return; const N = LC.news; this.el.querySelectorAll('.sub-tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === this.tab));
     const sub = this.el.querySelector('.fd-sub'), L = this.el.querySelector('.news-list');
     if(this.tab === 'ntc'){ sub.textContent = LC.srv && LC.srv.on ? '바이낸스 · 바이비트 · 비트겟 · 업비트 · OKX 공지' : '바이낸스 · 바이비트 · 비트겟 공지 (업비트·OKX는 내 서버를 연결하면 보여요)';
-      L.innerHTML = N.notices.length ? N.notices.slice(0, 80).map(x => `<a class="nrow" href="${esc(x.link)}" target="_blank" rel="noopener"><div class="nmeta"><b>${esc(x.ex)}</b><span class="nk ${x.kind}">${N.NKIND[x.kind]}</span><span class="dim">${ago(x.t)}</span></div><div class="ntitle">${esc(x.title)}</div></a>`).join('') : '<div class="empty">공지를 불러오는 중…</div>'; return }
+      L.innerHTML = N.notices.length ? N.notices.slice(0, 80).map(x => `<a class="nrow"${link(x.link)}><div class="nmeta"><b>${esc(x.ex)}</b><span class="nk ${x.kind}">${N.NKIND[x.kind]}</span><span class="dim">${ago(x.t)}</span></div><div class="ntitle">${esc(x.title)}</div></a>`).join('') : '<div class="empty">공지를 불러오는 중…</div>'; return }
     const v = this.app.v, coin = v ? v.sym.replace(/USDT$/, '').replace(/^1000/, '') : 'BTC', NM = { BTC:'비트코인|bitcoin', ETH:'이더리움|ethereum|ether', SOL:'솔라나|solana', XRP:'리플|xrp|ripple', DOGE:'도지|dogecoin' };
     const re = new RegExp(`(\\b${coin}\\b|${NM[coin] || coin})`, 'i');
     let items = N.items.filter(x => !x.cl || x.cl === x);
     if(this.tab === 'coin') items = items.filter(x => re.test(x.title));
     if(this.tab === 'imp') items = items.filter(x => Date.now() - x.t < 864e5).sort((a, b) => b.stars - a.stars || b.srcN - a.srcN || b.t - a.t);
     sub.textContent = this.busy && !N.items.length ? '뉴스를 모으는 중…' : N.at ? `${N.ok}/${N.SOURCES.length}곳 · ${ago(N.at)} 갱신 · ★ 많을수록 시장 전체에 큰 뉴스` : '';
-    L.innerHTML = items.length ? items.slice(0, 120).map(x => { const S = N.STATUS[x.status]; return `<a class="nrow" href="${esc(x.link)}" target="_blank" rel="noopener"><div class="nmeta"><span class="nst" style="--c:${S[2]}">${S[0]}</span><b class="${x.lang}">${esc(x.src)}</b>${x.srcN > 1 ? `<span class="dim">+${x.srcN - 1}곳</span>` : ''}<span class="stars s${x.stars}">${'★'.repeat(x.stars)}</span><span class="dim" style="margin-left:auto">${ago(x.t)}</span></div><div class="ntitle"${x.ko ? ` title="${esc(x.title)}"` : ''}>${esc(x.ko || x.title)}</div></a>` }).join('')
+    L.innerHTML = items.length ? items.slice(0, 120).map(x => { const S = N.STATUS[x.status]; return `<a class="nrow"${link(x.link)}><div class="nmeta"><span class="nst" style="--c:${S[2]}">${S[0]}</span><b class="${x.lang}">${esc(x.src)}</b>${x.srcN > 1 ? `<span class="dim">+${x.srcN - 1}곳</span>` : ''}<span class="stars s${x.stars}">${'★'.repeat(x.stars)}</span><span class="dim" style="margin-left:auto">${ago(x.t)}</span></div><div class="ntitle"${x.ko ? ` title="${esc(x.title)}"` : ''}>${esc(x.ko || x.title)}</div></a>` }).join('')
       : `<div class="empty">${this.busy ? LC.skel(7, 'tall') : this.tab === 'coin' ? `${esc(coin)} 관련 최근 뉴스가 없어요` : '뉴스를 못 받았어요. 잠시 뒤 다시 열어 주세요.'}</div>` }
 };
 
@@ -119,20 +118,21 @@ const NEWS = {
    1순위: 내 서버(도우미 v1.7 이상)의 /x. 서버가 RSS를 열어 둔 공개 니터 인스턴스에서 바로 받아서 최신이에요 (브라우저는 CORS 때문에 직접 못 받아요).
    서버가 없거나 옛 버전이면 예전처럼 RSS 변환 서비스로 받는데, 이 서비스는 X 계정이면 오래된 사본만 돌려줘서(예전 미러 nitter.net·xcancel은 막힘) "늦은 사본"이라고 알려요 */
 const X_DEF = ['WuBlockchain','tier10k','whale_alert','lookonchain','KobeissiLetter','zerohedge','BitcoinMagazine','DeItaone'];
+const ACC = LC.live('xAccts', () => [...X_DEF]);
 const XF = {
-  id:'x', label:'X 피드', items:[], accts: store.get('xAccts', X_DEF),
+  id:'x', label:'X 피드', items:[], get accts(){ return ACC.get() }, set accts(v){ ACC.set(v) },
   mount(el, app){ this.el = el;
     el.innerHTML = `<div class="sub-tabs"><button data-t="feed" class="on">피드</button><button data-t="set">계정 설정</button></div><div class="fd-sub dim"></div><div class="fd-list x-list"></div>`;
     el.querySelector('.sub-tabs').onclick = e => { const b = e.target.closest('button'); if(!b) return; this.tab = b.dataset.t; el.querySelectorAll('.sub-tabs button').forEach(x => x.classList.toggle('on', x === b)); this.render() };
-    el.querySelector('.x-list').addEventListener('click', e => { if(e.target.closest('[data-srv]')){ e.preventDefault(); LC.srv && LC.srv.open && LC.srv.open(); return } const d = e.target.closest('[data-del]'); if(d){ this.accts = this.accts.filter(a => a !== d.dataset.del); store.set('xAccts', this.accts); this.render() }
+    el.querySelector('.x-list').addEventListener('click', e => { if(e.target.closest('[data-srv]')){ e.preventDefault(); LC.srv && LC.srv.open && LC.srv.open(); return } const d = e.target.closest('[data-del]'); if(d){ this.accts = this.accts.filter(a => a !== d.dataset.del); this.render() }
       if(e.target.id === 'xAdd'){ const v = (el.querySelector('#xIn').value || '').trim().replace(/^@/, '').replace(/^https?:\/\/(x|twitter)\.com\//, '').split(/[/?]/)[0];
-        if(/^\w{1,15}$/.test(v) && !this.accts.includes(v)){ this.accts.push(v); store.set('xAccts', this.accts); this.render(); this.load() } }
-      if(e.target.id === 'xReset'){ this.accts = [...X_DEF]; store.set('xAccts', this.accts); this.render(); this.load() } });
+        if(/^\w{1,15}$/.test(v) && !this.accts.includes(v)){ this.accts = [...this.accts, v]; this.render(); this.load() } }
+      if(e.target.id === 'xReset'){ this.accts = [...X_DEF]; this.render(); this.load() } });
     this.tab = 'feed'; setInterval(() => { if(!el.hidden) this.load() }, 180000); setInterval(() => { if(!el.hidden && this.tab === 'feed') this.render() }, 30000) },
   onShow(on){ if(on){ if(!this.at || Date.now() - this.at > 90000) this.load(); this.render() } },
   /* 예전 길: RSS 변환 서비스 (X 계정이면 늦은 사본) */
   async one(a){ const d = await getJSON(RSS(`https://nitter.net/${a}/rss`)); if(d.status === 'ok' && d.items.length) return d.items.map(i => {
-      const rt = /^RT by/i.test(i.title); return { a, rt, by: '', text: strip(i.description) || strip(i.title), link: String(i.link).replace(/^https?:\/\/[^/]+/, 'https://x.com').replace(/#m$/, ''), t:pTime(i.pubDate) } }); throw 0 },
+      const rt = /^RT by/i.test(i.title); return { a, rt, by: '', text: plain(i.description, true) || plain(i.title, true), link: String(i.link).replace(/^https?:\/\/[^/]+/, 'https://x.com').replace(/#m$/, ''), t:pTime(i.pubDate) } }); throw 0 },
   async load(){ if(this.busy) return; this.busy = true; this.render(); let d = null; this.srvErr = '';
     if(LC.srv && LC.srv.on){ try{ d = await LC.srv.api('/x?u=' + encodeURIComponent(this.accts.join(',')), { ms: 40000 }); if(!d || !Array.isArray(d.items)) throw new Error('응답이 이상해요') }catch(e){ d = null; this.srvErr = String((e && e.message) || e) } }
     if(d){ this.items = d.items.filter(x => x && +x.t > 0).map(x => ({ a: String(x.a || ''), rt: !!x.rt, by: String(x.by || ''), text: String(x.text || ''), link: String(x.link || ''), t: +x.t })).sort((a, b) => b.t - a.t).slice(0, 150);
@@ -152,7 +152,7 @@ const XF = {
     const fl = this.mode === 'srv' && this.fail && this.fail.length ? ` · 못 받은 계정 ${this.fail.length}개` : '';
     sub.textContent = this.busy && !this.items.length ? `계정 ${this.accts.length}곳 글을 모으는 중…` : `${this.ok || 0}/${this.accts.length}개 계정 · ${this.at ? ago(this.at) : ''} 갱신${fl}${this.mode === 'srv' ? ' · 내 서버 경유' : ''}`;
     if(fl) sub.title = this.fail.join('\n'); else sub.removeAttribute('title');
-    L.innerHTML = this.warn() + (this.items.length ? this.items.map(x => `<a class="xrow" href="${esc(x.link)}" target="_blank" rel="noopener"><div class="nmeta"><b>@${esc(x.a)}</b>${x.rt ? `<span class="tag">리포스트${x.by ? ' @' + esc(x.by) : ''}</span>` : ''}<span class="dim">${ago(x.t)}</span></div><div class="xtext">${esc(x.text.slice(0, 420))}</div></a>`).join('')
+    L.innerHTML = this.warn() + (this.items.length ? this.items.map(x => `<a class="xrow"${link(x.link)}><div class="nmeta"><b>@${esc(x.a)}</b>${x.rt ? `<span class="tag">리포스트${x.by ? ' @' + esc(x.by) : ''}</span>` : ''}<span class="dim">${ago(x.t)}</span></div><div class="xtext">${esc(x.text.slice(0, 420))}</div></a>`).join('')
       : `<div class="empty">${this.busy ? LC.skel(7, 'tall') : this.mode === 'srv' ? '글을 못 받았어요. 니터 인스턴스가 잠시 막혔을 수 있어요. 서버 변수 NITTER로 다른 인스턴스를 넣을 수 있어요.' : '글을 못 받았어요.'}</div>`) }
 };
 

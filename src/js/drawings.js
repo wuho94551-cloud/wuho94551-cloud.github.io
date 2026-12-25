@@ -33,6 +33,15 @@ const BI = { grip: '<svg viewBox="0 0 10 16" fill="currentColor"><circle cx="3" 
   book: SV('<path d="M4 3h9.5a1 1 0 011 1v11a1 1 0 01-1 1H4z"/><path d="M7 7h5M7 10h5"/>'),
   eye: SV('<path d="M1.5 9S4.5 4 9 4s7.5 5 7.5 5-3 5-7.5 5S1.5 9 1.5 9z"/><circle cx="9" cy="9" r="2.2"/>'), eyeOff: SV('<path d="M1.5 9S4.5 4 9 4s7.5 5 7.5 5-3 5-7.5 5S1.5 9 1.5 9z"/><path d="M3 15L15 3"/>') };
 const uid = () => Math.random().toString(36).slice(2, 9);
+const textOf = L => new Map(L.map(x => [x.id, JSON.stringify(x)]));   /* 그림마다 저장된 모습 (번호 → 글) */
+/* 바뀐 그림에 고친 시각을 적어요. 다른 기기와 합칠 때 어느 쪽이 새것인지 가리는 데 써요 */
+const stamp = (L, was) => L.forEach(x => { if(!x.id) x.id = uid(); if(was.get(x.id) !== JSON.stringify(x)) x.upd = LC.after(x.upd) });
+/* 그림이 저장된 종목들 */
+LC.drawSyms = () => Object.keys(localStorage).filter(k => k.startsWith('lc_dr_')).map(k => k.slice(6));
+/* 차트 밖에서 저장된 그림을 고치는 길 (알림 창 · 스캐너 · 서버에서 울린 알림 · 다른 종목에 모양 옮기기). fn이 목록을 고치면 저장하고 그 종목을 연 차트에 반영해요 */
+LC.drawEdit = (sym, fn) => { const k = 'dr_' + sym, raw = localStorage.getItem('lc_' + k), L = LC.idList(raw), was = textOf(L), r = fn(L);
+  if(JSON.stringify(L) !== (raw || '[]')){ stamp(L, was); LC.store.set(k, L) }
+  ((LC.app && LC.app.views) || []).forEach(v => { if(v.sym === sym && v.drawings) v.drawings.follow() }); return r };
 
 class Drawings {
   constructor(view){
@@ -95,9 +104,35 @@ class Drawings {
   destroy(){ this.dead = true; clearInterval(this._iv); try{ this._ro && this._ro.disconnect() }catch(e){} if(this._raf) cancelAnimationFrame(this._raf); (this._win || []).forEach(([t, f]) => window.removeEventListener(t, f)); this._win = []; this.cv.remove(); this.bar.remove() }
   get app(){ return LC.app }
   key(){ return 'dr_' + this.v.sym }
-  load(){ this.items = LC.store.get(this.key(), []); this.sel = null; this.msel = null; this.draft = null; this.undoStack = []; this.updateBar(); this.poke() }
-  save(){ LC.store.set(this.key(), this.items); this.poke(); this.app && this.app.views.forEach(o => { if(o !== this.v && o.sym === this.v.sym) o.drawings.load() });
-    const w = this.items.some(i => i.type === 'ewchk'); if((w || this._wc) && this.v.dockSync) this.v.dockSync(); this._wc = w }   /* 파동 검산기의 카드는 점이나 설정을 바꾸면 바로 따라 바뀌어요 */
+  /* 불러올 때 저장된 모습을 기억해 둬요: _raw 글 그대로, _base 그림마다 */
+  load(){ this.k = this.key(); this._raw = localStorage.getItem('lc_' + this.k); this.items = LC.idList(this._raw); this._base = textOf(this.items); this._del = new Map(); this.tombs();
+    this.sel = null; this.msel = null; this.draft = null; this.undoStack = []; this.updateBar(); this.poke() }
+  save(){ const knew = this._base; this.follow(true); stamp(this.items, this._base);
+    /* 이 창에서 지운 것과 그 시각 (다른 창이 동시에 저장해서 되살아나면 다시 지워요) */
+    const live = new Set(this.items.map(x => x.id)); live.forEach(id => this._del.delete(id)); [knew, this._base].forEach(B => B.forEach((s, id) => { if(!live.has(id)) this._del.set(id, LC.after(JSON.parse(s).upd)) }));
+    if(LC.store.set(this.k, this.items)){ this._raw = localStorage.getItem('lc_' + this.k); this._base = textOf(this.items); this.tombs() }
+    this.poke(); this.app && this.app.views.forEach(o => { if(o !== this.v && o.sym === this.v.sym) o.drawings.follow() }); this.dock() }
+  /* 파동 검산기의 카드는 점이나 설정을 바꾸면 바로 따라 바뀌어요 */
+  dock(){ const w = this.items.some(i => i.type === 'ewchk'); if((w || this._wc) && this.v.dockSync) this.v.dockSync(); this._wc = w }
+  /* 지운 표시(js/sync.js가 적어요: 번호 → 지운 시각)를 마지막으로 본 모습 */
+  tombs(){ this._tr = localStorage.getItem('lc_tomb'); this._T = LC.store.get('tomb', {}) || {} }
+  /* 저장된 그림을 다른 창이나 다른 칸이 바꿨으면 받아요. 통째로 덮어쓰면 그쪽에서 그린 그림이 지워지고, 지운 기록까지 남아서 다른 기기에서도 사라져요.
+     그래서 마지막으로 읽었을 때(_base)와 견줘서 여기서 그리거나 고치거나 지운 것은 그대로 두고, 나머지는 저장된 것을 따라요. saving: 곧 저장할 때 (순서는 이 창의 것으로).
+     두 창이 거의 같은 순간에 저장하면 서로의 것을 못 본 채 나중 것이 먼저 것을 덮어요. 지운 표시도 없이 빠졌거나, 내 것보다 오래된 모습이거나, 지운 뒤에 고친 적도 없이 되살아난 것이 그런 것이라 제대로 다시 저장해요 */
+  follow(saving){ const raw = localStorage.getItem('lc_' + this.k), T0 = this._T; if(!T0 || raw === this._raw && !(saving && localStorage.getItem('lc_tomb') !== this._tr)) return; this.tombs();
+    const T = this._T, base = this._base, disk = LC.idList(raw), D = new Map(disk.map(x => [x.id, x])), mine = new Set(this.items.map(x => x.id)), out = [], ch = [], kept = [], at = x => +x.upd || 0; let again = false;
+    this.items.forEach(x => { const was = x.id && base.get(x.id), d = D.get(x.id); if(!was || JSON.stringify(x) !== was){ out.push(x); return }   /* 여기서 그렸거나 고친 것 */
+      if(T[x.id] >= at(x) && T[x.id] !== T0[x.id]){ ch.push([x.id, null]); if(d) again = true; return }   /* 그쪽에서 지운 것 */
+      if(!d || at(d) < at(x)){ kept.push(x); out.push(x); again = true; return }   /* 덮인 것 */
+      if(JSON.stringify(d) !== was){ Object.keys(x).forEach(k => delete x[k]); Object.assign(x, d); ch.push([x.id, d]) } out.push(x) });
+    /* 여기 없는 것: 이 창이 알던 것이면 여기서 지운 것(곧 저장해요), 지운 시각이 더 나중이면 덮여서 되살아난 것, 나머지는 그쪽에서 새로 그린 것 */
+    disk.forEach(d => { if(mine.has(d.id) || base.has(d.id)) return; const gone = Math.max(T[d.id] || 0, this._del.get(d.id) || 0); if(gone && gone >= at(d)){ again = true; return } out.push(d); ch.push([d.id, d, true]) });
+    if(!saving){ const pos = new Map(disk.map((x, i) => [x.id, i])), no = x => pos.has(x.id) ? pos.get(x.id) : disk.length; out.sort((a, b) => no(a) - no(b)) }
+    this.items = out; this._raw = raw; this._base = textOf(disk); kept.forEach(x => this._base.set(x.id, JSON.stringify(x)));
+    /* 되돌리기 기록에도 넣어요. 안 그러면 여기서 되돌리기를 누를 때 그쪽에서 바꾼 것까지 되돌아가요 */
+    if(ch.length) this.undoStack = this.undoStack.map(s => { const L = JSON.parse(s); ch.forEach(([id, d, fresh]) => { const i = L.findIndex(x => x.id === id); if(i < 0){ if(fresh) L.push(d) } else if(d) L[i] = d; else L.splice(i, 1) }); return JSON.stringify(L) });
+    if(this.msel){ this.msel = this.msel.filter(x => out.includes(x)); if(this.msel.length < 2) this.msel = null } if(this.sel && !out.includes(this.sel)) this.sel = null;
+    if(!saving){ this.updateBar(); this.poke(); this.dock(); if(again) this.save() } }
   snapshot(){ this.undoStack.push(JSON.stringify(this.items)); if(this.undoStack.length > 50) this.undoStack.shift() }
   undo(){ const s = this.undoStack.pop(); if(s){ this.items = JSON.parse(s); this.sel = null; this.msel = null; this.save(); this.updateBar() } }
   clear(){ if(!this.items.length) return; this.snapshot(); this.items = []; this.sel = null; this.msel = null; this.save(); this.updateBar() }
@@ -129,12 +164,10 @@ class Drawings {
       if(hi < pBot || lo > pTop){ const dp = (pTop + pBot) / 2 - (lo + hi) / 2; list.forEach(x => { if(x.type !== 'vline') x.pts.forEach(p => p.p += dp) }) } }
     this.insert(list); return list.length }
   /* 다른 종목에 저장된 같은 종류 작도에도 모양 항목을 넣어요 (그 종목을 연 다른 칸은 다시 불러요) */
-  otherKeys(){ const mine = 'lc_' + this.key(), ks = []; for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(k && k.startsWith('lc_dr_') && k !== mine) ks.push(k) } return ks }
-  otherCount(type){ let n = 0; this.otherKeys().forEach(k => { try{ const a = JSON.parse(localStorage.getItem(k)); if(Array.isArray(a)) n += a.filter(x => x && x.type === type).length }catch(e){} }); return n }
+  otherSyms(){ return LC.drawSyms().filter(s => s !== this.v.sym) }
+  otherCount(type){ return this.otherSyms().reduce((n, s) => n + LC.idList(localStorage.getItem('lc_dr_' + s)).filter(x => x.type === type).length, 0) }
   spreadOthers(src, keys){ let n = 0;
-    this.otherKeys().forEach(k => { const a = LC.store.get(k.slice(3), null); if(!Array.isArray(a)) return; let ch = 0;
-      a.forEach(x => { if(x && x.type === src.type && Array.isArray(x.pts)){ setSty(x, src, keys.filter(q => styFits(q, x))); ch++ } });
-      if(ch){ LC.store.set(k.slice(3), a); n += ch; (this.app ? this.app.views : []).forEach(o => { if(o !== this.v && o.drawings && 'lc_' + o.drawings.key() === k) o.drawings.load() }) } });
+    this.otherSyms().forEach(s => LC.drawEdit(s, L => L.forEach(x => { if(x.type === src.type && Array.isArray(x.pts)){ setSty(x, src, keys.filter(q => styFits(q, x))); n++ } })));
     return n }
 
   /* 좌표 변환: 시간(초) ↔ x, 가격 ↔ y */
@@ -326,7 +359,7 @@ class Drawings {
     this.bar.style.display = 'flex';
     this.bar.innerHTML = `<span class="sb-grip" title="끌어서 옮기기 (두 번 누르면 제자리)">${BI.grip}</span><span class="sb-name">${many ? `${L.length}개 고름` : NAMES[it.type] || ''}</span><span class="sb-sep"></span>
       <button data-a="color" title="${many ? '색 (고른 것 모두)' : '색'}">${txt ? BI.T : BI.pen}<i class="sb-cu" style="background:${LC.esc(it.color)}"></i></button>
-      ${txt ? `<button data-a="size" class="sb-w" title="글자 크기"><span class="sb-px num">${it.size || 13}px</span></button>`
+      ${txt ? `<button data-a="size" class="sb-w" title="글자 크기"><span class="sb-px num">${+it.size || 13}px</span></button>`
         : `<button data-a="width" class="sb-w" title="선 굵기"><i class="sb-ln" style="border-top-width:${Math.max(1, Math.round(W))}px"></i><span class="sb-px num">${W}px</span></button>
       ${slim ? '' : `<button data-a="dash" class="sb-w" title="선 모양: ${DASH_N[Dd]}"><i class="sb-ln wide" style="border-top-style:${bs}"></i></button>`}`}
       ${!many && it.type === 'pos' && LC.journal ? `<span class="sb-sep"></span><button data-a="jr" class="sb-jr ${it.jid ? 'on' : ''}" title="매매 일지에 기록 (진입·손절·목표가 채워져요)">${BI.book}<span class="sb-px">${it.jid ? '일지 ✓' : '일지'}</span></button>` : ''}
@@ -445,13 +478,13 @@ class Drawings {
   /* 작도 목록: 이 종목에 그린 것들을 한눈에 (숨기기·잠그기·지우기) */
   listModal(){
     const prec = this.v.prec;
-    const body = () => this.items.length ? this.items.map((it, i) => `<div class="dl-row ${it.hidden ? 'off' : ''}" data-i="${i}"><i class="dl-c" style="background:${LC.esc(it.color)}"></i>
+    const body = () => this.items.length ? this.items.map(it => `<div class="dl-row ${it.hidden ? 'off' : ''}" data-i="${LC.esc(it.id)}"><i class="dl-c" style="background:${LC.esc(it.color)}"></i>
         <span class="dl-n">${NAMES[it.type] || it.type}${it.type === 'text' ? ` <small class="dim">${LC.esc((it.text || '').slice(0, 20))}</small>` : it.note ? ` <small class="dim">${LC.esc(String(it.note).slice(0, 20))}</small>` : ''}</span><span class="dl-p num dim">${LC.fmtN(it.pts[0].p, prec)}</span>
         <button data-a="eye" title="${it.hidden ? '보이기' : '숨기기'}">${it.hidden ? BI.eyeOff : BI.eye}</button><button data-a="lock" class="${it.locked ? 'on' : ''}" title="잠그기">${it.locked ? BI.lock : BI.unlock}</button><button data-a="del" title="지우기">${BI.trash}</button></div>`).reverse().join('')
       : '<div class="empty">이 종목에 그린 게 없어요</div>';
     LC.modal(`작도 목록 · ${this.v.sym}`, `<div class="dl">${body()}</div><div class="row-end"><button class="btn" id="dlShow">모두 보이기</button><button class="btn" id="dlUndo">되돌리기</button></div>`, mb => {
       const L = mb.querySelector('.dl'), re = () => { L.innerHTML = body() };
-      L.onclick = e => { const r = e.target.closest('.dl-row'); if(!r) return; const it = this.items[+r.dataset.i], a = (e.target.closest('button') || {}).dataset?.a; if(!it) return;
+      L.onclick = e => { const r = e.target.closest('.dl-row'); if(!r) return; const it = this.items.find(x => x.id === r.dataset.i), a = (e.target.closest('button') || {}).dataset?.a; if(!it) return re();
         if(a === 'eye'){ it.hidden = !it.hidden; this.save(); if(it.hidden) this.setSel(this.sels().filter(x => x !== it)) }
         else if(a === 'lock'){ it.locked = !it.locked; this.save() }
         else if(a === 'del') this.remove(it);
@@ -659,5 +692,8 @@ class Drawings {
 /* 그림 층 밖(오토 드로잉 같은 겹쳐 그리기)에서 화면을 바꿨을 때 다시 그리게 해요 */
 LC.drawPoke = () => { LC.drawVer = (LC.drawVer || 0) + 1; ((LC.app && LC.app.views) || []).forEach(v => v.drawings && v.drawings.poke && v.drawings.poke(1)) };
 LC.Drawings = Drawings;
+/* 다른 창이 그림을 바꾸면 바로 따라가고, 이 탭으로 돌아올 때도 한 번 더 봐요 */
+{ const follow = k => ((LC.app && LC.app.views) || []).forEach(v => { if(v.drawings && v.drawings.k && (!k || v.drawings.k === k)) v.drawings.follow() });
+  LC.onStore(/^dr_/, follow); document.addEventListener('visibilitychange', () => { if(!document.hidden) follow() }) }
 LC.DRAW_TOOLS = { TWO, ONE, NAMES };
 })();

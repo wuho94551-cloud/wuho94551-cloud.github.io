@@ -18,9 +18,10 @@ const wOf = x => x.w == null ? 99 : x.w, isA = x => x.d > 0 && wOf(x) < 8, isB =
 const byClose = x => x.k === 2 || x.k === 4;   /* 일봉이 마감돼야 정해지는 정리 (청산선 · 큰 하락장 끝). 1 손절선 · 3 익절로 전량은 장중에 끝나요 */
 const kst = t => new Date((t + 32400) * 1000), md = t => { const d = kst(t), y = d.getUTCFullYear(); return `${y === kst(Date.now() / 1000).getUTCFullYear() ? '' : y + '년 '}${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일` };
 const minUsd = s => s === 'BTCUSDT' ? 100 : s === 'ETHUSDT' ? 20 : 5;   /* 바이낸스 선물 최소 주문 금액 (원본과 같은 값) */
+const MINE = LC.live('tbMine', () => ({}));   /* 내가 담은 코인(★) */
 const P = {
   id:'tb', label:'추세 돌파 스캐너', icon:'<path d="M3 17h5l3-9 3 6h7"/><path d="M17 5h4v4"/><path d="M21 5l-6 6"/>',
-  cfg: Object.assign({}, DEF, saved(), { tf:'1d', ver: 2 }),   /* 원본이 일봉 전용이에요 */ rows: null, at: 0, busy: false, seen: store.get('tbSeen', {}), mine: store.get('tbMine', {}), prev: store.get('tbPrev', {}),
+  cfg: Object.assign({}, DEF, saved(), { tf:'1d', ver: 2 }),   /* 원본이 일봉 전용이에요 */ rows: null, at: 0, busy: false, seen: store.get('tbSeen', {}), get mine(){ return MINE.get() }, set mine(v){ MINE.set(v) }, prev: store.get('tbPrev', {}),
   save(){ store.set('tbScan', this.cfg) },
   params(){ const v = this.app && this.app.v, i = v && v.inds.find(x => x.key === 'TBREAK' && !x._tmp); return { ...LC.IND.DEFS.TBREAK.params, ...(i ? i.params : {}) } },
   /* ── 설정 값 ── 자리 수, 그중 B급, 매매 시작일(이날 오전 9시부터 들어간 것만 내 자리), 담지 않을 코인, 첫 단계 위험, 버틸 낙폭 */
@@ -187,7 +188,7 @@ const P = {
     if(!out.length && !L.length) return LC.bigAlert({ tag:'돌파 알림', title: st[0], sub: st[1], ...(no.length ? { list: no } : {}), tone:'alert', ms: 12000, go: () => this.app.openScan('tb') });
     LC.bigAlert({ tag:'돌파 알림', title: `오늘 할 일 ${out.length + L.length}개`, sub: ['일봉 마감', out.length ? `정리 ${out.length}` : '', L.length ? `새로 담기 ${L.length}` : '', st ? '위험 단계' : ''].filter(Boolean).join(' · '), list: [...(st ? [st.join('. ')] : []), ...out.map(q => `[정리] ${nm(q.s)} ${sd(q.d)} (${this.money(q, this.net(q))})${late(q)}`), ...L.map(q => `[담기] ${nm(q.s)} ${sd(q.d)}${starT(q)} · 시가 ${px(q.e)} · ${inT(q)}${LC.evid.tag(q.s, g(q))}`), ...no], tone:'alert', ms: 12000, go: () => this.app.openScan('tb') }) },
   /* 내 보유(★) 표시하기 · 지우기 ("내가 든 것"으로 표시하면 같이 켜져요) */
-  star(s, on){ if(on) this.mine[s] = 1; else delete this.mine[s]; store.set('tbMine', this.mine); this.render() },
+  star(s, on){ const m = this.mine; if(on) m[s] = 1; else delete m[s]; MINE.set(m); this.render() },
   status(){ if(!LC.scanUi) return; LC.scanUi.busyBtn(this); const h = this.el && this.el.querySelector('.tb-st'); if(h) h.textContent = LC.scanUi.stTxt(this) },
   render(){
     if(!this.el || this.el.hidden) return; const head = this.el.querySelector('.tb-head'), feed = this.el.querySelector('.tb-feed'), C = this.cfg;

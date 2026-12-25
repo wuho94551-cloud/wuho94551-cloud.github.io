@@ -281,8 +281,8 @@ const MOVE = {
   cfg: Object.assign({ th1:1.5, th5:3, sound:true, toast:true }, store.get('moveCfg', {})),
   mount(el, app){
     this.el = el; this.app = app;
-    el.innerHTML = `<div class="flow-ctl"><label>1분 <input type="number" step="0.1" min="0.2" data-c="th1" value="${this.cfg.th1}">%</label>
-      <label>5분 <input type="number" step="0.1" min="0.5" data-c="th5" value="${this.cfg.th5}">%</label>
+    el.innerHTML = `<div class="flow-ctl"><label>1분 <input type="number" step="0.1" min="0.2" data-c="th1" value="${esc(this.cfg.th1)}">%</label>
+      <label>5분 <input type="number" step="0.1" min="0.5" data-c="th5" value="${esc(this.cfg.th5)}">%</label>
       <label class="chk"><input type="checkbox" data-c="sound" ${this.cfg.sound?'checked':''}>소리</label>
       <label class="chk"><input type="checkbox" data-c="toast" ${this.cfg.toast?'checked':''}>팝업</label><span class="qmark" title="지금 보고 있는 시장(선물/현물)의 모든 USDT 종목을 지켜보다가 1분·5분 사이 기준보다 크게 움직이면 알려 줘요. 같은 종목은 5분에 한 번만 알려요. 알림 설정에서 급등 · 급락을 끄거나 잠깐 조용히를 누르면 목록에만 쌓이고 팝업과 소리는 쉬어요.">?</span></div>
       <div class="feed"></div>`;

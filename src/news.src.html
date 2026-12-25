@@ -2,12 +2,13 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="__CSP__"><!-- 빌드(tools/build.py)가 채워요: 사이트 파일과 이 페이지에 적힌 스크립트만 돌게 해요 -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0b0c0f"><link rel="apple-touch-icon" href="icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="우호">
 <title>우호 · 뉴스</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%3Crect width=%2224%22 height=%2224%22 rx=%226%22 fill=%22%235b9cf6%22/%3E%3Cpath d=%22M5 16l4-5 3 3 5-7%22 stroke=%22%23111%22 stroke-width=%222.2%22 fill=%22none%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%2217%22 cy=%227%22 r=%221.6%22 fill=%22%23111%22/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" media="print"><script>/* 글꼴은 인쇄용으로 먼저 받아 두었다가 다 오면 입혀요 (첫 화면이 글꼴을 기다리지 않게) */(function(l){function on(){l.media="all"}l.sheet?on():l.addEventListener("load",on)})(document.currentScript.previousElementSibling);</script>
 <style>
 :root{--bg:#0b0c0f;--panel:#111317;--panel2:#181a20;--hover:#1e2027;--line:rgba(255,255,255,.07);--line2:rgba(255,255,255,.14);--ink:#e6e8ec;--dim:#8b8f98;--faint:#7d8596;--up:#5b9cf6;--down:#f0616d;--accent:#5b9cf6;--blue:#5b9cf6;--acc-rgb:91,156,246}
 :root[data-theme=light]{--bg:#ffffff;--panel:#f6f7f9;--panel2:#eceef2;--hover:#e4e7ec;--line:rgba(0,0,0,.08);--line2:rgba(0,0,0,.16);--ink:#16181d;--dim:#5f636b;--faint:#6b7079;--up:#2f6fe0;--down:#e0424f;--accent:#2f6fe0;--blue:#2f6fe0;--acc-rgb:47,111,224}
@@ -152,7 +153,7 @@ body{background:var(--gut)}
       <div id="wire"><div class="empty">뉴스를 모으는 중이에요…</div></div>
     </main>
     <aside class="col rcol">
-      <div class="rh"><b>경제 일정 · 미국</b><button class="dim cal-more" onclick="LC.cal.modal()" style="font-size:11px">한국 시간 · 크게 보기</button></div>
+      <div class="rh"><b>경제 일정 · 미국</b><button class="dim cal-more" id="calMore" style="font-size:11px">한국 시간 · 크게 보기</button></div>
       <div id="calBox" class="cal-list cal-box"></div>
       <div class="rh"><b>레포트</b><span class="dim" style="font-size:11px">새 창으로 열려요</span></div>
       <div id="reports"></div>
@@ -165,6 +166,7 @@ body{background:var(--gut)}
 </div>
 <script src="js/util.js"></script>
 <script src="js/server.js"></script>
+<script src="js/sync.js"></script>
 <script src="js/calendar.js"></script>
 <script src="js/newscore.js"></script>
 <script src="js/newspage.js"></script>

@@ -51,10 +51,51 @@ LC.onFrame = (fn, ms = 1000) => { let raf = 0, tm = 0, done = false; const go = 
 (() => {
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+/* 밖에서 받은 글(뉴스 제목 · X 글)을 보통 글자로 바꿔요. nl이면 <br>을 줄바꿈으로 남기고, 아니면 빈칸을 하나로 줄여요.
+   이 페이지의 요소에 innerHTML로 넣어 읽으면, 화면에 붙이지 않아도 그림 태그의 onerror 같은 코드가 돌아요. 그래서 태그를 먼저 다 지우고, &amp; 같은 글자 표시만 따로 만든 문서에서 풀어요 */
+const plain = (h, nl) => { let t = String(h == null ? '' : h);
+  if(t.includes('<')) t = t.replace(/<br\s*\/?>/gi, nl ? '\n' : ' ').replace(/<(script|style|noscript|template)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, '').replace(/<[a-z\/!?][^>]*(?:>|$)/gi, '');
+  if(t.includes('&')) t = new DOMParser().parseFromString(t.replace(/</g, '&lt;'), 'text/html').documentElement.textContent || '';
+  return (nl ? t.replace(/\s+\n/g, '\n') : t.replace(/\s+/g, ' ')).trim() };
+/* 밖에서 받은 주소로 가는 <a>의 속성. http(s) 주소가 아니면(누르면 코드가 도는 javascript: 주소 등) 빈 글자라서 눌러도 아무 일이 없어요 */
+const link = u => { const s = String(u == null ? '' : u).trim(); return /^https?:\/\/[^\s/]/i.test(s) ? ` href="${esc(s)}" target="_blank" rel="noopener"` : '' };
 const store = {
   get(k, d){ try{ const v = localStorage.getItem('lc_'+k); return v ? JSON.parse(v) : d }catch(e){ return d } },
-  set(k, v){ try{ localStorage.setItem('lc_'+k, JSON.stringify(v)); return true }catch(e){ storeFull(k); return false } }
+  set(k, v){ const n = 'lc_' + k; try{ const s = JSON.stringify(v); if(localStorage.getItem(n) === s) return true; localStorage.setItem(n, s) }catch(e){ storeFull(k); return false } marks.touch(n); return true }
 };
+/* 여러 항목을 한꺼번에 적어요: { 열쇠: 글 }, 지울 것은 undefined. 저장 공간이 모자라면 모두 처음대로 돌려놓고 false */
+const putAll = o => { const E = Object.entries(o), was = E.map(([k]) => [k, localStorage.getItem(k)]);
+  try{ E.forEach(([k, v]) => v === undefined && localStorage.removeItem(k)); E.forEach(([k, v]) => { if(v !== undefined && localStorage.getItem(k) !== v) localStorage.setItem(k, v) }); return true }
+  catch(e){ was.forEach(([k]) => localStorage.removeItem(k)); was.forEach(([k, v]) => { try{ if(v !== null) localStorage.setItem(k, v) }catch(x){} }); return false } };
+/* 이 기기에만 두는 값. JUNK: 내 서버 연결(srv) · 잠깐 담아 둔 시세와 글 · 오류 기록처럼 다른 기기와 맞추지도, 백업 파일에 넣지도 않는 것. 성적 기록(sigLog)은 파일에는 넣고 맞추지만 않아요 */
+const JUNK = 'srv|errLog|newsSeen|cgMeta|cgInfo_|trCache|calCache|hlWhales|jrImg|snapDay';
+/* 항목마다 바꾼 시각: lc_srvT = { 열쇠: [시각, 그때 값의 지문] }. 다른 기기와 맞출 때 나중에 바꾼 것이 남게 하는 데 써요 (js/sync.js).
+   지문이 지금 값과 다르면 시각을 안 적는 길(옛 화면 등)로 바뀐 것이에요. 그림과 일지는 기록마다 시각(upd)이 있어서 지문을 안 적어요.
+   화면을 열고 아직 아무것도 누르지 않았으면 사용자가 바꾼 것이 아니에요 (새 판에 맞춰 고쳐 적은 것 등). 그때는 전에 적힌 시각을 그대로 둬요 */
+const marks = { K: 'lc_srvT', junk: new RegExp('^lc_(' + JUNK + ')'), local: new RegExp('^lc_(' + JUNK + '|sigLog)'), wait: new Map(), acted: false, on: null,
+  read(){ try{ const T = JSON.parse(localStorage.getItem(this.K)); return T && typeof T === 'object' && !Array.isArray(T) ? T : {} }catch(e){ return {} } },
+  write(T){ try{ localStorage.setItem(this.K, JSON.stringify(T)) }catch(e){} },
+  print(k){ if(/^lc_(journal$|dr_)/.test(k)) return 0; const v = localStorage.getItem(k); return v === null ? '' : hash(v) },
+  touch(k){ if(this.local.test(k) || k === 'lc_tomb') return; this.wait.set(k, this.acted ? now() : 0); clearTimeout(this.tm); this.tm = setTimeout(() => this.flush(), 400); this.on && this.on(k) },
+  flush(){ clearTimeout(this.tm); if(!this.wait.size) return; const T = this.read(); this.wait.forEach((t, k) => { T[k] = [Math.max(t, +(T[k] || [])[0] || 0), this.print(k)] }); this.wait.clear(); this.write(T) } };
+['pointerdown', 'keydown', 'touchstart'].forEach(t => window.addEventListener(t, () => { marks.acted = true }, { capture: true, passive: true, once: true }));
+window.addEventListener('pagehide', () => marks.flush()); document.addEventListener('visibilitychange', () => { if(document.hidden) marks.flush() });
+/* 창을 여러 개 열어 두면 저장값을 다른 창이 바꿀 수 있어요.
+   onStore: 다른 창이 바꾸면 불러요. re는 lc_를 뗀 이름에 맞춰 봐요
+   live: 값을 들고 있다가 통째로 저장하는 곳에 써요. 쓰기 전에 다른 창이 바꿨으면 다시 읽어서, 옛 값으로 덮어쓰지 않아요 */
+const onStore = (re, fn) => window.addEventListener('storage', e => { if(e.storageArea === localStorage && e.key && e.key.startsWith('lc_') && re.test(e.key.slice(3))) fn(e.key.slice(3)) });
+const live = (k, first) => { let raw, v, read = false; const now = () => localStorage.getItem('lc_' + k);
+  return { get(){ const r = now(); if(!read || r !== raw){ read = true; raw = r; v = store.get(k, null) || first() } return v }, set(x){ read = true; v = x; const ok = store.set(k, x); if(ok) raw = now(); return ok } } };
+/* 글 → 짧은 지문: 같은 글이면 어느 기기에서나 같아요 (비밀을 지키는 용도가 아니에요) */
+const hash = s => { let a = 0xdeadbeef, b = 0x41c6ce57; for(let i = 0; i < s.length; i++){ const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677) }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909); return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36) };
+/* 저장된 목록(그림 · 일지)을 읽어요. 번호(id)가 없는 옛 기록에는 내용으로 정한 번호를 붙여요: 어느 창, 어느 기기에서 읽어도 같은 번호라야 서로 견줄 수 있어요 */
+const idList = raw => { let L; try{ L = JSON.parse(raw) }catch(e){} L = (Array.isArray(L) ? L : []).filter(x => x && typeof x === 'object'); const had = new Set(L.map(x => x.id).filter(Boolean));
+  L.forEach(x => { if(x.id) return; const h = 'h' + hash(JSON.stringify({ ...x, id: undefined })); let id = h, n = 1; while(had.has(id)) id = h + '_' + ++n; had.add(id); x.id = id }); return L };
+/* 지금 시각(ms). 기기 시계가 틀어져 있으면 내 서버의 시각에 맞춰요 (어느 기기의 것이 새것인지 가릴 때 써요) */
+const now = () => Date.now() + (+store.get('srvSkew', 0) || 0);
+/* 고치거나 지운 시각: 지금. 다만 시계가 뒤로 맞춰졌어도 앞선 기록들(t)보다는 늦게 적어서, 나중에 한 일이 늘 새것이 되게 해요 */
+const after = (...t) => Math.max(now(), ...t.map(x => (+x || 0) + 1));
 /* 브라우저 저장 공간(약 5MB)이 차서 저장이 안 되면 30초에 한 번 알려요 */
 let fullAt = 0;
 function storeFull(k){ if(Date.now() - fullAt < 30000) return; fullAt = Date.now();
@@ -64,7 +105,10 @@ const idb = (() => { let p;
   const open = () => p || (p = new Promise((res, rej) => { if(!window.indexedDB) return rej(new Error('no idb')); const r = indexedDB.open('wuho', 1);
     r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }));
   const run = (mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction('kv', mode), q = fn(t.objectStore('kv')); t.oncomplete = () => res(q && q.result); t.onerror = t.onabort = () => rej(t.error) }));
-  return { get: k => run('readonly', s => s.get(k)), set: (k, v) => run('readwrite', s => s.put(v, k)), del: k => run('readwrite', s => s.delete(k)), keys: () => run('readonly', s => s.getAllKeys ? s.getAllKeys() : null) } })();
+  /* 읽고 고쳐서 넣기를 한 번에: 그 사이 다른 창이 넣은 것을 잃지 않아요. fn은 지금 값을 받아 새 값을 바로 돌려줘요 */
+  const change = (k, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'), s = t.objectStore('kv'), q = s.get(k); let v;
+    q.onsuccess = () => { try{ v = fn(q.result); s.put(v, k) }catch(e){ rej(e); t.abort() } }; t.oncomplete = () => res(v); t.onerror = t.onabort = () => rej(t.error) }));
+  return { get: k => run('readonly', s => s.get(k)), set: (k, v) => run('readwrite', s => s.put(v, k)), change, del: k => run('readwrite', s => s.delete(k)), keys: () => run('readonly', s => s.getAllKeys ? s.getAllKeys() : null) } })();
 const TF = [['5s','5초'],['15s','15초'],['1m','1분'],['3m','3분'],['5m','5분'],['15m','15분'],['30m','30분'],['1h','1시간'],['2h','2시간'],['4h','4시간'],['6h','6시간'],['8h','8시간'],['12h','12시간'],['1d','1일'],['3d','3일'],['1w','1주'],['1M','1달']];
 /* 1달은 날 수가 달마다 달라서 30일로 어림해요. 봉이 끝나는 시각은 tfEnd로 정확히 셈해요 */
 const TFMS = {'5s':5e3,'15s':15e3,'1m':6e4,'3m':18e4,'5m':3e5,'15m':9e5,'30m':18e5,'1h':36e5,'2h':72e5,'4h':144e5,'6h':216e5,'8h':288e5,'12h':432e5,'1d':864e5,'3d':2592e5,'1w':6048e5,'1M':2592e6};
@@ -326,5 +370,5 @@ LC.LG_ICON = { eye: ic('<path d="M1.5 9S4.3 4 9 4s7.5 5 7.5 5-2.8 5-7.5 5S1.5 9 
   up: ic('<path d="M5 11l4-4 4 4"/>'), down: ic('<path d="M5 7l4 4 4-4"/>') };
 /* 불러오는 동안 보여 줄 회색 줄 */
 const skel = (n = 6, cls = '') => `<div class="skel-wrap ${cls}">${'<div class="skel-row"></div>'.repeat(n)}</div>`;
-Object.assign(LC, { alMk, alertHush, ping, tickFmt, health, hmark, clockSkew, tradeHub, tStr, tStrTxt, idb, fetchT, bigAlert, chime, skel, $, esc, store, TF, TFMS, tfEnd, tfOk, parseTf, EP, autoPrec, fmtN, fmtPx, fmtBig, fmtPct, fmtChg, pad, fmtClock, fmtDur, getJSON, netCool, netUsed, netEase, openWS, beep, toast, notify, modal, download });
+Object.assign(LC, { alMk, alertHush, ping, tickFmt, health, hmark, clockSkew, tradeHub, tStr, tStrTxt, idb, fetchT, bigAlert, chime, skel, $, esc, plain, link, store, putAll, marks, onStore, live, hash, idList, now, after, TF, TFMS, tfEnd, tfOk, parseTf, EP, autoPrec, fmtN, fmtPx, fmtBig, fmtPct, fmtChg, pad, fmtClock, fmtDur, getJSON, netCool, netUsed, netEase, openWS, beep, toast, notify, modal, download });
 })();

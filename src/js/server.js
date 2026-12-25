@@ -1,38 +1,7 @@
-/* 내 도우미 서버(Cloudflare Workers) 연결: 텔레그램 가격 알림, 영어 뉴스 번역, 설정 동기화, 막힌 거래소 공지 */
+/* 내 도우미 서버(Cloudflare Workers) 연결: 텔레그램 가격 알림, 영어 뉴스 번역, 막힌 거래소 공지, 설정 창. 기기끼리 설정을 맞추는 규칙은 js/sync.js에 있어요 */
 (() => {
 const { store, esc } = LC;
 LC.bus = LC.bus || { h:{}, on(k, f){ (this.h[k] = this.h[k] || []).push(f) }, emit(k, d){ (this.h[k] || []).forEach(f => { try{ f(d) }catch(e){ console.error(e) } }) } };
-const NOSYNC = /^lc_(newsSeen|cgMeta|trCache|srv|jrImg|sigLog)/;   /* 일지 그림은 커서 이 기기에만 */
-/* 동기화 합치기: 일지와 작도는 통째로 덮어쓰지 않고 기록(id) 단위로 합쳐요.
-   지운 기록은 lc_tomb에 지운 시각을 남겨서, 다른 기기의 옛 자료 때문에 되살아나지 않게 해요 (90일 보관) */
-const MERGEABLE = k => k === 'lc_journal' || k.startsWith('lc_dr_');
-const parse = (s, d) => { try{ const v = JSON.parse(s); return v == null ? d : v }catch(e){ return d } };
-const tombPrune = T => { const old = Date.now() - 90 * 864e5; Object.keys(T).forEach(id => { if(!(T[id] > old)) delete T[id] }); return T };
-function mergeArr(localStr, remoteStr, T, prefer){
-  const L = parse(localStr, []), Rm = parse(remoteStr, []); if(!Array.isArray(L) || !Array.isArray(Rm)) return prefer === 'local' ? localStr : remoteStr;
-  const key = it => it && it.id ? 'i:' + it.id : 'j:' + JSON.stringify(it), ts = it => +((it && (it.upd || it.closeAt || it.at)) || 0);
-  const [main, other] = prefer === 'local' ? [L, Rm] : [Rm, L], om = new Map(other.map(it => [key(it), it])), seen = new Set(), out = [];
-  for(const it of main){ const k = key(it); seen.add(k); const o = om.get(k); out.push(o && ts(o) > ts(it) ? o : it) }
-  for(const it of other){ const k = key(it); if(!seen.has(k)){ seen.add(k); out.push(it) } }
-  return JSON.stringify(out.filter(it => !(it && it.id && T[it.id])));
-}
-/* 서버 자료를 이 기기에 반영. prefer 'remote'(받기): 설정은 서버 것으로, 'local'(올리기 전): 설정은 그대로 두고 일지·작도만 합쳐요 */
-function applyRemote(data, prefer){
-  let changed = false; const T = tombPrune({ ...parse(localStorage.getItem('lc_tomb'), {}), ...parse(data.lc_tomb, {}) });
-  const put = (k, v) => { if(localStorage.getItem(k) === v) return; try{ localStorage.setItem(k, v); changed = true }catch(e){} };
-  put('lc_tomb', JSON.stringify(T));
-  Object.keys(data).forEach(k => { if(!k.startsWith('lc_') || NOSYNC.test(k) || k === 'lc_tomb') return;
-    if(MERGEABLE(k)) put(k, mergeArr(localStorage.getItem(k), data[k], T, prefer)); else if(prefer === 'remote') put(k, data[k]) });
-  /* 서버에는 없고 이 기기에만 있는 작도에도 지운 기록을 반영해요 */
-  Object.keys(localStorage).forEach(k => { if(MERGEABLE(k) && !(k in data)){ const a = parse(localStorage.getItem(k), []); if(Array.isArray(a) && a.some(it => it && it.id && T[it.id])) put(k, JSON.stringify(a.filter(it => !(it && it.id && T[it.id])))) } });
-  return changed;
-}
-/* 지운 기록 표시: 일지·작도를 저장할 때 이전에 있던 id가 빠졌으면 남기고, 되돌리기로 돌아오면 지워요 */
-function tombTrack(k, v){ if(!Array.isArray(v)) return; const old = store.get(k, []); if(!Array.isArray(old)) return;
-  const now = new Set(v.map(x => x && x.id).filter(Boolean)), T = store.get('tomb', {}); let ch = false;
-  old.forEach(x => { if(x && x.id && !now.has(x.id) && !T[x.id]){ T[x.id] = Date.now(); ch = true } });
-  now.forEach(id => { if(T[id]){ delete T[id]; ch = true } });
-  if(ch) try{ localStorage.setItem('lc_tomb', JSON.stringify(tombPrune(T))) }catch(e){} }
 /* 사이트가 기대하는 서버 버전. 이보다 낮으면 새 서버 코드로 바꾸라고 알려요 (자동 업데이트를 켜 두면 GitHub의 "서버 코드 올리기" 작업이 대신 올려요: tools/worker-deploy.js) */
 const REPO = 'https://github.com/wuho94551-cloud/wuho94551-cloud.github.io', SECRET = 'CLOUDFLARE_API_TOKEN', HOWUP = v => `내 서버 창에서 자동 업데이트를 켜거나 새 코드(v${v})를 복사해 Cloudflare에 붙여 넣으면`;
 /* 이름과 권한(서버 코드 · 저장소 고치기, 계정 보기)을 미리 채운 Cloudflare 토큰 화면. 계정 보기가 있어서 계정 ID를 따로 안 넣어도 돼요 */
@@ -40,23 +9,36 @@ const TOKURL = 'https://dash.cloudflare.com/profile/api-tokens?permissionGroupKe
 /* 웹 푸시 키를 주고받는 base64url */
 const b64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
-const NEED_V = '2.6', oldV = i => !!(i && i.ok !== false && (parseFloat(i.v) || 0) < parseFloat(NEED_V));
-/* 옛 서버에서 새 코드로 바꾸면 달라지는 것: v1.8 전이면 웹 푸시·X 피드, v2.0 전이면 스윕 롱·투매·엘리엇 알림, v2.0이면 하락장 숏 신호, v2.1이면 박스 스윕 숏 목표 4R · 엘리엇 오전 9시 정리, v2.2면 통합4H의 파동 · 누르면 그 신호의 차트로, v2.3이면 근거와 밤 신호, v2.5면 스윕 숏 얹기 · 손절 옮기기와 상대강도 목록 */
-const newIn = i => { const v = parseFloat(i && i.v) || 0; return v < 1.8 ? '텔레그램 없이 휴대폰·PC로 알림(웹 푸시)을 받고, X 피드도 최신 글을 받아요' : v < 2 ? '사이트를 닫아도 박스 스윕 · 시장 투매 · 투매 반등 A · 엘리엇 · 추세 돌파 숏 알림을 받을 수 있어요' : v < 2.1 ? '사이트를 닫아도 하락장 숏 신호(추세 돌파 · 박스 스윕 4시간봉 · 엘리엇)와 시장 바뀜 알림이 와요' : v >= 2.4 ? '박스 스윕 숏(4시간봉)은 한 번 더 얹을 자리와 손절을 옮길 때도 알려 주고, 사이트를 닫아도 월요일 오전 9시에 상대강도 새 목록이 와요' : v >= 2.3 ? '신호 알림에 같은 방향인 다른 규칙과 반대 신호가 적히고, 밤에 난 신호를 모아 두었다가 아침에 한 번에 받을 수 있어요' : `${v < 2.2 ? '박스 스윕 숏 알림이 새 목표(4R)로 오고, 사이트를 닫아도 엘리엇 오전 9시 정리(걸어 둘 주문 · 빼야 할 주문)가 와요. 또 ' : ''}사이트를 닫아도 통합4H의 파동 신호를 받을 수 있고, 휴대폰 알림을 누르면 그 신호가 난 차트가 바로 열려요` };
+const NEED_V = '2.7', oldV = i => !!(i && i.ok !== false && (parseFloat(i.v) || 0) < parseFloat(NEED_V));
+/* 옛 서버에서 새 코드로 바꾸면 달라지는 것: v1.8 전이면 웹 푸시·X 피드, v2.0 전이면 스윕 롱·투매·엘리엇 알림, v2.0이면 하락장 숏 신호, v2.1이면 박스 스윕 숏 목표 4R · 엘리엇 오전 9시 정리, v2.2면 통합4H의 파동 · 누르면 그 신호의 차트로, v2.3이면 근거와 밤 신호, v2.5면 스윕 숏 얹기 · 손절 옮기기와 상대강도 목록, v2.6이면 지난 사본 · 연결 코드 바꾸기 */
+const newIn = i => { const v = parseFloat(i && i.v) || 0; return v < 1.8 ? '텔레그램 없이 휴대폰·PC로 알림(웹 푸시)을 받고, X 피드도 최신 글을 받아요' : v < 2 ? '사이트를 닫아도 박스 스윕 · 시장 투매 · 투매 반등 A · 엘리엇 · 추세 돌파 숏 알림을 받을 수 있어요' : v < 2.1 ? '사이트를 닫아도 하락장 숏 신호(추세 돌파 · 박스 스윕 4시간봉 · 엘리엇)와 시장 바뀜 알림이 와요' : v >= 2.6 ? '서버가 하루마다 설정 사본을 이레 치 남기고, 연결 코드를 바꾸거나 서버 자료를 지울 수 있어요' : v >= 2.4 ? '박스 스윕 숏(4시간봉)은 한 번 더 얹을 자리와 손절을 옮길 때도 알려 주고, 사이트를 닫아도 월요일 오전 9시에 상대강도 새 목록이 와요' : v >= 2.3 ? '신호 알림에 같은 방향인 다른 규칙과 반대 신호가 적히고, 밤에 난 신호를 모아 두었다가 아침에 한 번에 받을 수 있어요' : `${v < 2.2 ? '박스 스윕 숏 알림이 새 목표(4R)로 오고, 사이트를 닫아도 엘리엇 오전 9시 정리(걸어 둘 주문 · 빼야 할 주문)가 와요. 또 ' : ''}사이트를 닫아도 통합4H의 파동 신호를 받을 수 있고, 휴대폰 알림을 누르면 그 신호가 난 차트가 바로 열려요` };
 const S = LC.srv = {
   need: NEED_V,
   get url(){ return (store.get('srvUrl', '') || '').replace(/\/+$/, '') },
   get code(){ return store.get('srvCode', '') },
   get on(){ return !!this.url },
+  /* 이 코드가 서버에 더는 없어요: 다른 기기에서 코드를 바꿨거나 서버 자료를 지웠을 때 (js/sync.js가 알아채요) */
+  get dead(){ return !!this.code && store.get('srvLost', '') === this.code },
+  get autoOn(){ return this.on && !!this.code && !this.dead && store.get('srvAuto', true) !== false },
   /* 휴대폰 연결 링크: 사이트 주소#link=코드@서버 주소. #뒤라 어느 서버에도 보내지지 않아요. 코드처럼 비밀이에요 */
   linkOf(){ return location.origin + location.pathname.replace(/[^/]*$/, '') + '#link=' + this.code + '@' + this.url.replace(/^https:\/\//, '') },
   parseLink(t){ const m = String(t || '').trim().match(/(?:#link=|^)([A-Za-z2-9]{10})@([A-Za-z0-9.-]+\.[A-Za-z]{2,}(?::\d+)?(?:\/[\w./-]*)?)\s*$/); return m ? { c: m[1].toUpperCase(), u: 'https://' + m[2].replace(/\/+$/, '') } : null },
-  async linkUse(L){ store.set('srvUrl', L.u); this.info = null; await this.check(); const n = await this.download(L.c); sessionStorage.srvLinked = n; return n },
+  /* 링크의 서버로 옮겨 가요. 안 되면 쓰던 서버로 돌아와요 */
+  async linkUse(L){ const was = [store.get('srvUrl', ''), this.info]; store.set('srvUrl', L.u); this.info = this._far = null;
+    try{ await this.check(); const n = await this.download(L.c); sessionStorage.srvLinked = n; return n }catch(e){ store.set('srvUrl', was[0]); this.info = was[1]; this._far = null; throw e } },
+  /* 연결하기 전에 묻는 창. 연결하면 이 기기의 설정과 매매 일지가 링크에 적힌 서버로 올라가요. 그래서 서버 이름을 다 보여 주고, 이미 쓰던 기기면(다른 서버에 연결돼 있거나 일지 · 그림이 있으면) 내 서버가 맞다고 표시해야 이어요 */
+  askLink(L){ const host = u => u.replace(/^https:\/\//, ''), other = this.on && this.url !== L.u, dr = LC.drawSyms ? LC.drawSyms().reduce((n, s) => n + LC.idList(localStorage.getItem('lc_dr_' + s)).length, 0) : 0, jr = LC.idList(localStorage.getItem('lc_journal')).length, mine = this.url === L.u, ask = !mine && (other || dr || jr);
+    LC.modal('PC와 연결', `<div class="srv"><p>PC의 설정·지표·알림선을 이 기기로 가져오고, 같은 코드로 알림을 받아요. 연결한 뒤에는 이 기기의 설정 · 그림 · 매매 일지도 아래 서버로 올라가요.</p>
+      <p>서버 <b class="lk-h">${esc(host(L.u))}</b><br><span class="dim">코드 ${esc(L.c.slice(0, 3))}•••••••</span></p>
+      ${ask ? `<p class="lk-w">${other ? `지금은 ${esc(host(this.url))} 서버에 연결돼 있어요. 바꾸면 그 서버와는 더 맞추지 않아요. ` : ''}${dr || jr ? `이 기기에 있는 ${[dr ? `그림 ${dr}개` : '', jr ? `매매 일지 ${jr}건` : ''].filter(Boolean).join('와 ')}도 그 서버로 올라가요. ` : ''}남이 보낸 링크라면 닫아 주세요.</p><div class="row"><label><input type="checkbox" id="lk-own"> 위 서버는 내가 만든 서버예요</label></div>` : ''}
+      <div class="row"><button class="btn pri" id="lk-go" ${ask ? 'disabled' : ''}>가져오기</button><span id="lk-st" class="st"></span></div></div>`, mb => { const go = mb.querySelector('#lk-go'), st = mb.querySelector('#lk-st'), own = mb.querySelector('#lk-own'); if(own) own.onchange = () => { go.disabled = !own.checked };
+      go.onclick = async () => { if(own && !own.checked) return; go.disabled = true; st.classList.remove('bad'); st.textContent = '가져오는 중…';
+        try{ const n = await this.linkUse(L); st.textContent = `설정 ${n}개를 가져왔어요. 새로 고칠게요`; setTimeout(() => location.reload(), 700) }catch(x){ st.textContent = x.message; st.classList.add('bad'); go.disabled = false } } }, 'mid') },
   info: store.get('srvInfo', null),
   async api(path, opt = {}){
     if(!this.on) throw new Error('서버 주소가 없어요');
     const r = await LC.fetchT(this.url + path, { ...opt, headers: { 'content-type': 'application/json', ...(opt.headers || {}) }, body: opt.body && typeof opt.body !== 'string' ? JSON.stringify(opt.body) : opt.body }, opt.ms || 20000);
-    const d = await r.json().catch(() => ({})); if(!r.ok) throw new Error(d.error || ('서버 응답 ' + r.status)); return d;
+    const d = await r.json().catch(() => ({})); if(!r.ok) throw Object.assign(new Error(d.error || ('서버 응답 ' + r.status)), { status: r.status }); return d;
   },
   /* 내 지표 스캐너 알림을 텔레그램으로 (사이트가 열려 있을 때) */
   /* 서버는 글 하나를 1,500자(v2.2 전에는 400자)에서 잘라요. 긴 글은 줄 단위로 나눠 보내요.
@@ -74,7 +56,9 @@ const S = LC.srv = {
     const a = o.tb === true && this.atLeast(2.1) ? d(this.tbOpt(), this.atLeast(2.6) ? undefined : this.atLeast(2.5) ? ['tbn', 'tbb', 'tbs', 'tbx'] : ['tbn']) : null, b = o.rs === true && this.atLeast(2.6) ? d(this.rsOpt()) : null; return a || b ? { ...a, ...b } : null },
   /* 서버가 v보다 낮지 않은지 (아직 확인 전이면 false) */
   atLeast(v){ return this.on && !!this.info && this.info.ok !== false && (parseFloat(this.info.v) || 0) >= v },
-  async check(){ const d = await this.api('/health'); this.info = d; store.set('srvInfo', d); return d },
+  /* 서버 상태 보기. 이 기기의 시계가 2초 넘게 틀어져 있으면 그 차이를 적어 둬요 (LC.now) */
+  async check(){ const a = Date.now(), d = await this.api('/health'), b = Date.now(); this.info = d; store.set('srvInfo', d);
+    if(d.now > 0 && b - a < 5000){ const v = Math.round(d.now - (a + b) / 2); store.set('srvSkew', Math.abs(v) > 2000 ? v : 0) } return d },
 
   /* 웹 푸시 (서버 v1.8): 텔레그램 없이 이 기기로 알림. 아이폰·아이패드는 홈 화면에 추가한 앱(iOS 16.4 이상)에서만 돼요 */
   get wpOk(){ return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext !== false },
@@ -98,11 +82,14 @@ const S = LC.srv = {
     if(!i.wp) throw new Error(`서버 코드가 옛 버전(v${i.v || '?'})이에요. ${HOWUP(NEED_V)} 켤 수 있어요`);
     if(!this.code) await this.newCode();
     const d = await this.wpSub(); store.set('srvWp', true); store.set('srvTg', true); this.pushAlerts(); return d },
-  async wpOff(){ store.set('srvWp', false); let ep = null;
+  /* 이 기기의 구독 주소 (켜 두었을 때만) */
+  async wpEnd(){ if(!store.get('srvWp', false) || !this.wpOk) return null; try{ const sub = await (await this.swReady()).pushManager.getSubscription(); return sub ? sub.endpoint : null }catch(e){ return null } },
+  /* here: 서버에는 알리지 않고 이 기기만 꺼요 (서버의 것은 이미 지웠을 때) */
+  async wpOff(here){ const was = store.get('srvWp', false); store.set('srvWp', false); let ep = null; if(here && !was) return;
     try{ const reg = await this.swReady(), sub = await reg.pushManager.getSubscription(); if(sub){ ep = sub.endpoint; await sub.unsubscribe() } }catch(e){}
-    if(this.on && this.code && ep) await this.api('/wp/' + this.code, { method: 'DELETE', body: { endpoint: ep } }).catch(() => {}) },
+    if(!here && this.on && this.code && ep) await this.api('/wp/' + this.code, { method: 'DELETE', body: { endpoint: ep } }).catch(() => {}) },
   /* 켜 둔 기기는 하루에 한 번 구독을 다시 올려요 (브라우저가 구독 주소를 바꿔도 이어지게) */
-  wpKeep(){ if(!store.get('srvWp', false) || !this.wpOk || !this.on || !this.code || Notification.permission !== 'granted' || Date.now() - store.get('srvWpAt', 0) < 864e5) return;
+  wpKeep(){ if(!store.get('srvWp', false) || !this.wpOk || !this.on || !this.code || this.dead || Notification.permission !== 'granted' || Date.now() - store.get('srvWpAt', 0) < 864e5) return;
     this.wpSub().catch(e => console.warn('웹 푸시 다시 올리기 실패', e)) },
 
   /* 번역: 브라우저에 600개까지 기억해 두고, 새 제목만 서버에 물어봐요 */
@@ -113,9 +100,10 @@ const S = LC.srv = {
     if(!this.info) await this.check().catch(() => {});
     if(!this.trOn) return;
     items.forEach(x => { if(x.lang === 'en' && this.tr[x.title]) x.ko = this.tr[x.title] });
+    if(this.atLeast(2.7) && !this.code) return done && done();   /* 서버 v2.7부터는 연결 코드가 있어야 번역해 줘요 */
     const need = [...new Set(items.filter(x => x.lang === 'en' && !x.ko).map(x => x.title))].slice(0, 80);
     for(let i = 0; i < need.length; i += 40){
-      try{ const d = await this.api('/translate', { method: 'POST', body: { titles: need.slice(i, i + 40) } }); Object.assign(this.tr, d.map || {}) }catch(e){ break }
+      try{ const d = await this.api('/translate', { method: 'POST', body: { titles: need.slice(i, i + 40), code: this.code } }); Object.assign(this.tr, d.map || {}) }catch(e){ break }
     }
     const keys = Object.keys(this.tr); if(keys.length > 600) keys.slice(0, keys.length - 600).forEach(k => delete this.tr[k]);
     store.set('trCache', this.tr);
@@ -124,16 +112,9 @@ const S = LC.srv = {
   },
   async notices(){ if(!this.on) return []; const d = await this.api('/notices?ex=upbit,okx'); return d.items || [] },
 
-  /* 동기화 */
-  async newCode(){ const d = await this.api('/sync/new', { method: 'POST' }); store.set('srvCode', d.code); return d.code },
-  snapshot(){ const o = {}; for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(k.startsWith('lc_') && !NOSYNC.test(k)) o[k] = localStorage.getItem(k) } return o },
-  async upload(){ if(!this.code) await this.newCode();
-    try{ const r = await this.api('/sync/' + this.code); if(r && r.data && r.dev && r.dev !== this.dev && applyRemote(r.data, 'local')) this.refreshLocal() }catch(e){}
-    const data = this.snapshot(); const d = await this.api('/sync/' + this.code, { method: 'PUT', body: { data, dev: this.dev } }); store.set('srvSyncAt', d.at); return Object.keys(data).length },
-  async download(code = this.code){
-    const d = await this.api('/sync/' + code); const data = d.data || {}, n = Object.keys(data).length; if(!n) throw new Error('이 코드에는 아직 올린 설정이 없어요');
-    applyRemote(data, 'remote'); store.set('srvCode', code); store.set('srvSyncAt', d.at || Date.now()); sessionStorage.srvPulled = 1; return n;
-  },
+  /* 연결 코드(동기화 코드) 만들기 · 이 기기의 번호 */
+  async newCode(){ const d = await this.api('/sync/new', { method: 'POST' }); store.set('srvCode', d.code); store.set('srvSyncAt', 0); this._far = null; return d.code },
+  get dev(){ let d = store.get('srvDev', ''); if(!d){ d = this.newId(); store.set('srvDev', d) } return d },
 
   /* 텔레그램 알림: 차트에 그은 가격 알림선 + 알림 목록의 조건 알림을 모아 서버에 올려요 */
   newId(){ return Math.random().toString(36).slice(2, 10) },
@@ -141,18 +122,15 @@ const S = LC.srv = {
   altOf(sym, m){ if(m !== 'futures' || !LC.assets) return ''; const A = LC.assets; if(A.group(sym, 'futures') === 'coin') return '';
     const k = A.key(sym), hl = Object.keys(((LC.app && LC.app.tickers) || {}).hl || {}); return hl.find(h => A.key(h) === k) || '' },
   lineAlerts(){ const T = (LC.app && LC.app.tickers) || {}, out = [];
-    for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(!k.startsWith('lc_dr_')) continue; const sym = k.slice(6), m = sym.includes(':') ? 'hl' : 'futures';
-      let items = [], dirty = false; try{ items = JSON.parse(localStorage.getItem(k)) || [] }catch(e){}
-      const px = ((T[m] || {})[sym] || (T.spot || {})[sym] || {}).c;
-      items.forEach(it => { if(it.type !== 'alert' || !it.pts || !it.pts[0]) return; if(!it.id){ it.id = this.newId(); dirty = true }
-        const lv = +it.pts[0].p; out.push({ id: it.id, sym, m, kind: 'price', lv, fired: !!it.fired, dir: it.dir || (px ? (px < lv ? 'up' : 'dn') : null), name: LC.assets ? LC.assets.base(sym) : sym, alt: this.altOf(sym, m), line: true, ...(it.note ? { note: String(it.note).slice(0, 80) } : {}) }) });
-      if(dirty) localStorage.setItem(k, JSON.stringify(items)) }
+    LC.drawSyms().forEach(sym => { const m = sym.includes(':') ? 'hl' : 'futures', px = ((T[m] || {})[sym] || (T.spot || {})[sym] || {}).c;
+      LC.idList(localStorage.getItem('lc_dr_' + sym)).forEach(it => { if(it.type !== 'alert' || !it.pts || !it.pts[0]) return;
+        const lv = +it.pts[0].p; out.push({ id: it.id, sym, m, kind: 'price', lv, fired: !!it.fired, dir: it.dir || (px ? (px < lv ? 'up' : 'dn') : null), name: LC.assets ? LC.assets.base(sym) : sym, alt: this.altOf(sym, m), line: true, ...(it.note ? { note: String(it.note).slice(0, 80) } : {}) }) }) });
     return out },
   /* 다른 창(스캐너 등)에서 알림선 걸기: 그 종목 차트에 가로 알림선을 넣고 서버로 올려요. 같은 자리에 이미 있으면 false */
-  addAlert(sym, m, lv, px, note){ if(!(lv > 0)) return false; const k = 'dr_' + sym, items = store.get(k, []), app = LC.app;
-    if(items.some(x => x.type === 'alert' && !x.fired && x.pts && x.pts[0] && Math.abs(x.pts[0].p - lv) <= lv * 1e-6)) return false;
-    items.push({ type: 'alert', id: this.newId(), ...(px > 0 ? { dir: px < lv ? 'up' : 'dn' } : {}), pts: [{ t: Math.floor(Date.now() / 1000), p: lv }], color: '#ff9f1c', ...(note ? { note } : {}) });
-    store.set(k, items); app && app.views && app.views.forEach(o => o.sym === sym && o.drawings && o.drawings.load()); this.pushAlerts(); return true },
+  addAlert(sym, m, lv, px, note){ if(!(lv > 0)) return false;
+    const ok = LC.drawEdit(sym, L => { if(L.some(x => x.type === 'alert' && !x.fired && x.pts && x.pts[0] && Math.abs(x.pts[0].p - lv) <= lv * 1e-6)) return false;
+      L.push({ type: 'alert', id: this.newId(), ...(px > 0 ? { dir: px < lv ? 'up' : 'dn' } : {}), pts: [{ t: Math.floor(Date.now() / 1000), p: lv }], color: '#ff9f1c', ...(note ? { note } : {}) }); return true });
+    if(ok) this.pushAlerts(); return ok },
   get conds(){ return store.get('condAlerts', []) },
   set conds(v){ store.set('condAlerts', v); this.pushAlerts() },
   /* 매매 일지에서 진행 중인 기록의 손절가·목표가도 서버 알림으로 */
@@ -163,14 +141,14 @@ const S = LC.srv = {
       if(r.target) o.push({ id:'j' + r.id + 't', sym:r.sym, m, kind:'price', lv:r.target, dir: long ? 'up' : 'dn', name:nm, alt:this.altOf(r.sym, m), note:`📒 일지 ${long ? '롱' : '숏'} 목표가 도달 (진입 ${r.entry})` });
       return o }) },
   collectAlerts(){ return [...this.lineAlerts().filter(a => !a.fired && a.dir), ...this.conds.filter(c => c.on !== false), ...this.journalAlerts(), ...(LC.waveChk ? LC.waveChk.srvAlerts() : [])].map(({ fired, line, on, ...a }) => a) },
-  pushAlerts(){ if(!this.on || !this.code || !(store.get('srvTg', false) || store.get('srvWp', false))) return; clearTimeout(this._at);
-    this._at = setTimeout(() => this.api('/alerts/' + this.code, { method: 'PUT', body: { list: this.collectAlerts() } }).then(d => d.done && this.markFired(d.done)).catch(e => console.warn('알림 올리기 실패', e)), 1500) },
+  /* 서버의 알림 목록은 통째로 바뀌어요. 다른 기기에서 건 알림이 빠지지 않게 먼저 그쪽 것을 받아서 합친 뒤에 올려요 */
+  pushAlerts(){ if(!this.on || !this.code || this.dead || !(store.get('srvTg', false) || store.get('srvWp', false))) return; clearTimeout(this._at);
+    this._at = setTimeout(async () => { if(this.autoOn && this.ready) await this.sync({ pull: true }).catch(() => {});
+      this.api('/alerts/' + this.code, { method: 'PUT', body: { list: this.collectAlerts() } }).then(d => d.done && this.markFired(d.done)).catch(e => console.warn('알림 올리기 실패', e)) }, 1500) },
   /* 서버에서 울린 가격 알림을 차트의 선에도 반영해요 */
-  markFired(ids){ if(!ids || !ids.length) return; const set = new Set(ids), syms = [];
-    for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(!k.startsWith('lc_dr_')) continue; let items; try{ items = JSON.parse(localStorage.getItem(k)) || [] }catch(e){ continue }
-      let ch = false; items.forEach(it => { if(it.type === 'alert' && it.id && set.has(it.id) && !it.fired){ it.fired = true; ch = true } }); if(ch){ localStorage.setItem(k, JSON.stringify(items)); syms.push(k.slice(6)) } }
-    if(syms.length && LC.app) LC.app.views.forEach(v => syms.includes(v.sym) && v.drawings.load()) },
-  async pull(){ if(!this.on || !this.code) return null; try{ const d = await this.api('/alerts/' + this.code); this.markFired(d.done); store.set('srvHist', d.hist || []); this.remote = d; if(this.optDiff()) this.optSync(); LC.night && LC.night.sync(); return d }catch(e){ return null } },
+  markFired(ids){ if(!ids || !ids.length) return; const set = new Set(ids);
+    LC.drawSyms().forEach(sym => LC.drawEdit(sym, L => L.forEach(it => { if(it.type === 'alert' && set.has(it.id) && !it.fired) it.fired = true }))) },
+  async pull(){ if(!this.on || !this.code || this.dead) return null; try{ const d = await this.api('/alerts/' + this.code); this.markFired(d.done); store.set('srvHist', d.hist || []); this.remote = d; if(this.optDiff()) this.optSync(); LC.night && LC.night.sync(); return d }catch(e){ return null } },
 
   /* 알림 목록 창. at: 가격 알림 칸에 미리 넣을 가격 (휴대폰 차트 옆 호가에서 줄을 누르면) */
   alerts(at){
@@ -197,14 +175,14 @@ const S = LC.srv = {
       const render = () => {
         const rows = [...this.lineAlerts(), ...this.conds.map(c => ({ ...c, cond: true }))], srv = this.remote, onSrv = new Set(((srv && srv.list) || []).map(a => a.id));
         $('#al-srv').textContent = !this.on ? '서버 없음: 사이트가 열려 있을 때만 울려요' : !(store.get('srvTg', false) || store.get('srvWp', false)) ? '서버로 보내기가 꺼져 있어요' : srv && (srv.linked || srv.wp) ? `${[srv.linked ? '텔레그램' : '', srv.wp ? `웹 푸시 ${srv.wp}대` : ''].filter(Boolean).join(' · ')} 연결됨 · 서버 ${onSrv.size}개` : '텔레그램·웹 푸시 미연결';
-        $('#al-list').innerHTML = rows.length ? rows.map(a => `<div class="al-r ${a.fired ? 'fired' : ''} ${a.on === false ? 'off' : ''}" data-id="${esc(a.id)}" data-s="${esc(a.sym)}" data-m="${a.m}">
+        $('#al-list').innerHTML = rows.length ? rows.map(a => `<div class="al-r ${a.fired ? 'fired' : ''} ${a.on === false ? 'off' : ''}" data-id="${esc(a.id)}" data-s="${esc(a.sym)}" data-m="${esc(a.m)}">
             ${A.icon(a.sym, a.m, 20)}<b>${esc(A.base(a.sym))}</b><span class="kd">${KIND[a.kind]}</span><span class="ds">${esc(desc(a))}</span>
             <span class="sv">${a.fired ? '울림' : a.on === false ? '꺼짐' : onSrv.has(a.id) ? '📨 서버' : a.line ? '화면' : '대기'}</span>
             <button data-a="go" title="차트로">차트</button>${a.cond ? `<button data-a="tg" title="켜기/끄기">${a.on === false ? '켜기' : '끄기'}</button>` : a.fired ? '<button data-a="re" title="다시 걸기">다시</button>' : ''}<button data-a="del" title="지우기">✕</button></div>`).join('')
           : `<div class="empty">아직 알림이 없어요. ${app && app.isPhone ? '위에 가격을 적고 추가를 눌러 보세요' : '위에서 추가하거나 차트에서 Alt+A로 선을 그어 보세요'}</div>`;
         $('#al-hist').innerHTML = LC.alertBox();
       };
-      const editLine = (sym, id, fn) => { const k = 'dr_' + sym, items = store.get(k, []); fn(items, items.findIndex(x => x.id === id)); store.set(k, items); app && app.views.forEach(o => o.sym === sym && o.drawings.load()) };
+      const editLine = (sym, id, fn) => LC.drawEdit(sym, L => { fn(L, L.findIndex(x => x.id === id)) });
       $('#al-k').onchange = params;
       $('#al-go').onclick = () => { if(!v) return; const k = $('#al-k').value, num = s => +($(s) || {}).value;
         if(k === 'price'){ const lv = num('#al-lv'); if(!(lv > 0)) return say('가격을 넣어 주세요', true); const px = v.last ? v.last.close : lv;
@@ -224,23 +202,6 @@ const S = LC.srv = {
     }, 'mid');
   },
 
-  /* 자동 동기화: 바뀐 설정은 잠시 뒤 올리고, 열 때 다른 기기에서 바뀐 게 있으면 받아요 */
-  get dev(){ let d = store.get('srvDev', ''); if(!d){ d = this.newId(); store.set('srvDev', d) } return d },
-  autoQueue(k){ if(!this.on || !this.code || !this.ready || store.get('srvAuto', true) === false || NOSYNC.test('lc_' + k)) return;
-    clearTimeout(this._sy); const wait = Math.max(8000, 60000 - (Date.now() - (this._last || 0)));
-    this._sy = setTimeout(() => { this._last = Date.now(); this.upload().catch(() => {}) }, wait) },
-  /* 합친 결과를 열려 있는 화면에 반영 */
-  refreshLocal(){ try{ LC.app && LC.app.views.forEach(v => { if(!v.drawings.drag && !v.drawings.draft) v.drawings.load() }); LC.journal && LC.journal.render() }catch(e){} },
-  async autoPull(){
-    if(!this.on || !this.code || store.get('srvAuto', true) === false){ this.ready = true; return }
-    try{ const d = await this.api('/sync/' + this.code);
-      if(d.dev && d.dev !== this.dev && d.at > store.get('srvSyncAt', 0) && Object.keys(d.data || {}).length && !sessionStorage.srvPulled){
-        sessionStorage.srvPulled = 1; applyRemote(d.data, 'remote'); store.set('srvSyncAt', d.at);
-        LC.toast('다른 기기에서 바꾼 설정을 받아 왔어요. 새로 고칠게요', '', 3000); setTimeout(() => location.reload(), 1200); return }
-    }catch(e){}
-    this.ready = true;
-  },
-
   /* 설정 창 */
   open(){
     LC.modal('내 서버 · 알림 · 동기화', `<div class="srv">
@@ -256,13 +217,17 @@ const S = LC.srv = {
           <li><button class="btn" id="sv-cp">새 서버 코드 복사 (v${NEED_V})</button> <span id="sv-cpst" class="st"></span></li>
           <li>Cloudflare의 <a href="https://dash.cloudflare.com/?to=/:account/workers-and-pages" target="_blank" rel="noopener">Workers &amp; Pages ↗</a>에서 도우미 서버(wuho-api)를 열고 코드 편집 화면으로 들어가요.</li>
           <li>있던 코드를 모두 지우고 붙여 넣은 뒤 <b>Deploy</b>를 눌러요. 위의 "연결 확인"을 눌러 새 버전(v${NEED_V})이 보이면 끝이에요.</li></ol></details></section>
-      <section><h4>설정 동기화</h4><p class="dim">이 코드를 다른 기기에 넣으면 즐겨찾기·지표·그림·레이아웃이 그대로 옮겨져요. 코드는 비밀번호처럼 남에게 보이지 마세요.</p>
-        <div class="row"><b class="num" id="sv-code">${esc(this.code || '아직 없음')}</b><button class="btn" id="sv-up">이 기기 설정 올리기</button><button class="btn" id="sv-dn">서버에서 가져오기</button></div>
+      <section><h4>설정 동기화</h4><p class="dim">이 코드를 다른 기기에 넣으면 즐겨찾기·지표·그림·일지·레이아웃이 그대로 옮겨져요. 여러 기기에서 바꾸면 항목마다 나중에 바꾼 것이 남아요. 코드는 비밀번호처럼 남에게 보이지 마세요.</p>
+        <div class="row"><b class="num" id="sv-code">${esc(this.code || '아직 없음')}</b><button class="btn" id="sv-up" title="즐겨찾기 · 지표 같은 설정을 모두 이 기기 것으로 맞춰요. 그림과 일지는 양쪽 것을 합쳐요">이 기기 설정 올리기</button><button class="btn" id="sv-dn" title="설정을 모두 서버에 있는 것으로 바꿔요. 그림과 일지는 양쪽 것을 합쳐요">서버에서 가져오기</button></div>
         <div class="row"><input id="sv-in" placeholder="다른 기기의 코드 10자리나 연결 링크"><button class="btn" id="sv-use">이 코드로 가져오기</button></div>
-        <div class="row"><label><input type="checkbox" id="sv-auto" ${store.get('srvAuto', true) ? 'checked' : ''}> 자동 동기화 (바꾸면 1분 안에 올리고, 열 때 다른 기기 설정을 받아요)</label></div><div id="sv-sy" class="st"></div></section>
+        <div class="row"><label><input type="checkbox" id="sv-auto" ${store.get('srvAuto', true) ? 'checked' : ''}> 자동 동기화 (바꾸면 1분 안에 맞추고, 열 때와 열어 둔 동안 5분마다 다른 기기 것을 받아요)</label></div><div id="sv-sy" class="st"></div>
+        <details id="sv-keep"><summary>지난 사본으로 되돌리기 · 연결 코드 바꾸기 · 서버 자료 지우기</summary>
+          <p class="dim">서버는 하루가 바뀌면 전날의 마지막 설정을 이레 치 남겨 둬요. 되돌리면 설정은 그때 것으로 바뀌고, 그림과 일지는 그사이 없어진 것만 다시 들어와요.</p><div id="sv-days"></div>
+          <p class="dim">코드를 남이 봤거나 휴대폰을 잃어버렸으면 연결 코드를 바꾸세요. 서버의 자료와 텔레그램 연결은 새 코드로 옮겨지고, 옛 코드를 쓰는 기기는 더 들어오지 못해요.</p>
+          <div class="row"><button class="btn" id="sv-mv">연결 코드 바꾸기</button><button class="btn" id="sv-del">서버 자료 모두 지우기</button></div><div id="sv-kst" class="st"></div></details></section>
       <section><h4>휴대폰 연결</h4><p class="dim">PC에서 QR을 만들고 휴대폰 카메라로 찍으면, 서버 주소와 코드를 따로 넣지 않아도 설정·알림선을 가져오고 바로 알림을 켤 수 있어요. 아이폰은 홈 화면 앱에서 내 서버 → 위 칸에 이 링크를 붙여넣어요.</p>
         <div class="row"><button class="btn" id="sv-qr">📱 휴대폰 연결 QR 만들기</button><button class="btn" id="sv-lcp" hidden>링크 복사</button></div><div id="sv-qrbox" class="sv-qr" hidden></div><div id="sv-lkst" class="st"></div></section>
-      <section><h4>파일로 백업</h4><p class="dim">서버 없이 이 기기의 즐겨찾기·지표·지표 묶음·그림·알림선·레이아웃·일지를 파일 하나로 내려받아요. 다른 브라우저에서 불러오면 그대로 옮겨져요.</p>
+      <section><h4>파일로 백업</h4><p class="dim">서버 없이 이 기기의 즐겨찾기·지표·지표 묶음·그림·알림선·레이아웃·일지를 파일 하나로 내려받아요. 다른 브라우저에서 불러오면 그대로 옮겨져요. 서버 주소와 연결 코드는 파일에 넣지 않아요.</p>
         <div class="row"><button class="btn" id="bk-out">파일로 내보내기</button><label><input type="checkbox" id="bk-img" checked> 일지 차트 그림도 넣기</label></div>
         <div class="row"><button class="btn" id="bk-in">파일에서 불러오기…</button><input type="file" id="bk-file" accept=".json,application/json" hidden><span id="bk-st" class="st"></span></div></section>
       <section><h4>서버 알림 · 텔레그램 · 휴대폰·PC 알림</h4><p class="dim">차트에 그은 가격 알림선이 서버로 올라가서, 사이트를 꺼 둬도 1분마다 확인하고 텔레그램이나 이 기기 알림(웹 푸시)으로 알려 줘요.</p>
@@ -275,35 +240,55 @@ const S = LC.srv = {
       <section><h4>뉴스 번역</h4><div class="row"><label><input type="checkbox" id="sv-tr" ${store.get('srvTr', true) ? 'checked' : ''}> 영어 뉴스 제목을 한국어로 보기</label><span id="sv-trst" class="st"></span></div></section>
     </div>`, (mb) => {
       const $ = s => mb.querySelector(s), say = (id, t, bad) => { const e = $(id); e.textContent = t; e.classList.toggle('bad', !!bad) };
-      /* 백업: lc_로 시작하는 저장값 전부(오류 기록 빼고) + 원하면 일지 그림 */
+      /* 백업: lc_로 시작하는 저장값(서버 연결 · 잠깐 담아 둔 시세 · 오류 기록은 빼고) + 원하면 일지 그림 */
       $('#bk-out').onclick = async () => { const data = {};
-        for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(k.startsWith('lc_') && k !== 'lc_errLog') data[k] = localStorage.getItem(k) }
+        for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(k.startsWith('lc_') && !LC.marks.junk.test(k)) data[k] = localStorage.getItem(k) }
         let imgs = null; if($('#bk-img').checked){ try{ imgs = await LC.idb.get('jrImg') }catch(e){} }
         const d = new Date(), name = `wuho-backup-${d.getFullYear()}${LC.pad(d.getMonth()+1)}${LC.pad(d.getDate())}.json`;
         const url = URL.createObjectURL(new Blob([JSON.stringify({ app:'wuho', v:1, t:Date.now(), data, imgs })], { type:'application/json' }));
         LC.download(name, url); setTimeout(() => URL.revokeObjectURL(url), 5000); say('#bk-st', `${Object.keys(data).length}개 항목${imgs ? ` · 그림 ${Object.keys(imgs).length}장` : ''} 내보냈어요`) };
       $('#bk-in').onclick = () => $('#bk-file').click();
       $('#bk-file').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if(!f) return;
-        try{ const j = JSON.parse(await f.text()); if(!j || j.app !== 'wuho' || typeof j.data !== 'object') throw new Error('우호 백업 파일이 아니에요');
-          const n = Object.keys(j.data).filter(k => k.startsWith('lc_')).length;
-          if(!confirm(`백업(${new Date(j.t).toLocaleString()})의 ${n}개 항목으로 지금 설정을 바꿀까요? 이 파일에 없는 설정은 그대로 둬요. 바꾼 뒤 새로 고쳐요.`)) return;
-          Object.entries(j.data).forEach(([k, v]) => { if(k.startsWith('lc_') && typeof v === 'string') localStorage.setItem(k, v) });
-          if(j.imgs && typeof j.imgs === 'object'){ const cur = await LC.idb.get('jrImg').catch(() => null); await LC.idb.set('jrImg', { ...(cur || {}), ...j.imgs }) }
-          say('#bk-st', '불러왔어요. 새로 고칠게요'); setTimeout(() => location.reload(), 800) }
-        catch(err){ say('#bk-st', /quota/i.test(err.message) ? '저장 공간이 모자라요' : err.message, true) } };
+        try{ let j = null; try{ j = JSON.parse(await f.text()) }catch(x){} if(!j || j.app !== 'wuho' || !j.data || typeof j.data !== 'object') throw new Error('우호 백업 파일이 아니에요');
+          const n = Object.keys(j.data).filter(k => k.startsWith('lc_') && k !== 'lc_tomb' && !LC.marks.junk.test(k)).length;
+          if(!confirm(`백업(${new Date(j.t).toLocaleString()})의 ${n}개 항목으로 지금 설정을 바꿀까요? 그림과 일지는 지금 없는 기록만 더하고, 이 파일에 없는 설정은 그대로 둬요. 바꾼 뒤 새로 고쳐요.`)) return;
+          if(LC.snap) await LC.snap.keep('백업 파일을 불러오기 전').catch(() => {}); LC.sync.bring(j.data);
+          /* 차트 그림은 이 사이트가 만드는 모양(그림 글자)만 받아요 */
+          const pic = v => [].concat(v).every(x => x == null || (typeof x === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(x))), im = Object.entries(j.imgs && typeof j.imgs === 'object' ? j.imgs : {}).filter(([, v]) => pic(v));
+          if(im.length) await LC.idb.change('jrImg', cur => ({ ...(cur || {}), ...Object.fromEntries(im) }));
+          this.renew('불러왔어요. 새로 고칠게요'); say('#bk-st', '불러왔어요. 새로 고칠게요') }
+        catch(err){ say('#bk-st', err.message, true) } };
       const paint = () => { const i = this.info; $('#sv-code').textContent = this.code || '아직 없음';
         say('#sv-st', !this.on ? '주소를 넣고 연결 확인을 눌러 주세요' : !i ? '확인 전' : `연결됨 · 서버 v${esc(String(i.v || '?'))} · 텔레그램 ${i.tg ? '✓' : '✗ (TG_TOKEN 없음)'} · 웹 푸시 ${i.wp ? '✓' : `✗ (v${NEED_V} 필요)`} · 번역 ${i.ai ? '✓' : '✗ (번역 연결 없음)'} · 저장소 ${i.kv ? '✓' : '✗'}`
           + (oldV(i) ? ` · ⚠ 서버 코드가 옛 버전이에요. 아래에서 자동 업데이트를 켜거나 새 코드(v${NEED_V})를 복사해 Cloudflare에 붙여 넣으면 ${newIn(i)}` : ''), this.on && i && (!(i.kv && i.tg) || oldV(i)));
-        say('#sv-trst', this.info && !this.info.ai ? '서버에 번역이 아직 꺼져 있어요. Cloudflare 워커 설정 → 바인딩에서 Workers AI 를 이름 AI 로 넣으면 키 없이 무료로 켜져요' : this.info && this.info.aiKind === 'workers-ai' ? 'Cloudflare 무료 번역 모델을 쓰는 중이에요' : '');
+        say('#sv-trst', this.info && this.info.ai && this.atLeast(2.7) && !this.code ? '연결 코드가 있어야 번역해요. 위의 “이 기기 설정 올리기”로 먼저 만들어 주세요' : this.info && !this.info.ai ? '서버에 번역이 아직 꺼져 있어요. Cloudflare 워커 설정 → 바인딩에서 Workers AI 를 이름 AI 로 넣으면 키 없이 무료로 켜져요' : this.info && this.info.aiKind === 'workers-ai' ? 'Cloudflare 무료 번역 모델을 쓰는 중이에요' : '');
         const a = $('#sv-link'); if(i && i.bot && this.code){ a.href = `https://t.me/${i.bot}?start=${this.code}`; a.classList.remove('off') } else { a.removeAttribute('href'); a.classList.add('off') } };
       const tgStatus = async () => { if(!this.on || !this.code) return say('#sv-tgst', '먼저 동기화 코드를 만들어 주세요(“이 기기 설정 올리기”)');
         try{ const d = await this.api('/tg/status/' + this.code); say('#sv-tgst', d.linked ? `연결됨 · 서버에 알림 ${d.alerts}개` : '아직 연결 안 됨: 위 버튼으로 봇을 열고 시작(Start)을 눌러 주세요') }catch(e){ say('#sv-tgst', e.message, true) } };
       const run = (id, fn) => async () => { say(id, '처리 중…'); try{ say(id, await fn()) }catch(e){ say(id, e.message, true) } paint() };
+      /* 되돌릴 수 없는 단추는 6초 안에 두 번 눌러야 해요 */
+      const twice = (b, again, fn) => { const t = b.textContent; let tm; b.onclick = () => { clearTimeout(tm); const on = b.dataset.sure === '1', off = () => { b.dataset.sure = ''; b.textContent = t; b.classList.remove('pri') }; off(); if(on) return fn(); b.dataset.sure = '1'; b.textContent = again; b.classList.add('pri'); tm = setTimeout(off, 6000) } };
+      const hm = t => { const d = new Date(t), s = `${LC.pad(d.getHours())}:${LC.pad(d.getMinutes())}`; return d.toDateString() === new Date().toDateString() ? '오늘 ' + s : `${d.getMonth() + 1}월 ${d.getDate()}일 ${s}` };
+      const syncSt = () => { if(!this.on || !this.code) return; const t = store.get('srvOkAt', 0);
+        if(this.dead) say('#sv-sy', '이 코드는 서버에 더 없어요. 다른 기기에서 코드를 바꿨으면 그 기기의 새 연결 링크를 넣고, 아니면 “이 기기 설정 올리기”로 새 코드를 만들어 주세요', true);
+        else if(this.err) say('#sv-sy', `${hm(this.err.t)}에 맞추지 못했어요. ${this.err.m}`, true); else if(t) say('#sv-sy', `마지막으로 맞춘 때: ${hm(t)}`) };
       $('#sv-chk').onclick = run('#sv-st', async () => { let u = $('#sv-url').value.trim(); if(u && !/^https:\/\//.test(u)) u = 'https://' + u; store.set('srvUrl', u); if(!u){ this.info = null; return '서버 연결을 껐어요' } await this.check(); setTimeout(tgStatus, 100); return '연결됐어요' });
-      $('#sv-up').onclick = run('#sv-sy', async () => { const n = await this.upload(); setTimeout(tgStatus, 50); this.pushAlerts(); return `설정 ${n}개를 올렸어요` });
+      $('#sv-up').onclick = run('#sv-sy', async () => { const n = await this.upload(true); setTimeout(tgStatus, 50); this.pushAlerts(); return `설정 ${n}개를 올렸어요` });
       $('#sv-dn').onclick = run('#sv-sy', async () => { if(!this.code) throw new Error('아직 코드가 없어요'); const n = await this.download(); setTimeout(() => location.reload(), 900); return `설정 ${n}개를 가져왔어요. 새로 고칠게요` });
-      $('#sv-use').onclick = run('#sv-sy', async () => { const L = this.parseLink($('#sv-in').value); if(L){ const n = await this.linkUse(L); setTimeout(() => location.reload(), 900); return `설정 ${n}개를 가져왔어요. 새로 고칠게요` }
+      $('#sv-use').onclick = run('#sv-sy', async () => { const L = this.parseLink($('#sv-in').value); if(L){ this.askLink(L); return '' } if(!this.on) throw new Error('먼저 서버 주소를 넣고 연결 확인을 눌러 주세요. 연결 링크를 넣으면 주소까지 한 번에 돼요');
         const c = $('#sv-in').value.trim().toUpperCase(); if(!/^[A-Z2-9]{10}$/.test(c)) throw new Error('코드는 10자리예요'); const n = await this.download(c); setTimeout(() => location.reload(), 900); return `설정 ${n}개를 가져왔어요. 새로 고칠게요` });
+      /* 지난 사본: 이 칸을 펼 때 받아 와요 */
+      const days = async () => { const box = $('#sv-days'); if(!this.on || !this.code || this.dead) return void (box.innerHTML = '<div class="st">연결 코드가 있어야 볼 수 있어요</div>'); if(!this.atLeast(2.7)) return void (box.innerHTML = `<div class="st">서버 v2.7부터 쓸 수 있어요. 지금 서버는 v${esc(String((this.info || {}).v || '?'))}이에요</div>`);
+        box.innerHTML = '<div class="st">불러오는 중…</div>';
+        try{ const L = (await this.days()).sort((a, b) => b.at - a.at); box.innerHTML = L.length ? L.map(x => `<div class="ah-r"><b>${esc(hm(x.at))}</b><span>${esc([x.nm, x.sum, x.id === 'b' ? '통째로 바꾸기 직전' : ''].filter(Boolean).join(' · '))}</span><button class="btn" data-day="${esc(x.id)}">이때로 되돌리기</button></div>`).join('') : '<div class="st">아직 남은 사본이 없어요. 하루가 바뀌고 처음 맞출 때 전날 것이 남아요</div>';
+          box.querySelectorAll('[data-day]').forEach(b => twice(b, '한 번 더 누르면 되돌려요', run('#sv-kst', async () => { const r = await this.dayBack(b.dataset.day); this.renew('되돌렸어요. 새로 고칠게요'); return `설정 ${r.n}개를 그때 것으로 바꾸고, 없어졌던 그림과 일지 ${r.add}개를 다시 넣었어요` }))) }
+        catch(e){ box.innerHTML = `<div class="st bad">${esc(e.message)}</div>` } };
+      $('#sv-keep').ontoggle = e => { if(e.target.open) days() };
+      const need27 = () => { if(!this.on || !this.code || this.dead) throw new Error('연결 코드가 없어요'); if(!this.atLeast(2.7)) throw new Error('서버 v2.7부터 할 수 있어요. 먼저 서버 코드를 업데이트해 주세요') };
+      twice($('#sv-mv'), '한 번 더 누르면 바꿔요', run('#sv-kst', async () => { need27(); const d = await this.move(); $('#sv-qrbox').hidden = $('#sv-lcp').hidden = true; setTimeout(tgStatus, 50);
+        return `새 코드로 바꿨어요. 다른 기기는 아래 “휴대폰 연결 QR”로 다시 이어 주세요${d.tg ? '. 텔레그램 연결은 그대로 옮겼어요. 내 텔레그램으로 온 안내가 없으면 “텔레그램 연결하기”를 다시 눌러 주세요' : ''}` }));
+      twice($('#sv-del'), '정말 지울까요? 되돌릴 수 없어요', run('#sv-kst', async () => { need27(); await this.wipe(); $('#sv-tg').checked = $('#sv-push').checked = false; $('#sv-qrbox').hidden = $('#sv-lcp').hidden = true; wpPaint(); say('#sv-sy', ''); say('#sv-tgst', ''); $('#sv-days').innerHTML = '';
+        return '서버에 있던 설정 · 일지 · 알림 · 텔레그램 연결 · 사본을 모두 지웠어요. 이 기기의 것은 그대로예요' }));
       const showLink = async () => { if(!this.on) throw new Error('먼저 서버 주소를 넣고 연결 확인을 눌러 주세요'); await this.upload(); store.set('srvTg', true); $('#sv-tg').checked = true; this.pushAlerts();   /* PC에서 그은 알림선도 서버가 지켜보다 휴대폰으로 보내게 */
         const link = this.linkOf(), box = $('#sv-qrbox'); $('#sv-lcp').hidden = false; $('#sv-lcp').dataset.link = link;
         try{ if(!window.qrcode) await LC.loadJS('lib/qrcode-2.0.4.js'); const q = qrcode(0, 'M'); q.addData(link); q.make(); box.innerHTML = q.createSvgTag({ cellSize: 4, margin: 3, scalable: true }) + `<code>${esc(link)}</code>` }
@@ -337,23 +322,19 @@ const S = LC.srv = {
       $('#sv-wp').onclick = run('#sv-wpst', async () => { if(store.get('srvWp', false)){ await this.wpOff(); wpPaint(); return '이 기기 알림을 껐어요' }
         const d = await this.wpOn(); $('#sv-tg').checked = true; if(this.remote) this.remote.wp = d.n; wpPaint(); return `켰어요 · 받는 기기 ${d.n}대. 시험 푸시로 확인해 보세요` });
       $('#sv-wpt').onclick = run('#sv-wpst', async () => { const d = await this.api('/wp/' + this.code + '/test', { method: 'POST' }); return `보냈어요 (기기 ${d.sent}/${d.n}대). 안 오면 기기의 알림 설정을 확인해 주세요` });
-      wpPaint();
+      wpPaint(); syncSt();
       $('#sv-tr').onchange = e => { store.set('srvTr', e.target.checked); LC.news && LC.news.items.length && (e.target.checked ? this.translate(LC.news.items, () => LC.bus && LC.bus.emit && LC.bus.emit('newsTr')) : (LC.news.items.forEach(x => delete x.ko), LC.bus && LC.bus.emit && LC.bus.emit('newsTr'))) };
       paint(); if(this.on) this.check().then(paint, () => say('#sv-st', '서버에 닿지 않아요. 주소를 확인해 주세요', true)).then(tgStatus);
     }, 'mid');
   }
 };
-if(LC.Drawings){ const o = LC.Drawings.prototype.save; LC.Drawings.prototype.save = function(){ this.items.forEach(x => { if(x.type === 'alert' && !x.id) x.id = S.newId() }); o.call(this); const has = this.items.some(x => x.type === 'alert' || (x.o && x.o.al)); if(has || this._hadAlert) S.pushAlerts(); this._hadAlert = has } }
-{ const set0 = store.set.bind(store); store.set = (k, v) => { if(k === 'journal' || k.startsWith('dr_')) tombTrack(k, v); const ok = set0(k, v); if(!/^(srv|newsSeen|cgMeta|trCache|sigLog)/.test(k)) S.autoQueue(k); return ok } }
-S._merge = { mergeArr, applyRemote, tombTrack };
+if(LC.Drawings){ const o = LC.Drawings.prototype.save; LC.Drawings.prototype.save = function(){ o.call(this); const has = this.items.some(x => x.type === 'alert' || (x.o && x.o.al)); if(has || this._hadAlert) S.pushAlerts(); this._hadAlert = has } }
 /* 휴대폰 연결 링크로 열었을 때: 묻고 가져온 뒤 새로 고치고, 내 서버 창을 열어 알림 켜기 단추를 보여 줘요 */
 { const L = /^#link=/.test(location.hash) && S.parseLink(location.hash); if(L || /^#link=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
-  if(L) setTimeout(() => LC.modal('PC와 연결', `<div class="srv"><p>PC의 설정·지표·알림선을 이 기기로 가져오고, 같은 코드로 알림을 받아요.</p><p class="dim">서버 ${esc(L.u.replace(/^https:\/\//, ''))} · 코드 ${esc(L.c.slice(0, 3))}•••••••</p><div class="row"><button class="btn pri" id="lk-go">가져오기</button><span id="lk-st" class="st"></span></div></div>`, (mb, close) => {
-    mb.querySelector('#lk-go').onclick = async e => { const st = mb.querySelector('#lk-st'); e.target.disabled = true; st.textContent = '가져오는 중…';
-      try{ const n = await S.linkUse(L); st.textContent = `설정 ${n}개를 가져왔어요. 새로 고칠게요`; setTimeout(() => location.reload(), 700) }catch(x){ st.textContent = x.message; st.classList.add('bad'); e.target.disabled = false } } }, 'mid'), 1200);
+  if(L) setTimeout(() => S.askLink(L), 1200);
   else if(sessionStorage.srvLinked) setTimeout(() => S.open(), 1500) }
 if(S.on){ S.check().then(i => { if(oldV(i) && Date.now() - store.get('srvOldWarn', 0) > 864e5){ store.set('srvOldWarn', Date.now());
-    setTimeout(() => LC.toast(`내 서버가 옛 버전(v${i.v || '?'})이에요. ${HOWUP(NEED_V)} ${newIn(i)}.`, 'alert', 12000), 3000) } }).catch(() => {}); S.autoPull(); setTimeout(() => S.wpKeep(), 8000); if(LC.Drawings){ setTimeout(() => S.pull(), 4000); setInterval(() => S.pull(), 60000) } } else S.ready = true;
+    setTimeout(() => LC.toast(`내 서버가 옛 버전(v${i.v || '?'})이에요. ${HOWUP(NEED_V)} ${newIn(i)}.`, 'alert', 12000), 3000) } }).catch(() => {}); setTimeout(() => S.wpKeep(), 8000); if(LC.Drawings){ setTimeout(() => S.pull(), 4000); setInterval(() => S.pull(), 60000) } }
 /* 웹 푸시 알림을 누르면 서비스 워커가 열려 있는 창으로 주소를 보내요: 그 종목 차트(?s=, 스캐너 신호면 &sig=스캐너&t=시간봉&d=방향&at=신호 봉)나 패널(?panel=)을 열어요 */
 if('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { const d = e.data || {}, A = LC.app; if(d.type !== 'open' || !d.url || !A) return;
   try{ const u = new URL(d.url, location.href), q = u.searchParams, s = q.get('s'), pn = q.get('panel');

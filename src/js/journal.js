@@ -21,11 +21,12 @@ LC.riskSize = sugSize;
    IndexedDB를 못 쓰는 브라우저면 예전처럼 localStorage에 30개까지 둬요 */
 const IMG_KEY = 'lc_jrImg'; let IMGS = {}, IMG_DB = true, IMG_MAX = 300;
 const imgsAll = () => IMGS;
-const imgsSave = o => { const order = (store.get('journal', []) || []).slice().sort((a, b) => (b.openAt || b.at) - (a.openAt || a.at)).map(r => r.id);
-  Object.keys(o).forEach(k => { if(!order.includes(k)) delete o[k] });
-  let keep = order.filter(k => o[k]); while(keep.length > IMG_MAX) delete o[keep.pop()]; IMGS = o;
-  if(IMG_DB) return LC.idb.set('jrImg', o).catch(() => LC.toast('차트 그림을 저장하지 못했어요. 저장 공간을 확인해 주세요.', 'alert', 7000));
-  for(let i = 0; i < 30; i++){ try{ localStorage.setItem(IMG_KEY, JSON.stringify(o)); break }catch(e){ keep = order.filter(k => o[k]); if(!keep.length) break; delete o[keep.pop()] } } };
+/* 새 기록의 그림부터 IMG_MAX개. 기록이 없어진 그림은 맨 뒤로 두고 자리가 모자랄 때만 지워요 (기록을 되돌리면 그림도 다시 보이게) */
+const imgsTrim = o => { const at = new Map((store.get('journal', []) || []).map(r => [r.id, r.openAt || r.at || 1])), ids = Object.keys(o).sort((a, b) => (at.get(b) || 0) - (at.get(a) || 0)); while(ids.length > IMG_MAX) delete o[ids.pop()]; return ids };
+/* 기록 하나의 그림을 넣거나(im) 지워요(null). 다른 창이 넣은 그림을 잃지 않게 저장된 것에 이 기록만 바꿔 넣어요 */
+const imgsPut = (id, im) => { const put = o => { if(im) o[id] = im; else delete o[id]; return o };
+  if(IMG_DB) return LC.idb.change('jrImg', cur => { const o = put({ ...(cur || {}) }); imgsTrim(o); return o }).then(o => { IMGS = o }).catch(() => LC.toast('차트 그림을 저장하지 못했어요. 저장 공간을 확인해 주세요.', 'alert', 7000));
+  const ids = imgsTrim(put(IMGS)); for(;;){ try{ localStorage.setItem(IMG_KEY, JSON.stringify(IMGS)); return Promise.resolve() }catch(e){ if(!ids.length) return Promise.resolve(); delete IMGS[ids.pop()] } } };
 const imgsLoad = () => LC.idb.get('jrImg').then(v => { IMGS = v || {}; const old = localStorage.getItem(IMG_KEY);
     if(old){ try{ IMGS = { ...JSON.parse(old), ...IMGS } }catch(e){} return LC.idb.set('jrImg', IMGS).then(() => localStorage.removeItem(IMG_KEY)) } })
   .catch(() => { IMG_DB = false; IMG_MAX = 30; try{ IMGS = JSON.parse(localStorage.getItem(IMG_KEY)) || {} }catch(e){ IMGS = {} } })
@@ -33,7 +34,7 @@ const imgsLoad = () => LC.idb.get('jrImg').then(v => { IMGS = v || {}; const old
 const snap = sym => { const v = LC.app && (LC.app.views.find(x => x.sym === sym && x.candles && x.candles.length) || null); if(!v) return null;
   try{ const c = v.snapCanvas(), k = Math.min(1, 640 / c.width), t = document.createElement('canvas'); t.width = Math.round(c.width * k); t.height = Math.round(c.height * k);
     const g = t.getContext('2d'); g.fillStyle = '#0b0c0f'; g.fillRect(0, 0, t.width, t.height); g.drawImage(c, 0, 0, t.width, t.height); return t.toDataURL('image/jpeg', .62) }catch(e){ return null } };
-const bigImg = (src, title) => LC.modal(title, `<img src="${src}" style="width:100%;border-radius:8px;display:block">`, null, 'wide');
+const bigImg = (src, title) => LC.modal(title, `<img src="${esc(src)}" style="width:100%;border-radius:8px;display:block">`, null, 'wide');
 const I = p => `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 
 /* 한 기록의 결과 계산 */
@@ -126,8 +127,8 @@ const J = {
     const IM = imgsAll();
     return head + L.map(r => { const c = calc(r), st = (STATUS.find(s => s[0] === r.status) || [, ''])[1];
       const res = r.status === 'closed' ? `<b class="num ${cls(c.pct)}">${c.R != null ? fmtR(c.R) : fmtP(c.pct)}</b><small class="num ${cls(c.pct)}">${fmtP(c.pct)}${c.usd != null ? ` · ${c.usd >= 0 ? '+' : '-'}$${Math.abs(c.usd) >= 1000 ? LC.fmtBig(Math.abs(c.usd)) : Math.abs(c.usd).toFixed(1)}` : ''}</small>`
-        : `<span class="jr-st ${r.status}">${st}</span>${c.plan ? `<small class="dim num">계획 1:${c.plan.toFixed(2)}</small>` : ''}`;
-      return `<div class="jr-row" data-id="${r.id}"><div class="jr-l"><div><b>${esc((r.sym || '').replace(/USDT$/, ''))}</b><i class="jr-side ${r.side}">${r.side === 'short' ? '숏' : '롱'}${r.lev > 1 ? ' ' + r.lev + 'x' : ''}</i>${r.tf ? `<small class="dim">${esc(r.tf)}</small>` : ''}${IM[r.id] && IM[r.id].some(Boolean) ? `<span class="jr-cam" title="차트 그림 있음">${I('<rect x="2" y="5" width="14" height="10" rx="2"/><circle cx="9" cy="10" r="2.6"/><path d="M6.5 5l1-2h3l1 2"/>')}</span>` : ''}</div>
+        : `<span class="jr-st ${esc(r.status)}">${st}</span>${c.plan ? `<small class="dim num">계획 1:${c.plan.toFixed(2)}</small>` : ''}`;
+      return `<div class="jr-row" data-id="${esc(r.id)}"><div class="jr-l"><div><b>${esc((r.sym || '').replace(/USDT$/, ''))}</b><i class="jr-side ${r.side === 'short' ? 'short' : 'long'}">${r.side === 'short' ? '숏' : '롱'}${r.lev > 1 ? ' ' + +r.lev + 'x' : ''}</i>${r.tf ? `<small class="dim">${esc(r.tf)}</small>` : ''}${IM[r.id] && IM[r.id].some(Boolean) ? `<span class="jr-cam" title="차트 그림 있음">${I('<rect x="2" y="5" width="14" height="10" rx="2"/><circle cx="9" cy="10" r="2.6"/><path d="M6.5 5l1-2h3l1 2"/>')}</span>` : ''}</div>
         <small class="dim">${r.openAt ? kst(r.openAt, { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit' }) : ''}${(r.reasons || []).length ? ' · ' + esc(r.reasons.slice(0, 3).join(', ')) : ''}</small>
         ${(r.mistakes || []).length ? `<small class="jr-mk">${esc(r.mistakes.join(', '))}</small>` : ''}</div>
         <div class="jr-r">${res}</div><button class="jr-go" data-go="1" title="차트에서 보기">${I('<path d="M3 13l4-4 3 3 5-6"/><path d="M11 6h4v4"/>')}</button></div>` }).join('');
@@ -188,7 +189,7 @@ const J = {
     LC.modal(isNew ? '매매 기록' : '매매 기록 고치기', html, (mb, close) => {
       const q = s => mb.querySelector(s), val = id => { const x = parseFloat(q(id).value); return isFinite(x) && x > 0 ? x : null };
       const drawImgs = () => { q('#jfImgs').innerHTML = ['진입 때', '청산 때'].map((n, i) => IMG[i]
-          ? `<div class="jf-im"><img src="${IMG[i]}" data-big="${i}" alt="${n} 차트"><span>${n}</span><button type="button" data-rm="${i}" title="빼기">✕</button></div>`
+          ? `<div class="jf-im"><img src="${esc(IMG[i])}" data-big="${i}" alt="${n} 차트"><span>${n}</span><button type="button" data-rm="${i}" title="빼기">✕</button></div>`
           : `<button type="button" class="jf-im empty" data-cap="${i}"><b>📷</b><span>${n} 차트 담기</span><small class="dim">지금 보고 있는 ${esc(r.sym)} 차트</small></button>`).join('') };
       q('#jfImgs').onclick = e => { const t = e.target, cap = t.closest('[data-cap]'), rm = t.closest('[data-rm]'), big = t.closest('[data-big]');
         if(cap){ const d = snap(q('#jfSym').value.trim().toUpperCase() || r.sym); if(d){ IMG[+cap.dataset.cap] = d; imgDirty = true; drawImgs() } else LC.toast('지금 열려 있는 차트에 이 종목이 없어요. 차트를 이 종목으로 바꾼 뒤 담아 주세요.', '', 4000) }
@@ -232,13 +233,13 @@ const J = {
       mb.querySelectorAll('.jr-chip').forEach(b => b.classList.add('jf-chip'));
       q('.jf-now').onclick = () => { const vv = this.app.views.find(x => x.sym === q('#jfSym').value.trim().toUpperCase() && x.last) || (this.app.v && this.app.v.sym === r.sym ? this.app.v : null);
         const px = vv && vv.last ? vv.last.close : ((this.app.tickers[r.m || 'futures'] || {})[r.sym] || {}).c; if(px){ q('#jfX').value = +(+px).toFixed(vv && vv.prec != null ? vv.prec : 6); q('#jfC').value = toLocal(Date.now()); q('#jfSt').value = 'closed'; read() } };
-      if(!isNew) q('#jfDel').onclick = () => { this.list = this.list.filter(x => x.id !== r.id); const o = imgsAll(); delete o[r.id]; imgsSave(o); close() };
+      if(!isNew) q('#jfDel').onclick = () => { this.list = this.list.filter(x => x.id !== r.id); imgsPut(r.id, null); close() };
       q('#jfRuEd').onclick = () => this.rulesModal();
       q('#jfCancel').onclick = close;
       q('#jfOk').onclick = () => { read(); const L = this.list.filter(x => x.id !== r.id), z = this.list.find(x => x.id === r.id);
         /* "내가 든 것"이 적는 값은 창을 연 뒤에 바뀌었을 수 있어서 지금 것으로. 손절을 고쳤으면 그 손절부터 다시 봐요 */
         if(z && z.sig){ ['rem', 'rem0', 'got0', 'sl', 'tg', 'td', 'x', 'b0', 'late', 'free', 'add', 'ad0'].forEach(k => { if(k in z) r[k] = z[k]; else delete r[k] }); if(z.stop !== r.stop) delete r.sl }
-        r.upd = Date.now(); L.push(r);
+        r.upd = LC.after((z || r).upd || (z || r).closeAt || (z || r).at); L.push(r);
         if(r.setup && !setups().includes(r.setup)) store.set('jrSetups', [...store.get('jrSetups', []), r.setup].slice(-20));
         const wasClosed = !isNew && (this.list.find(x => x.id === r.id) || {}).status === 'closed';
         if(isNew && !IMG[0] && !pre?.noShot){ const d = snap(r.sym); if(d){ IMG[0] = d; imgDirty = true } }
@@ -246,7 +247,7 @@ const J = {
         const b0 = brkState(this.list);
         this.list = L; const b1 = brkState(this.list);
         if(b1 && b1.active && !(b0 && b0.active)) setTimeout(() => LC.toast(`오늘 연속 ${b1.n}번 손실이에요. ${brkCfg().mins}분 쉬어 가요. 차트에서 잠깐 떨어져 보세요.`, 'alert', 9000), 400);
-        if(imgDirty){ const o = imgsAll(); if(IMG[0] || IMG[1]) o[r.id] = IMG; else delete o[r.id]; imgsSave(o) } close();
+        if(imgDirty) imgsPut(r.id, IMG[0] || IMG[1] ? IMG : null).then(() => this.render()); close();
         LC.toast(isNew ? '매매 일지에 기록했어요' : '저장했어요', 'ok', 2500); if(isNew && this.app) this.app.showPanel && this.app.showPanel('journal') };
       read();
     }, 'wide');
@@ -376,5 +377,6 @@ const J = {
   }
 };
 LC.journal = J; imgsLoad();
+LC.onStore(/^journal$/, () => { imgsLoad(); J.app && J.app.views.forEach(x => x.drawings && x.drawings.updateBar()) });   /* 다른 창에서 적거나 고치면 여기 목록도 (imgsLoad가 다시 그려요) */
 LC.panels.push(J);
 })();

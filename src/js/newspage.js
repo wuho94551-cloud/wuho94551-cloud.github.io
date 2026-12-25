@@ -1,6 +1,6 @@
 /* 뉴스 페이지: 왼쪽 섹션·상태·키워드, 가운데 실시간 와이어, 오른쪽 레포트·거래소 공지 */
 (() => {
-const { $, esc, store } = LC, N = LC.news;
+const { $, esc, link, store } = LC, N = LC.news;
 const REPORTS = [
   ['한국 주식 레포트', [['한경컨센서스','증권사 리포트 모음','https://consensus.hankyung.com/'], ['네이버페이 리서치','종목·산업 분석','https://finance.naver.com/research/'], ['FnGuide','컨센서스·재무','https://www.fnguide.com/']]],
   ['크립토 레포트', [['쟁글 Xangle','국내 코인 공시·리서치','https://xangle.io/research'], ['Messari','프로젝트 리서치','https://messari.io/research'], ['The Block','데이터·리서치','https://www.theblock.co/data']]],
@@ -22,14 +22,14 @@ function left(){
   const T = N.trending();
   $('trend').innerHTML = T.length ? T.map((k, i) => `<div class="kw" data-q="${esc(k.w)}"><i class="num">${i + 1}</i>${esc(k.w)}${k.isNew ? '<em>NEW</em>' : ''}<span class="n num">${k.n}${k.up ? ' ▲' : ''}</span></div>`).join('') : '<div class="empty">아직 모인 게 적어요</div>';
   const hot = H.filter(x => x.srcN > 1 && Date.now() - x.t < 864e5).sort((a, b) => b.srcN - a.srcN || b.t - a.t).slice(0, 6);
-  $('hot').innerHTML = hot.length ? hot.map(x => `<a class="hot" href="${esc(x.link)}" target="_blank" rel="noopener"><b class="num">${x.srcN}곳</b>${esc(x.ko || x.title)}</a>`).join('') : '<div class="empty">겹친 보도가 아직 없어요</div>';
+  $('hot').innerHTML = hot.length ? hot.map(x => `<a class="hot"${link(x.link)}><b class="num">${x.srcN}곳</b>${esc(x.ko || x.title)}</a>`).join('') : '<div class="empty">겹친 보도가 아직 없어요</div>';
 }
 function wire(){
   ['imp','sort','lang'].forEach(k => $(k).querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v == S[k])));
   const q = S.q.toLowerCase();
   let L = heads().filter(x => (S.sec === 'all' || x.secs.includes(S.sec)) && x.stars >= S.imp && (S.lang === 'all' || x.lang === S.lang) && (!q || x.title.toLowerCase().includes(q) || (x.ko || '').toLowerCase().includes(q) || x.src.toLowerCase().includes(q)));
   if(!L.length){ $('wire').innerHTML = `<div class="empty">${N.at ? '조건에 맞는 뉴스가 없어요' : '뉴스를 모으는 중이에요…'}</div>`; return }
-  const row = x => { const s = N.STATUS[x.status]; return `<a class="wr s${x.stars}" href="${esc(x.link)}" target="_blank" rel="noopener"><span class="t num">${hm(x.t)}</span><span class="nst" style="--c:${s[2]}">${s[0]}</span><span class="src ${x.lang}" title="${esc(x.src)}">${esc(x.src)}</span><span class="ti"${x.ko ? ` title="${esc(x.title)}"` : ''}>${N.isNew(x) ? '<span class="new">NEW</span>' : ''}${esc(x.ko || x.title)}${x.srcN > 1 ? `<span class="cnt">+${x.srcN - 1}곳</span>` : ''}</span><span class="stars s${x.stars}">${'★'.repeat(x.stars)}</span></a>` };
+  const row = x => { const s = N.STATUS[x.status]; return `<a class="wr s${x.stars}"${link(x.link)}><span class="t num">${hm(x.t)}</span><span class="nst" style="--c:${s[2]}">${s[0]}</span><span class="src ${x.lang}" title="${esc(x.src)}">${esc(x.src)}</span><span class="ti"${x.ko ? ` title="${esc(x.title)}"` : ''}>${N.isNew(x) ? '<span class="new">NEW</span>' : ''}${esc(x.ko || x.title)}${x.srcN > 1 ? `<span class="cnt">+${x.srcN - 1}곳</span>` : ''}</span><span class="stars s${x.stars}">${'★'.repeat(x.stars)}</span></a>` };
   if(S.sort === 's'){ L = L.filter(x => Date.now() - x.t < 864e5).sort((a, b) => b.stars - a.stars || b.srcN - a.srcN || b.t - a.t);
     const g = { 3:'★★★ 시장 전체', 2:'★★ 한 섹터', 1:'★ 참고' }; let last = 0, h = '';
     L.slice(0, 250).forEach(x => { if(x.stars !== last){ last = x.stars; h += `<div class="tsep">${g[x.stars]} · 최근 24시간</div>` } h += row(x) }); $('wire').innerHTML = h; return }
@@ -42,7 +42,7 @@ function notices(){
   const K = [['all','전체'], ...Object.entries(N.NKIND)], cnt = { all:N.notices.length }; N.notices.forEach(x => cnt[x.kind] = (cnt[x.kind] || 0) + 1);
   $('nk').innerHTML = K.map(([k, v]) => `<button data-k="${k}" class="${S.nk === k ? 'on' : ''}">${v} ${cnt[k] || 0}</button>`).join('');
   const L = N.notices.filter(x => S.nk === 'all' || x.kind === S.nk).slice(0, 60);
-  $('notices').innerHTML = L.length ? L.map(x => `<a class="ni" href="${esc(x.link)}" target="_blank" rel="noopener"><span class="exl ${x.ex}">${x.ex.slice(0, 2).toUpperCase()}</span><div><div class="m"><b>${x.ex}</b><span class="nk ${x.kind}">${N.NKIND[x.kind]}</span><span class="dim">${ago(x.t)}</span></div><div class="ti">${esc(x.title)}</div></div></a>`).join('')
+  $('notices').innerHTML = L.length ? L.map(x => `<a class="ni"${link(x.link)}><span class="exl ${esc(x.ex)}">${esc(x.ex.slice(0, 2).toUpperCase())}</span><div><div class="m"><b>${esc(x.ex)}</b><span class="nk ${x.kind}">${N.NKIND[x.kind]}</span><span class="dim">${ago(x.t)}</span></div><div class="ti">${esc(x.title)}</div></div></a>`).join('')
     : `<div class="empty">${N.notices.length ? '이 분류 공지가 없어요' : '공지를 못 받았어요'}</div>`;
   $('nAt').textContent = N.notices.length ? ago(Date.now()) + ' 갱신' : '';
 }
@@ -60,6 +60,7 @@ const chip = (k, num) => $(k).onclick = e => { const b = e.target.closest('[data
 chip('imp', true); chip('sort'); chip('lang');
 $('q').oninput = e => { S.q = e.target.value.trim(); wire() };
 $('trend').onclick = e => { const k = e.target.closest('[data-q]'); if(!k) return; $('q').value = S.q = k.dataset.q; wire() };
+$('calMore').onclick = () => LC.cal.modal();
 $('nk').onclick = e => { const b = e.target.closest('[data-k]'); if(!b) return; S.nk = b.dataset.k; notices() };
 right(); load(); loadN();
 LC.bus.on('newsTr', all);

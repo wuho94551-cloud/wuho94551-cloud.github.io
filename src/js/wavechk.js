@@ -356,8 +356,8 @@ function judge(it, r, sym, m, prec){ if(!r || r.badK || !r.has) return null; con
 /* 저장된 모든 종목의 파동 검산기 가운데 알림을 켠 것: [종목, 그림들, 저장 열쇠] */
 const saved = () => { const out = []; for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(!k || !k.startsWith('lc_dr_')) continue; const s = localStorage.getItem(k); if(!s || !s.includes('"ewchk"')) continue; try{ const L = JSON.parse(s); if(L.some(it => it.type === 'ewchk' && it.o && it.o.al)) out.push([k.slice(6), L, k.slice(3)]) }catch(e){} } return out };
 /* 새 상태를 적고 알려요. 다른 탭이 먼저 적었으면(저장된 상태가 이미 새것) 알리지 않아요 */
-function commit(sym, id, j){ const k = 'dr_' + sym, L = store.get(k, []), it = Array.isArray(L) && L.find(x => x.id === id); if(!it) return; const old = JSON.stringify(it.as) !== JSON.stringify(j.as); it.as = j.as; if(old) store.set(k, L);
-  ((LC.app && LC.app.views) || []).forEach(v => { if(v.sym !== sym || !v.drawings) return; const q = v.drawings.items.find(x => x.id === id); if(q) q.as = j.as }); if(old){ j.say.forEach(o => LC.bigAlert(o)); LC.srv && LC.srv.pushAlerts && LC.srv.pushAlerts() } }
+function commit(sym, id, j){ const old = LC.drawEdit(sym, L => { const it = L.find(x => x.id === id); if(!it || JSON.stringify(it.as) === JSON.stringify(j.as)) return false; it.as = j.as; return true });
+  if(old){ j.say.forEach(o => LC.bigAlert(o)); LC.srv && LC.srv.pushAlerts && LC.srv.pushAlerts() } }
 const shownOn = (it, sym) => ((LC.app && LC.app.views) || []).find(v => v.sym === sym && v.market === it.o.m && v.tf === it.o.tf && !v.replay && v.loadedSym);
 /* 보고 있는 차트: 1초마다 (chartview tick) */
 const live = v => { if(v.replay || !v.loadedSym || !v.drawings || v.drawings.drag || v.drawings.draft) return; v.drawings.items.forEach(it => { if(it.type !== 'ewchk' || !it.o || !it.o.al || it.o.tf !== v.tf || it.o.m !== v.market) return; const j = judge(it, of(it, v), v.sym, v.market, v.prec); if(j) commit(v.sym, it.id, j) }) };
