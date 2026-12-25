@@ -16,7 +16,7 @@ const LIVE = /^lc_(favs_\w+|memo_.+|condAlerts|paper|pf|tbMine|xAccts)$/;
 const mine = k => !!LC.app || /^lc_(theme|nw|xAccts)/.test(k);
 /* 받아서 새로 고친 때 (1분 안에 또 새로 고치지 않게). 화면마다 따로 적어요: 뉴스 페이지가 방금 새로 고쳤어도 차트 화면은 제 것을 받아야 해요 */
 const PULLED = 'srvPulled' + (/news\.html$/.test(location.pathname) ? 'News' : '');
-const NAMES = [[/^lc_views$/, '차트에 켠 지표'], [/^lc_ls/, '종목 목록'], [/^lc_(ind|style|draw|chartStyle)/, '지표 묶음과 그리기 모양'], [/^lc_(alert|night)/, '알림 설정'], [/^lc_(jr|riskCfg)/, '일지 설정'], [/^lc_(tb|ew|uScan|fScan|rs|sc_|nowSig|scout)/, '스캐너 설정'], [/^lc_(theme|iconSize)/, '화면 모양']];
+const NAMES = [[/^lc_views$/, '차트에 켠 지표'], [/^lc_ls/, '종목 목록'], [/^lc_(ind|style|draw|chartStyle)/, '지표 묶음과 그리기 모양'], [/^lc_(alert|night)/, '알림 설정'], [/^lc_(jr|risk)/, '일지 · 위험 설정'], [/^lc_(tb|ew|uScan|fScan|rs|sc_|nowSig|scout)/, '스캐너 설정'], [/^lc_(theme|iconSize)/, '화면 모양']];
 const nameOf = keys => { const L = [...new Set(keys.map(k => (NAMES.find(([re]) => re.test(k)) || [0, '그 밖의 설정'])[1]))]; return L.slice(0, 3).join(', ') + (L.length > 3 ? ' 등' : '') };
 const inds = s => { try{ return JSON.stringify(JSON.parse(s).map(v => v.inds)) }catch(e){ return '' } };
 
