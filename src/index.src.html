@@ -865,6 +865,10 @@ header #btnWg,header #btnReplay,header #btnBt{display:none}
 .tb-act{display:inline-flex;gap:4px;margin-left:8px;vertical-align:middle}.tb-a{font:inherit;font-size:11px;line-height:16px;padding:1px 7px;border-radius:4px;border:1px solid var(--line2);background:var(--panel2);color:var(--ink);cursor:pointer;white-space:nowrap}.tb-a:hover{border-color:var(--accent);background:var(--hover)}
 @media (pointer:coarse){.tb-a{font-size:12px;line-height:20px;padding:2px 9px}}
 .tb-note{padding:12px 10px;font-size:12px;line-height:1.5;color:var(--dim);border-bottom:1px solid var(--line)}
+/* 돌파 탭의 "A급 ★ 후보": 비트코인이 고점을 넘으면 함께 신호가 되는 코인들 */
+.tb-cs{display:flex;flex-wrap:wrap;gap:6px;padding:2px 10px 10px;font-size:12px;border-bottom:1px solid var(--line)}.tb-cs > span{flex-basis:100%;line-height:1.5;color:var(--dim)}
+.tb-c{font:inherit;font-size:12px;line-height:18px;padding:2px 8px;border-radius:4px;border:1px solid var(--line2);background:var(--panel2);color:var(--ink);cursor:pointer;white-space:nowrap}.tb-c:hover{border-color:var(--accent);background:var(--hover)}
+@media (pointer:coarse){.tb-c{line-height:22px;padding:4px 10px}}
 .tb-fold{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;min-height:34px;padding:6px 10px;font-size:12px;text-align:left;color:var(--ink);background:var(--panel2);border-bottom:1px solid var(--line);cursor:pointer}.tb-fold:hover{background:var(--hover)}.tb-fold b{white-space:nowrap}.frow.tb.ref{opacity:.72}
 /* "지금" 탭: 스캐너 고르기 줄, 코인 묶음, 신호 한 줄 */
 .nw-src{flex:none;display:flex;flex-wrap:wrap;gap:4px;padding:2px 10px 8px}.nw-src[hidden]{display:none}.tb-ctl .nw-pk{margin-left:0;white-space:nowrap}[data-b=sc_now] .tb-ctl{gap:4px}.nw-src button{padding:3px 8px;border-radius:11px;font-size:12px;line-height:16px;color:var(--faint);background:none;border:1px dashed var(--line2)}.nw-src button.on{color:var(--ink);background:var(--panel2);border:1px solid transparent}.nw-src button:hover{background:var(--hover)}.nw-src b{color:var(--accent);font-weight:600}.nw-src button.ld{border-color:var(--accent)}
@@ -1190,7 +1194,7 @@ button.hchip{background:none;font-family:inherit}#hNorm[hidden]{display:none}#hN
 .cv.mm-on .cv-chart{bottom:24px}
 /* 지표 상태판: 차트 위 왼쪽, 지표 이름 줄 아래에 이어 쌓는 카드. 이름 줄을 누르면 한 줄로 접히고, 펴면 그 아래로 내용이 이어져요 */
 .cbd{pointer-events:auto;width:300px;max-width:100%;margin-top:4px;display:flex;flex-direction:column;overflow-y:auto;overscroll-behavior:contain;border:1px solid rgba(255,255,255,.14);border-radius:6px;background:rgba(16,19,26,.88);line-height:1.4;box-shadow:0 2px 8px rgba(0,0,0,.25)}
-.cbd[hidden]{display:none}:root[data-theme=light] .cbd{background:rgba(255,255,255,.94);border-color:rgba(0,0,0,.14);box-shadow:0 2px 8px rgba(0,0,0,.08)}
+.cbd.wide{width:336px}.cbd[hidden]{display:none}:root[data-theme=light] .cbd{background:rgba(255,255,255,.94);border-color:rgba(0,0,0,.14);box-shadow:0 2px 8px rgba(0,0,0,.08)}
 .cbd .mbd-c{flex:none;border:0;border-radius:0;background:none;overflow:visible}.cbd .mbd-c + .mbd-c{border-top:1px solid var(--line)}
 .cbd .mbd-t{flex:none;width:100%;height:25px;justify-content:flex-start;gap:6px;padding:0 9px 0 7px;font-size:12px;cursor:pointer;border-radius:0}.cbd .mbd-t:hover{background:rgba(127,135,150,.14)}.cbd .mbd-t:focus-visible{outline:1px solid var(--accent);outline-offset:-2px}
 .cbd .mbd-t .cv{flex:none;width:10px;font-style:normal;font-size:9px;color:var(--dim);text-align:center}.cbd .mbd-t .cv::before{content:"\25BC"}.cbd .fold .mbd-t .cv::before{content:"\25B6"}
@@ -1287,6 +1291,7 @@ html .app.m-page .main{grid-row:3;height:var(--m-h)}
 .mbd-x{display:flex;flex-wrap:wrap;gap:6px}.mbd-chip{height:26px;padding:0 9px;border:1px solid var(--line2);border-radius:6px;background:var(--panel2);color:var(--ink);font-family:inherit;font-size:12px;white-space:nowrap}.mbd-chip.hot{background:#ff9800;border-color:#ff9800;color:#1a1200;font-weight:600}
 /* 이름 칸은 너비의 44%까지만 (긴 이름은 띄어쓰기에서 줄바꿈), 나머지는 값 칸: 긴 이름 하나 때문에 값이 한 글자씩 세로로 서지 않게 */
 .mbd-g{display:grid;grid-template-columns:fit-content(44%) minmax(0,1fr);gap:4px 12px;padding:8px 10px 10px;font-size:12.5px;line-height:1.4}.mbd-g span{color:var(--dim);word-break:keep-all;overflow-wrap:anywhere}.mbd-g b{font-weight:600;color:var(--ink);word-break:keep-all;overflow-wrap:anywhere;white-space:pre-line}
+.mbd-g [data-bd]{cursor:pointer}.mbd-g span i{margin-left:4px;font-style:normal;font-size:9.5px}.mbd-g p{grid-column:1/-1;margin:0 0 4px;padding:6px 8px;border-radius:6px;background:var(--panel2);color:var(--ink);font-size:12px;word-break:keep-all;overflow-wrap:anywhere;white-space:pre-line}
 .mbd-c.fold .mbd-g{padding-top:0}.mbd-c.fold .mbd-g > :nth-child(n+3){display:none}
 html .app.m-page #mbelow{display:block;grid-row:5;grid-column:1;background:var(--bg)}
 html .app.m-page #mnav{position:fixed;left:0;right:0;bottom:0;z-index:20}

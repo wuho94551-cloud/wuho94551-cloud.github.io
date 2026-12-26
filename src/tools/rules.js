@@ -74,7 +74,7 @@ const SRC = LC => { const D = LC.IND.DEFS, V = (c, s, tf) => ({ market:'futures'
   /* 끝난 거래 목록에, 아직 들고 있는 거래(op)를 붙여서. op는 "오늘 볼 신호"의 근거를 셀 때만 써요 */
   const past = (R, f) => { let op = []; try{ op = LC.evid.openOf(R) }catch(e){} return Object.assign(f ? R._hist().filter(f) : R._hist(), { op: f ? op.filter(f) : op }) };
   /* 통합은 4시간봉 신호와 1시간봉 신호(투매 반등)를 따로 돌려서 합쳐요 (js/uscan.js와 같게) */
-  const uni = async (c, s) => { const off = { showTbl:0, useAl:0 }, A = await ind('UNI3', '4h', { ...off, useMG:0 })(c, s), H = (await bars('futures', s, '1h', TO - (DAYS + 30) * DAY)).map(toBar), M = H.length > 600 ? await ind('UNI3', '1h', { ...off, useT:0, useE:0, useE3:0, useBW:0 })(H, s) : Object.assign([], { op: [] }); return Object.assign([...A, ...M], { op: [...A.op, ...M.op] }) };
+  const uni = async (c, s) => { const off = { showTbl:0, showZn:0, useAl:0, dep:0 }, A = await ind('UNI3', '4h', { ...off, useMG:0 })(c, s), H = (await bars('futures', s, '1h', TO - (DAYS + 30) * DAY)).map(toBar), M = H.length > 600 ? await ind('UNI3', '1h', { ...off, useT:0, useE:0, useE3:0, useBW:0 })(H, s) : Object.assign([], { op: [] }); return Object.assign([...A, ...M], { op: [...A.op, ...M.op] }) };
   const ind = (key, tf, o) => async (c, s) => past(await calc(key, P(key, o), c, V(c, s, tf))), T = tf => t => LC.IND.btcReady(tf, t, 0);
   return [
     { id:'tb', n:'돌파', tf:'1d', coins: COINS.tb, warm: 520, prep: T('1d'), run: async c => past(D.TBREAK.calc(c, P('TBREAK'), {}, null)) },

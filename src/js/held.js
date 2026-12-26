@@ -24,11 +24,11 @@ const keyOf = (z, d) => Array.isArray(z.ind) ? z.ind[d < 0 ? 1 : 0] : z.ind;
 const TAIL = new Set(['UNI3', 'BSFS', 'BSFL', 'OSB2', 'ALZ', 'VWS']);
 /* 받을 봉 수: 그 스캐너가 쓰는 만큼 (알짜 · VWT는 1,500봉이어야 스캐너와 같은 타점이 나와요) */
 const deepOf = z => (z && z.P.deep) || 1000;
-/* 그 스캐너의 설정으로 한 코인을 계산해서 { open 들고 있는 거래, hist 끝난 거래 }. 자료를 다 못 받았으면 null */
-const trades = async (z, s, tf, c, d) => { const P = z.P, id = z.id, key = keyOf(z, d), D = LC.IND.DEFS[key], split = R => { if(!R._own) return { open: R._open ? R._open() : [], hist: R._hist ? R._hist() : [] }; const L = R._own(); return { open: L.filter(x => x.open), hist: L.filter(x => !x.open) } };
+/* 그 스캐너의 설정으로 한 코인을 계산해서 { open 들고 있는 거래, hist 끝난 거래 }. 자료를 다 못 받았으면 null. g = 찾는 신호 (추세 돌파는 신호마다 진입가가 달라서, 그날 들어간 거래만 따라가요) */
+const trades = async (z, s, tf, c, d, g) => { const P = z.P, id = z.id, key = keyOf(z, d), D = LC.IND.DEFS[key], split = R => { if(!R._own) return { open: R._open ? R._open() : [], hist: R._hist ? R._hist() : [] }; const L = R._own(); return { open: L.filter(x => x.open), hist: L.filter(x => !x.open) } };
   if(id === 'sc_bs4'){ try{ await LC.IND.fund.ready(c[0].time) }catch(e){ return null } return { open: LC.IND.BS4.open(c), hist: LC.IND.BS4.hist(c) } }   /* 숏은 시장 펀딩비가 있어야 해요 */
   const p = { ...P.params(), ...(id === 'ews' ? { strict: P.cfg.strict ? 1 : 0 } : id === 'sc_osb' ? { dash:0, surge:0 } : id === 'sc_alz' ? { useF:1 } : {}) };   /* 알짜는 스캐너에서 ◆를 꺼도 들고 있는 ◆는 따라가요 (★는 ◆를 켜든 끄든 같아요) */
-  if(id === 'tb'){ const day = Math.floor(Date.now() / 864e5) * 86400; if(+p.reg !== 0 || +p.useShort !== 0 || +p.relMax > 0) await LC.IND.btcReady('1d', day - (1004 + Math.max(+p.maN || 100, +p.momN || 365)) * 86400, day); return split(D.calc(c, p, {}, null)) }
+  if(id === 'tb'){ const day = Math.floor(Date.now() / 864e5) * 86400; if(+p.reg !== 0 || +p.useShort !== 0 || +p.relMax > 0) await LC.IND.btcReady('1d', day - (1004 + Math.max(+p.maN || 100, +p.momN || 365)) * 86400, day); return split(D.calc(c, p, { one: g }, null)) }
   if(id === 'fs'){ if(+p.filt !== 0) await LC.IND.btcReady('1h'); return split(D.calc(c, p, {}, null)) }
   const v = { market:'futures', sym: s, tf, prec: LC.autoPrec(c[c.length - 1].close), candles: c, lite: id === 'sc_osb' && s !== 'BTCUSDT' }; let R = D.calc(c, p, {}, v);
   for(let g = 0; g < 6 && ((R._st && R._st.wait) || (g < 2 && LC.IND.histBusy && LC.IND.histBusy())); g++){ await LC.IND.histPending(); R = D.calc(c, p, {}, v) }
@@ -44,9 +44,9 @@ const after = (o, nx) => ({ ...o, got: o.got + o.f * (o.tp - o.e) * o.d / o.rk, 
    방금 열린 봉에서 들어간 거래는 마감된 봉에는 아직 없고, 일부 익절까지 한 봉이면 그다음 목표가 진행 중인 봉까지 넣어야 나와요.
    처음 볼 때 진행 중인 봉이 이미 손절이나 마지막 목표를 지났으면 over (표시하기 전에 끝난 신호), 앞 목표만 지났으면 그 익절은 지나간 것으로 봐요 */
 const stateOf = async (g, s, c, rem) => { const L = c[c.length - 1], shut = c.slice(0, -1), hit = (p, up) => p > 0 && (up ? L.high >= p : L.low <= p); if(TAIL.has(keyOf(g.z, g.d))) shut.push({ time: L.time, open: L.open, high: L.open, low: L.open, close: L.open, volume: 0 });
-  const q = await trades(g.z, s, g.tf, shut, g.d); if(!q) return null; let o = pick(q.open, g), x = o ? null : pick(q.hist, g), over = false, ahead = !!o && rem != null && rem < o.rem - EPS;
+  const q = await trades(g.z, s, g.tf, shut, g.d, g); if(!q) return null; let o = pick(q.open, g), x = o ? null : pick(q.hist, g), over = false, ahead = !!o && rem != null && rem < o.rem - EPS;
   if(o && rem == null){ const full = o.f >= o.rem - EPS, T = hit(o.tp, g.d > 0); if(hit(o.sl, g.d < 0) || (T && full)) over = true; else if(T) ahead = true }
-  if(!over && (ahead || (!o && !x))){ const q2 = await trades(g.z, s, g.tf, c, g.d), y = q2 && pick(q2.open, g); if(ahead) o = after(o, y && y.rem < o.rem - EPS ? y : null); else { o = y || null; if(!o && rem == null && q2 && pick(q2.hist, g)) over = true } }
+  if(!over && (ahead || (!o && !x))){ const q2 = await trades(g.z, s, g.tf, c, g.d, g), y = q2 && pick(q2.open, g); if(ahead) o = after(o, y && y.rem < o.rem - EPS ? y : null); else { o = y || null; if(!o && rem == null && q2 && pick(q2.hist, g)) over = true } }
   return { bar: L.time, o, x, over, miss: !o && !x } };
 
 /* ── 손익 ── u = 1R(진입가에서 처음 손절까지), o = 규칙의 지금 상태. 일부를 이미 정리했으면 챙긴 몫과 남은 몫을, 한 번 더 얹었으면 얹은 물량의 손익을 더해요. 규칙을 못 찾았으면 통째로 들고 있다고 봐요 */
@@ -204,7 +204,7 @@ const H = LC.held = {
       q('#hdY').onclick = () => { const E = val('#hdE'), S = val('#hdS'); if(!E) return; const s0 = e1 - x.d * rk, moved = S && rk > 0 && Math.abs(S - s0) > rk * .02 && (S - s0) * x.d > 0 && first(E), yes = ask && !q('#hdD').hidden && q('#hdD input').checked, f = x.f && !(x.e1 && first(E)) ? String(x.f).replace(/ (롱|숏)( [AB]급)?$/, '$2') : '';   /* 이미 옮겨진 손절이면 1R은 처음 손절로 재요 */
         const r = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at: Date.now(), upd: LC.now(), sym: x.s, m:'futures', tf: I.tf, side: L ? 'long' : 'short', status:'open', lev:1, entry: E, stop: moved ? rd(s0) : S, target: x.tp > 0 ? rd(x.tp) : null, size: val('#hdZ'), openAt: Date.now(), reasons:[], mistakes:[], inds:[I.label], note: x.memo || `${I.name} · ${TFN[I.tf]} ${L ? '롱' : '숏'} 신호 (${hm(x.t)})`,
           sig: { src: x.by, tf: I.tf, t: x.t, d: x.d, e: e1, ...(g.k ? { k: g.k } : {}), ...(f ? { f } : {}) }, ...(!yes ? {} : ask === 'add' ? { add: { e: ad } } : { did: 1 }) };
-        if(x.by === 'tb' && LC.tbScan && !LC.tbScan.mine[x.s]){ LC.tbScan.star(x.s, true); r.star = 1 }   /* 돌파 탭의 내 보유(★)도 같이 표시해요 */
+        if(x.by === 'tb' && LC.tbScan && !LC.tbScan.mine[x.s]){ LC.tbScan.star(x.s, true, x.t); r.star = 1 }   /* 돌파 탭의 내 보유(★)도 같이 표시해요 */
         close(); LC.journal.list = [...LC.journal.list, r]; this.fresh(x.by); const K = this.risk(), ov = overCap(K.pct, K.cap); LC.toast(`${nm(x.s)} ${L ? '롱' : '숏'}을 들고 있는 것으로 표시했어요. ${ov ? `모두 손절되면 계좌 −${pT(K.pct)}라서 한도 ${pT(K.cap)}를 넘었어요` : '누르면 "지금" 탭에서 볼 수 있어요'}`, ov ? 'alert' : 'ok', ov ? 8000 : 5000, () => this.show()); this.look(r.id).catch(() => {}) } }) },
   /* 얹었어요: 얹은 가격을 적으면 그때부터 두 물량을 더해서 세요 */
   addForm(r){ const t = r.td, app = LC.app, pr = app.precOf ? app.precOf(r.sym, r.m || 'futures') : null, rd = v => pr != null ? +(+v).toFixed(pr) : +(+v).toPrecision(6), now = this.px(r), chip = (v, n) => `<button type="button" class="jr-chip" data-v="${v}">${n} ${px(v)}</button>`; if(!t || t.k !== 'a') return;

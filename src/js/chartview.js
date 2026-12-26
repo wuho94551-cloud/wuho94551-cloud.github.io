@@ -95,7 +95,9 @@ class ChartView {
       mas.slice(0, 8).forEach((x, i) => { const q = x.params || {}; P['t'+(i+1)] = q.type || 'SMA'; P['p'+(i+1)] = +q.period || 20; plots[i] = (x.style && x.style.plots && x.style.plots[0]) || (x.color ? { color:x.color } : undefined) });
       const at = inds.indexOf(mas[0]); inds = inds.filter(x => x.key !== 'MA'); inds.splice(Math.min(at, inds.length), 0, { key:'MAS', params:P, style:{ plots:plots.map(p => p || {}) } }) }
     /* 추세 돌파 v4 → v5: 예전 기본값(1차 3R · 2차 6R)으로 저장돼 있으면 새 기본값(5R · 10R)으로 한 번 올려요. 직접 바꾼 값은 그대로 둬요 */
-    inds.forEach(c => { if(c.key === 'TBREAK' && c.params && c.params.ver == null){ if(+c.params.tp1r === 3) c.params.tp1r = 5; if(+c.params.tp2r === 6) c.params.tp2r = 10; c.params.ver = 5 } });
+    inds.forEach(c => { if(c.key === 'TBREAK' && c.params && c.params.ver == null){ if(+c.params.tp1r === 3) c.params.tp1r = 5; if(+c.params.tp2r === 6) c.params.tp2r = 10; c.params.ver = 5 }
+      /* 2026-12-26판부터 눌림 계획은 기본이 꺼짐. 켜 둔 적 없이 기본값 그대로이던 것만 한 번 꺼요 (새로 생긴 설정은 기본값으로) */
+      if(c.key === 'TBREAK' && c.params && !(+c.params.ver >= 6)){ c.params.pb = 0; c.params.ver = 6 } });
     inds
       .forEach(c => this.addInd(c.key, c.params, c.color, c.hidden, true, c.style));
     LC.chartStyle.apply(this);
@@ -489,8 +491,8 @@ class ChartView {
     if(!ind._alO || ind._alO.t !== nt){ ind._alP = ind._alO; ind._alO = { t: nt, base: new Set(), sent: new Set() } }
     const say = (up, msg) => { const tfN = (LC.TF.find(x => x[0] === this.tf) || [,''])[1];
       LC.notify(`${this.sym} · ${tfN}`, msg, { tag: ind.def.label + ' 알림', ...(up == null ? {} : { dir: up ? 'up' : 'down', dirText: up ? '▲ 상승' : '▼ 하락', tone: up ? 'up' : 'down' }), sym: this.sym, m: this.market }) };   /* 방향이 없는 소식(아침 점검)은 화살표 없이 */
-    const all = (head, L) => say(L[L.length - 1].up, (head || '') + L.map(e => e.msg).join(' / '));
-    if(o){ const L = o.ev.filter(e => !ind._alO.base.has(idOf(e)) && !ind._alO.sent.has(idOf(e))); if(L.length){ L.forEach(e => ind._alO.sent.add(idOf(e))); all(o.head, L) } }
+    const all = (head, L, sep = ' / ') => say(L[L.length - 1].up, (head || '') + L.map(e => e.msg).join(sep));
+    if(o){ const L = o.ev.filter(e => !ind._alO.base.has(idOf(e)) && !ind._alO.sent.has(idOf(e))); if(L.length){ L.forEach(e => ind._alO.sent.add(idOf(e))); all(o.head, L, o.sep) } }
     if(a && a.t === lt && a.t !== ind._alT){ ind._alT = a.t; const P = ind._alP && ind._alP.t === lt ? ind._alP.sent : null, L = P && P.size && a.ev ? a.ev.filter(e => !P.has(idOf(e))) : null;
       if(!L) say(a.up, a.msg); else if(L.length) all(a.head, L) }
   }
@@ -583,6 +585,8 @@ class ChartView {
       : k === 'source' ? `<select class="inp" data-k="source">${['close','open','high','low','hl2','hlc3'].map(s => `<option ${P.source===s?'selected':''}>${s}</option>`).join('')}</select>`
       : UI.bool && UI.bool.includes(k) ? `<input type="checkbox" data-k="${k}" ${+P[k] ? 'checked' : ''}>`
       : UI.sel && UI.sel[k] ? `<select class="inp" data-k="${k}" data-num="1">${UI.sel[k].map(([val, name]) => `<option value="${val}" ${+P[k] === val ? 'selected' : ''}>${LC.esc(name)}</option>`).join('')}</select>`
+      : UI.text && UI.text.includes(k) ? `<input class="inp" type="text" autocomplete="off" spellcheck="false" data-k="${k}" value="${LC.esc(P[k])}">`
+      : UI.date && UI.date.includes(k) ? `<input class="inp" type="date" data-k="${k}" value="${LC.esc(P[k])}">`
       : `<input class="inp" type="number" step="any" min="0" data-k="${k}" value="${LC.esc(P[k])}">`;
     /* 입력 칸 한 줄. 지표가 ui(묶음·스위치·고르기)를 정해 두면 그 모양으로, 아니면 예전처럼 숫자 칸으로 */
     const plab = k => (D.labels && D.labels[k]) || LC.IND.PARAM_LABEL[k] || k;   /* 지표마다 따로 붙인 이름이 있으면 그걸로 */
@@ -608,11 +612,11 @@ class ChartView {
     const close = LC.modal(D.label + ' 설정', html, (mb, close) => { mb.parentNode.classList.add('sdlg');
       mb.querySelector('.st-tabs').onclick = e => { const b = e.target.closest('button'); if(!b) return;
         mb.querySelectorAll('.st-tabs button').forEach(x => x.classList.toggle('on', x === b)); mb.querySelectorAll('.st-pane').forEach(p => p.hidden = p.dataset.t !== b.dataset.t) };
-      const read = () => {
+      const read = e => { if(e && e.type === 'input' && e.target.type === 'text') return;   /* 글 칸은 다 적고 칸을 벗어날 때 한 번에 (한 글자마다 다시 계산하지 않게) */
         /* 숫자 칸의 최솟값: 기본값이 1보다 작은 값(0.02, 0.5 같은 배수)이나 0을 허용한 지표는 0부터, 나머지(기간 등)는 1부터.
            예전에는 전부 1부터라서 0.5나 0.02를 넣어 둔 칸이 설정 창을 건드리는 순간 1로 바뀌었어요 */
         mb.querySelectorAll('[data-k]').forEach(el => { const k = el.dataset.k, lo = /^(ma|p\d|fib)$/.test(k) || D.minAll === 0 || (typeof D.params[k] === 'number' && D.params[k] < 1) ? 0 : 1;
-          P[k] = el.type === 'checkbox' ? (el.checked ? 1 : 0) : el.dataset.num ? +el.value : el.type === 'number' ? (el.value === '' ? old.params[k] : Math.max(lo, +el.value)) : el.value });
+          P[k] = el.type === 'checkbox' ? (el.checked ? 1 : 0) : el.dataset.num ? +el.value : el.type === 'number' ? (el.value === '' ? old.params[k] : Math.max(lo, +el.value)) : el.type === 'date' ? el.value || P[k] : el.value });
         D.series.forEach((s, i) => { const p = st.plots[i]; p.visible = mb.querySelector(`[data-pv="${i}"]`).checked; const ck = mb.querySelector(`[data-ck="p${i}"]`); if(ck) p.color = C.readColor(ck);
           const w = mb.querySelector(`[data-pw="${i}"]`); if(w){ p.width = +w.value; p.dash = +mb.querySelector(`[data-pd="${i}"]`).value } });
         st.levels.forEach((l, i) => { l.show = mb.querySelector(`[data-lv="${i}"]`).checked; const v = mb.querySelector(`[data-lval="${i}"]`).value; if(v !== '') l.v = +v;
@@ -625,7 +629,7 @@ class ChartView {
       mb.addEventListener('input', read); mb.addEventListener('change', read);
       mb.querySelector('#indDef').onclick = () => { Object.assign(P, D.params); Object.assign(st, this.defStyle(D)); this.applyIndStyle(ind); this.computeInd(ind, true); this.renderLegendInds(); done = true; close(); this.editInd(ind) };
       mb.querySelector('#indCancel').onclick = () => close();
-      mb.querySelector('#indOk').onclick = () => { done = true; this.app.save(); close() };
+      mb.querySelector('#indOk').onclick = () => { if(UI.text) read(); done = true; this.app.save(); close() };
     }, false, () => { if(done) return; Object.keys(P).forEach(k => delete P[k]); Object.assign(P, old.params); Object.assign(st, old.style);
       this.applyIndStyle(ind); ind.def.async ? this.fetchAsync(ind) : this.computeInd(ind, true); this.renderLegendInds() });
   }
@@ -759,11 +763,11 @@ class ChartView {
       const sig = JSON.stringify([b.title, f ? (s || []) : b.rows, f ? 0 : b.chips.map(x => [x.k, x.label, !!x.hot]), f]); if(c._sig === sig) return; c._sig = sig;
       const [t, g, x] = c.children; c.classList.toggle('fold', f); t.setAttribute('aria-expanded', String(!f)); t.title = f ? '눌러서 펴기' : '눌러서 접기';
       t.children[1].textContent = b.title; t.children[2].textContent = f && s ? s[1] : ''; t.children[2].style.color = f && s && s[2] ? s[2] : '';
-      g.innerHTML = f ? '' : b.rows.map(r => `<span>${LC.esc(r[0])}</span><b${r[2] ? ` style="color:${r[2]}"` : ''}>${LC.esc(r[1])}</b>`).join('');
+      g.innerHTML = f ? '' : b.rows.map(r => `<span>${LC.esc(r[0])}</span><b${r[2] ? ` style="color:${r[2]}"` : ''}${r[3] ? ` title="${LC.esc(r[3])}"` : ''}>${LC.esc(r[1])}</b>`).join('');
       const xs = f ? '' : b.chips.map(c2 => `<button type="button" class="mbd-chip${c2.hot ? ' hot' : ''}" data-bd="chip" data-c="${LC.esc(c2.k)}"${c2.tip ? ` title="${LC.esc(c2.tip)}"` : ''}>${LC.esc(c2.label)}</button>`).join('');
       if(x._s !== xs){ x._s = xs; x.innerHTML = xs } x.hidden = !xs });
     C.forEach((c, id) => { if(!seen.has(id)){ c.remove(); C.delete(id) } });
-    d.hidden = !L.length; if(L.length){ const top = d.getBoundingClientRect().top - this.box.getBoundingClientRect().top; d.style.maxHeight = Math.max(72, this.box.clientHeight - top - 40) + 'px' } }
+    d.hidden = !L.length; d.classList.toggle('wide', L.some(b => b.wide)); if(L.length){ const top = d.getBoundingClientRect().top - this.box.getBoundingClientRect().top; d.style.maxHeight = Math.max(72, this.box.clientHeight - top - 40) + 'px' } }
   tick(){ /* 1초마다 */
     this.showLat(); this.dockSync(); if(LC.waveChk) LC.waveChk.live(this);
     const ms = LC.TFMS[this.tf], now = Date.now(); const b = this.last;

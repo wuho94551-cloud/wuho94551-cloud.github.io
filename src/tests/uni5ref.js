@@ -1,4 +1,4 @@
-/* 통합 타점 v5.1 원본(파인 스크립트)을 위에서부터 한 줄씩 그대로 옮겨 적은 계산. 사이트의 계산(js/ind13.js)이 원본과 같은지 견주는 시험에만 써요.
+/* 통합 타점 v5.2 원본(파인 스크립트)을 위에서부터 한 줄씩 그대로 옮겨 적은 계산. 사이트의 계산(js/ind13.js)이 원본과 같은지 견주는 시험에만 써요.
    사이트 코드를 가져다 쓰지 않고, 빠르기보다 원본과 나란히 읽히는 쪽으로 적었어요. 봉은 모두 마감된 봉이에요: { time(초), open, high, low, close } */
 'use strict';
 (() => {
@@ -90,5 +90,32 @@ function run1(H, BTC, feeP = 0.11){
   H.forEach((q, i) => { if(p){ if(p.bar === 0){ p.e = q.open; p.s = q.open - p.rk; p.t3 = q.open + 2 * p.rk } p.bar++; let R = NA, why = ''; if(q.low <= p.s) R = (Math.min(p.s, q.open) - p.e) / p.rk; else if(q.high >= p.t3) R = 2; else if(p.bar >= 24){ R = (q.close - p.e) / p.rk; why = 'time' } if(!na(R)){ done.push({ nm: 'MG', d: 1, e: p.e, rk: p.rk, R: R - feeP / 100 * p.e / p.rk, t0: p.t0, t: q.time, why }); p = null } }
     else if(i >= 168 && cr[q.time] >= 2 && q4[i] <= 30 && c[i] / c[i - 168] - 1 <= -0.20 && r[i - 1] <= 30 && q.close > q.open && q.close > H[i - 1].high){ const rk = 2 * a[i]; p = { e: q.close, s: q.close - rk, t3: q.close + 2 * rk, rk, bar: 0, t0: q.time } } });
   return { done, pos: p ? [p] : [] } }
-const ref = { run4, run1, daily, scan }; if(typeof module !== 'undefined') module.exports = ref; else window.uni5ref = ref;
+/* f_depth(): 큰 코인 10개의 7일 등락 가운데값. rows = 코인마다 1시간봉, t = 막 끝난 봉의 시각. 봉이 비어 있으면 그 앞의 마지막 값을 이어 써요 (request.security처럼) */
+const depth = (rows, t) => { const v = []; for(const R of rows){ let k = -1; R.forEach((b, i) => { if(b.time <= t) k = i }); if(k - 168 >= 0) v.push(R[k].close / R[k - 168].close - 1) } if(v.length < 5) return NA; v.sort((a, b) => a - b); const h = v.length / 2; return v.length % 2 ? v[Math.floor(h)] : (v[h - 1] + v[h]) / 2 };
+/* f_ru() · f_ruP(): 한 번에 거는 위험 (계좌의 %) */
+const riskOf = (nm, crDep) => nm === 'MG' ? (!na(crDep) && crDep <= -0.15 ? 0.75 : 0.25) : nm === 'EW①' || nm === 'EW②' ? 0.75 : nm === 'BW' ? 0.4 : nm === 'EW④' || nm === 'EW⑦' ? 0.25 : 0.5;
+
+/* f_zn(): 4시간봉 하나에서 뚫린 구간 찾기 */
+function zoneAt(B){
+  const a14 = rma(trOf(B), 14), C = B.map(b => b.close), out = []; let zp = [], zi = [], zt = [];
+  for(let i = 0; i < B.length; i++){ const H = k => i - k < 0 ? NA : B[i - k].high, L = k => i - k < 0 ? NA : B[i - k].low, a1 = i ? a14[i - 1] : NA, m24 = i ? maxAt(C, i - 1, 24) : NA, m59 = i ? maxAt(C, i - 1, 59) : NA;
+    if(H(4) >= H(5) && H(4) >= H(6) && H(4) >= H(7) && H(4) > H(3) && H(4) > H(2) && H(4) > H(1)){ zp.push(H(4)); zi.push(i - 4); zt.push(B[i - 4].time) }
+    if(L(4) <= L(5) && L(4) <= L(6) && L(4) <= L(7) && L(4) < L(3) && L(4) < L(2) && L(4) < L(1)){ zp.push(L(4)); zi.push(i - 4); zt.push(B[i - 4].time) }
+    while(zi.length > 0 && zi[0] < i - 180){ zp.shift(); zi.shift(); zt.shift() }
+    const b = B[i], z = { t: b.time, o: b.open, h: b.high, l: b.low, c: b.close, p: NA, b: NA, a: NA, t0: 0, n: 0 }, m = zp.length;
+    if(i > 60 && !na(a1) && b.close > m24 && m > 2){ let best = 0;
+      for(let k = 0; k <= m - 1; k++){ const p = zp[k]; if(!(p > m24 && p < b.close)) continue; let cnt = 0, lo = p, t0 = zt[k]; for(let j = 0; j <= m - 1; j++){ const y = zp[j]; if(y <= p && y >= p - 1.5 * a1){ cnt += 1; lo = Math.min(lo, y); t0 = Math.min(t0, zt[j]) } } if(cnt >= 3 && (cnt > best || (cnt === best && p > z.p))){ best = cnt; z.p = p; z.b = lo; z.a = a1; z.t0 = t0; z.n = cnt } }
+      if(best > 0 && m59 > z.p) z.p = NA }
+    out.push(z) }
+  return out }
+/* f_zStep(): 지켜보는 구간을 4시간봉마다 한 걸음씩. 돌려주는 값: 지금 지켜보는 것 · 끝난 것 [구간, 끝난 때, R] · 되돌아온 것 [구간, 봉] */
+function runZ(B){
+  const zs = [], end = [], back = [];
+  for(const q of zoneAt(B)){ for(let i = zs.length - 1; i >= 0; i--){ const z = zs[i]; let gone = false, r = NA; z.age += 1;
+      if(!z.back){ const far = z.top >= z.p + 3 * z.a; if(far && q.l <= z.p){ z.back = true; z.age = 0; z.e = Math.min(z.p, q.o); z.s = z.b - 0.5 * z.a; z.tg = z.top; back.push([z, q.t]); if(q.l <= z.s) r = (Math.min(z.s, q.o) - z.e) / (z.e - z.s) } else if((!far && q.c < z.b) || z.age >= 60) gone = true; z.top = Math.max(z.top, q.h) }
+      else if(q.l <= z.s) r = (Math.min(z.s, q.o) - z.e) / (z.e - z.s); else if(q.h >= z.tg) r = (Math.max(z.tg, q.o) - z.e) / (z.e - z.s); else if(z.age >= 60) r = (q.c - z.e) / (z.e - z.s);
+      if(!na(r)){ end.push([z, q.t + H4, r]); gone = true } if(gone) zs.splice(i, 1) }
+    if(!na(q.p)) zs.push({ p: q.p, b: q.b, a: q.a, top: q.h, t0: q.t0, n: q.n, t: q.t, age: 0, back: false }) }
+  return { zs, end, back } }
+const ref = { run4, run1, daily, scan, depth, riskOf, runZ }; if(typeof module !== 'undefined') module.exports = ref; else window.uni5ref = ref;
 })();

@@ -48,9 +48,8 @@ const T = {
       const q = T.find(y => y.t0 === x.t && y.d === x.d && (one ? !x.tp || y.why === 'sw' : !x.tp && (!y.nm || !x.f || x.f.includes(LC.IND.UNI3_.nmK(y.nm))))), g = grade(x, c);
       this.mark(x, q && !(x.tp && g && g.t < q.t) ? { k: (one && { sl:'sl', tm:'time' }[q.why]) || 'rule', r: q.R, t: q.t } : g) }) },
   /* 추세 돌파는 목표가가 따로 없어서(5R에 일부 익절 뒤 청산선까지) 스캐너가 규칙대로 정리한 결과를 써요. 봉 마감으로 정리되는 것은 그 일봉이 마감된 뒤에 */
-  feedTb(rows){ this.open('tb').forEach(x => { const r = (rows || []).find(y => y.s === x.s && y.st); if(!r) return; const q = (r.tr || []).find(y => y.t0 === x.t && y.d === x.d);
-      if(q){ if(q.t1 < r.t || q.k === 1) this.mark(x, { k:'rule', r: q.net, t: q.t1 }) } else if(!this.tbPos(x, r) && r.t > x.t + 86400) this.mark(x, { k:'none' }); else this.mark(x, null) }) },
-  tbPos(x, r){ const S = r && r.st && (x.d < 0 ? r.st.sh : r.st); return S && S.S === 2 && r.t - (S.bars || 0) * 86400 === x.t ? S : null },
+  feedTb(rows){ this.open('tb').forEach(x => { const r = (rows || []).find(y => y.s === x.s && y.st); if(!r) return; const q = LC.tbScan.tradeAt(r, x.d, x.t);
+      if(q && q.t1 < Infinity){ if(q.t1 < r.t || q.k === 1) this.mark(x, { k:'rule', r: q.net, t: q.t1 }) } else if(!q && r.t > x.t + 86400) this.mark(x, { k:'none' }); else this.mark(x, null) }) },
   /* ── 서버가 보낸 알림 (사이트를 닫아 둔 동안 온 것도) ── 서버 v2.1이 적어 둔 신호를 받아서 같은 표에 넣고 채점해요. 사이트에서도 울렸던 알림이면 하나로 쳐요 */
   async fromSrv(force){ const S = LC.srv; if(!S || !S.code || !S.atLeast(2.1) || (!force && Date.now() - (this.srvAt || 0) < 3e5)) return; this.srvAt = Date.now();
     try{ const now = Math.floor(Date.now() / 1000), d = await S.api(`/signals/${S.code}?since=${store.get('sigLogSrv', 0)}`); (d.list || []).slice().reverse().forEach(x => this.add({ ...x, by:'srv' })); store.set('sigLogSrv', now - 180) }catch(e){} },   /* 서버 저장소는 1분쯤 늦게 보일 수 있어서 3분 겹쳐 받아요 */
@@ -86,7 +85,7 @@ const T = {
   show(){ this.view('log'); LC.panels.find(x => x.id === 'mysc').open('sc_log') },
   px(s){ const t = this.app && this.app.tickers && this.app.tickers.futures && this.app.tickers.futures[s]; return t && +t.c > 0 ? +t.c : null },
   /* 진행 중인 알림이 지금 몇 R인지 */
-  nowR(x){ const p = this.px(x.s); if(!p || x.lim) return null; if(x.src === 'tb'){ const S = this.tbPos(x, ((LC.tbScan && LC.tbScan.rows) || []).find(r => r.s === x.s)); if(S && S.rk > 0) return (S.real || 0) + S.rem * (p - S.e) * x.d / S.rk } return rAt(x, p) },
+  nowR(x){ const p = this.px(x.s); if(!p || x.lim) return null; if(x.src === 'tb'){ const r = ((LC.tbScan && LC.tbScan.rows) || []).find(y => y.s === x.s && y.st), q = r && LC.tbScan.tradeAt(r, x.d, x.t); if(q && q.t1 === Infinity) return q.g + q.rem * (p - q.e) * x.d / q.rk } return rAt(x, p) },
   /* 채점할 봉이 새로 마감됐는지. 목표가 없는 알림은 스캐너가 확인할 때 채점돼요 */
   due(x, now){ return now >= x.at + 30 && (!x.ck || Math.floor(now / SEC[x.tf]) > Math.floor(x.ck / SEC[x.tf])) },
   async run(force){ if(this.cfg.view !== 'log') return; if(this.busy){ if(force) this.again = true; return } if(!force && !this.vis()) return; this.busy = true; await this.fromSrv(force); this.busy = false; const now = Date.now() / 1000, O = this.open(), L = O.filter(x => x.src !== 'tb' && (x.tp > 0 || !SRC.includes(srcOf(x.src))) && (force || this.due(x, now))), TB = LC.tbScan, tb = O.some(x => x.src === 'tb') && TB && (force || !TB.rows || Date.now() - TB.at > 9e5), own = force ? [LC.sigScan.u4, LC.sigScan.vws].filter(P => O.some(x => x.src === P.id && !x.tp)) : [];   /* 없어진 스캐너의 알림은 목표가 없어도 봉으로 채점해요. own = 목표가 없는 알림이 남아 있어 다시 계산해야 하는 스캐너 */
