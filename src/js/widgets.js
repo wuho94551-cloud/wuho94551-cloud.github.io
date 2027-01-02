@@ -7,6 +7,7 @@ const ITEMS = [
   ['brief', '브리핑', '최근 12시간 움직임·급등락·펀딩 쏠림·호가 벽·오늘 경제 일정', I('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4 12H2M22 12h-2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/>')],
   ['norm', '평소와 다른 점', '거래량·펀딩·미결제약정·롱숏을 최근 30일과 견줘요', I('<path d="M3 12h18"/><path d="M6 8v8M18 8v8"/><circle cx="14" cy="12" r="2.2"/>')],
   ['sim', '비슷한 상황 찾기', '지금 48시간과 닮은 과거, 그 뒤 1일·3일', I('<path d="M3 15l4-5 3 3 4-6"/><path d="M14 7l3 4 4-3" stroke-dasharray="2 2"/>')],
+  ['drill', '가리고 연습하기', '코인과 날짜를 가린 지난 신호에서 롱·숏·패스 고르고 채점', I('<path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><path d="M4 20L20 4"/>')],
   ['scout', '스카우트 (차트 자막)', '캔들 모양·패턴·돌파·스윕·거래량·다이버전스·호가 벽 이름표를 한 곳에서 켜고 끄기', I('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5M8 11h6M11 8v6"/>')],
   ['clock', '마감 시계', '봉 마감·펀딩·미국장·옵션 만기·경제 발표까지 남은 시간, 미리 알림', I('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2.5h6"/>')],
   ['radar', '레이더', '거래대금 큰 선물 40개 비교 · 이상 징후 · 방향 점수', I('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/><path d="M12 12l6-6"/>')],
@@ -57,7 +58,7 @@ const W = LC.widgets = {
   showLink(u){ LC.modal('링크', `<p class="muted" style="margin:0 0 8px">길게 눌러 복사해 주세요.</p><input class="inp" readonly value="${esc(u)}" style="width:100%">`, mb => { const i = mb.querySelector('input'); i.focus(); i.select() }) },
   _open(w){
     if(w === 'brief') return LC.brief.open();
-    if(w === 'norm') return LC.norm.open(); if(w === 'sim') return LC.similar.open(); if(w === 'radar') return LC.radar.open(); if(w === 'clock') return LC.clock.open(); if(w === 'scout') return LC.scout.open(); if(w.startsWith('of:')) return LC.oflow.open(w.slice(3));
+    if(w === 'norm') return LC.norm.open(); if(w === 'sim') return LC.similar.open(); if(w === 'drill') return LC.drill.open(); if(w === 'radar') return LC.radar.open(); if(w === 'clock') return LC.clock.open(); if(w === 'scout') return LC.scout.open(); if(w.startsWith('of:')) return LC.oflow.open(w.slice(3));
     if(w.startsWith('m:')) return LC.market.open(w.slice(2));
     if(w === 'scalp') return location.href = 'scalp.html';
     LC.hl.start();

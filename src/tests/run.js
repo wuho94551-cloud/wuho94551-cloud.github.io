@@ -2589,11 +2589,35 @@ test('스캘핑 차트: 이름이 긴 종목도 오른쪽 이름표가 잘리지
 test('스캘핑 차트 (휴대폰): 좁은 칸에서는 긴 이름을 줄여 이름표가 다 보인다', async p => { const { a, b } = await scalpTags(p);
   ok(a.n >= 6 && !a.over.length && !b.over.length && a.x1 === b.x1 && a.x1 > a.W * .45 && /…/.test(a.long), JSON.stringify([a, b])) }, { page: 'scalp.html', viewport: { width: 375, height: 812 }, pre: scalpRoute });
 
+test('가리고 연습하기: 채점(손절 먼저 · 2배 익절 · 수수료 · 시간 정리)이 맞고, 코인과 날짜를 가렸다가 끝나면 알려 주며, 기록이 쌓이고 차트 복기로 이어진다', async p => {
+  const F = rulesFix(5), g = await p.evaluate(() => { const b = (o, h, l, c) => ({ open: o, high: h, low: l, close: c }), flat = n => Array.from({ length: n }, () => b(100, 101, 99, 100)), G = (A, d, fee = 0) => { const r = LC.drill.grade([...flat(3), ...A], 2, d, 5, fee); return [r.k, +r.R.toFixed(4), r.why] };
+    return [G([b(100, 104, 96, 101), b(101, 110, 100, 109)], 1), G([b(100, 110, 95, 100)], 1), G([b(100, 110, 95, 100)], -1), G([b(100, 101, 90, 91)], -1, .1), G([...flat(99), b(100, 103, 99, 102), b(102, 130, 102, 130)], 1), G([b(100, 105, 99, 104)], -1)] });
+  eq(g, [[2, 2, '익절'], [1, -1, '손절'], [1, -1, '손절'], [1, 1.98, '익절'], [100, .4, '100봉이 지나 정리'], [1, -1, '손절']], '채점');
+  await p.evaluate(F => { const H = LC.sigHist, f0 = window.fetch; window.__q = []; H.S = F.S; H.T = F.T; H.D = {}; H.need = () => {}; LC.store.set('drillLog', []); LC.store.set('drillCfg', { tf: '' }); LC.drill.cfg.tf = '';
+    window.fetch = async (u, o) => { const q = /klines/.test(u) && new URL(u).searchParams; if(!q || !q.get('startTime') || q.get('limit') !== '360') return f0(u, o); __q.push([q.get('symbol'), q.get('interval')]); const s = LC.TFMS[q.get('interval')], a = +q.get('startTime'); return new Response(JSON.stringify(Array.from({ length: 360 }, (_, i) => { const c = 100 + Math.sin(i / 9) * 2 + (i > 259 ? (i - 259) * .5 : 0); return [a + i * s, c, c + .3, c - .3, c, 50, a + i * s + s - 1, 5000, 1, 1, 1, 0].map((x, k) => k && k < 6 ? '' + x : x) }))) };
+    LC.drill.open() }, F); await p.waitForSelector('.dr [data-g="1"]', { timeout: 8000 });
+  const a = await p.evaluate(() => { const q = LC.drill.q, t = document.querySelector('.modal-bg').innerText; return { leak: [LC.assets.base(q.x.s), LC.nowSig.srcOf(q.x.src).n].filter(w => t.includes(w)), year: /20\d\d년/.test(t), n: q.n, vis: q.B.slice(0, q.at + 1).length, last: q.B[q.n].time + LC.TFMS[q.x.tf] / 1000 === LC.evid.atOf(LC.evid.famOf(q.x.src, '', q.x.nm), q.x.tf, q.x.t0), sum: document.querySelector('.dr-sum').textContent, fit: document.querySelector('.modal .mb').scrollWidth <= document.querySelector('.modal .mb').clientWidth } });
+  eq(a, { leak: [], year: false, n: 259, vis: 260, last: true, sum: '아직 기록이 없어요', fit: true }, '가린 화면');
+  await p.keyboard.press('ArrowUp'); await p.waitForTimeout(100); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(100);
+  const b = await p.evaluate(() => { const q = LC.drill.q, L = LC.store.get('drillLog', []), t = document.querySelector('.dr-b').innerText; return { done: q.done, n: L.length, a: L[0].a, ok: Math.abs(L[0].R - q.g.R) < .001, name: t.includes(LC.assets.base(q.x.s)), src: t.includes(LC.nowSig.srcOf(q.x.src).n), year: /20\d\d년/.test(t), rule: L[0].r === q.x.R && L[0].d === q.x.d, sum: document.querySelector('.dr-sum').textContent } });
+  eq({ ...b, sum: /^1번 · 승률 (0|100)% · 회당 [+−]\d\.\d\dR$/.test(b.sum) }, { done: true, n: 1, a: 1, ok: true, name: true, src: true, year: true, rule: true, sum: true }, '고른 뒤');
+  /* 다음 문제는 미리 받아 둬요. 패스는 승률에 안 들어가요 */
+  await p.keyboard.press('ArrowRight'); await p.waitForSelector('.dr [data-g="0"]', { timeout: 5000 }); await p.click('.dr [data-g="0"]', { timeout: 3000 }); await p.click('.dr [data-g="skip"]', { timeout: 3000 });
+  const c = await p.evaluate(() => { const s = LC.drill.stats(); return [s.n, s.m, s.p, LC.drill.stats([{ a: 1, R: 2, d: 1, r: 1 }, { a: -1, R: -1, d: 1, r: 3 }, { a: 0, R: 0, d: 1, r: -1 }])] }); eq(c, [2, 1, 1, { n: 3, m: 2, w: 1, avg: .5, rule: 2, same: 1, p: 1, pass: -1 }], '집계');
+  /* 롱과 숏 신호를 반반 내요 (이 자료는 스캐너마다 수가 크게 달라요) */
+  const d = await p.evaluate(() => { let L = 0; const S = {}; for(let i = 0; i < 400; i++){ const x = LC.drill.next(); if(x.d > 0) L++; S[x.src] = (S[x.src] || 0) + 1 } return [L, Math.max(...Object.values(S))] }); ok(d[0] > 150 && d[0] < 250 && d[1] < 220, '고르게 ' + d);
+  await p.click('.dr-tf [data-tf="1d"]', { timeout: 3000 }); await p.waitForSelector('.dr [data-g="1"]', { timeout: 5000 }); eq(await p.evaluate(() => LC.drill.q.x.tf), '1d', '시간봉 고르기');
+  await p.click('.dr [data-g="-1"]', { timeout: 3000 }); await p.click('.dr [data-g="skip"]', { timeout: 3000 }); const x = await p.evaluate(() => LC.drill.q.x.s); await p.click('.dr [data-g="see"]', { timeout: 3000 }); await p.waitForTimeout(300);
+  eq(await p.evaluate(() => [!!document.querySelector('.dr'), !!LC.app.v._rv, LC.app.v.sym]), [false, true, x], '차트에서 복기'); await p.evaluate(() => LC.review.exit(LC.app.v)) });
+
 test('즐겨찾기 ☆: 스캐너 줄과 차트 머리줄에서 바로 넣고 빼고, 모든 ☆가 같이 바뀌어요', async p => {
   await p.evaluate(() => { LC.store.set('favs_futures', ['BTCUSDT', 'ETHUSDT']); LC.fav.sync(); LC.app.openSymbol('BTCUSDT', 'futures'); LC.app.showPanel('tb') }); await p.waitForSelector('.pn[data-p=tb] .frow.tb .fv', { timeout: 20000 });
   const st = () => p.evaluate(() => { const b = document.querySelector('.pn[data-p=tb] .fv[data-fv="futures|SOLUSDT"]'), h = document.getElementById('btnFav'); return { favs: LC.store.get('favs_futures', []).join(), row: b.classList.contains('on') ? '★' : '☆', on: b.classList.contains('on'), head: getComputedStyle(h, '::before').content.replace(/"/g, ''), hp: h.getAttribute('aria-pressed'), sym: LC.app.v.sym, mine: Object.keys(LC.store.get('tbMine', {})).length } });
   const a = await st(); await p.click('.pn[data-p=tb] .fv[data-fv="futures|SOLUSDT"]', { timeout: 3000 }); const b = await st();
   eq([a.row, a.head, a.hp, a.sym], ['☆', '★', 'true', 'BTCUSDT'], '처음'); eq([b.favs, b.row, b.on, b.sym, b.mine], ['BTCUSDT,ETHUSDT,SOLUSDT', '★', true, 'BTCUSDT', 0], '줄의 ☆: 즐겨찾기에만 들어가고 차트 · 보유 표시는 그대로');
+  /* 줄의 ☆는 커서를 올린 줄에서만 보이고, 즐겨찾기한 것도 평소에는 숨어 있어요. 머리줄의 ☆는 늘 파란색으로 */
+  const op = () => p.evaluate(() => [...document.querySelectorAll('.pn[data-p=tb] .fv')].map(b => +getComputedStyle(b).opacity)); await p.mouse.move(5, 5); await p.waitForTimeout(100); ok((await op()).every(x => x === 0), '평소에는 숨김'); await p.hover('.pn[data-p=tb] .frow[data-s=SOLUSDT]'); await p.waitForTimeout(100); eq((await op()).filter(x => x === 1).length, 1, '커서를 올린 줄만');
+  eq(await p.evaluate(() => [getComputedStyle(document.querySelector('.pn[data-p=tb] .fv[data-fv="futures|SOLUSDT"]')).color, getComputedStyle(document.getElementById('btnFav')).color]), ['rgb(91, 156, 246)', 'rgb(91, 156, 246)'], '파란색');
   /* 차트 머리줄의 ☆ → 줄의 ☆도 같이 */
   await p.evaluate(() => LC.app.openSymbol('SOLUSDT', 'futures')); await p.waitForTimeout(300); const c = await st(); await p.click('#btnFav', { timeout: 3000 }); const d = await st();
   eq([c.head, c.sym], ['★', 'SOLUSDT'], '종목을 바꾸면 머리줄 ☆도'); eq([d.head, d.row, d.favs], ['☆', '☆', 'BTCUSDT,ETHUSDT'], '머리줄에서 빼면 줄도');

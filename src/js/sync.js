@@ -7,7 +7,7 @@ const { store } = LC, S = LC.srv, M = LC.marks, MIN = 6e4, DAY = 864e5, has = (o
 const obj = s => { try{ const v = JSON.parse(s); return v && typeof v === 'object' && !Array.isArray(v) ? v : {} }catch(e){ return {} } };
 const each = k => k === 'lc_journal' || k.startsWith('lc_dr_');   /* 기록 하나씩 합치는 것 */
 /* 사람이 바꾼 설정이 아닌 것 (이미 알렸다는 표시, 한 번만 보여 주는 안내, 최근에 찾은 것 등). 이것만 바뀌었을 때는 올리지도, 화면을 새로 고치지도 않고 다른 것을 맞출 때 같이 가요 */
-const QUIET = /^lc_(alert(Log|Seen|Unseen)|(ax|v|inst)Hint|bubOff1|briefDay|clSeen|drawClip|ew(AltLag|Day|LowDay|Rg|Seen|Week)|fSeen|nc(Card|OkToast)|now(Dot|Seen)|palRecent|srRecent|recentColors|rsSeen|sc_\w+(Seen|Fin)|tb(Mode|Prev|Seen)|tourDone|uScanSeen|visits)$/;
+const QUIET = /^lc_(alert(Log|Seen|Unseen)|(ax|v|inst)Hint|bubOff1|briefDay|clSeen|drawClip|drillLog|ew(AltLag|Day|LowDay|Rg|Seen|Week)|fSeen|nc(Card|OkToast)|now(Dot|Seen)|palRecent|srRecent|recentColors|rsSeen|sc_\w+(Seen|Fin)|tb(Mode|Prev|Seen)|tourDone|uScanSeen|visits)$/;
 /* 보던 화면의 모습 (열어 둔 칸, 폭, 고른 탭). 사이트를 새로 열 때는 받지만, 이미 열어 둔 화면에 바꾸겠냐고 묻지는 않아요 */
 const LOOK = /^lc_(views|layout|panel|sym|market|tf|myscTab|myscFold|detailH|aside(W|Hidden)|m(Tab|kTab|kSsCoin|DataPer|Cum|TrMin|Unit|bdFold)|cbdFold|newsTab2|rdTab|indTab|indSel|ls(Cat|Sub|Sort2)|srCat|ofTab|arb(Tab|Sort)|kpSort|dsScope|selBarPos|plPos|railHide|alStripHide|toolPick|bookMode|cmp|nw\w+)$/;
 /* 쓸 때마다 저장값을 다시 읽는 것. 그림 · 일지처럼 화면을 새로 고치지 않고 바로 받아요 */
