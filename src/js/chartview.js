@@ -460,6 +460,10 @@ class ChartView {
     if(!silent){ this.computeInd(ind, true); if(def.async) this.fetchAsync(ind); this.renderLegendInds(); this.app.save() }
     return ind;
   }
+  /* 지표를 한꺼번에: 묶음 · 되돌리기 · 저장한 차트. replace면 지금 것을 모두 빼고 */
+  putInds(list, replace){ if(replace){ [...this.inds].forEach(i => i.series.forEach(s => this.chart.removeSeries(s))); this.inds = []; this._indHid = null }
+    list.forEach(x => this.addInd(x.key, x.params, x.color, x.hidden, true, x.style));
+    this.applyZmax(); this.layoutPanes(); this.inds.forEach(i => { this.computeInd(i, true); if(i.def.async) this.fetchAsync(i) }); this.renderLegendInds(); this.dockSync(); this.app.save() }
   /* 왼쪽 막대의 '지표 모두 숨기기': 켜 둔 지표만 기억했다가 그대로 다시 보여요 (저장은 안 해요) */
   setIndsHidden(on){
     if(on){ const L = this.inds.filter(i => !i.hidden); this._indHid = [...(this._indHid || []), ...L.map(i => i.id)]; L.forEach(i => { i.hidden = true; this.applyIndStyle(i) }) }

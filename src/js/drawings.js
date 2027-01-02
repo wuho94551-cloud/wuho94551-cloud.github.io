@@ -1,6 +1,8 @@
 /* 작도 엔진: 차트 위 캔버스에 선·도형을 그리고, 끌어서 옮기고, 종목별로 저장해요 */
 (() => {
 const FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.272, 1.618];
+/* 피보나치 되돌림의 [0인 가격, 1인 가격]. 2027-01-03부터 손으로 그린 것은 처음 점이 0, 두 번째 점이 1이에요 (o01). 그 전에 그린 것과 오토 드로잉은 거꾸로예요 */
+const fibEnds = it => { const [a, b] = it.pts; return it.o01 ? [a.p, b.p] : [b.p, a.p] };
 const FIB_COL = ['#8a94a6','#f0616d','#f0a33b','#5b9cf6','#2ec4b6','#5b9cf6','#8a94a6','#b38cff','#e05bd6'];
 /* 피보나치 확장 (추세 기반): A→B 길이를 C에서 다시 재요 */
 const FIBX = [0, 0.382, 0.618, 1, 1.272, 1.618, 2, 2.618], FIBX_COL = ['#8a94a6','#f0a33b','#2ec4b6','#5b9cf6','#b38cff','#e05bd6','#f0616d','#f0b90b'];
@@ -45,7 +47,7 @@ LC.drawEdit = (sym, fn) => { const k = 'dr_' + sym, raw = localStorage.getItem('
 
 class Drawings {
   constructor(view){
-    this.v = view; this.items = []; this.sel = null; this.msel = null; this.draft = null; this.drag = null; this.undoStack = [];
+    this.v = view; this.items = []; this.sel = null; this.msel = null; this.draft = null; this.drag = null; this.undoStack = []; this.redoStack = [];
     const cv = this.cv = document.createElement('canvas'); cv.className = 'draw-layer';
     view.box.appendChild(cv);
     this.ctx = cv.getContext('2d');
@@ -106,7 +108,7 @@ class Drawings {
   key(){ return 'dr_' + this.v.sym }
   /* 불러올 때 저장된 모습을 기억해 둬요: _raw 글 그대로, _base 그림마다 */
   load(){ this.k = this.key(); this._raw = localStorage.getItem('lc_' + this.k); this.items = LC.idList(this._raw); this._base = textOf(this.items); this._del = new Map(); this.tombs();
-    this.sel = null; this.msel = null; this.draft = null; this.undoStack = []; this.updateBar(); this.poke() }
+    this.sel = null; this.msel = null; this.draft = null; this.undoStack = []; this.redoStack = []; this.updateBar(); this.poke(); if(LC.app.v === this.v) LC.undo.sync() }
   save(){ const knew = this._base; this.follow(true); stamp(this.items, this._base);
     /* 이 창에서 지운 것과 그 시각 (다른 창이 동시에 저장해서 되살아나면 다시 지워요) */
     const live = new Set(this.items.map(x => x.id)); live.forEach(id => this._del.delete(id)); [knew, this._base].forEach(B => B.forEach((s, id) => { if(!live.has(id)) this._del.set(id, LC.after(JSON.parse(s).upd)) }));
@@ -130,11 +132,16 @@ class Drawings {
     if(!saving){ const pos = new Map(disk.map((x, i) => [x.id, i])), no = x => pos.has(x.id) ? pos.get(x.id) : disk.length; out.sort((a, b) => no(a) - no(b)) }
     this.items = out; this._raw = raw; this._base = textOf(disk); kept.forEach(x => this._base.set(x.id, JSON.stringify(x)));
     /* 되돌리기 기록에도 넣어요. 안 그러면 여기서 되돌리기를 누를 때 그쪽에서 바꾼 것까지 되돌아가요 */
-    if(ch.length) this.undoStack = this.undoStack.map(s => { const L = JSON.parse(s); ch.forEach(([id, d, fresh]) => { const i = L.findIndex(x => x.id === id); if(i < 0){ if(fresh) L.push(d) } else if(d) L[i] = d; else L.splice(i, 1) }); return JSON.stringify(L) });
+    if(ch.length) [this.undoStack, this.redoStack].forEach(S => S.forEach(u => { const L = JSON.parse(u.s); ch.forEach(([id, d, fresh]) => { const i = L.findIndex(x => x.id === id); if(i < 0){ if(fresh) L.push(d) } else if(d) L[i] = d; else L.splice(i, 1) }); u.s = JSON.stringify(L) }));
     if(this.msel){ this.msel = this.msel.filter(x => out.includes(x)); if(this.msel.length < 2) this.msel = null } if(this.sel && !out.includes(this.sel)) this.sel = null;
     if(!saving){ this.updateBar(); this.poke(); this.dock(); if(again) this.save() } }
-  snapshot(){ this.undoStack.push(JSON.stringify(this.items)); if(this.undoStack.length > 50) this.undoStack.shift() }
-  undo(){ const s = this.undoStack.pop(); if(s){ this.items = JSON.parse(s); this.sel = null; this.msel = null; this.save(); this.updateBar() } }
+  /* 되돌리기 기록: { at 바꾼 순서, s 그 전 그림들 }. 지표와 섞어서 차례로 되돌리는 것은 js/undo.js */
+  snapshot(){ this.undoStack.push({ at: LC.undo.next(), s: JSON.stringify(this.items), redo: [this.redoStack, this.v._ih && this.v._ih.redo] }); if(this.undoStack.length > 50) this.undoStack.shift(); const p = this.undoStack[this.undoStack.length - 2]; if(p) delete p.redo; LC.undo.fresh(this.v); LC.undo.sync() }
+  /* 눌렀다 그냥 뗐거나 취소했을 때: 방금 적은 기록을 빼고, 다시 할 것도 그대로 둬요 */
+  unsnap(){ const u = this.undoStack.pop(); if(u && u.redo){ this.redoStack = u.redo[0]; if(u.redo[1]) this.v._ih.redo = u.redo[1] } LC.undo.sync() }
+  undo(){ this.step(this.undoStack, this.redoStack) }
+  redo(){ this.step(this.redoStack, this.undoStack) }
+  step(from, to){ const u = from.pop(); if(!u) return; to.push({ at: LC.undo.next(), s: JSON.stringify(this.items) }); this.items = JSON.parse(u.s); this.sel = null; this.msel = null; this.save(); this.updateBar(); LC.undo.sync() }
   clear(){ if(!this.items.length) return; this.snapshot(); this.items = []; this.sel = null; this.msel = null; this.save(); this.updateBar() }
   remove(it){ this.snapshot(); this.items = this.items.filter(x => x !== it); if(this.msel){ this.msel = this.msel.filter(x => x !== it); if(this.msel.length < 2) this.msel = null } if(this.sel === it) this.sel = this.msel ? this.msel[this.msel.length - 1] : null; this.save(); this.updateBar() }
   /* 여러 개 고르기: Ctrl(⌘)·Shift+클릭으로 더하고 빼요. msel이 있으면 그게 고른 전부, 없으면 sel 하나 */
@@ -248,7 +255,7 @@ class Drawings {
         if(tool === 'text'){ this.askText(txt => { if(!txt) return; this.add({type:'text', pts:[pt], text:txt}) }); stop(); return }
         this.add({type:tool, pts:[pt]}); stop(); return;
       }
-      this.draft = { id:uid(), type:tool, pts:[pt, {...pt}], ...defOf(tool) }; this.draftHint(); if(touch) this._tDraft = { x:e.clientX, y:e.clientY, moved:false };
+      this.draft = { id:uid(), type:tool, pts:[pt, {...pt}], ...defOf(tool), ...(tool === 'fib' ? { o01:true } : {}) }; this.draftHint(); if(touch) this._tDraft = { x:e.clientX, y:e.clientY, moved:false };
       stop(); return;
     }
     if(this.app && this.app.drawLocked) return;
@@ -306,7 +313,7 @@ class Drawings {
       if(it.type === 'pos' && d.handle === 0){ const dp = pt.p - d.orig[0].p; it.pts[1].p = d.orig[1].p + dp; it.pts[2].p = d.orig[2].p + dp }
     }
   }
-  onUp(){ this._erase = false; const d = this.drag; if(!d) return; this.drag = null; if(d.moved) this.save(); else { if(!d.group || d.group.length) this.undoStack.pop(); if(d.group) this.setSel([d.item]) } }
+  onUp(){ this._erase = false; const d = this.drag; if(!d) return; this.drag = null; if(d.moved) this.save(); else { if(!d.group || d.group.length) this.unsnap(); if(d.group) this.setSel([d.item]) } }
   onDbl(e){ if(this.draft && this.draft.type === 'ewchk' && this.endDraft()){ e.stopPropagation(); e.preventDefault(); return }
     const {x, y} = this.pos(e); const hit = this.hitTest(x, y);
     if(!hit) return; e.stopPropagation(); e.preventDefault();
@@ -394,7 +401,7 @@ class Drawings {
       else if(a === 'more' && many){ const S = this.sels(); LC.ctxMenu(r.right - 190, r.bottom + 4, [['복사 (Ctrl+C)', () => this.copy()], ['복제', () => this.insert(this.copies(S, 5 * this.tfSec(), 1))], ['맨 앞으로', () => this.order(S, 1)], ['맨 뒤로', () => this.order(S, -1)],
         ['숨기기', () => { S.forEach(x => x.hidden = true); this.save(); this.setSel([]) }], '-', ['작도 목록…', () => this.listModal()], ['이 종목 작도 모두 지우기', () => this.clear()]]) }
       else if(a === 'more') LC.ctxMenu(r.right - 190, r.bottom + 4, [...(ALARM.includes(it.type) ? [[it.alarm && !it.alarmFired ? '🔔 알림 끄기' : '🔔 가격이 닿으면 알림', () => { const on = !(it.alarm && !it.alarmFired); this.change(it, x => { x.alarm = on; x.alarmFired = false });
-          LC.toast(on ? '켰어요. 가격이 이 선을 넘으면 한 번 소리와 함께 알려요 (추세선은 오른쪽으로 이어서 봐요)' : '알림을 껐어요', 'ok') }], '-'] : []), ['복사 (Ctrl+C)', () => this.copy()], ['복제', () => this.clone(it)], ['맨 앞으로', () => this.order(it, 1)], ['맨 뒤로', () => this.order(it, -1)],
+          LC.toast(on ? '켰어요. 가격이 이 선을 넘으면 한 번 소리와 함께 알려요 (추세선은 오른쪽으로 이어서 봐요)' : '알림을 껐어요', 'ok') }], '-'] : []), ...(it.type === 'fib' ? [['0과 1 자리 바꾸기', () => this.change(it, x => { x.o01 = !x.o01 }, x => x.type === 'fib')]] : []), ['복사 (Ctrl+C)', () => this.copy()], ['복제', () => this.clone(it)], ['맨 앞으로', () => this.order(it, 1)], ['맨 뒤로', () => this.order(it, -1)],
         ['숨기기', () => { it.hidden = true; this.save(); this.setSel([]) }], '-', ['작도 목록…', () => this.listModal()], ['이 종목 작도 모두 지우기', () => this.clear()]]);
     };
   }
@@ -472,7 +479,7 @@ class Drawings {
       q('#dsDef').onclick = () => { read(); this.remember(it); q('#dsDef').textContent = '기본으로 저장했어요' };
       q('#dsCancel').onclick = close; q('#dsOk').onclick = () => { ok = true; close() };
     }, 'mid', () => { document.querySelectorAll('.cpop').forEach(x => x.remove()); if(it.type === 'ewchk') LC.waveChk.optEnd(ok);
-      if(!ok){ hook.restore && hook.restore(); const o = JSON.parse(snap); Object.keys(it).forEach(k => delete it[k]); Object.assign(it, o); this.undoStack.pop(); this.save(); this.updateBar() }
+      if(!ok){ hook.restore && hook.restore(); const o = JSON.parse(snap); Object.keys(it).forEach(k => delete it[k]); Object.assign(it, o); this.unsnap(); this.save(); this.updateBar() }
       else hook.done && hook.done() });
   }
   /* 작도 목록: 이 종목에 그린 것들을 한눈에 (숨기기·잠그기·지우기) */
@@ -525,7 +532,7 @@ class Drawings {
         case 'rect': { const l = Math.min(a.x,b.x), r = Math.max(a.x,b.x), t = Math.min(a.y,b.y), bo = Math.max(a.y,b.y); hit = x>=l-TOL && x<=r+TOL && y>=t-TOL && y<=bo+TOL; break }
         case 'fibext': { const c = P[2]; if(segD(x,y,a.x,a.y,b.x,b.y) < TOL || (c && segD(x,y,b.x,b.y,c.x,c.y) < TOL)) { hit = true; break } if(!c) break; const d = it.pts[1].p - it.pts[0].p;
           hit = x >= c.x-TOL && FIBX.some(f => Math.abs(y - this.pToY(it.pts[2].p + d*f)) < TOL); break }
-        case 'fib': { const l = Math.min(a.x,b.x); hit = x >= l-TOL && FIB.some(f => Math.abs(y - this.pToY(it.pts[1].p + (it.pts[0].p-it.pts[1].p)*f)) < TOL); break }
+        case 'fib': { const l = Math.min(a.x,b.x), [p0, p1] = fibEnds(it); hit = x >= l-TOL && FIB.some(f => Math.abs(y - this.pToY(p0 + (p1-p0)*f)) < TOL); break }
         case 'pos': { const c = P[2]; const l = Math.min(a.x,b.x), r = Math.max(a.x,b.x); const ys = [a.y,b.y,c.y]; hit = x>=l && x<=r && y>=Math.min(...ys)-TOL && y<=Math.max(...ys)+TOL; break }
         case 'text': { const fs = it.size || 13; this.ctx.font = fs + 'px  "Noto Sans KR", sans-serif'; const w = this.ctx.measureText(it.text||'').width; hit = x>=a.x-4 && x<=a.x+w+8 && y>=a.y-fs-5 && y<=a.y+6; break }
       }
@@ -636,9 +643,9 @@ class Drawings {
         FIBX.forEach((f, i) => { const pr = c0 + d*f, y = this.pToY(pr); if(y == null) return;
           ctx.strokeStyle = FIBX_COL[i]; line(l, y, A.w, y); ctx.font = '11px "Noto Sans KR", sans-serif'; ctx.fillStyle = FIBX_COL[i]; ctx.textBaseline = 'bottom';
           ctx.fillText(`${f} (${LC.fmtN(pr, prec)})`, l + 4, y - 2) }); break }
-      case 'fib': { const l = Math.min(a.x,b.x); const p0 = it.pts[0].p, p1 = it.pts[1].p;
+      case 'fib': { const l = Math.min(a.x,b.x), [p0, p1] = fibEnds(it);
         ctx.setLineDash([4,3]); ctx.strokeStyle = '#5d6069'; ctx.lineWidth = 1; line(a.x,a.y,b.x,b.y); ctx.setLineDash(dash); ctx.lineWidth = lw;
-        FIB.forEach((f,i) => { const pr = p1 + (p0-p1)*f; const y = this.pToY(pr); if(y == null) return;
+        FIB.forEach((f,i) => { const pr = p0 + (p1-p0)*f; const y = this.pToY(pr); if(y == null) return;
           ctx.strokeStyle = FIB_COL[i]; line(l,y,A.w,y); ctx.font = '11px  "Noto Sans KR", sans-serif'; ctx.fillStyle = FIB_COL[i]; ctx.textBaseline = 'bottom';
           ctx.fillText(`${f} (${LC.fmtN(pr, prec)})`, l+4, y-2) }); break }
       case 'pos': { const e = it.pts[0].p, s = it.pts[1].p, t = it.pts[2] ? it.pts[2].p : e + 2*(e - s); const long = t > e;

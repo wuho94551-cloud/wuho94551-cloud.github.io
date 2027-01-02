@@ -75,7 +75,7 @@ const app = LC.app = {
   init(){
     this.buildHeader(); this.buildTools(); this.buildMobileDraw();
     document.documentElement.dataset.theme = this.theme = store.get('theme', 'dark'); document.documentElement.dataset.ic = store.get('iconSize', 'l');
-    const saved = store.get('views', null);
+    const keep = LC.undo.saved(), saved = store.get(LC.viewsKey, null) || (LC.viewsKey === 'viewsM' && store.get('views', null)) || (keep && keep.views);
     const cfgs = saved && saved.length ? saved : [{ sym:store.get('sym','BTCUSDT'), market:store.get('market','futures'), tf:store.get('tf','1m') }];
     /* 주소로 차트 열기: ?s=BTCUSDT&m=futures · ?s=xyz:TSLA&m=hl (텔레그램 알림의 "차트 열기") */
     const Q = new URLSearchParams(location.search), qs = Q.get('s'), qm = ['futures','spot','hl'].includes(Q.get('m')) ? Q.get('m') : (qs && qs.includes(':') ? 'hl' : 'futures');
@@ -90,7 +90,11 @@ const app = LC.app = {
     this.chartFocus = true; document.addEventListener('pointerdown', e => { this.chartFocus = !!(e.target && e.target.closest && e.target.closest('.cv')) }, true);
     if('Notification' in window && Notification.permission === 'default') document.addEventListener('click', () => { try{ Notification.requestPermission() }catch(e){} }, {once:true});
   },
-  save(){ store.set('views', this.views.map(v => v.cfg())); store.set('layout', this.layout) },
+  /* 창을 둘 이상 열어 두면 한 창에서 종목만 바꿔도 그 창의 지표가 다른 창에서 켠 지표를 덮었어요.
+     그래서 이 창에서 지표를 안 바꿨으면(_sv: 이 창이 마지막으로 적은 지표) 저장된 지표는 그대로 두고 종목 · 시간 단위만 적어요 */
+  save(){ const L = this.views.map(v => v.cfg()), old = store.get(LC.viewsKey, null) || [];
+    L.forEach((c, i) => { const v = this.views[i], s = JSON.stringify(c.inds), was = v._sv; LC.undo.note(v, c.inds); if(was === s && old[i] && Array.isArray(old[i].inds)) c.inds = old[i].inds; else v._sv = s });
+    store.set(LC.viewsKey, L); store.set('layout', this.layout) },
   get v(){ return this.active },
 
   /* 칸 배치 */
@@ -135,7 +139,7 @@ const app = LC.app = {
   setActive(v){
     if(this.active === v) return;
     this.active = v; this.views.forEach(o => o.box.classList.toggle('active', o === v));
-    this.syncHeader(); if(this.asideReady) this.panels.forEach(p => p.onSymbol && p.onSymbol(v));
+    this.syncHeader(); LC.undo.sync(); if(this.asideReady) this.panels.forEach(p => p.onSymbol && p.onSymbol(v));
   },
   onViewLoaded(v){ if(v === this.active && this.asideReady){ this.syncHeader(); this.panels.forEach(p => p.onSymbol && p.onSymbol(v)) } this.loadFunding(); LC.paper && LC.paper.lines(); if(v === this.active && LC.walls) setTimeout(() => LC.walls.poll(), 300) },
   /* 최근 본 종목: 찾기 창뿐 아니라 스캐너 · 목록 · 알림에서 연 것도 남겨요. 처음 쌓일 때는 보고 있던 종목도 같이 */
@@ -399,7 +403,7 @@ const app = LC.app = {
         if(k){ sh.remove(); this.setTool(k.dataset.k); if(this.tool !== 'ewchk') this.hint('차트를 눌러 점을 찍거나, 손가락으로 끌어서 그려요'); return }
         if(!a || !this.v) return; const D = this.v.drawings;
         if(a.dataset.a === 'magnet'){ this.magnet = !this.magnet; store.set('magnet', this.magnet); this.syncTools(); a.classList.toggle('on', this.magnet); a.textContent = '자석 ' + (this.magnet ? '켬' : '끔') }
-        if(a.dataset.a === 'undo') D.undo();
+        if(a.dataset.a === 'undo') LC.undo.go();
         if(a.dataset.a === 'erase'){ sh.remove(); this.eraser(true); this.hint('지울 작도를 누르거나 손가락으로 지나가세요') }
         if(a.dataset.a === 'list'){ sh.remove(); D.listModal() }
         if(a.dataset.a === 'auto'){ sh.remove(); LC.autoDraw && LC.autoDraw.run(this.v) } };
@@ -421,7 +425,7 @@ const app = LC.app = {
   clearMenu(x, y){ const D = this.v && this.v.drawings; if(!D) return;
     LC.ctxMenu(x, y, [[this.tool === 'eraser' ? '지우개 끄기' : '지우개 켜기', () => this.eraser(this.tool !== 'eraser'), '누른 작도만 지워요'], '-', ['이 종목 작도 모두 지우기', () => D.clear()],
       ['알림선은 남기고 지우기', () => { D.snapshot(); D.items = D.items.filter(i => i.type === 'alert'); D.sel = null; D.msel = null; D.save(); D.updateBar() }],
-      ['되돌리기  Ctrl+Z', () => D.undo()]]) },
+      ['되돌리기  Ctrl+Z', () => LC.undo.go()], ['다시 하기  Ctrl+Y', () => LC.undo.go(true)]]) },
   setTool(t){
     const G = {trend:'line',ray:'line',ext:'line',arrow:'line',hline:'line',hray:'line',vline:'line',avwap:'line',channel:'chan',pfork:'chan',fib:'chan',fibext:'chan',prange:'chan',ew5:'wave',ewabc:'wave',ewchk:'wave',xabcd:'wave',rect:'shape',ellipse:'shape',brush:'shape'};
     if(G[t] && this.groupPick && this.groupPick[G[t]] !== t && document.querySelector(`#tools .tg[data-g="${G[t]}"]`)){ this.groupPick[G[t]] = t; store.set('toolPick', this.groupPick); this.buildTools() }
@@ -429,13 +433,12 @@ const app = LC.app = {
     if(t === 'ewchk'){ this._wcOn = true; this.hint(LC.waveChk.hint(0, this.isPhone)) } else if(this._wcOn){ this._wcOn = false; this.hint('') } if(LC.mpage && LC.mpage.touch) LC.mpage.touch() },
 
   onKey(e){
-    const tag = (e.target.tagName || '').toLowerCase(); if(tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    const tag = (e.target.tagName || '').toLowerCase(), typing = tag === 'input' || tag === 'textarea' || tag === 'select'; if(LC.undo.key(e, typing) || typing) return;
     const v = this.v;
     if(e.key === 'Escape'){ this.setTool('cross'); this.hint(''); if(v){ v.replayPick = false; v.drawings.setSel([]) } }
     else if(e.key === 'Enter' && v && v.drawings.endDraft()) e.preventDefault();   /* 파동 검산기: 여기까지 찍고 검산 */
     else if((e.key === 'Delete' || e.key === 'Backspace') && v && v.drawings.sels().length){ v.drawings.removeMany(v.drawings.sels()); e.preventDefault() }
     else if((e.ctrlKey || e.metaKey) && !e.altKey && v && /^Key[CVXA]$/.test(e.code || '') && this.drawKey(e.code.slice(3).toLowerCase(), v)) e.preventDefault();
-    else if((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'z' || e.code === 'KeyZ') && v){ /* 방금(30초 안) 지표 묶음을 바꿨으면 그것부터 되돌려요 */ if(!(this._indUndo && Date.now() - this._indUndo.t < 3e4 && this.indUndo && this.indUndo())) v.drawings.undo(); e.preventDefault() }
     /* 자판이 한글이어도 되게 글쇠 자리(code)로 봐요. 숫자판의 Alt + 숫자는 윈도우가 특수 문자로 쓰니 위쪽 숫자만 */
     else if(e.altKey && !e.ctrlKey && !e.metaKey){ if(document.querySelector('.modal-bg,.pal-bg')) return; const c = e.code || '', d = /^Digit([1-9])$/.exec(c), m = { T:'trend', H:'hline', V:'vline', F:'fib', A:'alert', R:'rect', P:'pos', M:'measure', W:'avwap', X:'eraser' }[c ? c.replace(/^Key/, '') : e.key.toUpperCase()];
       if(d ? LC.favBar.key(+d[1]) : m){ if(m) m === 'eraser' ? this.eraser(this.tool !== 'eraser') : this.setTool(m); e.preventDefault() } }
@@ -470,7 +473,7 @@ const app = LC.app = {
     if(k === 'a') return D.selectAll();
     return false },
   keysHelp(){
-    const K = [['Ctrl + K', '무엇이든 찾기 (기능·종목·지표·설정)'], ['/', '종목 찾기'], ['I', '지표 넣기·빼기'], ['?', '이 단축키 안내'], ['Esc', '그리기 취소 · 선택 풀기 · 창 닫기'], ['숫자 + Enter', '그 분봉으로 (15 → 15분, 60 → 1시간, 4h, 1d, 1w)'], ['아무 글자', '그 글자로 종목 찾기 (eth 15처럼 분봉까지 한 줄로)'], ['Del', '고른 그림 지우기'], ['Ctrl + Z', '그리기 되돌리기'], ['Ctrl + 클릭', '그림 여러 개 고르기 (Shift + 클릭도 돼요)'], ['Ctrl + A', '이 차트 그림 모두 고르기'], ['Ctrl + C', '고른 그림 복사'], ['Ctrl + X', '고른 그림 잘라내기'], ['Ctrl + V', '붙여넣기 (다른 칸·다른 종목에도 돼요)'],
+    const K = [['Ctrl + K', '무엇이든 찾기 (기능·종목·지표·설정)'], ['/', '종목 찾기'], ['I', '지표 넣기·빼기'], ['?', '이 단축키 안내'], ['Esc', '그리기 취소 · 선택 풀기 · 창 닫기'], ['숫자 + Enter', '그 분봉으로 (15 → 15분, 60 → 1시간, 4h, 1d, 1w)'], ['아무 글자', '그 글자로 종목 찾기 (eth 15처럼 분봉까지 한 줄로)'], ['Del', '고른 그림 지우기'], ['Ctrl + Z', '되돌리기 (그림 · 지표)'], ['Ctrl + Y', '되돌린 것 다시 하기 (Ctrl + Shift + Z도 돼요)'], ['Ctrl + S', '지금 차트 저장 (지표 · 종목 · 칸 배치)'], ['Ctrl + 클릭', '그림 여러 개 고르기 (Shift + 클릭도 돼요)'], ['Ctrl + A', '이 차트 그림 모두 고르기'], ['Ctrl + C', '고른 그림 복사'], ['Ctrl + X', '고른 그림 잘라내기'], ['Ctrl + V', '붙여넣기 (다른 칸·다른 종목에도 돼요)'],
       ['Alt + T', '추세선'], ['Alt + H', '수평선'], ['Alt + V', '수직선'], ['Alt + R', '네모'], ['Alt + F', '피보나치'], ['Alt + A', '가격 알림선'], ['Alt + P', '롱/숏 포지션'], ['Alt + M', '재기'], ['Alt + W', '고정 VWAP'], ['Alt + X', '지우개 켜고 끄기'], ['Alt + 1 ~ 9', '위 줄 막대의 그 번째 도구 (다시 누르면 꺼져요)'],
       ['Shift + →', '리플레이에서 한 봉 앞으로'], ['마우스 휠', '차트 확대·축소'], ['왼쪽 버튼 꾹 누르기', '누른 가격까지 거리(%)와 근처 사건(스윕·거래량 몇 배·돌파·장악형·다이버전스) 이름표 보기'], ['오른쪽 클릭', '차트 설정']];
     LC.modal('단축키', `<div class="kh">${K.map(([k, d]) => `<div><span>${k.split(' + ').map(x => `<kbd>${esc(x)}</kbd>`).join(' + ')}</span><em>${d}</em></div>`).join('')}</div>`);
@@ -556,7 +559,7 @@ const app = LC.app = {
     const svg = p => `<svg viewBox="0 0 24 24">${p}</svg>`, home = document.createComment('tfs');
     tfs.parentNode.insertBefore(home, tfs);
     bar.innerHTML = '<button class="mb-sym" id="mSym" title="눌러서 종목 찾기 · 위아래로 밀면 내 목록의 다음/앞 종목"><span class="mb-l1"><b>-</b><i class="mb-chg num"></i></span><span class="mb-px num"></span><small class="mb-next"></small></button><span class="mb-sep"></span><button class="mb-b" data-m="undo" title="작도 되돌리기" aria-label="작도 되돌리기">' + svg('<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/>') + '</button>';
-    bar.onclick = e => { const b = e.target.closest('[data-m]'); if(!b || !this.v) return; if(b.dataset.m === 'undo') this.v.drawings.undo() };
+    bar.onclick = e => { const b = e.target.closest('[data-m]'); if(!b || !this.v) return; if(b.dataset.m === 'undo') LC.undo.go() };
     /* 종목 칸: 누르면 종목 찾기, 위로 밀면 내 목록의 다음 종목, 아래로 밀면 앞 종목 (휴대폰 위 줄 왼쪽 종목 칸) */
     this.bindSymSwipe = ms => { let sy = null, sx = 0, moved = false;
       ms.addEventListener('pointerdown', e => { sy = e.clientY; sx = e.clientX; moved = false; try{ ms.setPointerCapture(e.pointerId) }catch(_){} });

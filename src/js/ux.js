@@ -55,6 +55,8 @@ const palette = {
     add('설정', '내 서버 · 텔레그램 · 동기화 · 백업', () => LC.srv.open(), '', '파일 백업 복원 내보내기 휴대폰 폰 연동 연결 qr 푸시 웹푸시 알림 받기 코드 기기');
     add('설정', '위험 설정: 1R을 금액으로 (계좌 · 한 번에 잃을 %)', () => LC.riskModal(), '', '리스크 손절 금액 R 달러 계산기 포지션 크기 수량');
     add('설정', '총 위험 한도: 든 것이 모두 손절되면 잃어도 되는 %', () => LC.held.riskView(), '', '리스크 합계 노출 한도 보유 손절 동시 전부');
+    add('기능', '차트 저장 (지표 · 종목 · 칸 배치)', () => LC.undo.keep(), 'Ctrl S', '저장 세이브 save 레이아웃 지표');
+    if(LC.undo.saved()) add('기능', '저장한 차트로 돌아가기', () => LC.undo.back(), '', '저장 불러오기 복원 레이아웃 지표');
     add('설정', '자동 백업 · 예전 설정으로 되돌리기', () => LC.snap.open(), '', '복원 복구 실수 되돌리기');
     add('설정', '단축키 보기', () => app.keysHelp(), '?', '단축키 키보드 도움말 사용법');
     add('설정', '업데이트 내역', () => changelog.open(), '', '새 기능 변경 버전 공지 소식');
@@ -242,7 +244,7 @@ LC.snap = {
   own(){ return LC.idList(localStorage.getItem('lc_journal')).length > 0 || LC.drawSyms().some(s => LC.idList(localStorage.getItem('lc_dr_' + s)).length > 0) },
   async open(){ const ix = ((await LC.idb.get('snapIdx').catch(() => [])) || []).slice().sort().reverse(), rows = [], safe = await this.kept().catch(() => null);
     for(const d of ix){ const s = await LC.idb.get('snap:' + d).catch(() => null); if(s && s.data) rows.push([d, s]) }
-    const info = s => { let v = [], dr = 0, sy = 0, j = 0; try{ v = JSON.parse(s.data.lc_views || '[]') }catch(e){} Object.keys(s.data).forEach(k => { if(k.startsWith('lc_dr_')){ const n = LC.idList(s.data[k]).length; if(n){ dr += n; sy++ } } else if(k === 'lc_journal') j = LC.idList(s.data[k]).length });
+    const info = s => { let v = [], dr = 0, sy = 0, j = 0; try{ v = JSON.parse(s.data['lc_' + LC.viewsKey] || s.data.lc_views || '[]') }catch(e){} Object.keys(s.data).forEach(k => { if(k.startsWith('lc_dr_')){ const n = LC.idList(s.data[k]).length; if(n){ dr += n; sy++ } } else if(k === 'lc_journal') j = LC.idList(s.data[k]).length });
       return [s.why || '', v[0] ? v[0].sym + ' · 지표 ' + ((v[0].inds || []).length) + '개' : '', dr ? `그림 ${dr}개 (${sy}종목)` : '', j ? `일지 ${j}건` : '', `항목 ${Object.keys(s.data).length}개`].filter(Boolean).join(' · ') };
     LC.modal('자동 백업', `<div class="ah"><p class="muted" style="margin:0 0 12px">하루에 한 번, 그날 처음 사이트를 열 때의 설정(지표, 그림, 알림선, 목록, 일지)을 이 기기에 따로 담아 둬요. 최근 7일 치가 남아요. 설정을 통째로 바꾸기 직전의 모습도 3개까지 남아요. 브라우저 자료를 통째로 지우면 같이 사라지니, 오래 둘 것은 파일 백업도 해 두세요.</p>
       ${rows.length ? rows.map(([d, s]) => `<div class="ah-r"><b>${esc(d)}</b><span>${esc(info(s))}</span><button class="btn" data-rs="${esc(d)}">${d.length > 10 ? '이때로' : '이날로'} 되돌리기</button></div>`).join('') : '<div class="empty">아직 담아 둔 백업이 없어요. 내일부터 하루 한 번씩 쌓여요.</div>'}
@@ -313,9 +315,9 @@ LC.share = {
     (Array.isArray(o.d) ? o.d : []).slice(0, 60).forEach(x => { if(!x || typeof x.type !== 'string' || !Object.prototype.hasOwnProperty.call(KIND, x.type) || ['zoom', 'measure', 'alert'].includes(x.type) || !Array.isArray(x.pts) || !x.pts.length || x.pts.length > 6) return;
       const pts = x.pts.map(q => q && num(q.t) && num(q.p) ? { t: q.t, p: q.p } : null); if(pts.some(q => !q)) return; const it = { type: x.type, pts };
       if(typeof x.color === 'string' && this.COL.test(x.color)) it.color = x.color; if(num(x.width)) it.width = Math.max(1, Math.min(8, Math.round(x.width))); if(num(x.dash)) it.dash = Math.max(0, Math.min(4, Math.round(x.dash)));
-      if(typeof x.text === 'string') it.text = x.text.slice(0, 120); if(num(x.size)) it.size = Math.max(8, Math.min(40, Math.round(x.size))); if(x.noBg === true) it.noBg = true; if(x.type === 'ewchk' && LC.waveChk) it.o = LC.waveChk.cleanOpt(x.o); draws.push(it) });
+      if(typeof x.text === 'string') it.text = x.text.slice(0, 120); if(num(x.size)) it.size = Math.max(8, Math.min(40, Math.round(x.size))); if(x.noBg === true) it.noBg = true; if(x.type === 'fib' && x.o01 === true) it.o01 = true; if(x.type === 'ewchk' && LC.waveChk) it.o = LC.waveChk.cleanOpt(x.o); draws.push(it) });
     return { inds, draws } },
-  pack(v, draw){ return { i: v.inds.map(i => ({ k: i.key, p: i.params, c: i.color, h: i.hidden ? 1 : 0 })), d: draw ? v.drawings.items.filter(x => !['alert'].includes(x.type)).slice(0, 60).map(x => ({ type: x.type, pts: (x.pts || []).map(q => ({ t: q.t, p: q.p })), color: x.color, width: x.width, dash: +x.dash || 0, text: x.text, size: x.size, noBg: x.noBg, ...(x.type === 'ewchk' && x.o ? { o: LC.waveChk.cleanOpt(x.o) } : {}) })) : [] } },
+  pack(v, draw){ return { i: v.inds.map(i => ({ k: i.key, p: i.params, c: i.color, h: i.hidden ? 1 : 0 })), d: draw ? v.drawings.items.filter(x => !['alert'].includes(x.type)).slice(0, 60).map(x => ({ type: x.type, pts: (x.pts || []).map(q => ({ t: q.t, p: q.p })), color: x.color, width: x.width, dash: +x.dash || 0, text: x.text, size: x.size, noBg: x.noBg, ...(x.o01 ? { o01: true } : {}), ...(x.type === 'ewchk' && x.o ? { o: LC.waveChk.cleanOpt(x.o) } : {}) })) : [] } },
   apply(v, got){ [...v.inds].forEach(i => v.removeInd(i)); got.inds.forEach(i => v.addInd(i.key, i.params, i.color, i.hidden));
     const sig = x => x.type + JSON.stringify((x.pts || []).map(q => [q.t, q.p])), have = new Set(v.drawings.items.map(sig)); let n = 0; got.draws.forEach(d => { if(have.has(sig(d))) return; v.drawings.add({ ...d }); n++ }); v.drawings.sel = null; v.drawings.updateBar && v.drawings.updateBar(); v.app.save(); return n },
   /* 주소에 #c= 가 있으면 차트가 뜬 뒤에 한 번 물어봐요 */
@@ -353,7 +355,7 @@ window.addEventListener('DOMContentLoaded', () => { const b = $('btnFind'); if(b
 /* 위 메뉴와 아래 줄이 좁아서 넘치면, 덜 중요한 것부터 차례로 숨겨요 (옆으로 밀어야 보이는 일이 없게).
    숨긴 기능은 Ctrl+K "무엇이든 찾기"에서 그대로 쓸 수 있어요. 창 너비나 오른쪽 창 너비가 바뀔 때마다 다시 맞춰요. */
 const FIT = [
-  ['header', [['#btnFind', 'c'], '#btnFull', '#btnShot', '#hMk', '#btnTheme', 'header > .sep', ['#favBar [data-k]', 'x', 1], ['#favBar', 'x', 1], '#tabAdd2', '#typeSel', '#hOff', '#laySel,#btnSync,#btnSymLink', ['#tfs button:not(.on):not(.tf-more)', 'x', 1], '#btnSet', '#mkt', ['#btnInd,#btnAl', 'i'], '#hChg', 'header .brand']],
+  ['header', [['#btnFind', 'c'], '#btnFull', '#btnShot', '#hMk', '#btnTheme', 'header > .sep', '#btnKeep', ['#favBar [data-k]', 'x', 1], ['#favBar', 'x', 1], '#btnRedo', '#btnUndo', '#tabAdd2', '#typeSel', '#hOff', '#laySel,#btnSync,#btnSymLink', ['#tfs button:not(.on):not(.tf-more)', 'x', 1], '#btnSet', '#mkt', ['#btnInd,#btnAl', 'i'], '#hChg', 'header .brand']],
   /* 아래 줄: 위 메뉴에도 있는 단추(리플레이·백테스트·업데이트)부터 숨기고, 가격 정보와 %·log 눈금 단추는 끝까지 남겨요 */
   ['#bbar', ['#btnLog2', '#btnReplay2', '#btnBt2', '#tz', '#hNorm', '#bbar > .sep', '#connTxt', '#calChip', '#hTemp', ['#ranges button:not(.on)', 'x', 1], '#clock', '#bbar .stat:not(#fundBox)', '#fundBox', '#btnPct,#btnLog']] ];
 /* 표시는 data-fit 속성으로 해요 (class는 가격 색처럼 다른 코드가 통째로 바꾸는 곳이 있어서). 세 번째 값이 1이면 뒤에서부터 하나씩 숨겨요 */

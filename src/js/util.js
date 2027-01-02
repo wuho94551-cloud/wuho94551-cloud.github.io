@@ -67,6 +67,9 @@ const store = {
 const putAll = o => { const E = Object.entries(o), was = E.map(([k]) => [k, localStorage.getItem(k)]);
   try{ E.forEach(([k, v]) => v === undefined && localStorage.removeItem(k)); E.forEach(([k, v]) => { if(v !== undefined && localStorage.getItem(k) !== v) localStorage.setItem(k, v) }); return true }
   catch(e){ was.forEach(([k]) => localStorage.removeItem(k)); was.forEach(([k, v]) => { try{ if(v !== null) localStorage.setItem(k, v) }catch(x){} }); return false } };
+/* 차트 칸(종목 · 시간 단위 · 켠 지표)을 적는 이름. 휴대폰은 따로 적어요: 같은 이름을 쓰면 휴대폰에서 종목만 바꿔도 휴대폰의 지표가 PC의 지표를 덮어요 */
+const VIEWS = ['views', 'viewsM'], phoneDev = matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 600;
+const viewsKey = VIEWS[+phoneDev], viewsOther = VIEWS[+!phoneDev];
 /* 이 기기에만 두는 값. JUNK: 내 서버 연결(srv) · 잠깐 담아 둔 시세와 글 · 오류 기록처럼 다른 기기와 맞추지도, 백업 파일에 넣지도 않는 것. 성적 기록(sigLog)은 파일에는 넣고 맞추지만 않아요 */
 const JUNK = 'srv|errLog|newsSeen|cgMeta|cgInfo_|trCache|calCache|hlWhales|jrImg|snapDay';
 /* 항목마다 바꾼 시각: lc_srvT = { 열쇠: [시각, 그때 값의 지문] }. 다른 기기와 맞출 때 나중에 바꾼 것이 남게 하는 데 써요 (js/sync.js).
@@ -370,5 +373,5 @@ LC.LG_ICON = { eye: ic('<path d="M1.5 9S4.3 4 9 4s7.5 5 7.5 5-2.8 5-7.5 5S1.5 9 
   up: ic('<path d="M5 11l4-4 4 4"/>'), down: ic('<path d="M5 7l4 4 4-4"/>') };
 /* 불러오는 동안 보여 줄 회색 줄 */
 const skel = (n = 6, cls = '') => `<div class="skel-wrap ${cls}">${'<div class="skel-row"></div>'.repeat(n)}</div>`;
-Object.assign(LC, { alMk, alertHush, ping, tickFmt, health, hmark, clockSkew, tradeHub, tStr, tStrTxt, idb, fetchT, bigAlert, chime, skel, $, esc, plain, link, store, putAll, marks, onStore, live, hash, idList, now, after, TF, TFMS, tfEnd, tfOk, parseTf, EP, autoPrec, fmtN, fmtPx, fmtBig, fmtPct, fmtChg, pad, fmtClock, fmtDur, getJSON, netCool, netUsed, netEase, openWS, beep, toast, notify, modal, download });
+Object.assign(LC, { alMk, alertHush, ping, tickFmt, health, hmark, clockSkew, tradeHub, tStr, tStrTxt, idb, fetchT, bigAlert, chime, skel, $, esc, plain, link, store, viewsKey, viewsOther, putAll, marks, onStore, live, hash, idList, now, after, TF, TFMS, tfEnd, tfOk, parseTf, EP, autoPrec, fmtN, fmtPx, fmtBig, fmtPct, fmtChg, pad, fmtClock, fmtDur, getJSON, netCool, netUsed, netEase, openWS, beep, toast, notify, modal, download });
 })();

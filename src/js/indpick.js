@@ -118,15 +118,13 @@ function open(app){
     const tg = () => narrow ? `<button class="ixr-tg" data-x="rc">${rc ? '자세히 ▴' : '접기 ▾'}</button>` : '';
     R.addEventListener('click', e => { if(!e.target.closest('[data-x=rc]')) return; rc = !rc; store.set('ixRc', rc); X.classList.toggle('rc', rc); detail() });
     const snap = () => v.inds.map(i => ({ key:i.key, params:{...i.params}, color:i.color, hidden:!!i.hidden, style:JSON.parse(JSON.stringify(i.style)) }));
-    const apply = (s, replace) => { if(replace){ [...v.inds].forEach(i => i.series.forEach(se => v.chart.removeSeries(se))); v.inds = [] }
-      s.inds.forEach(x => { const d = D[x.key]; if(!d) return; if(d.futuresOnly && v.market !== 'futures') return; v.addInd(x.key, x.params, x.color, x.hidden, true, x.style) });
-      v.layoutPanes(); v.inds.forEach(i => { v.computeInd(i, true); if(i.def.async) v.fetchAsync(i) }); v.renderLegendInds(); app.save() };
-    const remember = () => { app._indUndo = { inds:snap(), t:Date.now(), v } };
-    app.indUndo = () => { const u = app._indUndo; if(!u || u.v !== v) return false; app._indUndo = null; apply(u, true); LC.toast('지표를 되돌렸어요', 'ok'); if(mb.isConnected) draw(); return true };
-    const toggleKey = k => { const d = D[k]; remember();
+    const apply = (s, replace) => v.putInds(s.inds.filter(x => D[x.key] && !(D[x.key].futuresOnly && v.market !== 'futures')), replace);
+    /* 이 창에서는 지표만 되돌려요 (기록은 js/undo.js) */
+    const undo = redo => { if(!LC.undo.ind(v, redo)) return false; LC.toast(redo ? '지표를 다시 했어요' : '지표를 되돌렸어요', 'ok'); draw(); return true }; LC.undo.pick = { el: mb, undo };
+    const toggleKey = k => { const d = D[k]; 
       if(count(k)){ v.inds.filter(i => i.key === k).forEach(i => v.removeInd(i)); LC.toast(`${d.label} 껐어요`) }
       else { if(d.futuresOnly && v.market !== 'futures') return LC.toast('선물 차트에서만 쓸 수 있는 지표예요'); v.addInd(k); LC.toast(`${d.label} 넣었어요`) } draw() };
-    const addKey = k => { const d = D[k]; if(d.futuresOnly && v.market !== 'futures') return LC.toast('선물 차트에서만 쓸 수 있는 지표예요'); remember(); v.addInd(k); LC.toast(`${d.label} 넣었어요`); draw() };
+    const addKey = k => { const d = D[k]; if(d.futuresOnly && v.market !== 'futures') return LC.toast('선물 차트에서만 쓸 수 있는 지표예요'); v.addInd(k); LC.toast(`${d.label} 넣었어요`); draw() };
     const match = (k, words) => { const d = D[k], hay = (d.label + ' ' + k + ' ' + (d.desc || '') + ' ' + (d.cat || '')).toLowerCase();
       return words.every(w => hay.includes(w) || Object.keys(TAGS).some(t => (t.includes(w) || w.includes(t)) && TAGS[t].includes(k))) };
     const row = (k, i) => { const d = D[k], n = count(k);
@@ -176,7 +174,7 @@ function open(app){
       if(!words.length && at >= 0) sel = at; sel = Math.max(0, Math.min(sel, rows.length - 1));
       const cur = rows[sel]; if(cur && (words.length || !selSet && !selKey && !selTool)) { selTool = null; if(cur.tool){ selTool = cur.tool; selKey = selSet = null } else if(cur.set){ selSet = cur.set.name; selKey = null } else { selKey = cur.k; selSet = null } }
       L.innerHTML = h.replace(/(class="ixn-row[^"]*?) on"/g, '$1"').replace(new RegExp(`(class="ixn-row[^"]*)" data-i="${sel}"`), '$1 on" data-i="' + sel + '"');
-      detail(); U.innerHTML = app._indUndo && app._indUndo.v === v ? '<button class="btn sm" data-x="undo">↶ 방금 바꾼 것 되돌리기 <small class="dim">Ctrl+Z</small></button>' : '';
+      detail(); U.innerHTML = v._ih && v._ih.undo.length ? '<button class="btn sm" data-x="undo">↶ 방금 바꾼 것 되돌리기 <small class="dim">Ctrl+Z</small></button>' : '';
     };
     const detail = () => {
       const S = sets(), s = selSet != null ? S.find(x => x.name === selSet) : null;
@@ -210,19 +208,19 @@ function open(app){
     q.oninput = () => { sel = 0; selKey = selSet = selTool = null; draw() };
     q.onkeydown = e => {
       if(e.key === 'ArrowDown' || e.key === 'ArrowUp'){ pick(Math.max(0, Math.min(rows.length - 1, sel + (e.key === 'ArrowDown' ? 1 : -1)))); L.querySelector('.ixn-row.on')?.scrollIntoView({ block:'nearest' }); e.preventDefault() }
-      else if(e.key === 'Enter' && rows[sel]){ const r = rows[sel]; if(r.tool) startTool(r.tool); else if(r.set){ remember(); apply(r.set, true); LC.toast(`"${r.set.name}"(으)로 바꿨어요`, 'ok'); draw() } else addKey(r.k) }
-      else if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !q.value && app.indUndo()) e.preventDefault() };
-    mb.addEventListener('keydown', e => { if(e.target !== q && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && app.indUndo()) e.preventDefault() });
+      else if(e.key === 'Enter' && rows[sel]){ const r = rows[sel]; if(r.tool) startTool(r.tool); else if(r.set){ apply(r.set, true); LC.toast(`"${r.set.name}"(으)로 바꿨어요`, 'ok'); draw() } else addKey(r.k) }
+      else if((e.ctrlKey || e.metaKey) && (e.code === 'KeyZ' || e.key.toLowerCase() === 'z') && !q.value && undo(e.shiftKey)) e.preventDefault() };
+    mb.addEventListener('keydown', e => { if(e.target !== q && (e.ctrlKey || e.metaKey) && (e.code === 'KeyZ' || e.key.toLowerCase() === 'z') && undo(e.shiftKey)) e.preventDefault() });
     L.onclick = e => {
       const tl = e.target.closest('[data-tl]'); if(tl) return startTool(TL.find(t => t.k === tl.closest('[data-tool]').dataset.tool));
-      const x = e.target.closest('[data-x]'); if(x){ if(x.dataset.x === 'sets'){ if(narrow){ tab = '묶음'; store.set('indTab', tab); sel = 0; selKey = selSet = null } else showAllSets = true; draw() } else if(x.dataset.x === 'clear'){ remember(); apply({ inds:[] }, true); LC.toast('지표를 모두 껐어요 · Ctrl+Z로 되돌려요'); draw() } return }
+      const x = e.target.closest('[data-x]'); if(x){ if(x.dataset.x === 'sets'){ if(narrow){ tab = '묶음'; store.set('indTab', tab); sel = 0; selKey = selSet = null } else showAllSets = true; draw() } else if(x.dataset.x === 'clear'){ apply({ inds:[] }, true); LC.toast('지표를 모두 껐어요 · Ctrl+Z로 되돌려요'); draw() } return }
       if(e.target.id === 'ixsSave'){ const nm = (L.querySelector('#ixsName').value || '').trim() || `묶음 ${store.get('indSets', []).length + 1}`, ss = store.get('indSets', []);
         if(PRESETS.some(p => p.name === nm)) return LC.toast('기본 묶음과 같은 이름은 쓸 수 없어요');
         const i = ss.findIndex(s => s.name === nm), item = { name:nm, inds:snap(), t:Date.now() }; if(i >= 0) ss[i] = item; else ss.push(item); store.set('indSets', ss); LC.toast(`"${nm}" 저장했어요`, 'ok'); selSet = nm; selKey = null; draw(); return }
       const f = e.target.closest('[data-fav]'); if(f){ const k = f.dataset.fav; favs = favs.includes(k) ? favs.filter(y => y !== k) : [...favs, k]; store.set('indFav', favs); draw(); return }
       const sw = e.target.closest('[data-sw]'); if(sw){ toggleKey(sw.dataset.sw); return }
       const cur = e.target.closest('.ixn-row.cur'), a = e.target.closest('[data-a]'); if(cur && a){ const ind = v.inds.find(i => i.id === cur.dataset.id); if(!ind) return;
-        if(a.dataset.a === 'set') return v.editInd(ind); if(a.dataset.a === 'del'){ remember(); v.removeInd(ind) } else v.toggleInd(ind); draw(); return }
+        if(a.dataset.a === 'set') return v.editInd(ind); if(a.dataset.a === 'del'){ v.removeInd(ind) } else v.toggleInd(ind); draw(); return }
       const r = e.target.closest('.ixn-row'); if(r) pick(+r.dataset.i) };
     L.ondblclick = e => { if(e.target.closest('.ixn-row[data-tool]') && selTool) return startTool(selTool); const r = e.target.closest('.ixn-row[data-k]'); if(r && !e.target.closest('button')) addKey(r.dataset.k) };
     R.onclick = e => {
@@ -232,13 +230,13 @@ function open(app){
       const ia = e.target.closest('[data-ia]'); if(ia){ const k = selKey && D[selKey] ? selKey : 'RSI'; if(ia.dataset.ia === 'how') return LC.indGuide(k, v.inds.find(i => i.key === k)); if(ia.dataset.ia === 'add') addKey(k);
         else if(ia.dataset.ia === 'set'){ const ind = v.inds.find(i => i.key === k); if(ind) v.editInd(ind) } else if(ia.dataset.ia === 'off') toggleKey(k); return }
       const sa = e.target.closest('[data-sa]'); if(!sa) return; const s = sets().find(x => x.name === selSet); if(!s) return;
-      if(sa.dataset.sa === 'load'){ remember(); apply(s, true); LC.toast(`"${s.name}"(으)로 바꿨어요 · Ctrl+Z로 되돌려요`, 'ok') }
-      else if(sa.dataset.sa === 'add'){ remember(); apply(s, false); LC.toast(`"${s.name}" 더했어요`, 'ok') }
+      if(sa.dataset.sa === 'load'){ apply(s, true); LC.toast(`"${s.name}"(으)로 바꿨어요 · Ctrl+Z로 되돌려요`, 'ok') }
+      else if(sa.dataset.sa === 'add'){ apply(s, false); LC.toast(`"${s.name}" 더했어요`, 'ok') }
       else if(!s.builtin){ const ss = store.get('indSets', []);
         if(sa.dataset.sa === 'over'){ ss[s.ui] = { ...ss[s.ui], inds:snap(), t:Date.now() }; LC.toast(`"${s.name}"를 지금 지표로 바꿨어요`, 'ok') }
         else if(sa.dataset.sa === 'del'){ ss.splice(s.ui, 1); selSet = null; LC.toast(`"${s.name}" 지웠어요`) } store.set('indSets', ss) }
       draw() };
-    U.onclick = e => { if(e.target.closest('[data-x=undo]')) app.indUndo() };
+    U.onclick = e => { if(e.target.closest('[data-x=undo]')) undo() };
     if(tab === '켠 것' && !v.inds.length) tab = '전체';
     draw(); if(!narrow) q.focus();   /* 휴대폰에서는 자판이 바로 올라와 목록을 가리지 않게 */
   }, true);

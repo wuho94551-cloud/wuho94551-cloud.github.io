@@ -92,6 +92,7 @@ header .right{margin-left:auto;display:flex;align-items:center;gap:6px}
 .tg:hover .fly{opacity:1}.tg .fly svg{width:7px!important;height:7px!important}
 #favBar{display:flex;align-items:center;gap:1px;padding-left:8px;margin-left:2px;border-left:1px solid var(--line);user-select:none}#favBar[hidden],#favBar[data-fit]{display:none}
 #favBar button{position:relative;width:32px;height:30px;padding:0;display:grid;place-items:center;border-radius:6px;color:var(--dim);touch-action:none}#favBar button[data-fit="x"]{display:none}#favBar button:hover{background:var(--panel2);color:var(--ink)}#favBar button.on{color:#fff;background:#2f6fdb}#favBar button.drag{opacity:.5}#favBar svg,.fb-list svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+#btnUndo:disabled,#btnRedo:disabled{opacity:.35;pointer-events:none}html.m-ph #btnUndo,html.m-ph #btnRedo,html.m-ph #btnKeep{display:none}
 #favBar button>i{position:absolute;right:1px;bottom:1px;font-size:9px;line-height:1;font-style:normal;color:var(--dim)}#favBar button.on>i{color:#fff}#favBar .fb-add{width:22px;font-size:16px}
 .fb-star{margin-left:auto;padding:0 2px 0 10px;font-style:normal;color:var(--dim);opacity:0}.fb-star::before{content:"☆"}.fb-star.on{color:#5b9cf6;opacity:1}.fb-star.on::before{content:"★"}.tfly button:hover .fb-star{opacity:1}@media(hover:none){.fb-star{opacity:1}}
 .fb-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:4px}.fb-list button{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;text-align:left;font-size:13px}.fb-list button:hover{background:var(--panel2)}.fb-list em{margin-left:auto;font-style:normal;color:var(--dim)}.fb-list .on em{color:#5b9cf6}
@@ -1398,6 +1399,9 @@ window.addEventListener("unhandledrejection",function(e){var r=e.reason;show(Str
     <select id="typeSel" aria-label="차트 종류"></select>
     <button class="hb" id="btnInd"><svg class="hi" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 14l4-5 3 3 6-8"/><path d="M12 4h3v3"/></svg>지표</button>
     <button class="hb" id="btnAl" title="가격·급등락·펀딩비·거래대금 알림 모아 보기"><svg class="hi" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12V8.5a4 4 0 018 0V12l1.5 1.5h-11zM7.5 15.5a1.6 1.6 0 003 0"/></svg>알림</button>
+    <button class="hb ic" id="btnUndo" disabled title="되돌리기 (Ctrl+Z · 그림과 지표)" aria-label="되돌리기"><svg class="hi" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 4L3 7.5 6.5 11"/><path d="M3 7.5h7.5a4 4 0 010 8H7"/></svg></button>
+    <button class="hb ic" id="btnRedo" disabled title="다시 하기 (Ctrl+Y)" aria-label="다시 하기"><svg class="hi" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 4L15 7.5 11.5 11"/><path d="M15 7.5H7.5a4 4 0 000 8H11"/></svg></button>
+    <button class="hb ic" id="btnKeep" title="차트 저장 (Ctrl+S)" aria-label="차트 저장"><svg class="hi" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h9.5L15 5.5V15H3z"/><path d="M6 3v4h5V3M6 15v-4.5h6V15"/></svg></button>
     <button class="hb" id="btnWg" title="청산 차트·포지션 맵·히트맵·김치 프리미엄·시장 온도"><svg class="hi" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="5" height="5" rx="1"/><rect x="10.5" y="2.5" width="5" height="5" rx="1"/><rect x="2.5" y="10.5" width="5" height="5" rx="1"/><rect x="10.5" y="10.5" width="5" height="5" rx="1"/></svg>위젯</button>
     <button class="hb" id="btnReplay" title="과거 봉부터 한 봉씩 다시 보기"><svg class="hi" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 4.5L3.5 9l5 4.5zM15 4.5L10 9l5 4.5z"/></svg>리플레이</button>
     <button class="hb" id="btnBt" title="지금 차트 봉으로 매매 규칙 시험해 보기 (승률·손익·최대 낙폭)"><svg class="hi" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v12h12"/><path d="M6 11l3-3 2 2 4-5"/><circle cx="15" cy="5" r="1.2" fill="currentColor"/></svg>백테스트</button>
@@ -1518,6 +1522,7 @@ window.addEventListener("unhandledrejection",function(e){var r=e.reason;show(Str
 <script src="js/drill.js"></script>
 <script src="js/kimpnorm.js"></script>
 <script src="js/favbar.js"></script>
+<script src="js/undo.js"></script>
 <script src="js/siglog.js"></script>
 <script src="js/night.js"></script>
 <script src="js/held.js"></script>

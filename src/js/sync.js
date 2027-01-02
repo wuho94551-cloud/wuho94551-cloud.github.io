@@ -7,16 +7,17 @@ const { store } = LC, S = LC.srv, M = LC.marks, MIN = 6e4, DAY = 864e5, has = (o
 const obj = s => { try{ const v = JSON.parse(s); return v && typeof v === 'object' && !Array.isArray(v) ? v : {} }catch(e){ return {} } };
 const each = k => k === 'lc_journal' || k.startsWith('lc_dr_');   /* 기록 하나씩 합치는 것 */
 /* 사람이 바꾼 설정이 아닌 것 (이미 알렸다는 표시, 한 번만 보여 주는 안내, 최근에 찾은 것 등). 이것만 바뀌었을 때는 올리지도, 화면을 새로 고치지도 않고 다른 것을 맞출 때 같이 가요 */
-const QUIET = /^lc_(alert(Log|Seen|Unseen)|(ax|v|inst)Hint|bubOff1|briefDay|clSeen|drawClip|drillLog|watchLog|ew(AltLag|Day|LowDay|Rg|Seen|Week)|fSeen|nc(Card|OkToast)|now(Dot|Seen)|palRecent|srRecent|recentColors|rsSeen|sc_\w+(Seen|Fin)|tb(Mode|Prev|Seen)|tourDone|uScanSeen|visits)$/;
+const QUIET = /^lc_(alert(Log|Seen|Unseen)|(ax|v|inst)Hint|bubOff1|briefDay|chartSave|clSeen|drawClip|drillLog|watchLog|ew(AltLag|Day|LowDay|Rg|Seen|Week)|fSeen|nc(Card|OkToast)|now(Dot|Seen)|palRecent|srRecent|recentColors|rsSeen|sc_\w+(Seen|Fin)|tb(Mode|Prev|Seen)|tourDone|uScanSeen|visits)$/;
 /* 보던 화면의 모습 (열어 둔 칸, 폭, 고른 탭). 사이트를 새로 열 때는 받지만, 이미 열어 둔 화면에 바꾸겠냐고 묻지는 않아요 */
-const LOOK = /^lc_(views|layout|panel|sym|market|tf|myscTab|myscFold|detailH|aside(W|Hidden)|m(Tab|kTab|kSsCoin|DataPer|Cum|TrMin|Unit|bdFold)|cbdFold|newsTab2|rdTab|indTab|indSel|ls(Cat|Sub|Sort2)|srCat|ofTab|arb(Tab|Sort)|kpSort|dsScope|selBarPos|plPos|railHide|alStripHide|toolPick|fav(Tools|BarOn)|bookMode|cmp|nw\w+)$/;
+const LOOK = /^lc_(viewsM?|layout|panel|sym|market|tf|myscTab|myscFold|detailH|aside(W|Hidden)|m(Tab|kTab|kSsCoin|DataPer|Cum|TrMin|Unit|bdFold)|cbdFold|newsTab2|rdTab|indTab|indSel|ls(Cat|Sub|Sort2)|srCat|ofTab|arb(Tab|Sort)|kpSort|dsScope|selBarPos|plPos|railHide|alStripHide|toolPick|fav(Tools|BarOn)|bookMode|cmp|nw\w+)$/;
 /* 쓸 때마다 저장값을 다시 읽는 것. 그림 · 일지처럼 화면을 새로 고치지 않고 바로 받아요 */
 const LIVE = /^lc_(favs_\w+|memo_.+|condAlerts|paper|pf|tbMine|xAccts)$/;
 /* 뉴스 페이지는 제가 쓰는 것만 받아요. 나머지는 차트 화면을 열 때 받아요 */
+const mineViews = 'lc_' + LC.viewsKey, otherViews = 'lc_' + LC.viewsOther;   /* PC와 휴대폰은 켠 지표를 따로 적어요. 다른 쪽 것이 바뀌었다고 화면을 새로 고치거나 묻지 않아요 */
 const mine = k => !!LC.app || /^lc_(theme|nw|xAccts)/.test(k);
 /* 받아서 새로 고친 때 (1분 안에 또 새로 고치지 않게). 화면마다 따로 적어요: 뉴스 페이지가 방금 새로 고쳤어도 차트 화면은 제 것을 받아야 해요 */
 const PULLED = 'srvPulled' + (/news\.html$/.test(location.pathname) ? 'News' : '');
-const NAMES = [[/^lc_views$/, '차트에 켠 지표'], [/^lc_ls/, '종목 목록'], [/^lc_(ind|style|draw|chartStyle)/, '지표 묶음과 그리기 모양'], [/^lc_(alert|night)/, '알림 설정'], [/^lc_(jr|risk)/, '일지 · 위험 설정'], [/^lc_(tb|ew|uScan|fScan|rs|sc_|nowSig|scout)/, '스캐너 설정'], [/^lc_(theme|iconSize)/, '화면 모양']];
+const NAMES = [[/^lc_viewsM?$/, '차트에 켠 지표'], [/^lc_ls/, '종목 목록'], [/^lc_(ind|style|draw|chartStyle)/, '지표 묶음과 그리기 모양'], [/^lc_(alert|night)/, '알림 설정'], [/^lc_(jr|risk)/, '일지 · 위험 설정'], [/^lc_(tb|ew|uScan|fScan|rs|sc_|nowSig|scout)/, '스캐너 설정'], [/^lc_(theme|iconSize)/, '화면 모양']];
 const nameOf = keys => { const L = [...new Set(keys.map(k => (NAMES.find(([re]) => re.test(k)) || [0, '그 밖의 설정'])[1]))]; return L.slice(0, 3).join(', ') + (L.length > 3 ? ' 등' : '') };
 const inds = s => { try{ return JSON.stringify(JSON.parse(s).map(v => v.inds)) }catch(e){ return '' } };
 
@@ -104,8 +105,8 @@ Object.assign(S, { ready: false, dirty: false, err: null, _n: 0, _fails: 0, _mis
       got.forEach(k => { put[k] = P.data[k] });
       if(!LC.putAll(put)) throw new Error('이 기기의 저장 공간이 모자라서 맞추지 못했어요');
       jot(P, L, left); if(got.length) this.refreshLocal(got);
-      const r = { n: Object.keys(P.data).length, at: d.at, nm: d.nm, got, set: got.filter(k => !each(k) && !LIVE.test(k) && !QUIET.test(k)),
-        ask: left.filter(k => !QUIET.test(k) && (k === 'lc_views' ? inds(P.data[k]) !== inds(L.data[k]) : !LOOK.test(k))) };
+      const r = { n: Object.keys(P.data).length, at: d.at, nm: d.nm, got, set: got.filter(k => !each(k) && !LIVE.test(k) && !QUIET.test(k) && k !== otherViews),
+        ask: left.filter(k => !QUIET.test(k) && k !== otherViews && (k === mineViews ? inds(P.data[k]) !== inds(L.data[k]) : !LOOK.test(k))) };
       const send = force === 'local' || P.up.some(k => !QUIET.test(k)); store.set('srvSyncAt', d.at);
       if(!send || pull || (all && r.set.length)){ if(this._n === seq) this.dirty = send; return r }   /* 곧 화면을 새로 고치면 올리는 것은 그 뒤에 */
       const data = { ...P.data, lc_tomb: JSON.stringify(P.tomb), lc_srvT: JSON.stringify(P.T) }; let a;
@@ -120,6 +121,8 @@ Object.assign(S, { ready: false, dirty: false, err: null, _n: 0, _fails: 0, _mis
   async upload(force){ if(!this.code || this.dead) await this.newCode(); const r = await this.sync(force ? { force: 'local', mark: 1 } : {}); this.fine(); return r.n },
   async download(code = this.code){ const d = await this.far(code), n = Object.keys(d.data).filter(k => k !== 'lc_tomb' && !M.local.test(k)).length; if(!n) throw new Error('이 코드에는 아직 올린 설정이 없어요');
     if(LC.snap) await LC.snap.keep('서버에서 가져오기 전').catch(() => {}); if(code !== this.code) store.set('srvSyncAt', 0);
+    /* 휴대폰 지표가 아직 서버에 없으면 이 휴대폰의 것을 비워요. 그러면 다음에 열 때 PC의 지표로 시작해요 */
+    if(LC.viewsKey === 'viewsM' && !d.data.lc_viewsM) localStorage.removeItem('lc_viewsM');
     await this.sync({ code, force: 'remote' }); store.set('srvCode', code); this.fine(); hold = true; sessionStorage[PULLED] = Date.now(); return n },
 
   /* 저절로 맞추기: 열 때, 바꾼 뒤, 화면을 닫거나 다른 앱으로 갈 때, 오래 비웠다가 돌아올 때, 열어 둔 동안 5분마다. 안 되면 1 · 2 · 4분…, 길게는 30분 뒤에 다시 해요 */

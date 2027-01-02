@@ -4497,7 +4497,7 @@ test('휴대폰 연결: PC에서 QR(링크)을 만들고 휴대폰에서 열면 
     const ld = q.waitForEvent('load', { timeout: 8000 }); await q.tap('#lk-go');
     const keepLS = await q.evaluate(async () => { for(let i = 0; i < 80 && !localStorage.getItem('lc_srvCode'); i++) await new Promise(r => setTimeout(r, 50)); const o = {}; for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); o[k] = localStorage.getItem(k) } return o });
     await q.addInitScript(S => { try{ for(const k in S) if(localStorage.getItem(k) === null) localStorage.setItem(k, S[k]) }catch(e){} }, keepLS); await ld; await q.waitForTimeout(3500);
-    const ph = await q.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), $ = s => document.querySelector(s); for(let i = 0; i < 30 && !$('#sv-wp'); i++) await w(100);
+    const ph = await q.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), $ = s => document.querySelector(s); for(let i = 0; i < 50 && !/PC 설정/.test(($('#sv-wpst') || {}).textContent); i++) await w(100);   /* 창이 뜬 조금 뒤에 안내를 적어요 */
       return { url: LC.store.get('srvUrl', ''), code: LC.store.get('srvCode', ''), inds: LC.app.v.inds.map(i => i.key), dr: LC.store.get('dr_BTCUSDT', []).length, open: !!$('#sv-wp'), pulse: $('#sv-wp') && $('#sv-wp').classList.contains('pulse'), st: ($('#sv-wpst') || {}).textContent } });
     ok(ph.url === 'https://w.test' && ph.code === pc.code && ph.inds.includes('RSI') && ph.dr === 1 && ph.open && ph.pulse && /PC 설정 \d+개를 가져왔어요/.test(ph.st), '휴대폰 ' + JSON.stringify(ph));
     /* 위 단추로 켜면 같은 코드에 휴대폰 구독이 붙고, PC 알림선이 서버에 올라가 있어요 */
@@ -4693,6 +4693,43 @@ test('연결 링크 묻기: 서버 이름을 다 보여 주고, 이미 쓰던 �
     ok(/지금은 mine\.example\.dev 서버에 연결돼 있어요/.test(r.other.warn) && r.other.off, '다른 서버 ' + r.other.warn); eq([r.same.own, r.same.off], [false, false], '같은 서버'); eq(r.fail, ['안 닿음', false, 'https://mine.example.dev', 1, ''], '안 되면 돌아오기'); eq([r.n, r.ok], [1, ['https://w.test', true, { max: 6 }, 1]], '잇기');
   }finally{ S.end() } });
 
+test('켜 둔 지표가 사라지지 않는다: 지표를 안 건드린 다른 창이 종목을 바꾸거나 휴대폰이 설정을 올려도, 껐다 켜면 내가 켠 지표 그대로다', async p => {
+  const S = await srvOn('keepind', 'MEM'), b = p.context().browser(), ctx = await b.newContext({ viewport: { width: 1200, height: 800 }, serviceWorkers: 'block' }), ph = await b.newContext({ viewport: { width: 393, height: 760 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+  try{ const open = async (c, ip) => { const q = await c.newPage(); await mock(q); await siteOn(q); await S.on(q, ip); await q.addInitScript(() => { localStorage.setItem('lc_tourDone', 'true'); localStorage.setItem('lc_ncCard', 'false'); localStorage.setItem('lc_briefDay', JSON.stringify(new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10))) }); await q.goto(SITE + 'index.html'); await q.waitForFunction(() => window.LC && LC.app && LC.app.v && LC.app.v.loadedSym); return q };
+    const A = await open(ctx, '5.6.6.1'), B = await open(ctx, '5.6.6.1');
+    /* 1) B는 A보다 먼저 열려 있던 창. A에서 지표를 켠 뒤 B에서 종목만 바꿔요 */
+    await A.evaluate(() => { LC.app.v.addInd('RSI'); LC.app.v.addInd('BB') }); await B.waitForFunction(() => LC.store.get('views')[0].inds.length === 4); await B.evaluate(() => LC.app.openSymbol('ETHUSDT', 'futures')); await B.waitForTimeout(300); await A.close();
+    let C = await open(ctx, '5.6.6.1'); eq([await keys(C), await C.evaluate(() => LC.app.v.sym)], ['VOL,MAS,RSI,BB', 'ETHUSDT'], '종목만 바꾼 창은 지표를 덮지 않아요');
+    /* 지표를 실제로 바꾸면 나중에 바꾼 쪽 */
+    await B.evaluate(() => LC.app.v.addInd('MACD')); await C.close(); await B.close(); C = await open(ctx, '5.6.6.1'); eq(await keys(C), 'VOL,MAS,MACD', '나중에 지표를 바꾼 창');
+    /* 2) 휴대폰: 처음 연결하면 PC의 지표로 시작하고, 그 뒤에는 따로 */
+    const quiet = q => q.evaluate(async () => { const S = LC.srv; LC.marks.acted = true; S.later = () => {}; window.__re = []; S.renew = m => window.__re.push(m); LC.store.set('srvUrl', 'https://w.test'); await S.check(); S.ready = true });
+    await quiet(C); await C.evaluate(() => LC.srv.upload()); const code = await C.evaluate(() => LC.store.get('srvCode')), q = await open(ph, '5.6.6.2'); await quiet(q); eq(await keys(q), 'VOL,MAS', '연결 전 휴대폰');
+    await q.evaluate(c => LC.srv.download(c), code); await q.reload(); await q.waitForFunction(() => window.LC && LC.app && LC.app.v && LC.app.v.loadedSym); eq(await keys(q), 'VOL,MAS,MACD', '연결하면 PC의 지표로'); await quiet(q);
+    await q.evaluate(async () => { const v = LC.app.v; [...v.inds].forEach(i => i.key !== 'VOL' && v.removeInd(i)); LC.app.openSymbol('SOLUSDT', 'futures'); await LC.srv.auto() });
+    const r = await C.evaluate(async () => { const r = await LC.srv.sync({ open: true }); return [r.set, r.ask].map(L => L.filter(k => /views/.test(k))) }); eq(r, [[], []], '휴대폰 지표가 바뀌었다고 PC를 새로 고치거나 묻지 않아요'); await C.close(); C = await open(ctx, '5.6.6.1'); await C.waitForTimeout(1500); eq([await keys(C), await C.evaluate(() => LC.app.v.sym)], ['VOL,MAS,MACD', 'ETHUSDT'], 'PC는 그대로');
+    await q.reload(); await q.waitForFunction(() => window.LC && LC.app && LC.app.v && LC.app.v.loadedSym); eq([await keys(q), await q.evaluate(() => LC.app.v.sym)], ['VOL', 'SOLUSDT'], '휴대폰도 제 것 그대로');
+  }finally{ await ctx.close(); await ph.close(); S.end() } });
+test('되돌리기 · 다시 하기 · 차트 저장: 그림과 지표를 바꾼 순서대로 되돌리고, 눌렀다 뗀 것은 기록하지 않으며, Ctrl+S로 담은 차트로 돌아온다 (한글 자판 · 입력 칸에서도)', async p => {
+  const st = () => p.evaluate(() => [LC.app.v.inds.map(i => i.key).join(), LC.app.v.drawings.items.map(x => x.id).join(), document.getElementById('btnUndo').disabled, document.getElementById('btnRedo').disabled]), w = ms => p.waitForTimeout(ms);
+  const key = (code, k, o = {}) => p.evaluate(([code, k, o]) => { const e = new KeyboardEvent('keydown', { code, key: k, ctrlKey: true, bubbles: true, cancelable: true, ...o }); (document.activeElement || document.body).dispatchEvent(e); return e.defaultPrevented }, [code, k, o]);
+  const line = id => p.evaluate(id => { const v = LC.app.v; v.drawings.add({ id, type: 'hline', pts: [{ t: v.last.time, p: v.last.close }] }) }, id);
+  const s0 = await st(), I = s0[0]; eq(s0.slice(1), ['', true, true], '처음'); await line('a'); await p.evaluate(() => LC.app.v.addInd('RSI')); await w(20); await line('b'); await p.evaluate(() => LC.app.v.addInd('BB')); await w(20); eq(await st(), [I + ',RSI,BB', 'a,b', false, true], '네 가지를 바꾼 뒤');
+  await p.click('#btnUndo'); eq(await st(), [I + ',RSI', 'a,b', false, false], '단추로 지표'); await key('KeyZ', 'ㅋ'); eq(await st(), [I + ',RSI', 'a', false, false], '한글 자판 Ctrl+Z로 그림'); await key('KeyZ', 'z'); await key('KeyZ', 'z'); eq(await st(), [I, '', true, false], '처음까지');
+  await key('KeyY', 'ㅛ'); await key('KeyZ', 'Z', { shiftKey: true }); eq(await st(), [I + ',RSI', 'a', false, false], 'Ctrl+Y와 Ctrl+Shift+Z'); await p.click('#btnRedo'); eq(await st(), [I + ',RSI', 'a,b', false, false], '↷ 단추');
+  /* 그림을 눌렀다 떼기만 하면 다시 할 것이 그대로, 새로 바꾸면 없어져요 */
+  await p.evaluate(() => { const d = LC.app.v.drawings, x = d.items[0]; d.snapshot(); d.drag = { item: x, moved: false }; d.onUp() }); eq((await st())[3], false, '누르기만'); await p.evaluate(() => LC.app.v.removeInd(LC.app.v.inds.find(i => i.key === 'RSI'))); await w(20); eq(await st(), [I, 'a,b', false, true], '새로 바꾸면 다시 할 것이 없음'); await key('KeyZ', 'z'); eq((await st())[0], I + ',RSI', '지운 지표 되살리기');
+  /* 여러 개를 한 번에 지운 것은 한 걸음 */
+  await p.evaluate(() => { const v = LC.app.v; [...v.inds].forEach(i => v.removeInd(i)) }); await w(20); await key('KeyZ', 'z'); eq((await st())[0], I + ',RSI', '한 걸음으로');
+  /* 저장: 입력 칸에서도 브라우저 창을 막고, 흐트러진 뒤 돌아와요 */
+  await p.evaluate(() => { const i = document.createElement('input'); i.id = 'tmpI'; document.body.appendChild(i); i.focus() }); eq(await key('KeyS', 'ㄴ'), true, '저장 창 막기'); eq(await key('KeyZ', 'z'), false, '입력 칸의 Ctrl+Z는 글자 되돌리기'); await p.evaluate(() => document.getElementById('tmpI').remove()); ok(/차트를 저장했어요 \(BTC .* 지표 3개\)/.test(await p.evaluate(() => document.body.innerText)), '저장했다는 말');
+  const tf0 = await p.evaluate(() => LC.app.v.tf); await p.evaluate(async () => { const v = LC.app.v; [...v.inds].forEach(i => v.removeInd(i)); LC.app.applyLayout('2h'); v.setTf('4h'); LC.app.openSymbol('ETHUSDT', 'futures'); await new Promise(r => setTimeout(r, 900)); await LC.undo.back() }); await p.waitForFunction(() => LC.app.v.loadedSym === 'BTCUSDT'); await w(300);
+  eq(await p.evaluate(() => { const v = LC.app.v; return [v.sym, v.tf, v.inds.map(i => i.key).join(), LC.app.views.length, v.inds.find(i => i.key === 'RSI').series[0].data().length > 50] }), ['BTCUSDT', tf0, I + ',RSI', 1, true], '저장한 차트로'); await p.reload(); await p.waitForFunction(() => window.LC && LC.app && LC.app.v && LC.app.v.loadedSym); eq(await keys(p), I + ',RSI', '껐다 켠 뒤') });
+test('피보나치 되돌림: 처음 찍은 점이 0, 두 번째 점이 1. 전에 그린 것은 그대로이고 메뉴에서 바꾼다', async p => {
+  await p.evaluate(() => { window.__tx = []; const c = LC.app.v.drawings.ctx, f = c.fillText; c.fillText = (s, ...a) => { window.__tx.push(String(s)); return f(s, ...a) }; LC.app.setTool('fib') });
+  await clicks(p, [[.3, .7], [.5, .3]]); const look = () => p.evaluate(async () => { const d = LC.app.v.drawings, x = d.items[0]; window.__tx.length = 0; d.render(); const g = f => { const s = window.__tx.find(s => s.startsWith(f + ' (')); return s && +s.slice(f.length + 2, -1).replace(/,/g, '') }, near = (a, b) => Math.abs(a - b) < 1, [a, b] = x.pts.map(q => q.p); return [d.items.length, near(g('0'), a), near(g('1'), b), near(g('0.618'), a + (b - a) * .618), near(g('0'), b), near(g('1'), a)] });
+  eq(await look(), [1, true, true, true, false, false], '새로 그린 것'); await p.click('.draw-bar [data-a=more]', { timeout: 3000 }).catch(() => p.evaluate(() => LC.app.v.drawings.bar.querySelector('[data-a=more]').click())); await p.click('text=0과 1 자리 바꾸기', { timeout: 3000 }); eq((await look()).slice(1), [false, false, false, true, true], '바꾸기');
+  await p.evaluate(() => { const d = LC.app.v.drawings, x = d.items[0]; delete x.o01 }); eq((await look()).slice(4), [true, true], '예전에 그린 것은 그대로') });
 test('창 두 개: 다른 창이 바꾼 것을 덮어쓰지 않는다. 그림(그리기 · 지우기 · 되돌리기 · 끄는 중) · 알림선 · 번호 없는 옛 그림 · 가상 매매 장부 · 일지 그림이 소식을 못 받은 창에서도 서로 남고, 같은 순간에 그리고 지워도 빠지거나 되살아나지 않는다', async p => {
   /* 파일로 연 두 창은 저장 공간을 같이 쓰지 않을 때가 있어서, 진짜 사이트처럼 https 주소로 열어요 */
   const ctx = await p.context().browser().newContext({ viewport: { width: 1200, height: 800 }, serviceWorkers: 'block' }), errs = [];

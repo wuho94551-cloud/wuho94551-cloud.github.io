@@ -301,7 +301,8 @@ const S = LC.srv = {
         try{ if(window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': T.then(t => new Blob([t], { type: 'text/plain' })) })]); else await navigator.clipboard.writeText(await T); say('#sv-cpst', `복사했어요 (${(await T).split('\n').length.toLocaleString()}줄)`) }
         catch(e){ const s = $('#sv-cpst'); s.className = 'st bad'; s.innerHTML = `복사하지 못했어요. <a href="${REPO}/blob/main/src/worker/wuho-api.js" target="_blank" rel="noopener">GitHub에서 코드 열기 ↗</a>의 복사 단추를 쓰세요` } };
       $('#sv-lcp').onclick = async () => { try{ await navigator.clipboard.writeText($('#sv-lcp').dataset.link); say('#sv-lkst', '복사했어요') }catch(e){ say('#sv-lkst', '복사가 막혀 있어요. 아래 글자를 길게 눌러 복사해 주세요', true) } };
-      if(sessionStorage.srvLinked){ const n = sessionStorage.srvLinked; delete sessionStorage.srvLinked; setTimeout(() => { say('#sv-wpst', this.wpOk ? `PC 설정 ${n}개를 가져왔어요. 이제 위 버튼을 누르면 이 휴대폰으로도 알림이 와요` : this.iosHome ? `PC 설정 ${n}개를 가져왔어요. 아이폰은 Safari 공유 → "홈 화면에 추가"로 앱을 만들고, 그 앱의 내 서버에서 코드 칸에 연결 링크를 붙여넣은 뒤 알림을 켜 주세요` : `PC 설정 ${n}개를 가져왔어요`); const b = $('#sv-wp'); b.classList.add('pulse'); b.scrollIntoView({ block: 'center' }) }, 50) }
+      let hello = '';   /* 막 연결한 휴대폰에 보여 줄 말. 서버 답이 늦게 와서 단추를 다시 그려도(wpPaint) 남아 있게 */
+      if(sessionStorage.srvLinked){ const n = sessionStorage.srvLinked; delete sessionStorage.srvLinked; setTimeout(() => { say('#sv-wpst', hello = this.wpOk ? `PC 설정 ${n}개를 가져왔어요. 이제 위 버튼을 누르면 이 휴대폰으로도 알림이 와요` : this.iosHome ? `PC 설정 ${n}개를 가져왔어요. 아이폰은 Safari 공유 → "홈 화면에 추가"로 앱을 만들고, 그 앱의 내 서버에서 코드 칸에 연결 링크를 붙여넣은 뒤 알림을 켜 주세요` : `PC 설정 ${n}개를 가져왔어요`); const b = $('#sv-wp'); b.classList.add('pulse'); b.scrollIntoView({ block: 'center' }) }, 50) }
       $('#sv-tg').onchange = e => { store.set('srvTg', e.target.checked); if(e.target.checked) this.pushAlerts() };
       $('#sv-link').onclick = e => { if(!$('#sv-link').href){ e.preventDefault(); say('#sv-tgst', !this.code ? '먼저 “이 기기 설정 올리기”로 코드를 만들어 주세요' : '먼저 연결 확인을 눌러 주세요', true) } else { store.set('srvTg', true); $('#sv-tg').checked = true; this.pushAlerts(); let n = 0; const t = setInterval(async () => { if(!document.body.contains(mb) || ++n > 20) return clearInterval(t); await tgStatus(); if(/^연결됨/.test($('#sv-tgst').textContent)) clearInterval(t) }, 4000) } };
       $('#sv-auto').onchange = e => store.set('srvAuto', e.target.checked);
@@ -319,7 +320,7 @@ const S = LC.srv = {
       $('#sv-test').onclick = run('#sv-tgst', async () => { await this.api('/tg/test', { method: 'POST', body: { code: this.code } }); return '보냈어요. 텔레그램을 확인해 보세요' });
       const wpPaint = () => { const on = store.get('srvWp', false), n = this.remote && this.remote.wp;
         $('#sv-wp').textContent = on ? '이 기기 알림 끄기' : '📱 이 기기로 알림 받기'; $('#sv-wpt').disabled = !on;
-        say('#sv-wpst', !this.wpOk ? (this.iosHome ? '아이폰은 홈 화면에 추가한 앱에서 켤 수 있어요' : '이 브라우저는 웹 푸시를 못 받아요') : on ? `켜짐${n ? ` · 이 코드로 받는 기기 ${n}대` : ''}` : '') };
+        say('#sv-wpst', hello && !on ? hello : !this.wpOk ? (this.iosHome ? '아이폰은 홈 화면에 추가한 앱에서 켤 수 있어요' : '이 브라우저는 웹 푸시를 못 받아요') : on ? `켜짐${n ? ` · 이 코드로 받는 기기 ${n}대` : ''}` : '') };
       $('#sv-wp').onclick = run('#sv-wpst', async () => { if(store.get('srvWp', false)){ await this.wpOff(); wpPaint(); return '이 기기 알림을 껐어요' }
         const d = await this.wpOn(); $('#sv-tg').checked = true; if(this.remote) this.remote.wp = d.n; wpPaint(); return `켰어요 · 받는 기기 ${d.n}대. 시험 푸시로 확인해 보세요` });
       $('#sv-wpt').onclick = run('#sv-wpst', async () => { const d = await this.api('/wp/' + this.code + '/test', { method: 'POST' }); return `보냈어요 (기기 ${d.sent}/${d.n}대). 안 오면 기기의 알림 설정을 확인해 주세요` });
