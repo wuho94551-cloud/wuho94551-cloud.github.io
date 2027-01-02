@@ -31,10 +31,10 @@ function months(v){ if(!v || !v.sym || !v.market) return null; const key = v.sym
     (v.market === 'hl' ? LC.hlm.klines(v.sym, '1M', undefined, 60) : LC.getJSON(`${v.rest}/klines?symbol=${v.sym}&interval=1M&limit=60`).then(r => r.map(k => ({ time: Math.floor(k[0] / 1000), open: +k[1], high: +k[2], low: +k[3] }))))
       .then(r => { o.rows = r; if(!v.dead && v.sym + '|' + v.market === key) v.updateInds(true) }).catch(() => {}).finally(() => { o.busy = false }) }
   return MC.get(key).rows }
-/* R 월봉, c 화면의 봉. 이번 달의 고가 · 저가는 월봉과 화면의 봉을 합쳐 보고, 리플레이에서는 앞날이 새지 않게 화면의 봉만 봐요 (달의 처음부터 없으면 그리지 않아요) */
-function monthOpens(R, c, replay){ if(!R || !R.length || !c.length) return null; const t = c[c.length - 1].time, P = R.filter(r => r.time <= t), m = P.pop(); if(!m) return null; if(replay && c[0].time > m.time) return null; let hi = replay ? -Infinity : m.high, lo = replay ? Infinity : m.low;
+/* R 월봉, c 화면의 봉, t 지금 시각(초. 리플레이에서는 마지막 봉의 시각. 주봉은 달이 바뀐 뒤에도 마지막 봉이 지난달에 시작했을 수 있어서 봉의 시각으로 달을 정하지 않아요). 이번 달의 고가 · 저가는 월봉과 화면의 봉을 합쳐 보고, 리플레이에서는 앞날이 새지 않게 화면의 봉만 봐요 (달의 처음부터 없으면 그리지 않아요) */
+function monthOpens(R, c, replay, t = c[c.length - 1].time){ if(!R || !R.length || !c.length) return null; const P = R.filter(r => r.time <= t), m = P.pop(); if(!m) return null; if(replay && c[0].time > m.time) return null; let hi = replay ? -Infinity : m.high, lo = replay ? Infinity : m.low;
   for(let i = c.length - 1; i >= 0 && c[i].time >= m.time; i--){ hi = Math.max(hi, c[i].high); lo = Math.min(lo, c[i].low) }
-  const x = c[c.length - 1].close; let above = null, below = null;
+  const x = c[c.length - 1].close; hi = Math.max(hi, x); lo = Math.min(lo, x); let above = null, below = null;
   for(let i = P.length - 1; i >= 0; i--){ const o = P[i].open; if(o > hi && (!above || o < above.p)) above = { p: o, t: P[i].time }; if(o < lo && (!below || o > below.p)) below = { p: o, t: P[i].time }; hi = Math.max(hi, P[i].high); lo = Math.min(lo, P[i].low) }
   return { now: { p: m.open, t: m.time }, above: above && above.p > x ? above : null, below: below && below.p < x ? below : null } }
 
@@ -64,11 +64,13 @@ DEFS.ZMAP = { label: '자리 지도 (매물대 · 기간 VWAP · 0.618~0.66)', o
   fill: { kind: 'shapes', key: '_sh', color: UP, color2: DN, hideUi: true }, title: p => `자리 지도 ${p.bars}`, prim: (v, ind) => new ProfPrim(v, ind),
   calc: (c, p, st, v) => { const n = c.length, none = { v: [], _sh: null, _vp: null, _zm: null }; if(n < 20) return none;
     const bars = Math.max(20, Math.min(1500, Math.round(+p.bars) || 200)), L = legOf(c, bars); if(!L) return none;
-    const x = c[n - 1].close, sec = v && LC.TFMS[v.tf] ? LC.TFMS[v.tf] / 1000 : c[n - 1].time - c[n - 2].time, lines = [], boxes = [], panel = [], lv = [], t0 = c[L.s].time, te = c[L.e].time, f = y => px(y, v), add = (k, nm, lo, hi = lo) => lv.push({ k, nm, lo, hi });
+    const x = c[n - 1].close, sec = v && LC.TFMS[v.tf] ? LC.TFMS[v.tf] / 1000 : c[n - 1].time - c[n - 2].time, now = v && v.replay ? c[n - 1].time : Math.max(c[n - 1].time, Math.min(Date.now() / 1000, c[n - 1].time + sec - 1)), lines = [], boxes = [], panel = [], lv = [], t0 = c[L.s].time, te = c[L.e].time, f = y => px(y, v), add = (k, nm, lo, hi = lo) => lv.push({ k, nm, lo, hi });
     const pl = (st && st.plots && st.plots[0]) || { color: '#ec407a', width: 2, visible: true };
     panel.push([L.up ? '상승 구간' : '하락 구간', `${f(L.up ? L.lo : L.hi)}에서 ${f(L.up ? L.hi : L.lo)}까지`, L.up ? UP : DN]);
     /* 기간 VWAP. 기간이 바뀌는 봉 앞에서 선을 끊으려고 선은 그림 층에 그리고, 지표의 선은 범례 값으로만 써요 */
-    let V = null, pl2 = null; const per = PER[p.per] ? p.per : autoPer(sec), nmV = `${PER[per]} VWAP`;
+    let V = null, pl2 = null; const per = PER[p.per] ? p.per : autoPer(sec), d0 = new Date(startOf(per, c[n - 1].time) * 1000), m0 = d0.getUTCMonth();
+    /* 새해 첫 주처럼 기간은 바뀌었는데 새 봉이 아직 안 열렸으면 "올해"가 아니라 "26년" */
+    const nmP = startOf(per, now) === d0 / 1000 ? PER[per] : per === '해' ? `${String(d0.getUTCFullYear()).slice(2)}년` : per === '분기' ? `${m0 / 3 + 1}분기` : per === '달' ? `${m0 + 1}월` : '지난', nmV = `${nmP} VWAP`;
     if(on(p.useVw)){ V = vwap(c, per, !!(v && v.noMore)); const cut = V.v.map((y, i) => i && startOf(per, c[i].time) !== startOf(per, c[i - 1].time) ? 1 : 0), A = V.v.slice(), B = V.v.slice(); let odd = 0; cut.forEach((q, i) => { odd ^= q; (odd ? A : B)[i] = null });
       if(pl.visible !== false) pl2 = { t: c.map(b => b.time), paths: [A, B].map(y => ({ v: y, col: pl.color, a: 1, w: +pl.width || 2, dash: !!+pl.dash })) };
       const y = V.v[n - 1]; if(fin(y)){ add('vw', nmV, y); panel.push([nmV, `${f(y)} · 지금 ${x >= y ? '위' : '아래'} ${pct(x, y)}`, x >= y ? UP : DN]) } else panel.push([nmV, `${PER[per]}의 첫 봉까지 과거 봉을 불러오면 나와요`, GY]) }
@@ -78,7 +80,7 @@ DEFS.ZMAP = { label: '자리 지도 (매물대 · 기간 VWAP · 0.618~0.66)', o
     let Z = null; if(on(p.useFib)){ const R = L.hi - L.lo, a = L.up ? L.hi - R * FA : L.lo + R * FA, b = L.up ? L.hi - R * FB : L.lo + R * FB, d = L.up ? 1 : -1; let st = 0; for(let i = L.e + 1; i < n; i++){ const far = d > 0 ? c[i].low : c[i].high; if((far - b) * d < 0) st = 2; else if((far - a) * d <= 0) st = Math.max(st, 1) }
       Z = { a, b, st }; boxes.push({ t1: te, t2: null, lo: Math.min(a, b), hi: Math.max(a, b), col: 'w', a: .1 }); lines.push({ t1: te, t2: null, p: a, col: 'w', w: 1, a: .7, label: `0.618 (${f(a)})` }, { t1: te, t2: null, p: b, col: 'w', w: 1, a: .7, label: `0.66 (${f(b)})` });
       add('fib', '0.618~0.66', Math.min(a, b), Math.max(a, b)); panel.push([L.up ? '눌림 0.618~0.66' : '반등 0.618~0.66', `${f(Math.min(a, b))}~${f(Math.max(a, b))} · ${['아직 안 닿음', '닿음', '닿고 지나감'][st]}`]) }
-    let M = null; if(on(p.useMo)){ M = monthOpens(months(v), c, !!(v && v.replay)); if(M){ const nmM = t => { const d = new Date(t * 1000); return `${String(d.getUTCFullYear()).slice(2)}년 ${d.getUTCMonth() + 1}월 시가` }, at = t => Math.max(t, c[0].time), bar = t => { let lo = 0, hi = n - 1; while(lo < hi){ const m = (lo + hi) >> 1; if(c[m].time < t) lo = m + 1; else hi = m } return c[lo].time };
+    let M = null; if(on(p.useMo)){ M = monthOpens(months(v), c, !!(v && v.replay), now); if(M){ const nmM = t => { const d = new Date(t * 1000); return `${String(d.getUTCFullYear()).slice(2)}년 ${d.getUTCMonth() + 1}월 시가` }, at = t => Math.max(t, c[0].time), bar = t => { let lo = 0, hi = n - 1; while(lo < hi){ const m = (lo + hi) >> 1; if(c[m].time < t) lo = m + 1; else hi = m } return c[lo].time };
         [[M.now, '이번 달 시가'], [M.above], [M.below]].forEach(([q, nm]) => { if(!q) return; const s = nm || nmM(q.t); lines.push({ t1: bar(at(q.t)), t2: null, p: q.p, col: MOC, w: 1.2, a: .9, dash: !nm, label: `${s} ${f(q.p)}` }); add('mo', s, q.p) });
         panel.push(['안 닿은 월 시가', [M.above && `위 ${f(M.above.p)}`, M.below && `아래 ${f(M.below.p)}`].filter(Boolean).join(' · ') || '없음']) } }
     let C = []; if(on(p.useCf)){ const A = atrOf(c); C = cluster(lv, A * Math.max(0, fin(+p.tol) ? +p.tol : .5)); const pad = A * .08, near = [C.filter(g => g.lo > x)[0], C.filter(g => g.hi < x).pop(), ...C.filter(g => g.lo <= x && g.hi >= x)].filter(Boolean);
