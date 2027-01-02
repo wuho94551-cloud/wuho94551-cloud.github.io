@@ -78,7 +78,7 @@ function core(c, p, v, pre){
   row('급등 크기', g ? `+${nf(up * 100, 0)}% (${nf(o.pump * 100, 0)}% 이상이어야 해요)` : '-', g ? WH : GY); if(g && up >= o.pump) row('꼭대기 VWAP', `${share(g.vw, cl)}`, AMB);
   row('지금 포지션', q ? `진입 ${px(q.e)} · 손절 ${px(q.s)}${q.took ? ' (본전)' : ''} · ${!q.took && fin(q.t2) ? `절반 익절 ${px(q.t1)} · 나머지 ` : '익절 '}${px(fin(q.t2) ? q.t2 : q.t1)}` : '없음', q ? RD : GY);
   const seen = X.done.filter(z => ix(z.i) >= 0), fin1 = seen.filter(z => z.out.ev !== 5), cnt = seen.length + (q && ix(q.i) >= 0 ? 1 : 0); row(`기록 (차트 ${nf((tL - t0) / DAY, 0)}일)`, cnt ? `${cnt}번${fin1.length ? ` · 끝난 ${fin1.length}번 중 ${fin1.filter(z => z.out.win).length}번 이익, 평균 ${fR(fin1.reduce((s, z) => s + z.out.R, 0) / fin1.length)}` : ''}` : '나온 타점 없음', cnt ? WH : GY);
-  row('대상', big ? '대형 코인이라 참고만 (중소형 알트용 지표예요)' : '중소형 알트 (거래대금 50위 밖)', big ? OR : WH); if(pre.st === 'bad') row('과거 봉', '앞 봉을 못 받아서 왼쪽 앞부분의 타점이 빠졌을 수 있어요 (1분 뒤 다시 받아요)', GY);
+  row('대상', big ? '대형 코인이라 참고만 (중소형 알트용 지표예요)' : '중소형 알트용 (거래대금 50위 밖에서 쓰세요)', big ? OR : WH); if(pre.st === 'bad') row('과거 봉', '앞 봉을 못 받아서 왼쪽 앞부분의 타점이 빠졌을 수 있어요 (1분 뒤 다시 받아요)', GY);
 
   /* ── 알림 ── 진입은 봉이 열리자마자(_evo), 나머지는 그 봉이 마감되면(_ev) */
   const say = e => { const z = e.q; return e.a === 'in' ? `★ ${N1} 진입 | ${px(z.e)} · 손절 ${px(z.s0)} · ${fin(z.t2) ? `절반 익절 ${px(z.t1)} · 나머지 ${px(z.t2)}` : `익절 ${px(z.t1)}`} · 이 봉에서만 유효해요` : e.a === 'tp' ? `절반 익절 | ${px(z.t1)} · 남은 절반의 손절을 진입가 ${px(z.e)}로` : `종료 | ${px(z.out.xp)} · ${OUT[z.out.ev]}${z.out.ev === 4 ? '. 남은 물량을 지금 시장가로 정리하세요' : ''} · ${fR(z.out.R)}` };
