@@ -53,13 +53,13 @@ const lastLE = (B, t) => { let a = 0, b = B.length - 1, r = -1; while(a <= b){ c
 /* 가장 높은 값 · 가운데 값 · 평균과 표준편차. 표준편차와 공분산은 원본처럼 n으로 나눠요 */
 const top = (a, i, n, s) => { let m = a[i]; for(let k = Math.max(0, i - n + 1); k < i; k++) if((a[k] - m) * s > 0) m = a[k]; return m }, mid = (a, i) => { const w = a.slice(i - 29, i + 1).sort((x, y) => x - y); return (w[14] + w[15]) / 2 }, avg = a => a.reduce((x, y) => x + y, 0) / a.length, cov = (a, b) => { const p = avg(a), q = avg(b); return a.reduce((s, x, i) => s + (x - p) * (b[i] - q), 0) / a.length };
 
-/* D = 이 코인의 일봉, B = BTC 선물 일봉. 돌려주는 함수(d = 날 번호)는 그날의 { s 점수(없으면 NaN), age 상장 나이, w30 앞 30일의 고저 폭, moved 이미 한 번 튀었는지, f 재료 } */
-const scorer = (D, B) => { const H = D.map(b => b.high), L = D.map(b => b.low), C = D.map(b => b.close), Q = D.map(b => (b.volume || 0) * (b.high + b.low + b.close) / 3), ix = new Map(D.map((b, i) => [Math.floor(b.time / DAY), i])), memo = new Map(), lr = (a, i, k) => i >= k ? Math.log(a[i] / a[i - k]) : NA;
+/* D = 이 코인의 일봉, B = BTC 선물 일봉. base = D 앞에 더 있었던 일봉 수(스캐너가 최근 것만 받았을 때). 돌려주는 함수(d = 날 번호)는 그날의 { s 점수(없으면 NaN), age 상장 나이, w30 앞 30일의 고저 폭, moved 이미 한 번 튀었는지, f 재료 } */
+const scorer = (D, B, base = 0) => { const H = D.map(b => b.high), L = D.map(b => b.low), C = D.map(b => b.close), Q = D.map(b => (b.volume || 0) * (b.high + b.low + b.close) / 3), ix = new Map(D.map((b, i) => [Math.floor(b.time / DAY), i])), memo = new Map(), lr = (a, i, k) => i >= k ? Math.log(a[i] / a[i - k]) : NA;
   const rets = (at, i) => Array.from({ length: 30 }, (_, k) => Math.log(at(i - k) / at(i - k - 1)));
   return d => { let r = memo.get(d); if(r) return r; r = { s: NA, age: NA, w30: NA, moved: false, f: null }; memo.set(d, r); const k = ix.get(d), y = k != null ? k - 1 : ix.has(d - 1) ? ix.get(d - 1) : -1; if(y < 0) return r;   /* y = 어제. 오늘 일봉은 아직 안 왔을 수 있어요 */
-    r.age = y; if(y >= 29){ r.w30 = top(H, y, 30, 1) / top(L, y, 30, -1) - 1; r.moved = r.w30 >= .6 }
-    const j = lastLE(B, d * DAY - 1); if(y < MIN || j < 30 || B[j].time < (d - 3) * DAY) return r; const a = rets(i => C[i], y), b = rets(i => B[i].close, j), cv = cov(a, b), vb = cov(b, b), va = cov(a, a), q7 = avg(Q.slice(y - 6, y + 1));
-    const f = r.f = [y, C[y] / top(H, y, 180, 1) - 1, top(H, y, 20, 1) / top(L, y, 20, -1) - 1, lr(C, y, 3), lr(C, y, 7), lr(C, y, 14), lr(C, y, 30), lr(C, y, 90), Math.sqrt(va), cv / vb, cv / Math.sqrt(vb * va), Math.log(mid(Q, y)), Math.log(q7 / mid(Q, y - 7))];
+    const age = r.age = base + y; if(y >= 29){ r.w30 = top(H, y, 30, 1) / top(L, y, 30, -1) - 1; r.moved = r.w30 >= .6 }
+    const j = lastLE(B, d * DAY - 1); if(age < MIN || j < 30 || B[j].time < (d - 3) * DAY) return r; const a = rets(i => C[i], y), b = rets(i => B[i].close, j), cv = cov(a, b), vb = cov(b, b), va = cov(a, a), q7 = avg(Q.slice(y - 6, y + 1));
+    const f = r.f = [age, C[y] / top(H, y, 180, 1) - 1, top(H, y, 20, 1) / top(L, y, 20, -1) - 1, lr(C, y, 3), lr(C, y, 7), lr(C, y, 14), lr(C, y, 30), lr(C, y, 90), Math.sqrt(va), cv / vb, cv / Math.sqrt(vb * va), Math.log(mid(Q, y)), Math.log(q7 / mid(Q, y - 7))];
     let z = 0; for(const t of TREES) z += walk(t, f); r.s = 100 / (1 + Math.exp(-z)); return r } };
 
 /* 원본에 적힌 성적: 배울 때 안 쓴 날(2022년 ~ 2026년 12월)에서 100번 중 14일 안에 [+50% 급등, −30% 급락]. [점수 높음, 나머지] */

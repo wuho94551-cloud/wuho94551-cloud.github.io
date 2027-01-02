@@ -21,8 +21,10 @@ const SRC = [
   { id:'sc_bwj', n:'파동', P: S.bwj, ind:'BWJ', cand: true },
   { id:'sc_wyk', n:'와이코프', P: S.wyk, ind:'WYK5', cand: true },
   { id:'sc_ict', n:'ICT', P: S.ict, ind:'ICT3' }], RANK = new Map(SRC.map((s, i) => [s.id, i]));
+/* 여기에 모으지 않고 근거로도 세지 않지만, 알림과 기록에서 차트를 열 수 있는 것: 급등 탭의 반등 숏 (원본이 아직 "후보"라고 적은 신호) */
+const EXTRA = { sc_pmp: { id:'sc_pmp', n:'반등 숏', ind:'PBS', tf:'1h' } };
 /* 스캐너 하나 (예전 기록에만 남은 스캐너면 이름만) */
-const srcOf = id => SRC.find(x => x.id === id) || { id, n: id === 'sc_uni' ? '통합(옛 탭)' : id };
+const srcOf = id => SRC.find(x => x.id === id) || EXTRA[id] || { id, n: id === 'sc_uni' ? '통합(옛 탭)' : id };
 const DAY = 86400, NEAR = .3;   /* NEAR = 진입가에서 1R의 몇 배까지를 "아직 진입가 근처"로 볼지 (1년 치에서 하루 안에 이만큼 안에서 늦게 들어가도 결과가 나빠지지 않았어요) */
 const ago = s => { const m = Math.max(0, Math.round((Date.now() / 1000 - s) / 60)); return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 2880 ? `${Math.round(m / 60)}시간 전` : `${Math.round(m / 1440)}일 전` }, held = s => { const t = ago(s); return t === '방금' ? '방금 진입' : t.replace(' 전', '째 보유') };
 const SECN = ['오늘 볼 신호', '두 가지 이상이 같은 방향', '새 신호 (이틀 안)', '대기 주문 · 마감 전', '오래 들고 있는 것', '방향이 엇갈림'];

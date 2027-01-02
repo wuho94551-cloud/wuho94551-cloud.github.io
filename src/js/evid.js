@@ -5,7 +5,7 @@
 const DAY = 86400, SEC = { '5m':300, '15m':900, '30m':1800, '1h':3600, '4h':14400, '1d':DAY }, WIN = 14 * DAY, NEED = 2, KEEP = WIN + 2 * DAY;
 /* 1년 성적이 손해라 접어 둔 셋. 근거로도 치지 않아요 */
 const OUT = new Set(['sc_bwj', 'sc_wyk', 'sc_ict']);
-const SF = { tb:'trend', ews:'ew', sc_bs4:'sweep', sc_bsl:'sweep', sc_bss:'sweep', sc_bws:'wave', sc_bwj:'wave', fs:'fade', sc_wyk:'wyk', sc_ict:'ict', sc_osb:'flush', sc_vws:'vwt' };
+const SF = { tb:'trend', ews:'ew', sc_bs4:'sweep', sc_bsl:'sweep', sc_bss:'sweep', sc_bws:'wave', sc_bwj:'wave', fs:'fade', sc_wyk:'wyk', sc_ict:'ict', sc_osb:'flush', sc_vws:'vwt', sc_pmp:'pump' };
 const KF = { T:'trend', BW:'wave', MG:'flush' }, ofKey = k => KF[k] || (/^EW/.test(k) ? 'ew' : 'uni');
 const ofName = n => /추세/.test(n) ? 'trend' : /파동/.test(n) ? 'wave' : /엘리엇/.test(n) ? 'ew' : /투매/.test(n) ? 'flush' : 'uni';
 /* 통합만 신호마다 규칙이 달라요 (k = 규칙 기호, 없으면 이름으로). 투매 반등은 통합의 다른 신호와 달리 1시간봉이에요 */

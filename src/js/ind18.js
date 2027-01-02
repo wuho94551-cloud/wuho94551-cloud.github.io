@@ -58,7 +58,7 @@ function core(c, p, v, pre){
   if(cs !== H1) return only('1시간봉 차트에서 쓰세요', { bad:'봉' });
   const on = k => +p[k] !== 0, o = optOf(p), mk = v && v.market === 'spot' ? 'spot' : 'futures', sym = (v && v.sym) || '', px = ONE.pxOf(v), A = pre.rows.concat(c), off = pre.rows.length, N = A.length, last = N - 1, t0 = c[0].time, tL = c[n - 1].time;
   /* 그 코인의 일봉: 평소 거래대금과 상장 일수. 첫 봉의 o.age일 앞부터 받으니, 상장 일수는 그보다 오래된 코인이면 늘 o.age를 넘어요 */
-  const from = Math.floor(A[0].time / DAY) * DAY - Math.max(40, o.age + 1) * DAY, S = LC.IND.span; let D = S && S(mk, sym, '1d', v, 1500, from, Math.floor(tL / DAY) * DAY - DAY), wait = pre.st === 'wait'; const dead = S && S.fail(mk, sym, '1d', v);
+  const from = Math.floor(A[0].time / DAY) * DAY - Math.max(40, o.age + 1) * DAY, S = LC.IND.span, lim = (tL - from) / DAY < 496 ? 499 : 1500; let D = S && S(mk, sym, '1d', v, lim, from, Math.floor(tL / DAY) * DAY - DAY), wait = pre.st === 'wait'; const dead = S && S.fail(mk, sym, '1d', v);
   if(D == null || (D.length && S.miss(mk, sym, '1d', from, v) && !dead)) wait = true; D = D || [];
   const day = dayOf(D), X = sim(A, day, o), { pos: q, g } = X, cl = c[n - 1].close, big = LC.IND.UNI6_.inList(sym, MAJOR), T = i => A[i].time, ix = i => i - off, share = (x, e) => `${px(x)} (${pct((x / e - 1) * 100, 2)})`, kind = big ? '참고만' : '후보', N1 = `반등 숏 (${kind})`, gain = z => (z.e - cl) / z.rk;
 
