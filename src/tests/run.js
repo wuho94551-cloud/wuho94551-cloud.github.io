@@ -5640,6 +5640,32 @@ test('위 줄 "평소와 다름 N": 벗어난 항목이 있을 때만 보이고,
   await set(0); await p.waitForTimeout(200); ok(await p.evaluate(() => document.getElementById('hOff').hidden), '0이면 숨김');
   await set(1); await p.waitForTimeout(200); await p.evaluate(() => LC.app.openSymbol('ETHUSDT', 'futures')); await p.waitForTimeout(1500); ok(await p.evaluate(() => LC.app.v.sym === 'ETHUSDT' && document.getElementById('hOff').hidden), '종목을 바꾸면 숨김');
 });
+test('지표 눈 단추: 이름 줄 · 상태 카드 · 휴대폰 카드에서 늘 보이고 누르면 숨고 다시 나와요, 한꺼번에 숨겨도 켜 둔 것만 돌아와요', async p => {
+  await p.evaluate(async () => { LC.store.set('cbdFold', []); const v = LC.app.v; v.lgCol = false; ['ZMAP', 'RSI'].forEach(k => v.addInd(k)); await new Promise(r => setTimeout(r, 1500)); v.dockSync() });
+  const st = () => p.evaluate(() => { const v = LC.app.v, z = v.inds.find(i => i.key === 'ZMAP'), c = v.box.querySelector(`.cbd .mbd-c[data-id="${z.id}"]`);
+    return { hid: v.inds.filter(i => i.hidden).map(i => i.key).sort().join(), saved: v.cfg().inds.filter(i => i.hidden).map(i => i.key).sort().join(), card: !c ? '' : c.classList.contains('hid') ? '이름만' : '펴짐', side: !!LC.app.hideInd } });
+  const n = await p.evaluate(() => LC.app.v.inds.length), base = (await st()).hid, row = k => `.lgr[data-id="${k}"] .ey`, id = await p.evaluate(() => Object.fromEntries(LC.app.v.inds.map(i => [i.key, i.id])));
+  await p.mouse.move(700, 500); eq(await p.evaluate(() => [...LC.app.v.box.querySelectorAll('.lgr .ey')].filter(b => b.offsetWidth >= 20).length), n, '마우스를 올리지 않아도 줄마다 눈 단추');
+  await p.click(row(id.ZMAP)); eq(await st(), { hid: 'ZMAP', saved: 'ZMAP', card: '', side: false }, '이름 줄에서 숨기기 (카드도 사라짐)');
+  await p.click(row(id.ZMAP)); await p.waitForTimeout(600); eq((await st()).card, '펴짐', '다시 보이면 카드도'); eq((await st()).hid, base, '다시 보이기');
+  const e = `.cbd .mbd-c[data-id="${id.ZMAP}"] .mbd-e`; await p.click(e); eq(await st(), { hid: 'ZMAP', saved: 'ZMAP', card: '이름만', side: false }, '카드에서 숨기면 이름은 남아요');
+  await p.click(row(id.RSI)); eq((await st()).hid, 'RSI,ZMAP', '아래 칸 지표도');
+  /* 한꺼번에: 저장되는 것은 하나씩 숨긴 둘뿐이고, 되돌리면 그 둘만 숨은 채예요 */
+  await p.click('.lg-all'); let a = await st(); eq([a.hid.split(',').length, a.saved, a.card, a.side], [n, 'RSI,ZMAP', '', true], '모두 숨기기');
+  await p.click('.lg-all'); a = await st(); eq([a.hid, a.card, a.side], ['RSI,ZMAP', '이름만', false], '숨기기 전 그대로');
+  /* 모두 숨긴 동안 하나만 다시 켰다가 또 모두 숨겨도 나머지를 잊지 않아요 */
+  await p.click('.lg-all'); await p.click(row(id.VOL)); await p.click('.lg-all'); await p.click('.lg-all'); eq((await st()).hid, 'RSI,ZMAP', '하나만 켰다가 다시');
+  await p.click(e); await p.waitForTimeout(600); a = await st(); eq([a.hid, a.card], ['RSI', '펴짐'], '카드에서 다시 보이기');
+  /* 이름을 접어 둬도 지표 창과 한꺼번에 단추는 돼요 */
+  await p.click('.lg-tg'); ok(await p.isVisible('.lg-all'), '접어도 한꺼번에 단추');
+  await p.evaluate(() => { LC.store.set('indTab', '켠 것'); LC.app.indModal() }); await p.waitForTimeout(400); const cur = `.ixn-row.cur[data-id="${id.MAS}"]`; await p.hover(cur); await p.click(cur + ' [data-a=eye]'); eq((await st()).hid, 'MAS,RSI', '지표 창의 눈 단추');
+  await p.evaluate(() => { document.querySelectorAll('.modal-bg').forEach(m => m.remove()); const v = LC.app.v; v.inds.forEach(i => { if(!i.hidden) v.toggleInd(i) }) });
+  await p.click('.lg-all'); eq((await st()).hid, '', '하나씩 모두 숨긴 때는 전부 보이기');
+  /* 휴대폰 세로 화면: 아래 칸 카드에도 */
+  await p.setViewportSize({ width: 375, height: 760 }); await p.waitForTimeout(1200); await p.evaluate(() => LC.mpage.goInfo()); await p.waitForTimeout(900);
+  const m = `.mbd .mbd-c[data-id="${id.ZMAP}"]`; await p.click(m + ' .mbd-e'); eq([(await st()).hid, await p.evaluate(s => document.querySelector(s).classList.contains('hid'), m)], ['ZMAP', true], '휴대폰 카드에서 숨기기');
+  await p.click(m + ' .mbd-t'); await p.waitForTimeout(600); eq((await st()).hid, '', '흐린 이름을 눌러도 다시 보여요');
+});
 test('숨긴 지표 신호: 눈 단추로 숨겨도 롱·숏 신호 자리는 작은 삼각형으로 남아요 (모두 숨기기 · 설정에서 끄면 안 보임)', async p => {
   const r = await p.evaluate(async () => { const v = LC.app.v, w = ms => new Promise(r => setTimeout(r, ms)); v.addInd('UT'); await w(500); const ind = v.inds.find(i => i.key === 'UT');
     let n = 0, drew = 0; const f = v.sigP.draw.bind(v.sigP); v.sigP.draw = t => { n++; const c = t.useBitmapCoordinateSpace.bind(t); t.useBitmapCoordinateSpace = cb => c(s => { const F = s.context.fill.bind(s.context); s.context.fill = (...a) => { drew++; return F(...a) }; return cb(s) }); return f(t) };

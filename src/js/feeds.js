@@ -13,7 +13,7 @@ const IND = {
     el.querySelector('#indAdd').onclick = () => app.indModal();
     el.querySelector('.ind-list').onclick = e => { const a = e.target.closest('[data-a]'), r = e.target.closest('[data-id]'); if(!r) return; const v = app.v, ind = v && v.inds.find(i => i.id === r.dataset.id); if(!ind) return;
       if(!a || a.dataset.a === 'set') return v.editInd(ind);
-      v.onLegendClick({ target: v.q(`.lgr[data-id="${ind.id}"] [data-a="${a.dataset.a}"]`) }); this.render() };
+      if(a.dataset.a === 'del') v.removeInd(ind); else v.toggleInd(ind); this.render() };
     setInterval(() => { if(!el.hidden) this.render() }, 2000) },
   onSymbol(){ if(!this.el.hidden) this.render() }, onShow(on){ if(on) this.render() },
   render(){ const v = this.app.v, L = this.el.querySelector('.ind-list'); if(!v) return;

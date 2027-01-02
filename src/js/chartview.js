@@ -74,6 +74,7 @@ class ChartView {
     this.q('.cv-replay select').onchange = e => { if(this.replay){ this.replay.speed = +e.target.value; if(this.replay.timer){ this.replayToggle(); this.replayToggle() } } };
     box.addEventListener('click', e => { if(e.target.closest('.cv-cd')){ LC.clock && LC.clock.open(); return }
       if(e.target.closest('.lg-tg')){ this.lgCol = !this.lgCol; LC.store.set('lgCol', this.lgCol); this.renderLegendInds(); return }
+      if(e.target.closest('.lg-all')){ this.eyeAll(); return }
       /* 범례 옆 작은 단추: 코인 정보 · 종목 비교 (메뉴를 거치지 않고 바로) */
       if(e.target.closest('.lg-off')){ LC.norm && LC.norm.open(); return }
       const lb = e.target.closest('.lg-b'); if(lb){ this.app && this.app.setActive && this.app.setActive(this); if(lb.dataset.lg === 'info'){ LC.oflow && LC.oflow.open('info') } else LC.compare && LC.compare.open(); return }
@@ -458,9 +459,22 @@ class ChartView {
   }
   /* 왼쪽 막대의 '지표 모두 숨기기': 켜 둔 지표만 기억했다가 그대로 다시 보여요 (저장은 안 해요) */
   setIndsHidden(on){
-    if(on){ this._indHid = this.inds.filter(i => !i.hidden).map(i => i.id); this.inds.forEach(i => { if(this._indHid.includes(i.id)){ i.hidden = true; this.applyIndStyle(i) } }) }
-    else { (this._indHid || []).forEach(id => { const i = this.inds.find(x => x.id === id); if(i){ i.hidden = false; this.applyIndStyle(i); i.def.async ? this.fetchAsync(i) : this.computeInd(i, true) } }); this._indHid = null }
-    this.renderLegendInds() }
+    if(on){ const L = this.inds.filter(i => !i.hidden); this._indHid = [...(this._indHid || []), ...L.map(i => i.id)]; L.forEach(i => { i.hidden = true; this.applyIndStyle(i) }) }
+    else { (this._indHid || []).forEach(id => { const i = this.inds.find(x => x.id === id); if(i){ i.hidden = i._cdHid = false; this.applyIndStyle(i); i.def.async ? this.fetchAsync(i) : this.computeInd(i, true) } }); this._indHid = null }
+    this.renderLegendInds(); this.dockSync() }
+  /* 눈 단추: 지표 하나 보이기 · 숨기기. 이름 줄 · 상태 카드 · 지표 창이 같이 써요 (이름을 접어 둬서 줄이 없을 때도 돼요) */
+  toggleInd(ind){ ind.hidden = !ind.hidden; if(!ind.hidden) ind._cdHid = false;
+    if(this._indHid) this._indHid = ind.hidden ? [...this._indHid, ind.id] : this._indHid.filter(x => x !== ind.id);
+    this.applyIndStyle(ind); if(ind.def.wide) this.applyZmax();
+    if(ind.hidden) this.sigOnly(ind, true); else ind.def.async ? this.fetchAsync(ind) : this.computeInd(ind, true);
+    this.renderLegendInds(); this.dockSync(); this.app.save() }
+  /* 이름 줄 아래 눈 단추: 이 차트의 지표를 한꺼번에. 하나라도 보이면 모두 숨기고, 다시 누르면 숨기기 전에 켜 둔 것만 돌아와요.
+     하나씩 눌러 모두 숨겨 둔 때는 돌아올 것이 따로 없어서 전부 보여요 */
+  eyeAll(){ const A = this.app;
+    if(this.inds.some(i => !i.hidden)) this.setIndsHidden(true);
+    else if(this._indHid && this._indHid.length) this.setIndsHidden(false);
+    else { this._indHid = this.inds.map(i => i.id); this.setIndsHidden(false); A.save() }
+    A.hideInd = A.views.every(v => !!v._indHid); if(A.syncTools) A.syncTools() }
   applyIndStyle(ind){
     const st = ind.style; ind.color = st.plots[0].color; ind.tfOff = (st.tfs || []).includes(this.tf);
     ind.def.series.forEach((s, i) => { const p = st.plots[i], se = ind.series[i], vis = !ind.hidden && !ind.tfOff && p.visible;
@@ -556,13 +570,13 @@ class ChartView {
   indPane(ind){ try{ return ind.series[0].getPane().paneIndex() }catch(e){ return ind.def.overlay ? 0 : 1 } }
   renderLegendInds(){
     const I = LC.LG_ICON, title = i => LC.esc(i.def.title ? i.def.title(i.params) : i.def.label);
-    const row = i => `<div class="lgr ${i.hidden || i.tfOff ? 'off' : ''}${i.style.alert ? ' al' : ''}" data-id="${i.id}"${i.tfOff ? ' title="이 분봉에선 숨겨 둔 지표예요 (설정 → 보임)"' : i.hidden && i._sg && i._sg.length ? ' title="숨긴 지표예요. 신호 자리는 봉 아래·위 작은 삼각형으로 남겨 뒀어요"' : ''}><span class="nm">${title(i)}</span><span class="vals num"></span>${i.def.chips && !i.hidden && !i.tfOff ? (i.def.chips(i, this) || []).map(c => `<button class="lg-chip${c.hot ? ' hot' : ''}" data-a="chip" data-c="${c.k}" title="${LC.esc(c.tip || '')}">${LC.esc(c.label)}</button>`).join('') : ''}
-      ${i.hidden ? `<button class="hid" data-a="eye" title="다시 보이기">${I.eyeOff}</button>` : ''}
-      <span class="act"><button data-a="eye" title="${i.hidden ? '보이기' : '숨기기'}">${i.hidden ? I.eyeOff : I.eye}</button><button data-a="help" title="보는 법: 색 뜻 · 신호 · 맞는 분봉">?</button><button data-a="set" title="설정">${I.gear}</button><button data-a="del" title="지우기">${I.trash}</button><button data-a="more" title="더 보기">${I.more}</button></span></div>`;
+    const row = i => `<div class="lgr ${i.hidden || i.tfOff ? 'off' : ''}${i.style.alert ? ' al' : ''}" data-id="${i.id}"${i.tfOff ? ' title="이 분봉에선 숨겨 둔 지표예요 (설정 → 보임)"' : i.hidden && i._sg && i._sg.length ? ' title="숨긴 지표예요. 신호 자리는 봉 아래·위 작은 삼각형으로 남겨 뒀어요"' : ''}><span class="nm">${title(i)}</span><button class="ey" data-a="eye" title="${i.hidden ? '보이기' : '숨기기'}" aria-label="${title(i)} ${i.hidden ? '보이기' : '숨기기'}" aria-pressed="${!i.hidden}">${i.hidden ? I.eyeOff : I.eye}</button><span class="vals num"></span>${i.def.chips && !i.hidden && !i.tfOff ? (i.def.chips(i, this) || []).map(c => `<button class="lg-chip${c.hot ? ' hot' : ''}" data-a="chip" data-c="${c.k}" title="${LC.esc(c.tip || '')}">${LC.esc(c.label)}</button>`).join('') : ''}
+      <span class="act"><button data-a="help" title="보는 법: 색 뜻 · 신호 · 맞는 분봉">?</button><button data-a="set" title="설정">${I.gear}</button><button data-a="del" title="지우기">${I.trash}</button><button data-a="more" title="더 보기">${I.more}</button></span></div>`;
     const by = {}; this.inds.forEach(i => { const p = this.indPane(i); (by[p] = by[p] || []).push(i) });
-    const main = by[0] || [];
+    const main = by[0] || [], vis = this.inds.some(i => !i.hidden);
     this.q('.lg-i').innerHTML = (this.lgCol ? '' : main.map(row).join(''))
-      + (main.length ? `<button class="lg-tg" title="${this.lgCol ? '지표 이름 펼치기' : '지표 이름 접기'}">${this.lgCol ? I.down + `<span class="num">${main.length}</span>` : I.up}</button>` : '');
+      + (main.length ? `<button class="lg-tg" title="${this.lgCol ? '지표 이름 펼치기' : '지표 이름 접기'}">${this.lgCol ? I.down + `<span class="num">${main.length}</span>` : I.up}</button>` : '')
+      + (this.inds.length > (this.lgCol ? 0 : 1) ? `<button class="lg-all${vis ? '' : ' off'}" title="${vis ? '이 차트의 지표 모두 숨기기' : '지표 다시 보이기'}" aria-label="${vis ? '이 차트의 지표 모두 숨기기' : '지표 다시 보이기'}">${vis ? I.eye : I.eyeOff}</button>` : '');
     this.q('.lg-p').innerHTML = Object.keys(by).filter(k => +k > 0).map(k => `<div class="lgp" data-pane="${k}">${by[k].map(row).join('')}</div>`).join('');
     this.lgSig = null; this.placePaneLegends(); this.lgDup();
     this.setLegend(this.hoverBar || this.shown[this.shown.length-1]);
@@ -579,7 +593,7 @@ class ChartView {
   onLegendClick(e){
     const b = e.target.closest('button'); if(!b) return; const row = b.closest('.lgr'); if(!row) return; const ind = this.inds.find(i => i.id === row.dataset.id); if(!ind) return;
     if(b.dataset.a === 'chip'){ if(ind.def.chip) ind.def.chip(b.dataset.c, ind, this); return }
-    const eye = () => { ind.hidden = !ind.hidden; this.applyIndStyle(ind); if(ind.def.wide) this.applyZmax(); if(!ind.hidden){ ind.def.async ? this.fetchAsync(ind) : this.computeInd(ind, true) } else this.sigOnly(ind, true); this.renderLegendInds(); this.app.save() };
+    const eye = () => this.toggleInd(ind);
     if(b.dataset.a === 'del') this.removeInd(ind);
     if(b.dataset.a === 'eye') eye();
     if(b.dataset.a === 'set') this.editInd(ind);
@@ -764,6 +778,7 @@ class ChartView {
     if(!d){ d = this._bd = document.createElement('div'); d.className = 'cbd'; d.hidden = true; (this.q('.lg') || this.box).appendChild(d); this._bdC = new Map(); let p0 = null;
       const act = b => { const c = b.closest('.mbd-c'), w = c && LC.bdData(this).find(x => x.act && x.id === c.dataset.id); if(w){ w.act(b.dataset.bd === 'fold' ? 'fold' : b.dataset.c); return this.dockSync() }
         const ind = c && this.inds.find(i => String(i.id) === c.dataset.id); if(!ind) return;
+        if(b.dataset.bd === 'eye' || ind.hidden){ this.toggleInd(ind); ind._cdHid = ind.hidden; return this.dockSync() }
         if(b.dataset.bd === 'fold'){ const f = LC.store.get('cbdFold', []), k = ind.key; LC.store.set('cbdFold', f.includes(k) ? f.filter(x => x !== k) : [...f, k]) }
         else if(b.dataset.bd === 'chip' && ind.def.chip) ind.def.chip(b.dataset.c, ind, this);
         this.dockSync(); setTimeout(() => this.dockSync(), 300) };
@@ -775,11 +790,12 @@ class ChartView {
     const open = L.filter(b => !LC.bdFold(b, fold) && b.chips.length).map(b => '|' + b.id + '|').join(''); if(open !== this._bdOpen){ this._bdOpen = open; this.lgDup() }
     L.forEach((b, n) => { let c = C.get(b.id); const f = LC.bdFold(b, fold), s = b.rows[0];
       if(!c){ c = document.createElement('div'); c.className = 'mbd-c'; c.dataset.id = b.id; C.set(b.id, c);
-        c.innerHTML = '<button type="button" class="mbd-t" data-bd="fold"><i class="cv"></i><b></b><em></em></button><div class="mbd-g"></div><div class="mbd-x"></div>' }
+        c.innerHTML = '<button type="button" class="mbd-t" data-bd="fold"><i class="cv"></i><b></b><em></em></button><div class="mbd-g"></div><div class="mbd-x"></div>' + (b.act ? '' : '<button type="button" class="mbd-e" data-bd="eye"></button>') }
       if(d.children[n] !== c) d.insertBefore(c, d.children[n] || null); seen.add(b.id);
-      const sig = JSON.stringify([b.title, f ? (s || []) : b.rows, f ? 0 : b.chips.map(x => [x.k, x.label, !!x.hot]), f]); if(c._sig === sig) return; c._sig = sig;
-      const [t, g, x] = c.children; c.classList.toggle('fold', f); t.setAttribute('aria-expanded', String(!f)); t.title = f ? '눌러서 펴기' : '눌러서 접기';
-      t.children[1].textContent = b.title; t.children[2].textContent = f && s ? s[1] : ''; t.children[2].style.color = f && s && s[2] ? s[2] : '';
+      const sig = JSON.stringify([b.title, f ? (s || []) : b.rows, f ? 0 : b.chips.map(x => [x.k, x.label, !!x.hot]), f, !!b.hid]); if(c._sig === sig) return; c._sig = sig;
+      const [t, g, x, e] = c.children; c.classList.toggle('fold', f); c.classList.toggle('hid', !!b.hid); t.setAttribute('aria-expanded', String(!f)); t.title = b.hid ? '숨긴 지표예요. 누르면 다시 보여요' : f ? '눌러서 펴기' : '눌러서 접기';
+      if(e){ e.innerHTML = b.hid ? LC.LG_ICON.eyeOff : LC.LG_ICON.eye; e.title = b.hid ? '보이기' : '숨기기'; e.setAttribute('aria-label', b.title + ' ' + e.title) }
+      t.children[1].textContent = b.title; t.children[2].textContent = b.hid ? '숨김' : f && s ? s[1] : ''; t.children[2].style.color = f && s && s[2] ? s[2] : '';
       g.innerHTML = f ? '' : b.rows.map(r => `<span>${LC.esc(r[0])}</span><b${r[2] ? ` style="color:${r[2]}"` : ''}${r[3] ? ` title="${LC.esc(r[3])}"` : ''}>${LC.esc(r[1])}</b>`).join('');
       const xs = f ? '' : b.chips.map(c2 => `<button type="button" class="mbd-chip${c2.hot ? ' hot' : ''}" data-bd="chip" data-c="${LC.esc(c2.k)}"${c2.tip ? ` title="${LC.esc(c2.tip)}"` : ''}>${LC.esc(c2.label)}</button>`).join('');
       if(x._s !== xs){ x._s = xs; x.innerHTML = xs } x.hidden = !xs });

@@ -28,17 +28,18 @@ const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).
 /* 상태판 자료: 지표마다 제목 · 줄([이름, 값, 색, 마우스를 올리면 나오는 설명]) · 작은 버튼. 휴대폰 카드(bdHTML)와 넓은 화면 차트 위 카드(chartview dockSync)가 같이 써요.
    파동 검산기(js/wavechk.js)는 지표가 아니라 그림이라 접은 상태(fold)와 할 일(act)을 스스로 갖고 와요 */
 LC.bdData = v => { if(!v) return []; const lt = document.documentElement.dataset.theme === 'light';
-  const list = v.inds.filter(i => { const F = i.def.fill, st = i.style.fill; if(!F || F.kind !== 'shapes' || !st || !st.show || i.hidden || i.tfOff) return false; const S = i.data[F.key]; return !!(S && S.panel && S.panel.length) });
+  const list = v.inds.filter(i => { const F = i.def.fill, st = i.style.fill; if(!F || F.kind !== 'shapes' || !st || !st.show || i.tfOff) return false; if(i.hidden) return !!i._cdHid && !v._indHid; const S = i.data[F.key]; return !!(S && S.panel && S.panel.length) });
   const pc = (c, i) => { const st = i.style.fill || {}, x = c === 'u' ? st.color : c === 'd' ? (st.color2 || st.color) : c === 'n' ? '#8d95a5' : c === 'w' ? '' : c; return x ? (LC.color && LC.color.readable ? LC.color.readable(x, lt) : x) : '' };
-  return [...list.map(i => ({ ind: i, id: String(i.id), key: i.key, wide: !!i.def.wide, title: i.def.title ? i.def.title(i.params) : i.def.label,
+  /* 카드의 눈 단추로 숨긴 지표는 이름만 흐리게 남겨요: 같은 자리에서 다시 누를 수 있게 (hid) */
+  return [...list.map(i => i.hidden ? { ind: i, id: String(i.id), key: i.key, hid: true, title: i.def.title ? i.def.title(i.params) : i.def.label, rows: [], chips: [] } : ({ ind: i, id: String(i.id), key: i.key, wide: !!i.def.wide, title: i.def.title ? i.def.title(i.params) : i.def.label,
     rows: i.data[i.def.fill.key].panel.filter(r => r[0] || (r[1] !== '' && r[1] !== '-')).map(r => [String(r[0]), String(r[1]), pc(r[2], i), r[3] || '']),
     chips: i.def.chips ? (i.def.chips(i, v) || []).filter(c => c.k !== 'mini') : [] })), ...(LC.waveChk ? LC.waveChk.cards(v) : [])] };
-LC.bdFold = (d, list) => d.act ? !!d.fold : list.includes(d.key);
+LC.bdFold = (d, list) => d.hid ? true : d.act ? !!d.fold : list.includes(d.key);
 /* 휴대폰 아래 칸의 카드 HTML (지표마다 한 장, 이름을 누르면 첫 줄만 남기고 접혀요). 설명이 있는 줄은 누르면 바로 아래에 펼쳐져요: 휴대폰에는 마우스를 올리는 동작이 없어서요 */
 const TIPS = new Set(), tipKey = (id, r) => id + '|' + r;
 LC.bdHTML = v => { const fold = store.get('mbdFold', []);
   return LC.bdData(v).map(d => { const f = LC.bdFold(d, fold);
-    return `<div class="mbd-c${f ? ' fold' : ''}" data-id="${esc(d.id)}"><div class="mbd-h"><button class="mbd-t" data-bd="fold" aria-expanded="${!f}"><b>${esc(d.title)}</b><i>${f ? '펼치기 ▾' : '접기 ▴'}</i></button>${d.chips.length ? `<div class="mbd-x">${d.chips.map(c => `<button class="mbd-chip${c.hot ? ' hot' : ''}" data-bd="chip" data-c="${esc(c.k)}">${esc(c.label)}</button>`).join('')}</div>` : ''}</div>`
+    return `<div class="mbd-c${f ? ' fold' : ''}${d.hid ? ' hid' : ''}" data-id="${esc(d.id)}"><div class="mbd-h"><button class="mbd-t" data-bd="fold" aria-expanded="${!f}"><b>${esc(d.title)}</b><i>${d.hid ? '숨김' : f ? '펼치기 ▾' : '접기 ▴'}</i></button>${d.act ? '' : `<button class="mbd-e" data-bd="eye" aria-label="${esc(d.title)} ${d.hid ? '보이기' : '숨기기'}">${d.hid ? LC.LG_ICON.eyeOff : LC.LG_ICON.eye}</button>`}${d.chips.length ? `<div class="mbd-x">${d.chips.map(c => `<button class="mbd-chip${c.hot ? ' hot' : ''}" data-bd="chip" data-c="${esc(c.k)}">${esc(c.label)}</button>`).join('')}</div>` : ''}</div>`
       + `<div class="mbd-g">${d.rows.map(r => { const o = r[3] && TIPS.has(tipKey(d.id, r[0])), a = r[3] ? ` data-bd="tip" data-r="${esc(r[0])}"` : ''; return `<span${a}>${esc(r[0])}${r[3] ? `<i>${o ? '▴' : '▾'}</i>` : ''}</span><b${a}${r[2] ? ` style="color:${r[2]}"` : ''}>${esc(r[1])}</b>${o ? `<p>${esc(r[3])}</p>` : ''}` }).join('')}</div></div>` }).join('') };
 const MP = {
   on: false, tab: store.get('mTab', 'book'), gi: 0, ob: null, tr: null, mk: null, obIn: false,
@@ -66,7 +67,8 @@ const MP = {
     const bd = this.bd = document.createElement('div'); bd.className = 'mbd'; bd.hidden = true; below.prepend(bd);
     bd.onclick = e => { const b = e.target.closest('[data-bd]'), c = b && b.closest('.mbd-c'), v = app.v; if(!c || !v) return; if(b.dataset.bd === 'tip'){ const k = tipKey(c.dataset.id, b.dataset.r); TIPS.delete(k) || TIPS.add(k); this.bdSig = null; return this.boards() } const w = LC.bdData(v).find(d => d.act && d.id === c.dataset.id); if(w){ w.act(b.dataset.bd === 'fold' ? 'fold' : b.dataset.c); this.bdSig = null; this.boards(); return }
       const ind = v.inds.find(i => String(i.id) === c.dataset.id); if(!ind) return;
-      if(b.dataset.bd === 'fold'){ const f = store.get('mbdFold', []), k = ind.key, on = !f.includes(k); store.set('mbdFold', on ? [...f, k] : f.filter(x => x !== k)); this.bdSig = null; this.boards() }
+      if(b.dataset.bd === 'eye' || ind.hidden){ v.toggleInd(ind); ind._cdHid = ind.hidden; this.bdSig = null; this.boards() }
+      else if(b.dataset.bd === 'fold'){ const f = store.get('mbdFold', []), k = ind.key, on = !f.includes(k); store.set('mbdFold', on ? [...f, k] : f.filter(x => x !== k)); this.bdSig = null; this.boards() }
       else if(b.dataset.bd === 'chip' && ind.def.chip){ ind.def.chip(b.dataset.c, ind, v); this.bdSig = null; setTimeout(() => this.boards(), 300) } };
     /* 아래로 내려가면 맨 위에 종목 · 현재가 한 줄이 남아요. 누르면 차트로 올라가요 */
     const mini = this.mini = document.createElement('div'); mini.id = 'mmini'; mini.hidden = true;

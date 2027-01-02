@@ -222,7 +222,7 @@ function open(app){
       const f = e.target.closest('[data-fav]'); if(f){ const k = f.dataset.fav; favs = favs.includes(k) ? favs.filter(y => y !== k) : [...favs, k]; store.set('indFav', favs); draw(); return }
       const sw = e.target.closest('[data-sw]'); if(sw){ toggleKey(sw.dataset.sw); return }
       const cur = e.target.closest('.ixn-row.cur'), a = e.target.closest('[data-a]'); if(cur && a){ const ind = v.inds.find(i => i.id === cur.dataset.id); if(!ind) return;
-        if(a.dataset.a === 'set') return v.editInd(ind); if(a.dataset.a === 'del'){ remember(); v.removeInd(ind) } else v.onLegendClick({ target:v.q(`.lgr[data-id="${ind.id}"] [data-a="eye"]`) }); draw(); return }
+        if(a.dataset.a === 'set') return v.editInd(ind); if(a.dataset.a === 'del'){ remember(); v.removeInd(ind) } else v.toggleInd(ind); draw(); return }
       const r = e.target.closest('.ixn-row'); if(r) pick(+r.dataset.i) };
     L.ondblclick = e => { if(e.target.closest('.ixn-row[data-tool]') && selTool) return startTool(selTool); const r = e.target.closest('.ixn-row[data-k]'); if(r && !e.target.closest('button')) addKey(r.dataset.k) };
     R.onclick = e => {
