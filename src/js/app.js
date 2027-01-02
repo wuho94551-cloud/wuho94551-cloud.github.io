@@ -9,7 +9,7 @@ const TOOLS = [
   ['hline','수평선 (Alt+H)','<path d="M2 12h20"/><circle cx="12" cy="12" r="1.6"/>'],
   ['hray','수평 반직선','<path d="M8 12h14"/><circle cx="8" cy="12" r="1.6"/>'],
   ['vline','수직선 (Alt+V)','<path d="M12 2v20"/>'],
-  ['avwap','고정 VWAP (봉 하나를 누르면 그 봉부터 거래량 가중 평균가)','<path d="M3 18c4-2 6-9 10-9s5 4 8 3"/><path d="M5 21V12"/><circle cx="5" cy="12" r="1.6"/>'],
+  ['avwap','고정 VWAP (Alt+W · 봉 하나를 누르면 그 봉부터 거래량 가중 평균가)','<path d="M3 18c4-2 6-9 10-9s5 4 8 3"/><path d="M5 21V12"/><circle cx="5" cy="12" r="1.6"/>'],
   ['arrow','화살표','<path d="M4 20L19 5"/><path d="M11 5h8v8"/>'],
   ['channel','평행 채널 (점 두 개로 선, 세 번째로 폭)','<path d="M3 14L15 4M9 20L21 10"/><circle cx="3" cy="14" r="1.4"/><circle cx="21" cy="10" r="1.4"/>'],
   ['xabcd','XABCD 패턴 (다섯 점을 차례로)','<path d="M3 18l5-11 4 7 5-10 4 12"/>'],
@@ -21,14 +21,15 @@ const TOOLS = [
   ['ellipse','원','<ellipse cx="12" cy="12" rx="8.5" ry="6.5"/>'],
   ['brush','붓 (누른 채 끌어서 자유롭게)','<path d="M3 17c3-1 4-6 7-6s3 5 6 5 4-4 5-6"/>'],
   ['zoom','확대 (끌어서 고른 구간을 크게)','<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M10.5 7.5v6M7.5 10.5h6"/>'],
-  ['rect','사각형','<rect x="4" y="6" width="16" height="12" rx="1"/>'],
+  ['rect','사각형 (Alt+R)','<rect x="4" y="6" width="16" height="12" rx="1"/>'],
   ['fib','피보나치 되돌림 (Alt+F)','<path d="M3 5h18M3 9.5h18M3 14h18M3 19h18"/>'],
   ['fibext','피보나치 확장 (A → B → C 세 점을 차례로)','<path d="M3 20l5-9 4 5"/><path d="M12 6h9M12 10h9M12 14h9" stroke-dasharray="2 2"/><path d="M14 3h7"/>'],
-  ['pos','롱/숏 포지션 (진입 → 손절 순서로 클릭)','<rect x="5" y="4" width="14" height="8" fill="rgba(91,156,246,.35)"/><rect x="5" y="12" width="14" height="7" fill="rgba(240,97,109,.35)"/>'],
-  ['measure','재기 (가격·% ·봉 수)','<path d="M3 17L17 3l4 4L7 21z"/><path d="M7.5 12.5l2 2M10.5 9.5l2 2M13.5 6.5l2 2"/>'],
+  ['pos','롱/숏 포지션 (Alt+P · 진입 → 손절 순서로 클릭)','<rect x="5" y="4" width="14" height="8" fill="rgba(91,156,246,.35)"/><rect x="5" y="12" width="14" height="7" fill="rgba(240,97,109,.35)"/>'],
+  ['measure','재기 (Alt+M · 가격·% ·봉 수)','<path d="M3 17L17 3l4 4L7 21z"/><path d="M7.5 12.5l2 2M10.5 9.5l2 2M13.5 6.5l2 2"/>'],
   ['text','글자','<path d="M5 6h14M12 6v13"/>'],
   ['alert','가격 알림선 (Alt+A)','<path d="M6 16V11a6 6 0 0112 0v5l2 2H4zM10 20a2 2 0 004 0"/>']
 ];
+LC.TOOL_LIST = TOOLS;
 const EXTRA = [
   ['magnet','자석 (봉의 시가·고가·저가·종가에 붙임)','<path d="M6 4v8a6 6 0 0012 0V4h-4v8a2 2 0 01-4 0V4z"/>'],
   ['keepTool','그리기 유지 (도구가 계속 선택돼 있음)','<path d="M5 19l4-1 10-10-3-3L6 15z"/><path d="M14 5l3 3"/>'],
@@ -38,8 +39,9 @@ const EXTRA = [
   ['objList','작도 목록 (숨기기·잠그기·지우기·되돌리기)','<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/>', 1]
 ];
 const EXTRA2 = [
+  ['favBar','자주 쓰는 도구 막대 (차트 위에 띄우기 · 숨기기)','<path d="M12 4l2.5 5.2 5.7.7-4.2 3.9 1.1 5.7L12 16.7l-5.1 2.8L8 13.8 3.8 9.9l5.7-.7z"/>', 1],
   ['memo','종목 메모','<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h5"/>', 1],
-  ['clear','지우개 (누른 작도 지우기 · 오른쪽 클릭: 모두 지우기)','<path d="M15.5 4.5l4 4L10 18H6l-2-2z"/><path d="M10.5 9.5l4 4M6 18h14"/>', 1]
+  ['clear','지우개 (Alt+X · 누른 작도 지우기 · 오른쪽 클릭: 모두 지우기)','<path d="M15.5 4.5l4 4L10 18H6l-2-2z"/><path d="M10.5 9.5l4 4M6 18h14"/>', 1]
 ];
 const CHART_TYPES = [['candle','캔들'],['hollow','속 빈 캔들'],['ha','하이킨 아시'],['bar','바'],['line','라인'],['area','영역']];
 const LAYOUTS = [['1','1칸'],['2h','좌우 2칸'],['2v','위아래 2칸'],['4','4칸']];
@@ -79,7 +81,7 @@ const app = LC.app = {
     const Q = new URLSearchParams(location.search), qs = Q.get('s'), qm = ['futures','spot','hl'].includes(Q.get('m')) ? Q.get('m') : (qs && qs.includes(':') ? 'hl' : 'futures');
     if(qs && /^[A-Za-z0-9]{1,12}:?[A-Za-z0-9]{1,24}$/.test(qs)){ const qt = Q.get('t'); cfgs[0] = { ...cfgs[0], sym:qs, market:qm, ...(qt && LC.TF.some(x => x[0] === qt) ? { tf:qt } : {}) }; history.replaceState(null, '', location.pathname + location.hash) }
     this.applyLayout(this.layout, cfgs); { const g = this.sigOf(Q); if(g) setTimeout(() => this.openSig(g), 0) }   /* 휴대폰 알림으로 연 스캐너 신호면 그 지표까지 */
-    this.buildAside(); this.buildPhone();
+    this.buildAside(); this.buildPhone(); LC.favBar.mount(this);
     { const qw = Q.get('w'); if(qw && LC.widgets && LC.widgets.items.some(x => x[0] === qw)){ setTimeout(() => LC.widgets.open(qw), 900); history.replaceState(null, '', location.pathname + location.hash) } }   /* ?w=창: 그 창을 바로 열어요 */
     { const qp = Q.get('panel'); if(qp && this.hasPanel(qp)){ setTimeout(() => this.openScan(qp), 300); history.replaceState(null, '', location.pathname + location.hash) } }
     this.loadInfo('futures'); this.loadInfo('spot'); this.watchWake(); LC.brief && LC.brief.auto();
@@ -350,14 +352,16 @@ const app = LC.app = {
       if(f){ const g = f.dataset.fly, list = GROUPS.find(x => x[0] === g)[1], r = f.closest('.tg').getBoundingClientRect();
         document.querySelectorAll('.tfly').forEach(m => m.remove());
         const m = document.createElement('div'); m.className = 'tfly'; m.style.left = (r.right + 4) + 'px'; m.style.top = r.top + 'px';
-        m.innerHTML = list.map(k => `<button data-k="${k}" class="${k === this.tool ? 'on' : ''}">${svg(T[k][2])}<span>${T[k][1]}</span></button>`).join('');
+        m.innerHTML = list.map(k => `<button data-k="${k}" class="${k === this.tool ? 'on' : ''}">${svg(T[k][2])}<span>${T[k][1]}</span>${LC.favBar.star(k)}</button>`).join('');
         document.body.appendChild(m);
         const off = ev => { if(!m.contains(ev.target)){ m.remove(); document.removeEventListener('mousedown', off, true) } }; setTimeout(() => document.addEventListener('mousedown', off, true));
-        m.onclick = ev => { const b = ev.target.closest('[data-k]'); if(!b) return; this.groupPick[g] = b.dataset.k; store.set('toolPick', this.groupPick); m.remove(); draw(); this.setTool(b.dataset.k) };
+        m.onclick = ev => { const s = ev.target.closest('[data-star]'); if(s){ LC.favBar.toggle(s.dataset.star); s.outerHTML = LC.favBar.star(s.dataset.star); return }
+          const b = ev.target.closest('[data-k]'); if(!b) return; this.groupPick[g] = b.dataset.k; store.set('toolPick', this.groupPick); m.remove(); draw(); this.setTool(b.dataset.k) };
         return }
       const b = e.target.closest('button'); if(!b) return;
       if(b.dataset.tool) return this.setTool(this.tool === b.dataset.tool && b.dataset.tool !== 'cross' ? 'cross' : b.dataset.tool);
       const act = b.dataset.act, D = this.v && this.v.drawings;
+      if(act === 'favBar') return LC.favBar.show(!LC.favBar.on());
       if(act){ if(!D) return; const r = b.getBoundingClientRect();
         if(act === 'zoomOut') return D.zoomOut();
         if(act === 'autoDraw') return LC.autoDraw && (LC.autoDraw.st ? LC.autoDraw.close() : LC.autoDraw.run(this.v));
@@ -383,7 +387,7 @@ const app = LC.app = {
       if(this.tool && this.tool !== 'cross'){ this.setTool('cross'); this.hint(''); return }
       const sh = document.createElement('div'); sh.className = 'msheet';
       sh.innerHTML = `<div class="ms-in"><div class="ms-h"><b>그리기</b><small class="dim">고른 뒤 차트를 눌러 점을 찍거나 끌어서 그려요</small></div>
-        <div class="ms-g">${LIST.map(k => `<button data-k="${k}">${svg(T[k][2])}<span>${esc(T[k][1].replace(/ \(.*$/, ''))}</span></button>`).join('')}</div>
+        <div class="ms-g">${[...LC.favBar.list().filter(k => LIST.includes(k)), ...LIST.filter(k => !LC.favBar.has(k))].map(k => `<button data-k="${k}">${svg(T[k][2])}<span>${esc(T[k][1].replace(/ \(.*$/, ''))}</span></button>`).join('')}</div>
         <div class="ms-f"><button data-a="magnet" class="${this.magnet ? 'on' : ''}">자석 ${this.magnet ? '켬' : '끔'}</button><button data-a="erase">지우개</button><button data-a="undo">되돌리기</button><button data-a="list">작도 목록</button><button data-a="auto">오토 드로잉</button><button data-a="close">닫기</button></div></div>`;
       document.body.appendChild(sh);
       sh.onclick = e => { const k = e.target.closest('[data-k]'), a = e.target.closest('[data-a]');
@@ -399,7 +403,7 @@ const app = LC.app = {
     this.mDrawSync();
   },
   syncTools(){
-    this.mDrawSync && this.mDrawSync(); document.querySelectorAll('#tools [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === this.tool));
+    this.mDrawSync && this.mDrawSync(); LC.favBar.sync(this.tool); document.querySelectorAll('#tools [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === this.tool));
     document.querySelectorAll('#tools [data-x]').forEach(b => b.classList.toggle('on', !!this[b.dataset.x]));
     const eb = document.querySelector('#tools [data-act="clear"]'); if(eb) eb.classList.toggle('on', this.tool === 'eraser');
     if(this.tool !== 'eraser' && this._erOn) this.hint(''); this._erOn = this.tool === 'eraser';
@@ -428,7 +432,9 @@ const app = LC.app = {
     else if((e.key === 'Delete' || e.key === 'Backspace') && v && v.drawings.sels().length){ v.drawings.removeMany(v.drawings.sels()); e.preventDefault() }
     else if((e.ctrlKey || e.metaKey) && !e.altKey && v && /^Key[CVXA]$/.test(e.code || '') && this.drawKey(e.code.slice(3).toLowerCase(), v)) e.preventDefault();
     else if((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'z' || e.code === 'KeyZ') && v){ /* 방금(30초 안) 지표 묶음을 바꿨으면 그것부터 되돌려요 */ if(!(this._indUndo && Date.now() - this._indUndo.t < 3e4 && this.indUndo && this.indUndo())) v.drawings.undo(); e.preventDefault() }
-    else if(e.altKey && !e.ctrlKey){ const m = {t:'trend', h:'hline', v:'vline', f:'fib', a:'alert', r:'rect'}[e.key.toLowerCase()]; if(m){ this.setTool(m); e.preventDefault() } }
+    /* 자판이 한글이어도 되게 글쇠 자리(code)로 봐요. 숫자판의 Alt + 숫자는 윈도우가 특수 문자로 쓰니 위쪽 숫자만 */
+    else if(e.altKey && !e.ctrlKey && !e.metaKey){ if(document.querySelector('.modal-bg,.pal-bg')) return; const c = e.code || '', d = /^Digit([1-9])$/.exec(c), m = { T:'trend', H:'hline', V:'vline', F:'fib', A:'alert', R:'rect', P:'pos', M:'measure', W:'avwap', X:'eraser' }[c ? c.replace(/^Key/, '') : e.key.toUpperCase()];
+      if(d ? LC.favBar.key(+d[1]) : m){ if(m) m === 'eraser' ? this.eraser(this.tool !== 'eraser') : this.setTool(m); e.preventDefault() } }
     else if(e.shiftKey && e.key === 'ArrowRight' && v && v.replay){ v.replayStep(); e.preventDefault() }
     else if(e.shiftKey && e.key === 'ArrowLeft' && v && v.replay){ v.replayBack(); e.preventDefault() }
     else if(e.key === '/' && !e.ctrlKey){ this.symSearch(); e.preventDefault() }
@@ -461,7 +467,7 @@ const app = LC.app = {
     return false },
   keysHelp(){
     const K = [['Ctrl + K', '무엇이든 찾기 (기능·종목·지표·설정)'], ['/', '종목 찾기'], ['I', '지표 넣기·빼기'], ['?', '이 단축키 안내'], ['Esc', '그리기 취소 · 선택 풀기 · 창 닫기'], ['숫자 + Enter', '그 분봉으로 (15 → 15분, 60 → 1시간, 4h, 1d, 1w)'], ['아무 글자', '그 글자로 종목 찾기 (eth 15처럼 분봉까지 한 줄로)'], ['Del', '고른 그림 지우기'], ['Ctrl + Z', '그리기 되돌리기'], ['Ctrl + 클릭', '그림 여러 개 고르기 (Shift + 클릭도 돼요)'], ['Ctrl + A', '이 차트 그림 모두 고르기'], ['Ctrl + C', '고른 그림 복사'], ['Ctrl + X', '고른 그림 잘라내기'], ['Ctrl + V', '붙여넣기 (다른 칸·다른 종목에도 돼요)'],
-      ['Alt + T', '추세선'], ['Alt + H', '수평선'], ['Alt + V', '수직선'], ['Alt + R', '네모'], ['Alt + F', '피보나치'], ['Alt + A', '가격 알림선'],
+      ['Alt + T', '추세선'], ['Alt + H', '수평선'], ['Alt + V', '수직선'], ['Alt + R', '네모'], ['Alt + F', '피보나치'], ['Alt + A', '가격 알림선'], ['Alt + P', '롱/숏 포지션'], ['Alt + M', '재기'], ['Alt + W', '고정 VWAP'], ['Alt + X', '지우개 켜고 끄기'], ['Alt + 1 ~ 9', '차트 위 막대의 그 번째 도구 (다시 누르면 꺼져요)'],
       ['Shift + →', '리플레이에서 한 봉 앞으로'], ['마우스 휠', '차트 확대·축소'], ['왼쪽 버튼 꾹 누르기', '누른 가격까지 거리(%)와 근처 사건(스윕·거래량 몇 배·돌파·장악형·다이버전스) 이름표 보기'], ['오른쪽 클릭', '차트 설정']];
     LC.modal('단축키', `<div class="kh">${K.map(([k, d]) => `<div><span>${k.split(' + ').map(x => `<kbd>${esc(x)}</kbd>`).join(' + ')}</span><em>${d}</em></div>`).join('')}</div>`);
   },

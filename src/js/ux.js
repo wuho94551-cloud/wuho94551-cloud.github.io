@@ -21,6 +21,8 @@ const palette = {
     add('설정', '알림 설정: 소리 · 팝업 위치 · 종류별 켜고 끄기 · 기록', () => LC.alertHub(), '', '알림 음량 조용히 방해 금지 소리 크기 팝업 바탕화면');
     add('기능', '종목 비교: 다른 종목을 같은 차트에 겹쳐 보기', () => LC.compare.open(), '', '비교 겹치기 상대 강도');
     add('기능', '지금 화면 링크 복사 (종목 · 분봉 · 지표 · 그림)', () => LC.shareLink(), '', '공유 주소');
+    add('기능', '자주 쓰는 도구 막대 켜기 · 끄기', () => LC.favBar.show(!LC.favBar.on()), '', '즐겨찾기 도구 모음 그리기 툴바 차트 위');
+    add('기능', '자주 쓰는 도구 고르기', () => LC.favBar.pick(), '', '즐겨찾기 도구 모음 그리기 툴바 차트 위');
     add('기능', '날짜로 이동', () => LC.gotoDate(), '', '과거 그날 봉으로 가기 날짜 이동 시점 점프');
     add('기능', '평소와 다른 점: 최근 30일과 견주기', () => LC.norm.open(), '', '이상 평소 거래량 펀딩 미결제약정 롱숏');
     add('기능', '비슷한 상황 찾기: 지금과 닮은 과거', () => LC.similar.open(), '', '닮은 과거 패턴 유사');
@@ -59,7 +61,7 @@ const palette = {
     add('설정', '처음 안내 다시 보기', () => app.tour(true), '', '사용법 도움말 안내 튜토리얼 처음');
     ['m', 'l', 'xl'].forEach(s => add('설정', '아이콘 크기: ' + ({ m:'보통', l:'크게', xl:'아주 크게' })[s], () => { store.set('iconSize', s); document.documentElement.dataset.ic = s; app.drawRail && app.drawRail() }));
     /* 그리기 도구 */
-    Object.entries(LC.DRAW_TOOLS.NAMES).forEach(([k, n]) => add('도구', n + ' 그리기', () => app.setTool(k), ({ trend:'Alt T', hline:'Alt H', vline:'Alt V', fib:'Alt F', alert:'Alt A', rect:'Alt R' })[k], k === 'pos' ? '손절 익절 롱 숏' : ''));
+    Object.entries(LC.DRAW_TOOLS.NAMES).forEach(([k, n]) => add('도구', n + ' 그리기', () => app.setTool(k), ({ trend:'Alt T', hline:'Alt H', vline:'Alt V', fib:'Alt F', alert:'Alt A', rect:'Alt R', pos:'Alt P', measure:'Alt M', avwap:'Alt W' })[k], k === 'pos' ? '손절 익절 롱 숏' : ''));
     /* 분봉 */
     LC.TF.forEach(([k, n]) => add('분봉', n + '봉으로', () => { v.setTf(k); app.syncHeader() }, '', k));
     /* 지표 묶음과 지표 */
