@@ -381,14 +381,17 @@ class ChartView {
     else b = { ...cur, close:p, high:Math.max(cur.high, p), low:Math.min(cur.low, p), volume:(cur.volume || 0) + q, tbv:(cur.tbv || 0) + (sellTaker ? 0 : q) };
     this.queueBar(b);
   }
-  /* 들어온 봉은 모아 뒀다가 화면 한 프레임에 한 번만 그려요. 탭이 숨어 있거나 숨는 순간이면 프레임이 안 오니 타이머로 (가격 알림은 계속 돼요) */
+  /* 들어온 봉은 모아 뒀다가 화면 한 프레임에 한 번만 그려요. 탭이 숨어 있거나 숨는 순간이면 프레임도 타이머도 제때 안 와서 시세가 올 때 바로 (가격 알림도 이걸로 돼요) */
   queueBar(b){
-    (this._pend = this._pend || new Map()).set(b.time, b); if(this._flushT) return; this._flushT = 1;
-    LC.onFrame(() => { this._flushT = 0; const arr = [...this._pend.values()].sort((x, y) => x.time - y.time); this._pend.clear(); arr.forEach(x => this.onBar(x)) });
+    (this._pend = this._pend || new Map()).set(b.time, b); const flush = () => { this._flAt = Date.now(); const arr = [...this._pend.values()].sort((x, y) => x.time - y.time); this._pend.clear(); arr.forEach(x => this.onBar(x)) };
+    this.app.titleTick(this, b.close);
+    /* 숨은 탭: 늦춰지는 타이머 대신, 시세가 들어온 때에 1초에 한 번 바로 반영해요. 그 사이 것은 아래 타이머나 다음 시세가 반영해요 */
+    if(document.hidden){ if(Date.now() - (this._flAt || 0) >= 1000) return flush() }
+    if(this._flushT) return; this._flushT = 1; LC.onFrame(() => { this._flushT = 0; flush() });
   }
   onBar(b){
     if(this._win){ this._live = b; return this.checkAlerts(b.close) }   /* 복기 중: 가격 알림만 봐요 */
-    const c = this.candles, last = c[c.length-1];
+    this.app.titleTick(this, b.close); const c = this.candles, last = c[c.length-1];
     if(last && last.time === b.time) c[c.length-1] = b; else if(!last || b.time > last.time) c.push(b);
     else { const i = c.length - 2; if(i >= 0 && c[i].time === b.time){ c[i] = b; if(!this.replay && this.type !== 'ha'){ try{ this.series.update(this.toMain(c.slice(Math.max(0, i-1), i+1)).pop(), true) }catch(e){} } } return }
     this.checkAlerts(b.close);

@@ -39,7 +39,7 @@ const EXTRA = [
   ['objList','작도 목록 (숨기기·잠그기·지우기·되돌리기)','<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/>', 1]
 ];
 const EXTRA2 = [
-  ['favBar','자주 쓰는 도구 막대 (차트 위에 띄우기 · 숨기기)','<path d="M12 4l2.5 5.2 5.7.7-4.2 3.9 1.1 5.7L12 16.7l-5.1 2.8L8 13.8 3.8 9.9l5.7-.7z"/>', 1],
+  ['favBar','자주 쓰는 도구 막대 (위 줄에 보이기 · 숨기기)','<path d="M12 4l2.5 5.2 5.7.7-4.2 3.9 1.1 5.7L12 16.7l-5.1 2.8L8 13.8 3.8 9.9l5.7-.7z"/>', 1],
   ['memo','종목 메모','<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h5"/>', 1],
   ['clear','지우개 (Alt+X · 누른 작도 지우기 · 오른쪽 클릭: 모두 지우기)','<path d="M15.5 4.5l4 4L10 18H6l-2-2z"/><path d="M10.5 9.5l4 4M6 18h14"/>', 1]
 ];
@@ -314,10 +314,14 @@ const app = LC.app = {
     $('fundBox').style.display = v.market === 'futures' ? '' : 'none';
     this.updateHeader();
   },
+  /* 탭 제목(작업표시줄)의 가격: 좁은 탭에서도 보이게 가격을 맨 앞에. 탭을 안 보는 동안에는 브라우저가 타이머를 1분에 한 번까지 늦춰서,
+     타이머를 기다리지 않고 시세가 들어올 때 바로 바꿔요 (0.3초에 한 번까지) */
+  titleTick(v, p, force){ if(v !== this.v || v.loadedSym !== v.sym || !(p > 0)) return; const now = Date.now(); if(!force && now - (this._ttT || 0) < 300) return; this._ttT = now;
+    const P = LC.day.pct(v.market, v.sym, p, 1), t = `${LC.fmtN(p, v.prec)}${P == null || !isFinite(P) ? '' : ` ${P >= 0 ? '▲' : '▼'}${Math.abs(P).toFixed(2)}%`} ${v.market === 'hl' ? v.sym : LC.assets.base(v.sym)} · 우호`; if(document.title !== t) document.title = t },
   updateHeader(){
     const v = this.v; if(!v) return;
     const t = (this.tickers[v.market] || {})[v.sym], last = v.last, pr = v.prec;
-    if(last && v.loadedSym === v.sym){ const hl = $('hLast'), nv = last.close; if(this._hlv != null && this._hlsym === v.sym && nv !== this._hlv && Date.now() - (this._hlT || 0) > 1000){ this._hlT = Date.now(); hl.classList.remove('fl-up','fl-dn'); void hl.offsetWidth; hl.classList.add(nv > this._hlv ? 'fl-up' : 'fl-dn') } this._hlv = nv; this._hlsym = v.sym; hl.textContent = LC.fmtN(nv, pr); document.title = `${v.sym} ${LC.fmtN(last.close, pr)} · 우호` }
+    if(last && v.loadedSym === v.sym){ const hl = $('hLast'), nv = last.close; if(this._hlv != null && this._hlsym === v.sym && nv !== this._hlv && Date.now() - (this._hlT || 0) > 1000){ this._hlT = Date.now(); hl.classList.remove('fl-up','fl-dn'); void hl.offsetWidth; hl.classList.add(nv > this._hlv ? 'fl-up' : 'fl-dn') } this._hlv = nv; this._hlsym = v.sym; hl.textContent = LC.fmtN(nv, pr); this.titleTick(v, nv, true) }
     if(t && v.market === 'hl' && v.loadedSym === v.sym && last){ const d = v.candles.filter(b => b.time >= Date.now()/1000 - 86400); if(d.length){ t.h = Math.max(...d.map(b => b.high)); t.l = Math.min(...d.map(b => b.low)) } }
     if(t){ const P = LC.day.pct(v.market, v.sym, last && v.loadedSym === v.sym ? last.close : t.c, 1), cls = LC.day.cls(P); $('hLast').className = 'last num ' + cls; $('hChg').textContent = LC.day.text(P); $('hChg').className = 'chg num ' + cls; $('hChg').title = LC.day.TIP;
       $('sHigh').textContent = LC.fmtN(t.h, pr); $('sLow').textContent = LC.fmtN(t.l, pr); $('sVol').textContent = LC.fmtBig(t.q) + ' USDT' }
@@ -467,7 +471,7 @@ const app = LC.app = {
     return false },
   keysHelp(){
     const K = [['Ctrl + K', '무엇이든 찾기 (기능·종목·지표·설정)'], ['/', '종목 찾기'], ['I', '지표 넣기·빼기'], ['?', '이 단축키 안내'], ['Esc', '그리기 취소 · 선택 풀기 · 창 닫기'], ['숫자 + Enter', '그 분봉으로 (15 → 15분, 60 → 1시간, 4h, 1d, 1w)'], ['아무 글자', '그 글자로 종목 찾기 (eth 15처럼 분봉까지 한 줄로)'], ['Del', '고른 그림 지우기'], ['Ctrl + Z', '그리기 되돌리기'], ['Ctrl + 클릭', '그림 여러 개 고르기 (Shift + 클릭도 돼요)'], ['Ctrl + A', '이 차트 그림 모두 고르기'], ['Ctrl + C', '고른 그림 복사'], ['Ctrl + X', '고른 그림 잘라내기'], ['Ctrl + V', '붙여넣기 (다른 칸·다른 종목에도 돼요)'],
-      ['Alt + T', '추세선'], ['Alt + H', '수평선'], ['Alt + V', '수직선'], ['Alt + R', '네모'], ['Alt + F', '피보나치'], ['Alt + A', '가격 알림선'], ['Alt + P', '롱/숏 포지션'], ['Alt + M', '재기'], ['Alt + W', '고정 VWAP'], ['Alt + X', '지우개 켜고 끄기'], ['Alt + 1 ~ 9', '차트 위 막대의 그 번째 도구 (다시 누르면 꺼져요)'],
+      ['Alt + T', '추세선'], ['Alt + H', '수평선'], ['Alt + V', '수직선'], ['Alt + R', '네모'], ['Alt + F', '피보나치'], ['Alt + A', '가격 알림선'], ['Alt + P', '롱/숏 포지션'], ['Alt + M', '재기'], ['Alt + W', '고정 VWAP'], ['Alt + X', '지우개 켜고 끄기'], ['Alt + 1 ~ 9', '위 줄 막대의 그 번째 도구 (다시 누르면 꺼져요)'],
       ['Shift + →', '리플레이에서 한 봉 앞으로'], ['마우스 휠', '차트 확대·축소'], ['왼쪽 버튼 꾹 누르기', '누른 가격까지 거리(%)와 근처 사건(스윕·거래량 몇 배·돌파·장악형·다이버전스) 이름표 보기'], ['오른쪽 클릭', '차트 설정']];
     LC.modal('단축키', `<div class="kh">${K.map(([k, d]) => `<div><span>${k.split(' + ').map(x => `<kbd>${esc(x)}</kbd>`).join(' + ')}</span><em>${d}</em></div>`).join('')}</div>`);
   },

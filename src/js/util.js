@@ -249,9 +249,9 @@ document.addEventListener('visibilitychange', () => { if(!document.hidden) LIVE.
 function openWS(url, onMsg, onState, onOpen, opt = {}){
   if(!/^wss?:\/\/[a-z]/i.test(url)) return { close(){}, send(){}, keepAlive(){} };   /* 하이퍼리퀴드 종목처럼 바이낸스 주소가 없는 경우 */
   let ws, closed = false, retry = 0, ping, last = Date.now(), timer = null;
-  /* 연결은 살아 있는데 한동안(기본 90초, 봉 스트림은 20초) 아무 소식이 없으면 멈춘 것으로 보고 다시 연결해요 (탭을 안 볼 땐 건너뛰어요) */
+  /* 연결은 살아 있는데 한동안(기본 90초, 봉 스트림은 20초) 아무 소식이 없으면 멈춘 것으로 보고 다시 연결해요 (탭을 안 볼 땐 90초까지 기다려요) */
   const stale = opt.stale || 90000;
-  const dog = setInterval(() => { if(closed){ clearInterval(dog); return } if(!document.hidden && ws && ws.readyState === 1 && Date.now() - Math.max(last, visAt) > stale){ last = Date.now(); try{ ws.close() }catch(e){} } }, Math.min(15000, stale / 2));
+  const dog = setInterval(() => { if(closed){ clearInterval(dog); return } if(ws && ws.readyState === 1 && Date.now() - Math.max(last, visAt) > (document.hidden ? Math.max(stale, 90000) : stale)){ last = Date.now(); try{ ws.close() }catch(e){} } }, Math.min(15000, stale / 2));
   const go = () => {
     clearTimeout(timer); timer = null; if(closed) return;
     ws = new WebSocket(url); last = Date.now();
