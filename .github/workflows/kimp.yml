@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
     paths: ['src/tools/kimp.js', '.github/workflows/kimp.yml']
+  schedule:
+    # 세 시간마다 (GitHub가 바쁘면 늦거나 건너뛸 수 있어요). 저장소가 60일 동안 조용하면 GitHub가 시간표를 멈춰요. 그러면 Actions 화면에서 다시 켜세요
+    - cron: '41 */3 * * *'
   workflow_dispatch:
 permissions:
   contents: write
