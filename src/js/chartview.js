@@ -8,6 +8,7 @@ const L = LightweightCharts;
 const SERIES_BY_TYPE = { candle:L.CandlestickSeries, hollow:L.CandlestickSeries, ha:L.CandlestickSeries, bar:L.BarSeries, line:L.LineSeries, area:L.AreaSeries };
 const UP = '#5b9cf6', DN = '#f0616d';
 const ZMAX = LC.ZMAX = 50;   /* 끝없는 확대·축소를 켜 두면 봉은 이 굵기(px)까지만 커지고, 더 키우면 작은 분봉으로 넘어가요 */
+const FUT_N = 1000, FUT_MIN = 500;   /* 마지막 봉 오른쪽에 시각을 깔아 두는 칸 수, 이보다 적게 남으면 다시 깔아요 */
 let seq = 0;
 const RI = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`, RI_PLAY = RI('M7 5l11 7-11 7z');   /* 리플레이 단추 그림 */
 
@@ -54,10 +55,12 @@ class ChartView {
       grid:{ vertLines:{color:'rgba(255,255,255,.045)'}, horzLines:{color:'rgba(255,255,255,.045)'} },
       crosshair:{ mode:L.CrosshairMode.Normal },
       rightPriceScale:{ borderColor:'rgba(255,255,255,0.08)', scaleMargins:{top:0.12, bottom:0.14} },
-      timeScale:{ borderColor:'rgba(255,255,255,0.08)', timeVisible:true, secondsVisible:false, rightOffset:8, barSpacing:4, minBarSpacing:0.5,
+      timeScale:{ borderColor:'rgba(255,255,255,0.08)', timeVisible:true, secondsVisible:false, rightOffset:8, barSpacing:4, minBarSpacing:0.5, allowShiftVisibleRangeOnWhitespaceReplacement:true,
         tickMarkFormatter:(t, type) => { const d = new Date(t*1000); return type===0 ? String(d.getFullYear()) : type===1 ? (d.getMonth()+1)+'월' : type===2 ? (d.getMonth()+1)+'/'+d.getDate() : LC.pad(d.getHours())+':'+LC.pad(d.getMinutes())+(type===4 ? ':'+LC.pad(d.getSeconds()) : '') } },
       localization:{ locale:'ko-KR', timeFormatter:t => { const d = new Date(t*1000); return `${d.getFullYear()}-${LC.pad(d.getMonth()+1)}-${LC.pad(d.getDate())} ${LC.pad(d.getHours())}:${LC.pad(d.getMinutes())}${LC.secs && LC.secs.is(this.tf) ? ':' + LC.pad(d.getSeconds()) : ''}` }, tickmarksPriceFormatter: LC.tickFmt }
     });
+    /* 마지막 봉 오른쪽 빈 곳의 시간 눈금용 (값이 없어서 아무것도 안 그려져요) */
+    this.futS = this.chart.addSeries(L.LineSeries, { priceScaleId:'fut', lastValueVisible:false, priceLineVisible:false, crosshairMarkerVisible:false }, 0);
     this.makeMain();
     this.bubbles = LC.Bubbles ? new LC.Bubbles() : null;
     this.drawings = new LC.Drawings(this); this.peek = LC.peek ? new LC.peek.Peek(this) : null;
@@ -114,6 +117,18 @@ class ChartView {
     this.sigP = new SigDots(this); this.series.attachPrimitive(this.sigP);
     if(this.drawings) this.drawings.v = this;
   }
+  /* 마지막 봉 뒤로 앞으로 올 봉들의 시각을 깔아요. 그래야 오른쪽 빈 곳에도 아래 시간 눈금과 커서 시간이 나와요.
+     새 봉이 차례대로 열리면 그대로 쓰고, 분봉이 바뀌거나 봉이 건너뛰거나 남은 칸이 적을 때만 다시 깔아요 */
+  future(){
+    const c = this.shown, n = c ? c.length : 0, F = this._fut; if(!n) return this.futureClear(); const t = c[n-1].time;
+    if(F && F.tf === this.tf){
+      if(F.at === t) return;
+      if(n > 1 && F.at === c[n-2].time && F.T[F.i] === t && F.T.length - F.i > FUT_MIN){ F.at = t; F.i++; return } }
+    const T = []; for(let i = 0, x = t; i < FUT_N; i++) T.push(x = LC.tfEnd(this.tf, x) / 1000);
+    this._fut = { tf:this.tf, at:t, i:0, T }; this.futS.setData(T.map(time => ({ time }))) }
+  futureClear(){ if(!this._fut) return; this._fut = null; this.futS.setData([]) }
+  /* 그 시각이 들어 있는 칸의 시작 시각 (마지막 봉 뒤쪽만). 깔아 둔 칸보다 더 뒤면 null */
+  futureAt(t){ const F = this._fut; if(!F || t >= LC.tfEnd(this.tf, F.T[F.T.length-1]) / 1000) return null; let r = F.at; for(let i = F.i; i < F.T.length && F.T[i] <= t; i++) r = F.T[i]; return r }
   /* 몸통을 비운 캔들은 현재가 라벨이 투명해져서, 경계선 색으로 직접 그려요 */
   lastLabel(){ requestAnimationFrame(() => this.placeCd && this.placeCd());
     const S = LC.chartStyle.get(), b = this.shown[this.shown.length-1], need = (this.type === 'candle' || this.type === 'ha') && !S.bodyVisible;
@@ -170,7 +185,7 @@ class ChartView {
       const c = this.candles; let n = 0;
       rows.forEach(b => { const L = c[c.length - 1]; if(L.time === b.time){ c[c.length - 1] = b; n++ } else if(b.time > L.time){ c.push(b); n++ } });
       if(!n || this.replay) return; this.shown = c;
-      if(n <= 1){ const b = c[c.length - 1]; this.series.update(this.mainLast(b)); this.lastLabel(); this.updateInds(false) } else { const r = this.chart.timeScale().getVisibleLogicalRange(); this.renderAll(); if(r) this.chart.timeScale().setVisibleLogicalRange({ from: r.from + n - 1, to: r.to + n - 1 }) }
+      if(n <= 1){ const b = c[c.length - 1]; this.series.update(this.mainLast(b)); this.future(); this.lastLabel(); this.updateInds(false) } else { const r = this.chart.timeScale().getVisibleLogicalRange(); this.renderAll(); if(r) this.chart.timeScale().setVisibleLogicalRange({ from: r.from + n - 1, to: r.to + n - 1 }) }
       this.setLegend(c[c.length - 1]);
     }catch(e){} finally{ this._bfBusy = false; if(tok === this.tok) this.saveDisk() } }
   /* 자주 쓰는 다른 분봉을 한가할 때 미리 받아 둬요. 분봉을 바꾸면 기다림 없이 바로 떠요 */
@@ -378,7 +393,7 @@ class ChartView {
     this.checkAlerts(b.close);
     if(this.replay) return;
     this.shown = c;
-    this.series.update(this.mainLast(b)); this.lastLabel(); if(this.drawings && this.drawings.kick) this.drawings.kick();
+    this.series.update(this.mainLast(b)); this.future(); this.lastLabel(); if(this.drawings && this.drawings.kick) this.drawings.kick();
     this.updateInds(false);
     if(!this.hovering) this.setLegend(b);
   }
@@ -386,7 +401,8 @@ class ChartView {
   renderAll(defer, more){
     /* 현재가 선은 새로 그리기 전에 꼭 떼요. 안 떼면 분봉을 바꿀 때마다 쌓여요 */
     if(this.lastPL){ try{ this.series.removePriceLine(this.lastPL) }catch(e){} this.lastPL = null }
-    this.series.setData(this.toMain(this.shown)); this.lastLabel();
+    if(this._fut && this._fut.tf !== this.tf) this.futureClear();   /* 예전 분봉의 시각이 새 봉 사이에 끼지 않게 먼저 비워요 */
+    this.series.setData(this.toMain(this.shown)); this.future(); this.lastLabel();
     /* 분봉 · 종목을 바꿀 때 지표 계산이 무거우면(한 화면 시간인 16ms 넘게) 캔들부터 보여 주고, 지표는 그 화면이 나간 바로 뒤에 채워요.
        예전 분봉의 지표 선이 새 캔들 위에 잘못 겹쳐 보이지 않게 먼저 비워 둬요. 가벼우면 지금처럼 한 번에 그려요 */
     const late = defer && (this.fullCost || 0) > 16 && this.inds.some(i => !i.def.async && !i.hidden && !i.tfOff);
@@ -666,10 +682,10 @@ class ChartView {
     el.style.left = Math.max(4, x0 + 16 + w > W ? x0 - 16 - w : x0 + 16) + 'px'; el.style.top = Math.max(4, Math.min(H - h - 4, y0 + 14)) + 'px' }
   onCross(p){
     this.plusMove(p); this.shapeTip(p);
-    this.hovering = !!(p && p.time);
+    const b = p && p.time ? this.shown.find(x => x.time === p.time) : null;
+    this.hovering = !!b;   /* 마지막 봉 오른쪽 빈 곳에는 시각만 있고 봉이 없어요. 그때 범례는 지금 봉 */
     /* 휴대폰: 평소 범례는 종가만, 꾹 눌러 십자선을 띄우면 그 봉의 시가 · 고가 · 저가 · 종가를 다 보여요 */
     if(this._xhC !== this.hovering){ this._xhC = this.hovering; this.box.classList.toggle('xh', this.hovering) }
-    const b = p && p.time ? this.shown.find(x => x.time === p.time) : null;
     this.hoverBar = b; this.setLegend(b || this.shown[this.shown.length-1]);
   }
   setLegend(b){
@@ -687,7 +703,8 @@ class ChartView {
 
   /* 클릭: 리플레이 시작점 고르기 */
   onClick(p){
-    if(this.replayPick && p.time){ this.replayPick = false; this.app.hint(''); const i = this.candles.findIndex(b => b.time === p.time); if(i > 5) this.replayStart(i) }
+    if(this.replayPick && p.time){ const i = this.candles.findIndex(b => b.time === p.time); if(i < 0) return;   /* 마지막 봉 오른쪽 빈 곳 */
+      this.replayPick = false; this.app.hint(''); if(i > 5) this.replayStart(i) }
   }
   /* 알림 */
   /* 추세선·수평선 알림: 지금 시각에서 선이 지나는 가격을 구해, 가격이 그 선을 넘으면 한 번 알려요 */
@@ -723,7 +740,7 @@ class ChartView {
   replayStep(){
     const r = this.replay; if(!r) return; if(r.idx >= this.candles.length-1){ if(this._win) return LC.review.more(this); this.replayExit(); return }
     r.idx++; const b = this.candles[r.idx], s = this.shown = this.cut(r.idx), n = s.length - r.idx;   /* n = 새로 열린 봉이 있으면 2 (방금 마감된 봉도 고쳐요) */
-    if(this.type === 'ha') this.series.setData(this.toMain(s)); else this.toMain(s.slice(-n - 1)).slice(-n).forEach(x => this.series.update(x)); this.inds.forEach(i => this.computeInd(i, false)); this.setLegend(b); this.replayLabel(); if(this.drawings && this.drawings.poke) this.drawings.poke(1);
+    if(this.type === 'ha') this.series.setData(this.toMain(s)); else this.toMain(s.slice(-n - 1)).slice(-n).forEach(x => this.series.update(x)); this.future(); this.inds.forEach(i => this.computeInd(i, false)); this.setLegend(b); this.replayLabel(); if(this.drawings && this.drawings.poke) this.drawings.poke(1);
   }
   /* 정한 봉까지 보이게 (한 봉 뒤로 · 결과 보기). 처음 30봉보다 앞으로는 가지 않아요 */
   replayTo(i){ const r = this.replay; if(!r) return; i = Math.max(Math.min(30, this.candles.length - 1), Math.min(this.candles.length - 1, i)); if(i === r.idx) return; r.idx = i; this.shown = this.cut(i); this.renderAll(); this.replayLabel() }

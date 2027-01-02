@@ -114,7 +114,10 @@ const app = LC.app = {
       if(!p.time || !p.point){ v.chart.clearCrosshairPosition(); return }
       const t = p.time, c = v.shown; if(!c.length) return; let lo = 0, hi = c.length - 1;
       while(lo < hi){ const m = (lo + hi + 1) >> 1; if(c[m].time <= t) lo = m; else hi = m - 1 }
-      const b = c[lo]; if(b.time > t) return; v.chart.setCrosshairPosition(b.close, b.time, v.series) }) }catch(e){}
+      const b = c[lo]; if(b.time > t) return;
+      /* 마지막 봉 오른쪽 빈 곳: 앞으로 올 봉의 시각에 맞춰요 */
+      if(lo === c.length - 1){ const ft = v.futureAt(t); ft == null ? v.chart.clearCrosshairPosition() : v.chart.setCrosshairPosition(b.close, ft, v.series); return }
+      v.chart.setCrosshairPosition(b.close, b.time, v.series) }) }catch(e){}
     this.syncing = false },
   syncRange(src, r){
     if(!this.syncOn || this.views.length < 2 || !r || this.syncingR || src !== this.active) return; this.syncingR = true;

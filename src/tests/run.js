@@ -2382,7 +2382,9 @@ test('알짜 스캐너: 시간이 흐르는 대로 네 코인의 줄과 화면�
   let z = await go(4300, { here: 1 });
   /* XRP의 ◆를 "들어감"으로 표시 */
   await p.hover('.tb-feed:visible [data-s=XRPUSDT][data-k=p]', { timeout: 3000 }); await p.click('.tb-feed:visible [data-s=XRPUSDT][data-k=p] [data-a=hd]', { timeout: 3000 }); await p.waitForSelector('#hdY', { timeout: 3000 }); const form = (await p.$eval('#hdQ', e => e.innerText)).replace(/\s+/g, ' ').trim(); await p.click('#hdY', { timeout: 3000 }); mine = afT(4300); eq([form, await p.evaluate(() => +LC.held.risk().pct.toFixed(6))], ['손절까지 5.15% 들어가면 모두 손절될 때 계좌 −0.1% (한도 10%)', .1], '총 위험은 이 탭의 수량대로');
-  z = await go(4307); const h = await p.evaluate(async () => { const n = __sc.al.length, r = LC.journal.list[0]; await LC.held.look(r.id); LC.held.judge(r.id); LC.held.judge(r.id); return { al: __sc.al.slice(n).map(a => [a.tag, a.title, a.sub, a.sym, a.sig.src, a.sig.t]), n: LC.journal.list.length, r: LC.journal.list[0] } }), sw = z.W.find(r => r[0] === 'XRPUSDT')[1].evs.find(e => e.a === 'end'), R1 = (sw.out[2] - h.r.entry) / (h.r.entry - h.r.stop);
+  /* "내가 든 것"은 10초마다 스스로도 봐요. 스캐너 알림을 세는 사이에 먼저 알리면 순서가 흔들려서, 그동안은 멈춰 두고 아래에서 직접 불러요 */
+  await p.evaluate(async () => { __sc.sync0 = LC.held.sync; LC.held.sync = async () => {}; while(LC.held.busy) await __sc.w(20) });
+  z = await go(4307); const h = await p.evaluate(async () => { const n = __sc.al.length, r = LC.journal.list[0]; await LC.held.look(r.id); LC.held.judge(r.id); LC.held.judge(r.id); LC.held.sync = __sc.sync0; return { al: __sc.al.slice(n).map(a => [a.tag, a.title, a.sub, a.sym, a.sig.src, a.sig.t]), n: LC.journal.list.length, r: LC.journal.list[0] } }), sw = z.W.find(r => r[0] === 'XRPUSDT')[1].evs.find(e => e.a === 'end'), R1 = (sw.out[2] - h.r.entry) / (h.r.entry - h.r.stop);
   eq(h.al, [['내가 든 것', 'XRP 롱 갈아탈 자리', `이 코인에서 더 강한 타점이 새로 나왔어요. 규칙은 이 거래를 시장가로 정리하고 새 타점으로 갈아타요. 결과 −${Math.abs(R1).toFixed(2)}R`, 'XRPUSDT', id, sw.t]], '갈아탈 자리는 스캐너 대신 "내가 든 것"이 한 번만 알려요'); eq([sw.out[0], h.n, h.r.sym, h.r.side, h.r.sig.src, h.r.sig.t, h.r.sig.k, h.r.x.w, g9(h.r.x.p)], ['sw', 1, 'XRPUSDT', 'long', id, sw.t, 5, 'sw', sw.out[2]], '표시한 거래의 끝');
   for(const i of [4308, 4331, 4334]) z = await go(i); z = await go(4336, { night: true, pre: () => { LC.store.set('alertNight', { on: true, a: 23, b: 8 }) } }); z = await go(4347, { pre: () => { LC.store.set('alertNight', { on: false }) } }); for(const i of [4353, 4355, 4356]) z = await go(i); z = await go(4358, { move: false, pre: () => { LC.sigScan.alz.cfg.move = false } }); z = await go(4363, { pre: () => { LC.sigScan.alz.cfg.move = true } }); for(const i of [4365, 4374, 4389, 4417, 4428]) z = await go(i);
   eq(all, { 4300: 'in SOL◆, in XRP◆, in DOGE◆', 4307: 'in XRP★, end:sl SOL◆', 4308: 'end:sl DOGE◆', 4331: 'in DOGE★, in BTC★', 4334: 'in SOL★', 4336: 'in XRP★, tp DOGE★', 4347: 'in SOL◆, in XRP◆, in DOGE◆, end:sl XRP★', 4353: 'in XRP★, end:sw XRP◆', 4355: 'in DOGE★, end:sw DOGE◆', 4356: 'in SOL★', 4358: '', 4363: 'in XRP★, tp BTC★', 4365: 'tp SOL★', 4374: 'end:sl DOGE★', 4389: 'end:tp SOL★', 4417: 'in XRP★', 4428: 'end:tm BTC★' }, '알린 것'); eq(flowGrade(id, z), { open: 1, sl: 8, 'tp½': 1, 'be½': 2, sw: 3, 'tm½': 1 }, '채점');
@@ -5905,6 +5907,47 @@ test('지표 없이 보던 차트의 봉을 다시 받은 뒤 지표를 더하�
     const ts = v.chart.timeScale(), cv = v.box.querySelector('.cv-chart canvas'), px = () => { const g = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let h = 0; for(let i = 0; i < g.length; i += 97) h = (h * 31 + g[i]) | 0; return h };
     const h0 = px(); ts.setVisibleLogicalRange({ from: 100, to: 220 }); await w(500); o.moved = px() !== h0; return o });
   ok(r.b > r.a, '과거 봉을 더 붙였어요 ' + JSON.stringify(r)); eq(r.same, [true, true, true, true], '봉 자리'); ok(r.moved, '과거 화면을 그려요');
+});
+
+/* 마지막 봉 오른쪽: 앞으로 올 봉의 시각을 미리 깔아서 커서 시간과 눈금이 나와요 */
+test('마지막 봉 오른쪽 빈 곳: 커서를 올리면 그 자리의 시각과 시간 눈금이 나오고 범례는 지금 봉 그대로. 분봉 · 캔들 모양 · 새 봉 · 건너뛴 봉 · 리플레이 · 화면 나누기에서도 봉 자리와 보던 화면이 안 어긋난다', async p => {
+  await p.evaluate(() => { const v = LC.app.v; window.__x = []; v.chart.subscribeCrosshairMove(q => window.__x.push(q.time || null));
+    window.__f = { w: ms => new Promise(r => setTimeout(r, ms)), last: () => v.shown[v.shown.length - 1].time, lr: () => v.chart.timeScale().getVisibleLogicalRange(),
+      /* 시각 차례대로 봉 바로 뒤에 이어지는지: 마지막 봉에서 n칸 뒤의 시각 */
+      at: n => { const ts = v.chart.timeScale(); return ts.coordinateToTime(ts.logicalToCoordinate(v.shown.length - 1 + n)) },
+      stop: () => { v.closeStreams(); v.backfill = async () => {} } } });
+  const c = await p.$eval('.cv-chart', e => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, h: r.height } });
+  const hover = async n => { const x = await p.evaluate(n => { const ts = LC.app.v.chart.timeScale(); window.__x.length = 0; return ts.logicalToCoordinate(LC.app.v.shown.length - 1 + n) }, n); await p.mouse.move(c.x + x - 1, c.y + c.h * .4); await p.mouse.move(c.x + x, c.y + c.h * .4); await p.waitForTimeout(80);
+    return p.evaluate(() => { const v = LC.app.v; return { t: window.__x[window.__x.length - 1], hov: v.hovering, o: v.q('.lg-o').innerText } }) };
+  const mon = (t, n) => { const d = new Date(t * 1000); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, 1) / 1000 };
+  for(const [tf, s] of [['15m', 900], ['4h', 14400], ['1w', 604800], ['1M', 0], ['1m', 60]]){
+    await p.evaluate(async tf => { const v = LC.app.v, F = window.__f; v.setTf(tf); for(let i = 0; i < 300 && !v.loadedSym; i++) await F.w(10); await F.w(900); F.stop(); v.chart.timeScale().applyOptions({ barSpacing: 10 }); v.chart.timeScale().scrollToPosition(40, false); await F.w(150) }, tf);
+    const a = await hover(20), L = await p.evaluate(() => { const v = LC.app.v; return { t: window.__f.last(), g: [v.shown.length - 2, v.shown.length - 1].map(i => v.series.dataByIndex(i).time === v.shown[i].time), f: v.chart.options().localization.timeFormatter(window.__x[window.__x.length - 1]), close: LC.fmtN(v.shown[v.shown.length - 1].close, v.prec) } });
+    eq(a.t, s ? L.t + 20 * s : mon(L.t, 20), tf + ' 20칸 뒤의 시각'); eq(L.g, [true, true], tf + ' 봉 자리'); ok(!a.hov && a.o.includes(L.close), tf + ' 범례는 지금 봉 ' + a.o); ok(/^20\d\d-\d\d-\d\d \d\d:\d\d$/.test(L.f), L.f);
+    const b = await hover(-3); ok(b.hov && b.t === await p.evaluate(() => { const c = LC.app.v.shown; return c[c.length - 4].time }), tf + ' 봉 위에서는 그 봉') }
+  const r = await p.evaluate(async () => { const v = LC.app.v, F = window.__f, o = {}, ts = v.chart.timeScale(), rd = x => [Math.round(x.from * 10) / 10, Math.round(x.to * 10) / 10];
+    const T0 = v.chart.options().timeScale.tickMarkFormatter, tk = []; ts.applyOptions({ tickMarkFormatter: (t, k) => { tk.push(t); return T0(t, k) } }); ts.scrollToPosition(60, false); await F.w(200); o.ticks = tk.filter(t => t > F.last()).length; ts.applyOptions({ tickMarkFormatter: T0 });
+    /* 캔들 모양을 바꿔도 보던 자리 그대로 */
+    const r0 = rd(F.lr()); v.setType('ha'); await F.w(150); v.setType('candle'); await F.w(150); o.type = [r0, rd(F.lr())];
+    /* 새 봉: 지금 봉이 보이면 한 칸 따라가고, 과거를 보고 있으면 그대로 */
+    const bar = k => { const b = v.last; return { ...b, time: b.time + 60 * k, open: b.close, high: b.close, low: b.close, volume: 1 } };
+    ts.scrollToPosition(8, false); await F.w(100); let a = F.lr(); v.onBar(bar(1)); await F.w(100); let b = F.lr(); o.follow = [Math.round((b.to - a.to) * 10) / 10, F.at(5) - F.last()];
+    ts.scrollToPosition(-300, false); await F.w(100); a = F.lr(); v.onBar(bar(1)); await F.w(100); b = F.lr(); o.stay = Math.abs(b.to - a.to) < .01;
+    /* 봉이 몇 개 건너뛰면 사이에 빈 칸이 남지 않아요 */
+    ts.scrollToPosition(8, false); v.onBar(bar(4)); await F.w(100); o.skip = [v.series.dataByIndex(v.shown.length - 1).time === F.last(), F.at(5) - F.last(), Math.round(ts.scrollPosition())];
+    for(let i = 0; i < 520; i++){ v.candles.push(bar(1)); v.shown = v.candles; v.series.update(v.mainLast(v.last)); v.future() } await F.w(100); o.more = F.at(5) - F.last(); o.left = v._fut.T.length - v._fut.i;
+    /* 과거 봉을 더 붙여도 */
+    const n0 = v.candles.length; a = F.lr(); await v.loadMore(); await F.w(300); b = F.lr(); o.past = [v.candles.length > n0, F.at(5) - F.last(), Math.round(b.to - v.candles.length - (a.to - n0))];
+    /* 리플레이: 고른 봉 뒤에도 시각만, 봉은 없어요. 빈 곳을 누르면 고르기가 이어져요 */
+    v.replayPick = true; v.onClick({ time: F.last() + 600 }); o.pick = v.replayPick && !v.replay; v.replayPick = false;
+    v.replayStart(v.candles.length - 200); await F.w(100); o.rep = [v.series.data().length === v.shown.length, F.at(5) - F.last()]; v.replayStep(); v.replayStep(); await F.w(100); o.rep2 = [v.series.dataByIndex(v.shown.length - 1).time === F.last(), F.at(5) - F.last()]; v.replayBack(); await F.w(100); o.rep3 = F.at(5) - F.last(); v.replayExit(); await F.w(700); o.rep4 = [F.at(5) - F.last(), v.series.data().length === v.candles.length]; return o });
+  ok(r.ticks > 3, '앞으로 올 시간의 눈금 ' + r.ticks); eq(r.type[0], r.type[1], '캔들 모양을 바꿔도 보던 자리'); eq(r.follow, [1, 300], '새 봉을 따라가요'); ok(r.stay, '과거를 보고 있으면 그대로'); eq(r.skip, [true, 300, 8], '건너뛴 봉');
+  eq(r.more, 300, '오래 켜 둬도'); ok(r.left >= 500, '남은 칸 ' + r.left); eq(r.past, [true, 300, 0], '과거 봉'); ok(r.pick, '빈 곳을 눌러도 고르기가 이어져요'); eq([r.rep, r.rep2, r.rep3, r.rep4], [[true, 300], [true, 300], 300, [300, true]], '리플레이');
+  /* 화면 나누기: 옆 칸 십자선도 앞으로 올 시각으로 */
+  const s = await p.evaluate(async () => { const F = window.__f, A = LC.app; A.syncOn = true; A.applyLayout('2h'); await F.w(1800); const [v, u] = A.views; u.setTf('5m'); await F.w(1500); [v, u].forEach(x => { x.closeStreams(); x.backfill = async () => {} }); const got = [], f0 = u.chart.options().localization.timeFormatter; u.chart.applyOptions({ localization: { timeFormatter: t => { got.push(t); return f0(t) } } });   /* 옆 칸 아래에 실제로 적히는 시각 */
+    const L = v.shown[v.shown.length - 1].time, U = u.shown[u.shown.length - 1].time, go = async t => { got.length = 0; A.syncCross(v, { time: t, point: { x: 1, y: 1 } }); await F.w(60); return got.length ? got[got.length - 1] : null }, want = U + 300 * 6;
+    return { n: A.views.length, a: await go(want + 120) - want, b: await go(U) - U, c: await go(U + 300 * 5000) } });
+  eq(s, { n: 2, a: 0, b: 0, c: null }, '옆 칸');
 });
 
 test('차트 그림 저장에 지표가 그린 상자 · 선 · 신호 이름표가 들어간다. 최고 · 최저 이름표는 봉 층에 그리고, 작도가 없으면 작도 층은 건드리지 않는다', async p => {
