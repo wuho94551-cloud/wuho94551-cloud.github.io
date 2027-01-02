@@ -54,6 +54,7 @@ const M = LC.market = { TABS, EVERY: {},
     const ok = rows.filter(r => Math.abs(r.kp) < 15).slice(0, 20), avg = ok.reduce((s, r) => s + r.kp, 0) / (ok.length || 1);
     /* 정렬: 머리글을 누르면 그 칸 기준 큰 순 → 한 번 더 누르면 작은 순 (기본 거래대금 순) */
     const S = this.kpSort || (this.kpSort = LC.store.get('kpSort', { k: 'vol', d: -1 }));
+    await LC.kimpNorm.load(); if(this.tab !== 'kimp') return; rows.forEach(r => { const x = LC.kimpNorm.of(r.c, r.tp); r.dv = x ? x.d : null; r.dva = x ? Math.abs(x.d) : null });
     const val = r => r[S.k] == null ? null : r[S.k];
     const shown = (S.k === 'vol' && S.d < 0 ? rows.slice() : rows.slice().sort((a, b) => { const x = val(a), y = val(b); if(x == null) return 1; if(y == null) return -1; return S.k === 'c' ? S.d * String(x).localeCompare(String(y)) : S.d * (x - y) })).slice(0, 60);
     const th = (k, t) => `<th data-k="${k}" class="${S.k === k ? 'on' : ''}">${t}${S.k === k ? (S.d < 0 ? ' ▼' : ' ▲') : ''}</th>`;
@@ -61,15 +62,15 @@ const M = LC.market = { TABS, EVERY: {},
     this.body.innerHTML = `<div class="kpis">
         <div><small>BTC 김프 (환율)</small><b class="num">${pc(btc.kp)}</b></div><div><small>BTC 김프 (업비트 테더)</small><b class="num">${pc(btc.tp)}</b></div>
         <div><small>거래 상위 20 평균 김프</small><b class="num">${pc(avg)}</b></div><div><small>원/달러 · 업비트 USDT</small><b class="num">${LC.fmtN(this.fx, 1)} · ${usdt ? LC.fmtN(usdt, 0) : '-'}</b></div></div>
-      <p class="muted">김프 = 업비트 원화 가격 ÷ (바이낸스 현물 가격 × 원/달러 환율) − 1. 테더 김프는 환율 대신 업비트 USDT 원화 가격으로 나눠요. 업비트 거래대금 순, 15초마다 새로 고쳐요. 업비트 시세 기준 ${LC.fmtClock(this.upAt)}.</p>
-      <div class="flow-ctl kp-sort"><span class="dim">정렬</span><span class="seg"><button data-q="vol" class="${S.k === 'vol' && S.d < 0 ? 'on' : ''}">거래대금 순</button><button data-q="kpd" class="${S.k === 'kp' && S.d < 0 ? 'on' : ''}">김프 높은 순 ▼</button><button data-q="kpa" class="${S.k === 'kp' && S.d > 0 ? 'on' : ''}">김프 낮은 순 ▲</button></span><span class="dim">머리글을 눌러도 바뀌어요</span></div>
-      <div class="scroll"><table class="tbl"><thead><tr>${th('c', '코인')}${th('up', '업비트 (원)')}${th('ch', '24h')}${th('b', '바이낸스 ($)')}${th('kp', '김프')}${th('tp', '테더 김프')}${th('bkp', '빗썸 김프')}${th('vol', '업비트 거래대금')}${th('share', '점유율')}</tr></thead>
-      <tbody>${shown.map(r => `<tr data-s="${esc(r.c)}USDT"><td><b>${esc(r.c)}</b>${Math.abs(r.kp) >= 15 ? ' <span class="tag" title="업비트와 바이낸스에서 같은 이름의 다른 코인일 수 있어요">이름 겹침?</span>' : ''}</td><td class="num">${LC.fmtN(r.up, r.up < 100 ? 2 : 0)}</td><td class="num">${pc(r.ch)}</td>
-        <td class="num">${LC.fmtPx(r.b)}</td><td class="num">${pc(r.kp)}</td><td class="num">${pc(r.tp)}</td><td class="num">${pc(r.bkp)}</td><td class="num">${LC.fmtBig(r.vol)}</td><td class="num">${r.share.toFixed(1)}%</td></tr>`).join('')}</tbody></table></div>`;
+      <p class="muted">김프 = 업비트 원화 가격 ÷ (바이낸스 현물 가격 × 원/달러 환율) − 1. 테더 김프는 환율 대신 업비트 USDT 원화 가격으로 나눠요. 업비트 거래대금 순, 15초마다 새로 고쳐요. 업비트 시세 기준 ${LC.fmtClock(this.upAt)}. ${LC.kimpNorm.note()}.</p>
+      <div class="flow-ctl kp-sort"><span class="dim">정렬</span><span class="seg"><button data-q="vol" class="${S.k === 'vol' && S.d < 0 ? 'on' : ''}">거래대금 순</button><button data-q="kpd" class="${S.k === 'kp' && S.d < 0 ? 'on' : ''}">김프 높은 순 ▼</button><button data-q="kpa" class="${S.k === 'kp' && S.d > 0 ? 'on' : ''}">김프 낮은 순 ▲</button><button data-q="dv" class="${S.k === 'dva' ? 'on' : ''}">평소보다 튄 순</button></span><span class="dim">머리글을 눌러도 바뀌어요</span></div>
+      <div class="scroll"><table class="tbl"><thead><tr>${th('c', '코인')}${th('up', '업비트 (원)')}${th('ch', '24h')}${th('b', '바이낸스 ($)')}${th('kp', '김프')}${th('tp', '테더 김프')}${th('dv', '평소 대비')}${th('bkp', '빗썸 김프')}${th('vol', '업비트 거래대금')}${th('share', '점유율')}</tr></thead>
+      <tbody>${shown.map(r => `<tr data-s="${esc(r.c)}USDT"><td><b>${esc(r.c)}</b>${Math.abs(r.kp) >= 15 ? ' <span class="tag" title="업비트와 바이낸스에서 같은 이름의 다른 코인일 수 있어요">이름 겹침?</span>' : ''}${LC.kimpNorm.flag(r.c)}</td><td class="num">${LC.fmtN(r.up, r.up < 100 ? 2 : 0)}</td><td class="num">${pc(r.ch)}</td>
+        <td class="num">${LC.fmtPx(r.b)}</td><td class="num">${pc(r.kp)}</td><td class="num">${pc(r.tp)}</td><td class="num">${LC.kimpNorm.cell(r.c, r.tp)}</td><td class="num">${pc(r.bkp)}</td><td class="num">${LC.fmtBig(r.vol)}</td><td class="num">${r.share.toFixed(1)}%</td></tr>`).join('')}</tbody></table></div>`;
     this.body.querySelector('tbody').onclick = e => { const tr = e.target.closest('tr'); if(tr) this.goto(tr.dataset.s) };
     const reSort = () => { LC.store.set('kpSort', this.kpSort); this.kimp(true).catch(() => {}) };
     this.body.querySelector('thead').onclick = e => { const h = e.target.closest('[data-k]'); if(!h) return; const k = h.dataset.k; this.kpSort = { k, d: this.kpSort.k === k ? -this.kpSort.d : (k === 'c' ? 1 : -1) }; reSort() };
-    this.body.querySelector('.kp-sort').onclick = e => { const b = e.target.closest('[data-q]'); if(!b) return; this.kpSort = b.dataset.q === 'vol' ? { k: 'vol', d: -1 } : { k: 'kp', d: b.dataset.q === 'kpd' ? -1 : 1 }; reSort() };
+    this.body.querySelector('.kp-sort').onclick = e => { const b = e.target.closest('[data-q]'); if(!b) return; this.kpSort = b.dataset.q === 'dv' ? { k: 'dva', d: -1 } : b.dataset.q === 'vol' ? { k: 'vol', d: -1 } : { k: 'kp', d: b.dataset.q === 'kpd' ? -1 : 1 }; reSort() };
   },
 
   /* 히트맵: 선물 거래대금 상위 종목을 네모 크기로, 색은 고른 값으로 */

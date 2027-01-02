@@ -25,6 +25,7 @@ const palette = {
     add('기능', '평소와 다른 점: 최근 30일과 견주기', () => LC.norm.open(), '', '이상 평소 거래량 펀딩 미결제약정 롱숏');
     add('기능', '비슷한 상황 찾기: 지금과 닮은 과거', () => LC.similar.open(), '', '닮은 과거 패턴 유사');
     add('기능', '가리고 연습하기: 지난 신호로 롱 · 숏 고르기', () => LC.drill.open(), '', '연습 훈련 퀴즈 블라인드 트레이닝 복기 게임');
+    add('기능', '레이더: 거래 몰림 · 가격 벌어짐 기록', () => LC.radar.open('log'), '', '거래량 급증 마크 가격 청산 기준 괴리');
     add('기능', '레이더: 거래대금 큰 선물 종목 비교표', () => LC.radar.open('radar'), '', '스캐너 순위 미결제약정 펀딩 상대 강도');
     add('기능', '이상 징후: 여러 가지가 한꺼번에 튄 종목', () => LC.radar.open('odd'), '', '펀딩 쏠림 괴리 급등 급락');
     add('기능', '방향 점수: 지금 종목을 0~10으로 요약', () => LC.radar.open('dir'), '', '추세 요약 롱 숏 관점');
@@ -157,7 +158,7 @@ const alG = k => LC.alMk(k) ? 'mk' : k === 'ind' ? 'ind' : 'price', AL_G = [['al
 LC.alertHist = (g = 'all') => [...store.get('alertLog', []), ...store.get('srvHist', []).map(h => ({ t: h.t, k: 'price', tag: '서버', title: [h.name, h.text].filter(Boolean).join(' '), sub: h.info || '', s: h.sym, m: h.m }))].filter(l => g === 'all' || alG(l.k) === g).sort((a, b) => b.t - a.t).slice(0, 160);
 /* 기록 위의 무리 고르기 단추와 목록 (알림 창 · 알림 설정이 같이 써요). 고른 무리는 기억해요 */
 LC.alertBox = () => { const A = LC.alertHist(), g = store.get('alertG', 'all'), n = k => k === 'all' ? A.length : A.filter(l => alG(l.k) === k).length, L = g === 'all' ? A : A.filter(l => alG(l.k) === g);
-  return `${A.length ? `<div class="ah-seg al-g">${AL_G.map(([k, t]) => `<button data-ag="${k}" class="${g === k ? 'on' : ''}"${k === 'mk' ? ' title="급등락 · 청산 · 김프 · 호가 벽"' : ''}>${t} <i class="num">${n(k)}</i></button>`).join('')}</div>` : ''}<div class="ah-log">${L.length ? LC.alertRows(L) : `<div class="empty" style="justify-content:center;border:0">${A.length ? '이 무리에서 울린 알림이 없어요' : '알림이 울리면 여기에 쌓여요'}</div>`}</div>` };
+  return `${A.length ? `<div class="ah-seg al-g">${AL_G.map(([k, t]) => `<button data-ag="${k}" class="${g === k ? 'on' : ''}"${k === 'mk' ? ' title="급등락 · 거래 몰림 · 가격 벌어짐 · 청산 · 김프 · 호가 벽"' : ''}>${t} <i class="num">${n(k)}</i></button>`).join('')}</div>` : ''}<div class="ah-log">${L.length ? LC.alertRows(L) : `<div class="empty" style="justify-content:center;border:0">${A.length ? '이 무리에서 울린 알림이 없어요' : '알림이 울리면 여기에 쌓여요'}</div>`}</div>` };
 /* 새로 울린 알림: 신호 · 가격 · 내가 든 것부터 다섯 줄까지. 여섯 개가 넘으면 시장 알림은 종목별로 세어 한 줄로 묶어요 */
 LC.alertNew = L => { if(L.length <= 5) return LC.alertRows(L); const M = L.filter(l => LC.alMk(l.k)), I = L.filter(l => !LC.alMk(l.k)), show = I.slice(0, 5), C = {}; if(show.length < 3) M.slice(0, 3 - show.length).forEach(l => show.push(l));
   M.forEach(l => { if(l.s) C[l.s] = (C[l.s] || 0) + 1 }); const T = Object.entries(C).sort((a, b) => b[1] - a[1]), rest = I.length - Math.min(5, I.length);
@@ -181,6 +182,8 @@ LC.alertHub = () => { const KIND = [['price', '가격 · 작도선 알림', () =
           return `<div class="ah-r"><b>급등 · 급락</b><span>3분 안에 이만큼 움직이면 (거래대금 큰 선물 종목)</span>${seg('movePct', [[3, '3%'], [5, '5%'], [10, '10%']])}${seg('moveScope', [['all', '전체'], ['fav', '내 목록']])}${sw('move')}</div>
             <div class="ah-r ah-sub ${c.move ? '' : 'off'}"><b>같은 종목이 또 움직이면</b><span title="앞서 알린 폭의 1.5배가 넘으면 4시간 안이라도 다시 알려요">4시간에 한 번만. 훨씬 크게 움직이면 바로</span>${seg('moveRep', [[4, '한 번만'], [0, '매번']])}</div>
             ${mv ? `<div class="ah-r ah-sub ${c.move ? '' : 'off'}"><b>작은 팝업도</b><span title="기준은 급등락 창에서 바꿔요">1분 ${mv.cfg.th1}% · 5분 ${mv.cfg.th5}%를 넘으면 구석에 작게</span><div class="ah-seg"><button data-mv="sound" class="${mv.cfg.sound ? 'on' : ''}">소리</button></div><button class="ah-sw ${mv.cfg.toast ? 'on' : ''}" data-mv="toast" aria-label="급등락 작은 팝업 켜고 끄기"></button></div>` : ''}
+            <div class="ah-r"><b>거래 몰림</b><span title="하루 거래대금 $20M이 넘는 선물만 알리고, $5M까지는 레이더의 '몰림 · 벌어짐'에 기록만 남겨요. 같은 종목은 4시간에 한 번이에요">5분 안에 하루치 거래의 이만큼이 몰리면</span>${seg('volPct', [[5, '5%'], [10, '10%'], [20, '20%']])}${sw('vol')}</div>
+            <div class="ah-r"><b>가격 벌어짐</b><span title="선물은 체결가가 아니라 마크 가격으로 청산돼요. 둘이 크게 벌어지면 한쪽 호가가 비었거나 급하게 밀린 거예요. 같은 종목은 한 시간에 한 번이에요">체결가가 청산 기준 가격에서 이만큼 벌어지면</span>${seg('gapPct', [[1, '1%'], [2, '2%'], [5, '5%']])}${sw('gap')}</div>
             <div class="ah-r"><b>큰 청산</b><span>한 번에 이 금액 이상 청산되면</span>${seg('liqUsd', [[5e5, '$50만'], [1e6, '$100만'], [5e6, '$500만']])}${sw('liq')}</div>
             <div class="ah-r"><b>김프 변화</b><span>BTC 김프가 최근 평균에서 이만큼 벗어나면${LC.watch.kpNow != null ? ' · 지금 ' + LC.watch.kpNow.toFixed(2) + '%' : ''}</span>${seg('kimpPp', [[1, '1%p'], [1.5, '1.5%p'], [3, '3%p']])}${sw('kimp')}</div>` })()}
         <h5>공통 설정</h5>

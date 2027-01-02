@@ -5,7 +5,7 @@
 const { esc, store, getJSON } = LC;
 const TOPN = 40, clip = (v, a = -1, b = 1) => Math.max(a, Math.min(b, v)), fp = (v, d = 1) => v == null || !isFinite(v) ? '-' : (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(d) + '%';
 const cls = v => v > 0 ? 'up' : v < 0 ? 'down' : '', base = s => s.replace(/USDT$/, '');
-const TABS = [['radar', '레이더'], ['odd', '이상 징후'], ['dir', '방향 점수']];
+const TABS = [['radar', '레이더'], ['odd', '이상 징후'], ['dir', '방향 점수'], ['log', '몰림 · 벌어짐']];
 /* 이상 징후 기준. 한 종목에 1가지면 참고, 2가지면 주의, 3가지 이상이면 강함 */
 const TH = { fund: 0.1, gap: 0.5, basis: 0.5, spot: 1, day: 25, oi1: 8, volX: 3, minVol: 5e6 };
 
@@ -82,12 +82,20 @@ const Rd = LC.radar = {
         mb.closest('.modal-bg').remove(); LC.app.openSymbol(t.dataset.s, 'futures') };
       this.show(tab || store.get('rdTab', 'radar'));
     }, true);
+    if(!this.onLog){ this.onLog = true; LC.bus.on('watchLog', () => { if(this.tab === 'log' && document.body.contains(this.B)) this.logView() }) }
   },
+  /* 시장 알림이 적어 둔 거래 몰림 · 가격 벌어짐. 사이트가 열려 있던 동안 것만 있어요 */
+  logView(){ const W = LC.watch, c = W.cfg(), L = W.log(), hm = t => new Date(t).toLocaleTimeString('ko-KR', { timeZone:'Asia/Seoul', hour:'2-digit', minute:'2-digit', hour12:false });
+    this.B.innerHTML = `${L.length ? `<div class="rd-tb"><table><thead><tr><th>종목</th><th>시각</th><th>무엇</th><th>크기</th><th>그때 가격</th><th>자세히</th></tr></thead><tbody>${L.map(x => `<tr data-s="${esc(x.s)}"><td>${LC.fav.name(x.s, base(x.s))}</td><td class="num">${hm(x.t)}</td><td>${x.k === 'vol' ? '거래 몰림' : '가격 벌어짐'}</td>
+        <td class="num ${x.k === 'gap' ? cls(x.v) : ''}">${x.k === 'vol' ? `하루치의 ${(+x.v).toFixed(0)}%` : fp(+x.v)}</td><td class="num">${LC.fmtPx(+x.p)}</td><td class="num">${x.k === 'vol' ? `${+x.mins}분에 ${W.usd(+x.usd)} · 가격 ${fp(+x.d)}` : `청산 기준 ${LC.fmtPx(+x.m)}`}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty" style="border:0;justify-content:center">지난 24시간 기록이 아직 없어요</div>'}
+      <p class="rd-note">사이트가 열려 있는 동안 본 것만 하루치 적어요. 24시간 거래대금 $5M 이상인 선물에서 <b>거래 몰림</b>은 5분 안에 하루치 거래의 ${c.volPct}% 이상, <b>가격 벌어짐</b>은 체결가가 청산 기준 가격(마크 가격)과 ${c.gapPct}% 이상 벌어진 것이에요${c.gap ? '' : ' (지금은 꺼져 있어요)'}.</p>
+      <p class="rd-note">무슨 일이 생겼다는 표시일 뿐 어느 쪽으로 갈지는 알려 주지 않아요. 기준과 켜고 끄기는 알림 설정의 "시장 알림"에서 바꿔요.</p>` },
   wait(t){ this.B.innerHTML = `<div class="empty" style="border:0;justify-content:center" id="rdS">${t}</div>` },
   async show(tab, force){
     this.tab = tab; store.set('rdTab', tab); this.mb.querySelectorAll('.rd-tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === tab));
     const B = this.B, say = x => { const s = B.querySelector('#rdS'); if(s) s.textContent = x }, alive = () => document.body.contains(B) && this.tab === tab;
     try{
+      if(tab === 'log') return this.logView();
       if(tab === 'dir'){ const v = LC.app.v; if(!v || v.market === 'hl') return this.wait('바이낸스 종목에서만 볼 수 있어요'); this.wait('여러 분봉과 선물 자료를 모으는 중이에요…');
         const d = await this.dir(v.sym, v.market); if(!alive()) return;
         const bar = x => x == null ? '<div class="rd-bar na"></div>' : `<div class="rd-bar"><i class="${cls(x)}" style="${x >= 0 ? 'left:50%' : 'right:50%'};width:${Math.abs(x) * 50}%"></i></div>`;

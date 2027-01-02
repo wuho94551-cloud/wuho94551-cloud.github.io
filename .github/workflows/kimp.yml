@@ -1,0 +1,30 @@
+name: 김프 평소 값 계산
+# 코인마다 김프의 최근 이레 가운데값과 업비트 유의 · 주의 표시를 모아서 kimp 가지에 올려요. 사이트의 "평소 대비"가 그 파일을 읽어요. 공개 시세만 쓰고 비밀 값은 쓰지 않아요.
+on:
+  push:
+    branches: [main]
+    paths: ['src/tools/kimp.js', '.github/workflows/kimp.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: kimp
+jobs:
+  kimp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node src/tools/kimp.js --out "$RUNNER_TEMP/out"
+      - name: kimp 가지에 올리기
+        run: |
+          cd "$RUNNER_TEMP/out"
+          test -s kimp.json
+          printf '김프 평소 값 자료예요. "김프 평소 값 계산" 작업이 만들어서 덮어써요. 직접 고치지 마세요.\n' > README.md
+          git init -q -b kimp
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -q -m "김프 평소 값 $(date -u +%FT%H)"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" kimp
