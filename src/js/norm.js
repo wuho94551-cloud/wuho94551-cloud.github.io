@@ -44,10 +44,10 @@ const N = LC.norm = {
     }
     if(Array.isArray(fr) && fr.length > 30){ const h = fr.map(x => +x.fundingRate * 100), now = pi && pi.lastFundingRate != null ? +pi.lastFundingRate * 100 : h[h.length - 1];
       push(this.row('펀딩비', now, h, v => v.toFixed(4) + '%', '지금 예정 펀딩비를 지난 약 한 달의 펀딩비와 견줘요')) }
-    if(Array.isArray(oi) && oi.length > 60){ const o = oi.map(x => +x.sumOpenInterestValue), d1 = [], d24 = [];
+    if(Array.isArray(oi) && oi.length > 60){ const o = oi.map(x => +x.sumOpenInterest), d1 = [], d24 = [];
       for(let i = 1; i < o.length; i++) d1.push((o[i] / o[i - 1] - 1) * 100); for(let i = 24; i < o.length; i++) d24.push((o[i] / o[i - 24] - 1) * 100);
-      push(this.row('미결제약정 1시간 변화', d1[d1.length - 1], d1.slice(0, -1), v => fmtP(v), '선물에 걸린 돈(OI)이 1시간 사이 얼마나 늘거나 줄었는지'));
-      push(this.row('미결제약정 24시간 변화', d24[d24.length - 1], d24.slice(0, -1), v => fmtP(v), '선물에 걸린 돈(OI)이 24시간 사이 얼마나 늘거나 줄었는지')) }
+      push(this.row('미결제약정 1시간 변화', d1[d1.length - 1], d1.slice(0, -1), v => fmtP(v), '선물에 걸린 계약 수(OI)가 1시간 사이 얼마나 늘거나 줄었는지'));
+      push(this.row('미결제약정 24시간 변화', d24[d24.length - 1], d24.slice(0, -1), v => fmtP(v), '선물에 걸린 계약 수(OI)가 24시간 사이 얼마나 늘거나 줄었는지')) }
     if(Array.isArray(ls) && ls.length > 60){ const r = ls.map(x => +x.longShortRatio);
       push(this.row('상위 트레이더 롱/숏', r[r.length - 1], r.slice(0, -1), v => v.toFixed(2), '바이낸스 상위 계정의 롱 ÷ 숏 (포지션 기준). 1보다 크면 롱이 많아요')) }
     return this.cache[key] = { t: Date.now(), sym, market, rows, pos, off: rows.filter(r => r.off).length };

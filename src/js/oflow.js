@@ -61,11 +61,12 @@ const nd = x => Math.exp(-x * x / 2) / Math.sqrt(2 * Math.PI);
 const gammaOf = (S, K, T, iv) => { if(!(S > 0 && K > 0 && T > 0 && iv > 0)) return 0; const d1 = (Math.log(S / K) + iv * iv / 2 * T) / (iv * Math.sqrt(T)); return nd(d1) / (S * iv * Math.sqrt(T)) };
 function gexCalc(rows, which, now = Date.now()){
   const L = []; rows.forEach(r => { const m = /^([A-Z]+)-(\d{1,2})([A-Z]{3})(\d{2})-([\d.]+)-([CP])$/.exec(r.instrument_name); if(!m) return;
-    const exp = Date.UTC(2000 + +m[4], MON[m[3]], +m[2], 8); if(exp <= now) return; L.push({ exp, K: +m[5], cp: m[6], oi: +r.open_interest || 0, iv: (+r.mark_iv || 0) / 100, S: +r.underlying_price || 0 }) });
+    const exp = Date.UTC(2000 + +m[4], MON[m[3]], +m[2], 8); if(exp <= now) return; L.push({ exp, K: +m[5], cp: m[6], oi: +r.open_interest || 0, iv: (+r.mark_iv || 0) / 100, S: +r.underlying_price || 0, idx: +r.estimated_delivery_price || 0 }) });
   if(!L.length) return null;
   const exps = [...new Set(L.map(x => x.exp))].sort((a, b) => a - b), first = exps[0], mEnd = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth() + 1, 1, 8);
   const use = L.filter(x => which === 'near' ? x.exp === first : which === 'month' ? x.exp <= mEnd : true);
-  const S = use.find(x => x.S) ? use.reduce((a, x) => x.oi > a.oi ? x : a, use[0]).S : 0, by = new Map();
+  /* 지금 가격: 데리비트 지수. 없으면 가장 가까운 만기의 선물 가격 (먼 만기의 선물은 지금 가격보다 몇 %씩 비싸요) */
+  const S = (L.find(x => x.idx) || {}).idx || (L.filter(x => x.S).sort((a, b) => a.exp - b.exp)[0] || {}).S || 0, by = new Map();
   let cOI = 0, pOI = 0;
   use.forEach(x => { const T = (x.exp - now) / (365 * 864e5), g = gammaOf(x.S || S, x.K, T, x.iv) * x.oi * (x.S || S) ** 2 * .01 * (x.cp === 'C' ? 1 : -1);
     by.set(x.K, (by.get(x.K) || 0) + g); x.cp === 'C' ? cOI += x.oi : pOI += x.oi });

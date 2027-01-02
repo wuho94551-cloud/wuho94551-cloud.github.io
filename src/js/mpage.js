@@ -140,8 +140,8 @@ const MP = {
   miniSync(){ const m = this.mini; if(!m) return; const root = document.querySelector('.app'), main = document.querySelector('.main');
     const bar = document.getElementById('mbar'), show = !!(this.on && this.app && !this.app.mPn && main && root.scrollTop > (bar ? bar.offsetHeight : 0) + main.offsetHeight * .4);
     if(m.hidden === show){ m.hidden = !show; if(show) this.drawMini() } },
-  drawMini(){ const A = this.app, v = A && A.v, m = this.mini; if(!v || !m || m.hidden) return; const t = (A.tickers[v.market] || {})[v.sym] || {}, P = t.P != null ? +t.P : null, pr = Math.max(0, v.prec != null ? v.prec : 2);
-    const last = v.last && v.loadedSym === v.sym ? v.last.close : +t.c || 0; setT(m.querySelector('b'), kit().nmOf(v.sym, v.market)); const p = m.querySelector('.mm-p'); setT(p, last ? LC.fmtN(last, pr) : '-'); p.className = 'mm-p num ' + cls(P);
+  drawMini(){ const A = this.app, v = A && A.v, m = this.mini; if(!v || !m || m.hidden) return; const t = (A.tickers[v.market] || {})[v.sym] || {}, pr = Math.max(0, v.prec != null ? v.prec : 2);
+    const last = v.last && v.loadedSym === v.sym ? v.last.close : +t.c || 0, P = last ? LC.day.pct(v.market, v.sym, last, 1) : null; setT(m.querySelector('b'), kit().nmOf(v.sym, v.market)); const p = m.querySelector('.mm-p'); setT(p, last ? LC.fmtN(last, pr) : '-'); p.className = 'mm-p num ' + cls(P);
     const c = m.querySelector('.mm-c'); setT(c, pct(P)); c.className = 'mm-c num ' + cls(P) },
   /* 지표 상태판 카드: 지표마다 한 장. 이름을 누르면 첫 줄만 남기고 접혀요 */
   boards(){ const A = this.app, v = A && A.v, el = this.bd; if(!v || !el) return; const h = LC.bdHTML(v); if(h === this.bdSig) return; this.bdSig = h; el.innerHTML = h; el.hidden = !h },
@@ -178,12 +178,12 @@ const MP = {
     this.below.querySelector('.mo-g select').innerHTML = kit().MULT.map(m => { const x = +(t * m).toFixed(10); return `<option value="${x}">${x}</option>` }).join('') },
   /* 맨 위 가격 칸 */
   drawTop(force){ const A = this.app, v = A && A.v, el = this.top; if(!v || !el || (!force && !this.vis())) return;
-    const t = (A.tickers[v.market] || {})[v.sym] || {}, pr = Math.max(0, v.prec != null ? v.prec : 2), P = t.P != null ? +t.P : null;
-    const last = v.last && v.loadedSym === v.sym ? v.last.close : +t.c || 0, [nm] = LC.assets && LC.assets.info ? LC.assets.info(v.sym, v.market) : [''];
+    const t = (A.tickers[v.market] || {})[v.sym] || {}, pr = Math.max(0, v.prec != null ? v.prec : 2);
+    const last = v.last && v.loadedSym === v.sym ? v.last.close : +t.c || 0, P = last ? LC.day.pct(v.market, v.sym, last, 1) : null, [nm] = LC.assets && LC.assets.info ? LC.assets.info(v.sym, v.market) : [''];
     setT(el.querySelector('.mt-sym b'), kit().nmOf(v.sym, v.market)); setT(el.querySelector('.mt-tag'), v.market === 'futures' ? '무기한' : v.market === 'spot' ? '현물' : LC.hlm ? LC.hlm.label(v.sym) : 'HL');
     setT(el.querySelector('.mt-name'), nm && nm !== kit().nmOf(v.sym, v.market) ? nm : v.sym);
     const lb = el.querySelector('.mt-last'); setT(lb, last ? LC.fmtN(last, pr) : '-'); lb.className = 'mt-last num ' + cls(P);
-    setH(el.querySelector('.mt-sub'), P == null ? '' : `<span class="${cls(P)}">${pct(P)}</span> <span class="dim">24시간</span>`);
+    setH(el.querySelector('.mt-sub'), P == null ? '' : `<span class="${cls(P)}">${pct(P)}</span> <span class="dim" title="${LC.day.TIP}">오전 9시부터</span>`);
     const m = this.mk, f = A.fund && A.fund.sym === v.sym ? A.fund : null, mark = v.market === 'futures' ? (m && m.mark) || (f && f.mark) : 0;
     setH(el.querySelector('.mt-mark'), mark ? `표시 가격 <b>${LC.fmtN(mark, pr)}</b>` : '');
     const dd = k => el.querySelector(`[data-k="${k}"]`);
@@ -260,8 +260,8 @@ const MP = {
   drawData(){ const d = this.dd, el = this.below.querySelector('.md-cards'); if(!d || !el) return; this.dSig = d.at + '|' + d.key;
     const nm = (DPER.find(x => x[0] === d.key.split('|')[1]) || [, ''])[1], last = a => a[a.length - 1], pc = (a, b) => b ? (a / b - 1) * 100 : null;
     const C = [];
-    if(d.oi.length){ const L = last(d.oi), F = d.oi[0], vv = +L.sumOpenInterestValue, ch = pc(vv, +F.sumOpenInterestValue);
-      C.push(['oi', '미결제약정', '$' + LC.fmtBig(vv), `${LC.fmtBig(+L.sumOpenInterest)} ${kit().nmOf(this.app.v.sym, 'futures')} · ${nm} ${d.oi.length - 1}개 전보다 <b class="${cls(ch)}">${pct(ch)}</b>`, d.oi.map(x => +x.sumOpenInterestValue), 'line']) }
+    if(d.oi.length){ const L = last(d.oi), F = d.oi[0], vv = +L.sumOpenInterestValue, ch = pc(+L.sumOpenInterest, +F.sumOpenInterest);
+      C.push(['oi', '미결제약정', '$' + LC.fmtBig(vv), `${LC.fmtBig(+L.sumOpenInterest)} ${kit().nmOf(this.app.v.sym, 'futures')} · ${nm} ${d.oi.length - 1}개 전보다 <b class="${cls(ch)}">${pct(ch)}</b>`, d.oi.map(x => +x.sumOpenInterest), 'line']) }
     if(d.ls.length){ const L = last(d.ls); C.push(['ls', '롱/숏 계정 비율', (+L.longShortRatio).toFixed(2), `롱 <b class="up">${(+L.longAccount * 100).toFixed(1)}%</b> · 숏 <b class="down">${(+L.shortAccount * 100).toFixed(1)}%</b> (모든 계정)`, d.ls.map(x => +x.longShortRatio), 'line', 1]) }
     if(d.top.length){ const L = last(d.top); C.push(['top', '상위 트레이더 롱/숏', (+L.longShortRatio).toFixed(2), `롱 <b class="up">${(+L.longAccount * 100).toFixed(1)}%</b> · 숏 <b class="down">${(+L.shortAccount * 100).toFixed(1)}%</b> (포지션 기준)`, d.top.map(x => +x.longShortRatio), 'line', 1]) }
     if(d.tk.length){ const L = last(d.tk), r = +L.buySellRatio; C.push(['tk', '테이커 매수/매도', r.toFixed(2), `시장가 매수 ${LC.fmtBig(+L.buyVol)} · 매도 ${LC.fmtBig(+L.sellVol)} (${nm} 한 칸)`, d.tk.map(x => +x.buySellRatio - 1), 'bar']) }

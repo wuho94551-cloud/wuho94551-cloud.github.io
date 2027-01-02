@@ -18,7 +18,7 @@ const Rd = LC.radar = {
       d.c7 = (last / +k[0][1] - 1) * 100; const hi = Math.max(...k.map(x => +x[2])); d.dist = (last / hi - 1) * 100;
       if(n > 25) d.p24 = (last / +k[n - 25][4] - 1) * 100;
       if(n >= 96){ const v24 = vol.slice(-24).reduce((s, v) => s + v, 0), prev = vol.slice(0, -24), avg = prev.reduce((s, v) => s + v, 0) / prev.length * 24; d.volX = avg ? v24 / avg : null } }
-    if(Array.isArray(oi) && oi.length > 2){ const o = oi.map(x => +x.sumOpenInterestValue), n = o.length; d.o1 = (o[n - 1] / o[n - 2] - 1) * 100; d.o24 = (o[n - 1] / o[0] - 1) * 100 }
+    if(Array.isArray(oi) && oi.length > 2){ const o = oi.map(x => +x.sumOpenInterest), n = o.length; d.o1 = (o[n - 1] / o[n - 2] - 1) * 100; d.o24 = (o[n - 1] / o[0] - 1) * 100 }
     return d;
   },
   /* 한 종목에서 튄 것들 */
@@ -63,9 +63,9 @@ const Rd = LC.radar = {
       why: TF.map(([, n], i) => `${n} ${tr[i] == null ? '-' : tr[i] > 0 ? '위' : tr[i] < 0 ? '아래' : '섞임'}`).join(' · '), how: '분봉마다 종가가 EMA 50 위인지, EMA 20이 EMA 50 위인지 봐요' });
     let p24 = null, o24 = null, tk = null;
     if(Array.isArray(h) && h.length > 25){ const n = h.length; p24 = (+h[n - 1][4] / +h[n - 25][4] - 1) * 100; let q = 0, b = 0; for(let i = n - 24; i < n; i++){ q += +h[i][7]; b += +h[i][10] } tk = q ? b / q : null }
-    if(Array.isArray(oi) && oi.length > 2){ const o = oi.map(x => +x.sumOpenInterestValue); o24 = (o[o.length - 1] / o[0] - 1) * 100 }
+    if(Array.isArray(oi) && oi.length > 2){ const o = oi.map(x => +x.sumOpenInterest); o24 = (o[o.length - 1] / o[0] - 1) * 100 }
     const flow = p24 == null || o24 == null ? null : Math.abs(p24) < 0.5 || Math.abs(o24) < 1 ? 0 : p24 > 0 ? (o24 > 0 ? 1 : 0.3) : (o24 > 0 ? -1 : -0.3);
-    parts.push({ name: '미결제약정 흐름', w: 2, v: flow, why: flow == null ? '선물 자료가 없어요' : `24시간 가격 ${fp(p24)} · 미결제약정 ${fp(o24)}${this.tag(p24, o24) ? ' · ' + this.tag(p24, o24) : ''}`, how: '가격과 걸린 돈이 같이 늘면 새로 들어온 쪽이 그 방향이에요. 걸린 돈이 줄면서 움직이면 약하게 쳐요' });
+    parts.push({ name: '미결제약정 흐름', w: 2, v: flow, why: flow == null ? '선물 자료가 없어요' : `24시간 가격 ${fp(p24)} · 미결제약정 ${fp(o24)}${this.tag(p24, o24) ? ' · ' + this.tag(p24, o24) : ''}`, how: '가격이 움직이는 동안 걸린 계약이 늘면 새로 들어온 쪽이 그 방향이에요. 계약이 줄면서 움직이면 약하게 쳐요 (달러가 아니라 계약 수로 세요)' });
     parts.push({ name: '체결 쏠림', w: 2, v: tk == null ? null : clip((tk - 0.5) * 20), why: tk == null ? '자료가 없어요' : `24시간 시장가 매수 비중 ${(tk * 100).toFixed(1)}%`, how: '시장가로 산 금액이 절반을 넘으면 사는 쪽이 급했어요. 55% 이상이면 +1, 45% 이하면 −1' });
     const bt = isBtc ? null : [this.trendOf(b4), this.trendOf(b1)].filter(v => v != null);
     parts.push({ name: '시장 분위기 (BTC)', w: 2, v: bt && bt.length ? bt.reduce((s, v) => s + v, 0) / bt.length : null, why: isBtc ? 'BTC 자신이라 빼요' : bt && bt.length ? `BTC 4시간 · 1일 추세` : '자료가 없어요', how: 'BTC의 4시간봉과 1일봉 추세예요. 알트는 BTC 방향을 많이 따라가요' });

@@ -28,8 +28,8 @@ const H = LC.hlm = {
     this.timer = setInterval(() => { if(!document.hidden && (this.need() || Date.now() - (this.at || 0) > 3e5)) this.load() }, 15000);
     document.addEventListener('visibilitychange', () => { if(!document.hidden && this.need() && Date.now() - (this.at || 0) > 15000) this.load() }) },
   label(sym){ const d = sym.split(':')[0]; return 'HL·' + (d.length <= 4 ? d.toUpperCase() : d) },
-  async klines(sym, tf, endMs){ const ms = LC.TFMS[tf] || 6e4, end = endMs || Date.now();
-    const r = await post({ type:'candleSnapshot', req:{ coin:sym, interval:tf, startTime:end - 1000*ms, endTime:end } });
+  async klines(sym, tf, endMs, n = 1000){ const ms = LC.TFMS[tf] || 6e4, end = endMs || Date.now();
+    const r = await post({ type:'candleSnapshot', req:{ coin:sym, interval:tf, startTime:end - n*ms, endTime:end } });
     return r.map(k => ({ time:Math.floor(k.t/1000), open:+k.o, high:+k.h, low:+k.l, close:+k.c, volume:+k.v, tbv:0 })) },
   stream(sym, tf, onBar, onState){
     const ws = LC.openWS(WS, m => { if(m.channel !== 'candle' || !m.data || m.data.s !== sym || m.data.i !== tf) return; const k = m.data;

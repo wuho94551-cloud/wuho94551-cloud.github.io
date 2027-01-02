@@ -676,7 +676,8 @@ kbd{font:inherit;font-size:12px;padding:1px 6px;border:1px solid var(--line2);bo
 .ba-d{font-style:normal;font-weight:700;margin-right:8px}.bigal.down .ba-d{color:#f0616d}.bigal.up .ba-d{color:#26c6da}
 /* 알림을 누르면 가는 곳과 닫기 단추. 닫기 단추는 손가락으로도 누르기 쉽게 넓게 (보이는 글자는 작게) */
 .ba-g{margin-top:2px;font-size:12.5px;font-weight:600;color:#aeb9ff}.ba-x{position:absolute;right:0;top:0;width:40px;height:40px;font-size:13px;color:#c9ced8;opacity:.75}.ba-x:hover{opacity:1}
-@media(max-width:700px){.ba-t{font-size:20px}.ba-s{font-size:12px}.bigal{top:10%;padding:10px 14px}.ba-t{padding:0 28px}}
+/* 휴대폰: 글자가 차트 · 지표 이름과 겹쳐 보이지 않게 바탕을 깔고, 가로를 다 써서 제목을 한 줄로. 떠 있는 동안은 같은 내용인 아래 한 줄 띠를 숨겨요 */
+@media(max-width:700px){.ba-t{font-size:18px;padding:0 30px;word-break:keep-all}.ba-s{font-size:12px;word-break:keep-all}.ba-d{white-space:nowrap}.bigal{top:8px;width:calc(100% - 16px);max-width:none;gap:4px;padding:10px 12px;background:rgba(15,17,23,.95);border:1px solid rgba(255,255,255,.14);box-shadow:0 10px 30px rgba(0,0,0,.45)}body.has-bigal #alStrip{visibility:hidden}}
 .wl-set{display:flex;flex-direction:column;gap:10px}.wl-set label:not(.chk){display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--dim)}.wl-n{width:64px!important;display:inline-block;padding:3px 6px!important;margin:0 4px}
 .jr-brk{margin:0 0 10px;padding:10px 12px;border-radius:10px;background:rgba(240,163,59,.12);border:1px solid rgba(240,163,59,.35);display:flex;flex-direction:column;gap:3px}.jr-brk b{color:#f0a33b;font-size:13px}.jr-brk small{color:var(--dim);line-height:1.45}.jr-brk.soft{background:transparent;border-style:dashed;padding:6px 10px}
 .jf-rules{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}.jf .jf-rules label.chk{display:inline-flex;flex-direction:row;align-items:center;gap:6px;font-size:12px;color:var(--text);margin:0}.jf .jf-rules label.chk input{width:15px;margin:0}.jf-rs{margin-left:auto;font-size:12px}.jf h6 .jf-now{margin-left:8px;vertical-align:middle}
@@ -1429,6 +1430,7 @@ window.addEventListener("unhandledrejection",function(e){var r=e.reason;show(Str
 <script src="js/autodraw.js"></script>
 <script src="js/chartview.js"></script>
 <script src="js/assets.js"></script>
+<script src="js/dayopen.js"></script>
 <script src="js/session.js"></script>
 <script src="js/panel-list.js"></script>
 <script src="js/panel-flow.js"></script>

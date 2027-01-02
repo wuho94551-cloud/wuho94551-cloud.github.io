@@ -40,7 +40,7 @@ M.oish = async function(){
     const tk = await getJSON(`${LC.EP.futures.rest}/ticker/24hr`), top = tk.filter(x => /USDT$/.test(x.symbol) && !STABLE.test(x.symbol)).sort((a, b) => +b.quoteVolume - +a.quoteVolume).slice(0, 30).map(x => x.symbol);
     ['ETHUSDT', 'BTCUSDT'].forEach(s => { if(!top.includes(s)) top.unshift(s) });
     const H = {};
-    for(let i = 0; i < top.length; i += 6){ await Promise.all(top.slice(i, i + 6).map(async s => { try{ const r = await getJSON(`${LC.EP.futures.data}/openInterestHist?symbol=${s}&period=4h&limit=180`); if(Array.isArray(r) && r.length) H[s] = r.map(x => [+x.timestamp, +x.sumOpenInterestValue]) }catch(e){} })); if(this.tab !== 'oish') return null }
+    for(let i = 0; i < top.length; i += 6){ await Promise.all(top.slice(i, i + 6).map(async s => { try{ const r = await getJSON(`${LC.EP.futures.data}/openInterestHist?symbol=${s}&period=4h&limit=180`); if(Array.isArray(r) && r.length) H[s] = r.map(x => [+x.timestamp, +x.sumOpenInterestValue, +x.sumOpenInterest]) }catch(e){} })); if(this.tab !== 'oish') return null }
     if(!H.BTCUSDT) throw new Error('미결제약정 기록을 못 받았어요'); return { H } });
   if(!D || this.tab !== 'oish') return;
   const at = {}; for(const s in D.H) at[s] = new Map(D.H[s]); const syms = Object.keys(at), ts = [...new Set(syms.flatMap(s => D.H[s].map(x => x[0])))].sort((a, b) => a - b);
@@ -53,15 +53,15 @@ M.oish = async function(){
   const S = k => rows.map(r => [r.t, (k === 'btc' ? r.btc : k === 'eth' ? r.btc + r.eth : r.tot) / r.tot * 100]);
   const chart = svg({ W, H: 230, x0, x1, y0: 0, y1: 100, xT: days, yT: [[0, '0%'], [25, '25%'], [50, '50%'], [75, '75%'], [100, '100%']],
     areas: [{ top: S('btc'), bot: rows.map(r => [r.t, 0]), color: 'rgba(247,147,26,.55)' }, { top: S('eth'), bot: S('btc'), color: 'rgba(98,126,234,.55)' }, { top: S('tot'), bot: S('eth'), color: 'rgba(46,196,182,.45)' }] });
-  const alts = syms.filter(s => s !== 'BTCUSDT' && s !== 'ETHUSDT').map(s => { const a = D.H[s], cur = a[a.length - 1][1], w = a[Math.max(0, a.length - 1 - 42)][1], d1 = a[Math.max(0, a.length - 1 - 6)][1];
-    return { s, cur, ch7: w ? (cur / w - 1) * 100 : null, ch1: d1 ? (cur / d1 - 1) * 100 : null, sh: cur / L.tot * 100 } }).sort((a, b) => (b.ch7 ?? -1e9) - (a.ch7 ?? -1e9));
+  const alts = syms.filter(s => s !== 'BTCUSDT' && s !== 'ETHUSDT').map(s => { const a = D.H[s], [, cur, q] = a[a.length - 1], w = a[Math.max(0, a.length - 1 - 42)][2], d1 = a[Math.max(0, a.length - 1 - 6)][2];   /* 늘고 준 것은 계약 수로 (달러로 세면 가격이 오른 만큼이 섞여요) */
+    return { s, cur, ch7: w ? (q / w - 1) * 100 : null, ch1: d1 ? (q / d1 - 1) * 100 : null, sh: cur / L.tot * 100 } }).sort((a, b) => (b.ch7 ?? -1e9) - (a.ch7 ?? -1e9));
   this.body.innerHTML = `<div class="kpis">
       <div><small>BTC 비중</small><b class="num">${sh(L, 'btc').toFixed(1)}%</b> <span class="num">${pp(sh(L, 'btc') - sh(wk, 'btc'))} 7일</span></div>
       <div><small>ETH 비중</small><b class="num">${sh(L, 'eth').toFixed(1)}%</b> <span class="num">${pp(sh(L, 'eth') - sh(wk, 'eth'))} 7일</span></div>
       <div><small>알트 비중 (나머지 ${syms.length - 2}개)</small><b class="num">${sh(L, 'alt').toFixed(1)}%</b> <span class="num">${pp(sh(L, 'alt') - sh(wk, 'alt'))} 7일</span></div>
       <div><small>미결제약정 합계</small><b class="num">${usd(L.tot)}</b> <span class="num">${pct((L.tot / wk.tot - 1) * 100)} 7일</span></div></div>
     ${legend([['#f7931a', 'BTC'], ['#627eea', 'ETH'], ['#2ec4b6', '알트']])}<div class="mk2-ch">${chart}</div>
-    <p class="muted">바이낸스 선물 거래대금 상위 ${syms.length}개의 미결제약정(달러)을 4시간마다 나눠 본 비중이에요 (최근 30일). 알트 비중이 빠르게 늘면 알트 쪽에 레버리지가 몰린다는 뜻이라 과열 · 연쇄 청산 위험 신호로 많이 봐요. 아래는 7일 동안 미결제약정이 많이 늘어난 순서예요. 누르면 그 코인 차트로 가요.</p>
+    <p class="muted">바이낸스 선물 거래대금 상위 ${syms.length}개의 미결제약정(달러)을 4시간마다 나눠 본 비중이에요 (최근 30일). 알트 비중이 빠르게 늘면 알트 쪽에 레버리지가 몰린다는 뜻이라 과열 · 연쇄 청산 위험 신호로 많이 봐요. 아래는 7일 동안 미결제약정이 계약 수로 많이 늘어난 순서예요. 누르면 그 코인 차트로 가요.</p>
     <div class="scroll"><table class="tbl"><thead><tr><th>종목</th><th>미결제약정</th><th>전체 중</th><th>24시간</th><th>7일</th></tr></thead>
     <tbody>${alts.map(r => `<tr data-s="${esc(r.s)}"><td><b>${esc(r.s.replace(/USDT$/, ''))}</b></td><td class="num">${usd(r.cur)}</td><td class="num">${r.sh.toFixed(2)}%</td><td class="num">${pct(r.ch1)}</td><td class="num">${pct(r.ch7)}</td></tr>`).join('')}</tbody></table></div>`;
   this.body.querySelector('tbody').onclick = e => { const tr = e.target.closest('tr'); if(tr) this.goto(tr.dataset.s) } };

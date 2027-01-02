@@ -2,11 +2,11 @@
    원본 "① 매매 관리"의 "오늘 할 일" 표와 알림을 옮긴 것: 매매 시작일부터 먼저 들어간 순서로 자리 5개(그중 B급은 2개까지)를 채우고, 자리를 얻은 코인의 진입 · 익절 · 정리만 알려요.
    2026-12-26판: A급 ★은 비트코인이 최근 고점을 넘은 날이 신호라 하루에 여러 코인이 함께 나와요. 자리가 없어 못 담은 신호는 잊고, 다음에 신호가 다시 나오면 그때 빈자리에 담아요. 그래서 어떤 코인을 언제부터 드는지가 자리에 따라 달라져요 (아래 ledger).
    2026-12-25판: 담는 크기는 시작일의 계좌에 그동안의 손익을 더한 금액으로 정하고, 성적이 쌓이면 위험을 2배 · 4배로 올리고, 계좌가 고점보다 많이 줄면 내리거나 새 진입을 멈춰요 (아래 record).
-   코인은 원본이 고른 그대로예요: 바이낸스 선물 상장 2년 이상, 최근 180일 하루 거래대금(중앙값) 상위 34개 (2026-12-20 기준, 해마다 1월에 다시 뽑아요). 서버(worker/wuho-api.js의 TB_COINS)와 순서까지 같아야 해요.
+   코인은 원본이 고른 그대로예요: 바이낸스 선물 상장 2년 이상, 최근 180일 하루 거래대금(중앙값) 상위 34개 (2026-12-31 기준. 2027년 1월에 다시 뽑아 TIA가 빠지고 ZRO가 들어왔어요. 해마다 1월에 다시 뽑아요). 서버(worker/wuho-api.js의 TB_COINS)와 순서까지 같아야 해요.
    창을 열었을 때만 봉을 받아요 (첫 화면 속도에 영향 없음). */
 (() => {
 const { esc, store } = LC, DAY = 86400;
-const COINS = ['BTC', 'ETH', 'SOL', 'ZEC', 'XRP', 'DOGE', 'NEAR', 'BNB', '1000PEPE', 'ENA', 'ADA', 'SUI', 'WLD', 'UNI', 'LINK', 'AAVE', 'TAO', 'AVAX', 'BCH', 'FIL', 'ONDO', 'LTC', 'ARB', 'INJ', 'XLM', 'XMR', 'DOT', 'TRX', 'PENGU', 'FET', '1000SHIB', 'APT', 'HBAR', 'TIA'];
+const COINS = ['BTC', 'ETH', 'SOL', 'ZEC', 'XRP', 'DOGE', 'NEAR', 'BNB', '1000PEPE', 'ENA', 'ADA', 'SUI', 'WLD', 'UNI', 'LINK', 'AAVE', 'TAO', 'AVAX', 'BCH', 'FIL', 'ONDO', 'LTC', 'ARB', 'INJ', 'XLM', 'XMR', 'DOT', 'TRX', 'PENGU', 'FET', '1000SHIB', 'APT', 'HBAR', 'ZRO'];
 /* acct 매매 시작일의 계좌 (USDT. null = 아직 안 정함, 0 = 비움), risk 첫 단계 위험 (B급 하나에 거는 계좌의 %), step 위험 단계 자동, tol 버틸 수 있는 낙폭 (%) */
 const DEF = { max: 5, maxB: 2, start: '2026-12-25', skip: '', acct: null, risk: .25, step: true, tol: 50, alert: false, live: true, all: false };
 /* 저장해 둔 설정. 원본의 매매 시작일 기본값이 바뀌어서, 예전 기본값 그대로이던 날짜만 새 기본값으로 한 번 바꿔요 (ver 2부터는 직접 고른 날짜) */

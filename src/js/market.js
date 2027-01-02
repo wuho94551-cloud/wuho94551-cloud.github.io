@@ -153,14 +153,14 @@ const M = LC.market = { TABS, EVERY: {},
         const [oi, ls] = await Promise.all([getJSON(`${LC.EP.futures.data}/openInterestHist?symbol=${x.symbol}&period=1h&limit=25`).catch(() => []),
                                             getJSON(`${LC.EP.futures.data}/globalLongShortAccountRatio?symbol=${x.symbol}&period=1h&limit=1`).catch(() => [])]);
         const n = oi.length, cur = n ? +oi[n-1].sumOpenInterestValue : 0;
-        const ch = k => n > k ? (cur / +oi[n-1-k].sumOpenInterestValue - 1) * 100 : null;
+        const ch = k => n > k ? (+oi[n-1].sumOpenInterest / +oi[n-1-k].sumOpenInterest - 1) * 100 : null;   /* 늘고 준 것은 계약 수로: 달러로 세면 가격이 움직인 만큼이 섞여서 해석이 뒤집혀요 */
         return { s:x.symbol, p:+x.lastPrice, pc:+x.priceChangePercent, f:fund[x.symbol], oi:cur, oi1:ch(1), oi24:ch(24), ls: ls[0] ? +ls[0].longShortRatio : null };
       }));
       rows.push(...part); if(this.tab !== 'flow') return;
     }
     const tag = r => r.oi24 == null ? '' : r.pc >= 0 && r.oi24 >= 0 ? '<span class="tag up">롱 유입</span>' : r.pc < 0 && r.oi24 >= 0 ? '<span class="tag down">숏 유입</span>' : r.pc >= 0 ? '<span class="tag">숏 정리</span>' : '<span class="tag">롱 정리</span>';
     const pc = v => v == null ? '-' : `<span class="${v >= 0 ? 'up' : 'down'}">${LC.fmtPct(v)}</span>`;
-    this.body.innerHTML = `<p class="muted">선물 거래대금 상위 30개. 가격과 미결제약정(OI)이 같이 오르면 새 롱 돈이, 가격이 내리는데 OI가 늘면 새 숏 돈이 들어온 걸로 봐요. 1분마다 새로 고쳐요.</p>
+    this.body.innerHTML = `<p class="muted">선물 거래대금 상위 30개. 가격과 미결제약정(OI)이 같이 오르면 새 롱 돈이, 가격이 내리는데 OI가 늘면 새 숏 돈이 들어온 걸로 봐요. OI가 늘고 준 것은 달러가 아니라 계약 수로 세요. 1분마다 새로 고쳐요.</p>
       <div class="scroll"><table class="tbl"><thead><tr><th>종목</th><th class="tl">해석</th><th>가격</th><th>24h</th><th>펀딩비</th><th>OI</th><th>OI 1h</th><th>OI 24h</th><th>롱/숏 계정</th></tr></thead>
       <tbody>${rows.map(r => `<tr data-s="${esc(r.s)}"><td><b>${esc(r.s.replace(/USDT$/,''))}</b></td><td class="tl">${tag(r)}</td><td class="num">${LC.fmtPx(r.p)}</td><td class="num">${pc(r.pc)}</td>
         <td class="num ${r.f > 0.01 ? 'up' : r.f < 0 ? 'down' : ''}">${r.f != null ? r.f.toFixed(4) + '%' : '-'}</td><td class="num">$${LC.fmtBig(r.oi)}</td><td class="num">${pc(r.oi1)}</td><td class="num">${pc(r.oi24)}</td>

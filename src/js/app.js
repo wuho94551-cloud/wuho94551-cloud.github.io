@@ -269,7 +269,7 @@ const app = LC.app = {
           const ex = r.m === 'hl' ? LC.hlm.label(r.s) : r.m === 'spot' ? 'BINANCE 현물' : 'BINANCE 무기한';
           const head = r.sec && (i === 0 || rows[i - 1].sec !== r.sec) ? `<div class="sr-sec"><span>${r.sec}</span>${r.sec === '최근 검색' ? '<button data-clr title="최근 검색 기록 지우기">지우기</button>' : ''}</div>` : '';
           return `${head}<div class="sr-row ${i === sel ? 'on' : ''}" data-i="${i}">${A.icon(r.s, r.m, 22)}<div class="sr-nm"><b>${esc(g === 'kr' || g === 'cmd' || g === 'fx' ? nm : A.base(r.s))}</b><small>${esc(g === 'kr' || g === 'cmd' || g === 'fx' ? A.base(r.s) : (/[가-힣]/.test(k) && A.ko(r.s) ? A.ko(r.s).split(' ')[0] + ' · ' : '') + nm)} · ${ex}${wantTf && k ? ' · ' + LC.TF.find(x => x[0] === wantTf)[1] + '봉으로' : ''}</small></div>
-          <span class="num">${t.c ? LC.fmtPx(t.c) : '-'}</span><span class="num ${(t.P||0) >= 0 ? 'up' : 'down'}">${t.P != null ? LC.fmtChg(t.P) : ''}</span><span class="num dim">${t.q ? LC.fmtBig(t.q) : ''}</span><button class="sr-fav ${fv ? 'on' : ''}" data-f="${i}" title="${fv ? '관심 항목에서 빼기' : '관심 항목(내 목록)에 넣기'}" aria-label="관심 항목">${fv ? '★' : '☆'}</button></div>` }).join('')
+          <span class="num">${t.c ? LC.fmtPx(t.c) : '-'}</span>${LC.day.cell(r.m, r.s)}<span class="num dim">${t.q ? LC.fmtBig(t.q) : ''}</span><button class="sr-fav ${fv ? 'on' : ''}" data-f="${i}" title="${fv ? '관심 항목에서 빼기' : '관심 항목(내 목록)에 넣기'}" aria-label="관심 항목">${fv ? '★' : '☆'}</button></div>` }).join('')
           || (k ? '<div class="empty">찾는 종목이 없어요</div>' : LC.skel(8));
         const on = L.querySelector('.sr-row.on'); on && on.scrollIntoView({ block:'nearest' }) };
       const pick = r => { store.set('srRecent', [{ s: r.s, m: r.m }, ...store.get('srRecent', []).filter(x => !(x.s === r.s && x.m === r.m))].slice(0, 12)); close(); if(wantTf) this.openSymTf(r.s, r.m, wantTf); else this.openSymbol(r.s, r.m) };
@@ -308,7 +308,7 @@ const app = LC.app = {
     const t = (this.tickers[v.market] || {})[v.sym], last = v.last, pr = v.prec;
     if(last && v.loadedSym === v.sym){ const hl = $('hLast'), nv = last.close; if(this._hlv != null && this._hlsym === v.sym && nv !== this._hlv && Date.now() - (this._hlT || 0) > 1000){ this._hlT = Date.now(); hl.classList.remove('fl-up','fl-dn'); void hl.offsetWidth; hl.classList.add(nv > this._hlv ? 'fl-up' : 'fl-dn') } this._hlv = nv; this._hlsym = v.sym; hl.textContent = LC.fmtN(nv, pr); document.title = `${v.sym} ${LC.fmtN(last.close, pr)} · 우호` }
     if(t && v.market === 'hl' && v.loadedSym === v.sym && last){ const d = v.candles.filter(b => b.time >= Date.now()/1000 - 86400); if(d.length){ t.h = Math.max(...d.map(b => b.high)); t.l = Math.min(...d.map(b => b.low)) } }
-    if(t){ const cls = t.P >= 0 ? 'up' : 'down'; $('hLast').classList.remove('up','down'); $('hLast').classList.add('last','num',cls); $('hChg').textContent = LC.fmtChg(t.P); $('hChg').className = 'chg num ' + cls;
+    if(t){ const P = LC.day.pct(v.market, v.sym, last && v.loadedSym === v.sym ? last.close : t.c, 1), cls = LC.day.cls(P); $('hLast').className = 'last num ' + cls; $('hChg').textContent = LC.day.text(P); $('hChg').className = 'chg num ' + cls; $('hChg').title = LC.day.TIP;
       $('sHigh').textContent = LC.fmtN(t.h, pr); $('sLow').textContent = LC.fmtN(t.l, pr); $('sVol').textContent = LC.fmtBig(t.q) + ' USDT' }
     this.mSymSync && this.mSymSync();
   },
@@ -597,7 +597,7 @@ const app = LC.app = {
   /* 휴대폰 아래 줄 종목 칸: 이름 · 지금 가격 · 오늘 등락 */
   mSymSync(){ const el = this.isPhone && $('mSym'), v = this.v; if(!el || !v) return;
     const nm = v.market === 'hl' ? (v.sym.split(':')[1] || v.sym) : LC.assets.base(v.sym), t = (this.tickers[v.market] || {})[v.sym], px = v.last && v.loadedSym === v.sym ? v.last.close : t && t.c;
-    const b = el.querySelector('b'), sp = el.querySelector('.mb-px'), ch = el.querySelector('.mb-chg'), pt = px ? LC.fmtN(px, v.prec) : '-', ct = t && t.P != null ? LC.fmtChg(t.P) : '', cc = 'mb-chg num ' + (t && t.P != null ? (t.P >= 0 ? 'up' : 'down') : '');
+    const b = el.querySelector('b'), sp = el.querySelector('.mb-px'), ch = el.querySelector('.mb-chg'), pt = px ? LC.fmtN(px, v.prec) : '-', P = px ? LC.day.pct(v.market, v.sym, px, 1) : null, ct = P == null ? '' : LC.day.text(P), cc = 'mb-chg num ' + LC.day.cls(P);
     if(b.textContent !== nm) b.textContent = nm; if(sp.textContent !== pt) sp.textContent = pt; if(ch.textContent !== ct) ch.textContent = ct; if(ch.className !== cc) ch.className = cc;
     /* 내 목록 다음 종목을 밑에 살짝 (위로 밀면 그 종목으로) */
     const nx = this.mSymNext(1), nt = nx ? '↑ ' + (nx[1] === 'hl' ? (nx[0].split(':')[1] || nx[0]) : LC.assets.base(nx[0])) : '', ne = el.querySelector('.mb-next'); if(ne && ne.textContent !== nt) ne.textContent = nt },

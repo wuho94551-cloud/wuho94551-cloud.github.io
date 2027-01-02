@@ -33,7 +33,7 @@
  *  - Cron 트리거: * * * * *  (1분마다)
  */
 
-const VERSION = '3.0';
+const VERSION = '3.1';
 const DEFAULT_ORIGIN = 'https://wuho94551-cloud.github.io';
 const UA = { 'user-agent': 'Mozilla/5.0 (wuho-api)', accept: 'application/json,text/html' };
 
@@ -467,8 +467,9 @@ async function pollUpdates(env){
    1분에 6코인씩 돌아가며 확인해요 (한 코인은 6분에 한 번). 하루가 바뀌면 여섯 묶음이 저마다 그 거래들을 KV(tb:bk:0~5)에 적고, 다 모이면(보통 6분) 자리를 얻은 신호만 하나씩 알려요. 장중에는 자리에 든 거래(tb:mine)의 1차 익절과 손절만 봐요.
    자리가 없는 신호는 담거나 정리할 것이 있는 날에만 한 줄로 적어요. 같은 일은 한 번만 알려요.
    v2.6: 담는 크기는 사이트 돌파 탭의 위험 단계대로 (계좌의 %로만 말해요. 계좌 금액은 서버에 오지 않아요). 단계가 바뀌거나 계좌가 많이 줄어 새 진입을 멈춘 날에는 아침에 따로 알려요.
-   v3.0: A급을 비트코인 돌파일에, 넓은 숏 건너뛰기, 못 담은 신호는 잊기 */
-const TB_COINS = ['BTC', 'ETH', 'SOL', 'ZEC', 'XRP', 'DOGE', 'NEAR', 'BNB', '1000PEPE', 'ENA', 'ADA', 'SUI', 'WLD', 'UNI', 'LINK', 'AAVE', 'TAO', 'AVAX', 'BCH', 'FIL', 'ONDO', 'LTC', 'ARB', 'INJ', 'XLM', 'XMR', 'DOT', 'TRX', 'PENGU', 'FET', '1000SHIB', 'APT', 'HBAR', 'TIA'];
+   v3.0: A급을 비트코인 돌파일에, 넓은 숏 건너뛰기, 못 담은 신호는 잊기
+   v3.1: 코인 34개를 2026-12-31 기준으로 다시 뽑기 (TIA 대신 ZRO) */
+const TB_COINS = ['BTC', 'ETH', 'SOL', 'ZEC', 'XRP', 'DOGE', 'NEAR', 'BNB', '1000PEPE', 'ENA', 'ADA', 'SUI', 'WLD', 'UNI', 'LINK', 'AAVE', 'TAO', 'AVAX', 'BCH', 'FIL', 'ONDO', 'LTC', 'ARB', 'INJ', 'XLM', 'XMR', 'DOT', 'TRX', 'PENGU', 'FET', '1000SHIB', 'APT', 'HBAR', 'ZRO'];
 /* maxW · maxWs: 롱 · 숏의 손절 폭(ATR 2배 ÷ 종가 %) 상한, wA: 이보다 좁으면 A급, xA: A급 롱의 청산 기준 봉 수, mulA · mulS: A급 · 숏의 위험 배수, max · maxB: 자리 수 · 그중 B급 롱, start: 매매 시작일, risk: 첫 단계 위험(B급, 계좌의 %), tol: 버틸 낙폭 %, stepN: 한 단계에서 끝나야 하는 거래 수 (모두 사이트의 기본값) */
 const TBP = { n: 20, x: 10, xA: 15, k: 2, maN: 100, momN: 365, tp1r: 5, tp1Rs: 3, tp1p: 0.33, fee: 0.12, maxW: 12, maxWs: 20, wA: 8, mulA: 2, mulS: 0.5, max: 5, maxB: 2, start: '2026-12-25', risk: 0.25, tol: 50, stepN: 30 };
 /* 사용자마다 다른 자리 규칙 (사이트 돌파 탭에서 보내요): tbn 자리 수 · tbb 그중 B급 · tbs 매매 시작일 · tbx 뺄 코인 · tbk 첫 단계 위험 % · tbu 위험 단계 자동 · tbt 버틸 낙폭 % */

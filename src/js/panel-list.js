@@ -64,12 +64,12 @@ const P = LC.listP = {
   /* 아래쪽 종목 상세 */
   detail(){
     const v = this.app.v, el = this.el.querySelector('.detail'); if(!v || !el) return;
-    const t = (this.app.tickers[v.market] || {})[v.sym] || {}, last = v.last ? v.last.close : t.c, pr = v.prec, P = t.P || 0, cls = P >= 0 ? 'up' : 'down';
-    const chg = last && t.P != null ? last - last/(1 + P/100) : null, f = this.app.fund && this.app.fund.sym === v.sym ? this.app.fund : null;
+    const t = (this.app.tickers[v.market] || {})[v.sym] || {}, last = v.last ? v.last.close : t.c, pr = v.prec, P = last ? LC.day.pct(v.market, v.sym, last, 1) : null, cls = LC.day.cls(P);
+    const chg = P != null ? last - last/(1 + P/100) : null, f = this.app.fund && this.app.fund.sym === v.sym ? this.app.fund : null;
     const hl = LC.hl && LC.hl.ready ? LC.hl.positions(v.sym.replace(/USDT$/, '').replace(/^1000/, 'k')) : [], lv = hl.filter(p => p.szi > 0).reduce((s, p) => s + p.val, 0), sv = hl.filter(p => p.szi < 0).reduce((s, p) => s + p.val, 0);
     const kv = (k, val) => `<div class="dk"><span>${k}</span><b class="num">${val}</b></div>`;
     el.innerHTML = `<div class="d-h">${LC.assets.icon(v.sym, v.market, 26)}<b>${esc(LC.assets.base(v.sym))}</b><span class="dim">${esc(LC.assets.info(v.sym, v.market)[0])}</span><span class="dim" style="margin-left:auto;font-size:11px">${v.market === 'hl' ? '무기한 · 하이퍼리퀴드 ' + esc((v.sym.split(':')[0] || '').toUpperCase()) : v.market === 'futures' ? 'USDT 무기한 · 바이낸스' : 'USDT 현물 · 바이낸스'}</span></div>
-      <div class="d-p"><span class="num big ${cls}">${last ? LC.fmtN(last, pr) : '-'}</span><span class="dim">USDT</span><span class="num ${cls}">${chg != null ? (chg >= 0 ? '+' : '') + LC.fmtN(chg, pr) : ''}</span><span class="num ${cls}">${t.P != null ? LC.fmtChg(P) : ''}</span></div>
+      <div class="d-p"><span class="num big ${cls}">${last ? LC.fmtN(last, pr) : '-'}</span><span class="dim">USDT</span><span class="num ${cls}">${chg != null ? (chg >= 0 ? '+' : '') + LC.fmtN(chg, pr) : ''}</span><span class="num ${cls}" title="${LC.day.TIP}">${P != null ? LC.day.text(P) : ''}</span></div>
       <div class="d-live"><i class="dotl"></i>${v.kws ? '실시간' : '연결 중'}</div>
       <div class="d-grid">${kv('24h 고가', t.h ? LC.fmtN(t.h, pr) : '-')}${kv('24h 저가', t.l ? LC.fmtN(t.l, pr) : '-')}${kv('24h 거래대금', t.q ? LC.fmtBig(t.q) : '-')}
         ${v.market === 'futures' ? kv('펀딩비', f ? `<span class="${f.rate >= 0 ? 'up' : 'down'}">${(f.rate*100).toFixed(4)}%</span>` : '-') + kv('다음 펀딩', f ? LC.fmtDur(Math.max(0, f.next - Date.now())) : '-')
@@ -159,14 +159,16 @@ const P = LC.listP = {
   },
   sortL(L, k, d){
     const A = LC.assets, TK = this.app.tickers, mc = x => A.info(x[0], x[1])[1] || ((TK[x[1]] || {})[x[0]] || {}).q || 0, tv = x => ((TK[x[1]] || {})[x[0]] || {});
+    /* 일봉 등락 순: 시가를 아직 못 받은 종목은 어느 쪽으로 정렬해도 맨 뒤 */
+    if(k === 'P'){ const V = new Map(L.map(x => [x, LC.day.pct(x[1], x[0])])); return L.slice().sort((a, b) => { const p = V.get(a), q = V.get(b); return p == null || q == null ? (p == null) - (q == null) : d*(p - q) }) }
     return L.slice().sort((a, b) => k === 's' ? d*(A.base(a[0]).localeCompare(A.base(b[0]))) : k === 'm' ? d*(mc(a) - mc(b)) : d*((tv(a)[k] || 0) - (tv(b)[k] || 0)));
   },
   row(s, m){
-    const t = (this.app.tickers[m] || {})[s] || {}, fav = this.favs(m).includes(s), cls = (t.P||0) >= 0 ? 'up' : 'down', A = LC.assets, [nm, mc] = A.info(s, m);
+    const t = (this.app.tickers[m] || {})[s] || {}, fav = this.favs(m).includes(s), A = LC.assets, [nm, mc] = A.info(s, m);
     const ex = m === 'hl' ? LC.hlm.label(s) : m === 'futures' ? 'BINANCE' : 'BINANCE 현물', g = A.group(s, m), main = g === 'kr' || g === 'cmd' || g === 'fx' ? nm : A.base(s), sub2 = g === 'kr' || g === 'cmd' || g === 'fx' ? A.base(s) : nm;
     return `<div class="wrow ${this.app.v && s === this.app.v.sym ? 'sel' : ''}" data-s="${esc(s)}" data-m="${m}"><button class="star ${fav?'on':''}" data-star="1" aria-label="즐겨찾기">${fav ? '★' : '☆'}</button>
       ${A.icon(s, m, 24)}<div class="nm"><b>${esc(main)}${m === 'hl' ? '<i class="xb hl">HL</i>' : m === 'spot' ? '<i class="xb">현물</i>' : ''}</b><small title="${esc(ex)}">${esc(sub2 && sub2 !== main ? sub2 : m === 'hl' ? ex : m === 'spot' ? 'USDT 현물' : 'USDT 무기한')}</small></div>
-      <div class="px num">${t.c != null ? LC.fmtPx(t.c) : '-'}</div><div class="pc num ${cls}">${t.P != null ? LC.fmtChg(t.P) : '-'}</div>${this.col4 === 'spark' ? `<div class="mc sp" data-sp="${esc(s)}|${m}">${this.sparkSvg(s, m)}</div>` : `<div class="mc num">${mc ? cap(mc) : t.q ? cap(t.q) : '-'}</div>`}</div>`;
+      <div class="px num">${t.c != null ? LC.fmtPx(t.c) : '-'}</div>${LC.day.cell(m, s, 'div', 'pc')}${this.col4 === 'spark' ? `<div class="mc sp" data-sp="${esc(s)}|${m}">${this.sparkSvg(s, m)}</div>` : `<div class="mc num">${mc ? cap(mc) : t.q ? cap(t.q) : '-'}</div>`}</div>`;
   },
   /* 24시간 흐름: 1시간봉 24개를 화면에 보이는 줄만 받아 와서 작은 선으로 그려요 (10분 보관) */
   sparkSvg(s, m){ const c = (this.spc || {})[s + '|' + m]; if(!c || !c.p.length) return '';
@@ -200,7 +202,7 @@ const P = LC.listP = {
       el.querySelector('.ls-subs').innerHTML = C[2].map(([k, n]) => `<button data-sub="${k}" class="${cur === k ? 'on' : ''}">${n}</button>`).join('') }
     const s = this.syms(), favMode = this.top === 'fav' && !(el.querySelector('#q').value || '').trim(), sk = favMode ? this.favKey : this.sortKey, sd = favMode ? this.favDir : this.sortDir, ar = k => sk === k ? (sd > 0 ? ' ▲' : ' ▼') : '';
     const isCap = !all || this.cat === 'coin', mk = isCap && this.sortKey !== 'q' ? 'm' : 'q';
-    el.querySelector('.lhead').innerHTML = `<div data-s="s" style="grid-column:1/3" title="${favMode ? '머리줄을 눌러 정렬 · 같은 칸을 세 번 누르면 내 순서로 · 종목을 꾹 눌러 끌면 순서를 바꿔요' : '이름순'}">종목${ar('s')}${favMode && !sk ? `<small class="dim"> · ${(store.get('lsFavOrd_' + this.market, null) || []).length ? '내 순서' : '담은 순서'}</small>` : ''}</div><div data-s="c">현재가${ar('c')}</div><div data-s="P">일봉${ar('P')}</div>${this.col4 === 'spark' ? `<div class="col4" data-col4="1" title="눌러서 ${isCap ? '시총' : '거래대금'} 보기로 바꾸기">24시간 ▾</div>` : `<div class="col4"><span data-s="${isCap ? 'm' : 'q'}" title="${isCap ? '시가총액 (없으면 하루 거래대금)' : '하루 거래대금'}">${isCap ? '시총' : '거래대금'}${ar(isCap ? 'm' : 'q')}</span><span class="c4b" data-col4="1" title="24시간 흐름 보기로 바꾸기">▾</span></div>`}`;
+    el.querySelector('.lhead').innerHTML = `<div data-s="s" style="grid-column:1/3" title="${favMode ? '머리줄을 눌러 정렬 · 같은 칸을 세 번 누르면 내 순서로 · 종목을 꾹 눌러 끌면 순서를 바꿔요' : '이름순'}">종목${ar('s')}${favMode && !sk ? `<small class="dim"> · ${(store.get('lsFavOrd_' + this.market, null) || []).length ? '내 순서' : '담은 순서'}</small>` : ''}</div><div data-s="c">현재가${ar('c')}</div><div data-s="P" title="${LC.day.TIP}">일봉${ar('P')}</div>${this.col4 === 'spark' ? `<div class="col4" data-col4="1" title="눌러서 ${isCap ? '시총' : '거래대금'} 보기로 바꾸기">24시간 ▾</div>` : `<div class="col4"><span data-s="${isCap ? 'm' : 'q'}" title="${isCap ? '시가총액 (없으면 하루 거래대금)' : '하루 거래대금'}">${isCap ? '시총' : '거래대금'}${ar(isCap ? 'm' : 'q')}</span><span class="c4b" data-col4="1" title="24시간 흐름 보기로 바꾸기">▾</span></div>`}`;
     el.querySelector('.ls-n').textContent = s.length + '개';
     /* 주식·원자재 칸이 저장돼 있어 바로 열려도 하이퍼리퀴드 시세를 받기 시작해요 (안 하면 '불러오는 중'에서 멈춰요) */
     if(all && this.cat !== 'coin') LC.hlm.start();
@@ -265,9 +267,8 @@ const P = LC.listP = {
     if(this.el.hidden) return;
     const map = {}; this.list.querySelectorAll('.wrow').forEach(r => { if(r.dataset.m === this.market) map[r.dataset.s] = r });
     const T = this.app.tickers[this.market];
-    ch.forEach(([s, dir]) => { const r = map[s]; if(!r) return; const t = T[s], cls = t.P >= 0 ? 'up' : 'down';
-      const px = r.querySelector('.px'), pc = r.querySelector('.pc');
-      px.textContent = LC.fmtPx(t.c); pc.textContent = LC.fmtChg(t.P); pc.className = 'pc num ' + cls;
+    ch.forEach(([s, dir]) => { const r = map[s]; if(!r) return; const t = T[s], px = r.querySelector('.px');
+      px.textContent = LC.fmtPx(t.c); LC.day.paint(r.querySelector('.pc'), LC.day.pct(this.market, s, t.c));
       const now = Date.now(), lf = this.lastFl[s] || 0; if(now - lf < 1000) return; this.lastFl[s] = now;
       px.classList.remove('fx-up','fx-dn'); void px.offsetWidth; px.classList.add(dir > 0 ? 'fx-up' : 'fx-dn') });
   },
@@ -277,4 +278,6 @@ LC.panels.push(P);
 
 /* 아주 작은 이벤트 버스: 다른 창들이 시세 흐름을 함께 쓰도록 */
 LC.bus = LC.bus || { h:{}, on(k, f){ (this.h[k] = this.h[k] || []).push(f) }, emit(k, d){ (this.h[k] || []).forEach(f => { try{ f(d) }catch(e){ console.error(e) } }) } };
+/* 등락 순으로 보고 있으면, 오늘 시가가 들어오는 대로 1.5초에 한 번 다시 줄을 세워요 */
+let dayT = 0; LC.bus.on('dayOpen', () => { const k = P.top === 'fav' && !((P.el && P.el.querySelector('#q') || {}).value || '').trim() ? P.favKey : P.sortKey; if(k !== 'P' || dayT || !P.el || P.el.hidden) return; dayT = setTimeout(() => { dayT = 0; P.render() }, 1500) });
 })();

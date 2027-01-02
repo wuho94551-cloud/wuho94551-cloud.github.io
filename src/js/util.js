@@ -321,7 +321,7 @@ function bigAlert(o){
   if(store.get('alertBig', true) === false){ toast(`${o.tag ? '[' + o.tag + '] ' : ''}${o.title}${o.sub ? ' · ' + o.sub : ''}`, o.dir === 'down' ? 'err' : 'ok', 5000, () => { const g = alGo(o); if(g) g.f() }); return }   /* 차트 위 큰 알림 끔 → 작은 알림만 */
   bigQ.push(o); if(!bigOn) bigNext() }
 function bigNext(){
-  const o = bigQ.shift(); if(!o){ bigOn = false; return } bigOn = true; const g = o._test ? null : alGo(o);
+  const o = bigQ.shift(); document.body.classList.toggle('has-bigal', !!o); if(!o){ bigOn = false; return } bigOn = true; const g = o._test ? null : alGo(o);
   const host = document.querySelector('.main') || document.body, el = document.createElement('div'), wide = !!(o.list && o.list.length); el.className = 'bigal ' + (o.dir || '') + (wide ? ' wide' : '') + ' p-' + store.get('alertPos', 'tc');
   el.innerHTML = `${o.tag ? `<span class="ba-tag">${esc(o.tag)}</span>` : ''}<b class="ba-t">${esc(o.title)}</b><span class="ba-s">${o.dirText ? `<i class="ba-d">${esc(o.dirText)}</i>` : ''}${esc(o.sub || '')}</span>${o.list && o.list.length ? `<span class="ba-l">${o.list.slice(0, 10).map(esc).join('<br>')}${o.list.length > 10 ? `<br>외 ${o.list.length - 10}줄${o.go ? ' · 누르면 모두 볼 수 있어요' : ''}` : ''}</span>` : ''}${g ? `<span class="ba-g">${esc(g.t)} ›</span>` : ''}<button class="ba-x" aria-label="알림 닫기" title="닫기">✕</button>`;
   el.title = g ? g.tip : '누르면 닫혀요'; host.appendChild(el); requestAnimationFrame(() => el.classList.add('in'));

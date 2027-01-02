@@ -5,6 +5,7 @@
    계산은 사이트의 지표 파일(js/ind*.js)을 그대로 불러서 해요. 그래서 차트에 뜨는 타점과 같은 규칙이고, 설정은 기본값이에요.
    시세는 바이낸스가 누구나 받게 공개해 둔 지난 봉 묶음(data.binance.vision의 S3)이에요. 하루치 묶음은 다음 날 저녁(한국 시간 7시쯤)에 올라와서, 성적은 늘 어제나 그제까지예요.
    쓰는 법: node tools/rules.js [--out 폴더] [--cache 폴더] [--to 2026-12-22] [--only sc_bss,tb] [--days 365]
+     --since 1798761600 을 붙이면 그 시각(지난번 rules.json의 to)보다 새 시세가 있을 때만 계산해요. 없으면 파일을 만들지 않고 끝내요
      --only로 일부만 계산하면 "오늘 볼 신호"는 세지 않아요 (--pick을 붙이면 고른 것만으로 세요)
    한 번 받은 묶음은 cache 폴더에 두고 다시 써요. */
 const fs = require('fs'), path = require('path'), vm = require('vm'), zlib = require('zlib');
@@ -104,6 +105,7 @@ const NC = 24, sum = (T, to, days, isUp) => { const lo = to - days * DAY, L = T.
   const need = [['5m', COINS.main], ['15m', COINS.main], ['1h', [...COINS.main, ...COINS.fs, ...COINS.u4]], ['4h', [...COINS.ew, ...COINS.u4]], ['1d', COINS.tb]].flatMap(([tf, L]) => [...new Set(L)].map(s => [s, tf])), has = (s, tf, t) => file(`futures/um/daily/klines/${s}/${tf}/${s}-${tf}-${iso(t)}.zip`, true).then(b => !!b);
   if(arg('to')) TO = Date.parse(arg('to') + 'T00:00:00Z') / 1000; else { TO = Math.floor(real / DAY) * DAY + DAY; for(let k = 0; k < 6; k++){ TO -= DAY; if(!await has('BTCUSDT', '5m', TO - DAY)) continue;   /* 올라오는 중이라 아직 없는 코인이 있으면 하루 앞까지만 써요 (그 전날도 없으면 거래가 끝난 코인) */
       const miss = await Promise.all(need.map(async ([s, tf]) => !await has(s, tf, TO - DAY) && await has(s, tf, TO - 2 * DAY))), n = miss.filter(Boolean).length; if(!n) break; log(`${iso(TO - DAY)} 묶음이 아직 다 안 올라왔어요 (${n}개)`) } }
+  if(+arg('since', 0) >= TO){ log(`새 시세가 없어요 (지난번 계산도 ${iso(TO)} 0시까지). 이번은 건너뛰어요`); return }
   NOW = TO * 1000 + 6e4; const LC = load(), S = SRC(LC).filter(x => !ONLY.length || ONLY.includes(x.id)), out = { v: 1, to: TO, at: real, days: DAYS, fee: FEE, r0: 0, reg: '', src: {} }, all = { v: 1, to: TO, at: real, coins: [], src: {} }, ci = new Map(), cix = s => { if(!ci.has(s)){ ci.set(s, all.coins.length); all.coins.push(s) } return ci.get(s) };
   /* 날마다의 장세: 전날 비트코인 일봉 종가가 100일 평균 위면 상승장 (추세 돌파 · "지금" 탭과 같은 기준). reg = r0번째 날(1970년부터 센 날)부터 하루에 한 글자씩. 기간 전에 들어간 거래도 있어서 앞을 넉넉히 적어요 */
   const BD = (await bars('futures', 'BTCUSDT', '1d', TO - (DAYS + 420) * DAY)).map(toBar), UP = new Map(); for(let i = 100; i < BD.length; i++){ let a = 0; for(let j = i - 100; j < i; j++) a += BD[j].close; UP.set(BD[i].time / DAY, BD[i - 1].close > a / 100) }
