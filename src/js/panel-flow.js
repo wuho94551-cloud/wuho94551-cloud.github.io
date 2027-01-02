@@ -324,7 +324,7 @@ const MOVE = {
     else LC.toast(`한꺼번에 ${[up ? `급등 ${up}개` : '', dn ? `급락 ${dn}개` : ''].filter(Boolean).join(' · ')} · ${[...hits].sort((a, b) => Math.abs(b.ch) - Math.abs(a.ch)).slice(0, 3).map(h => `${nm(h.s)} ${LC.fmtPct(h.ch)}`).join(', ')}`, up >= dn ? 'up' : 'down', 6000);
   },
   render(){
-    this.feed.innerHTML = this.events.length ? this.events.map(e => `<div class="frow mv" data-s="${esc(e.s)}" data-m="${e.m}"><span><b>${esc(e.s.replace(/USDT$/,''))}</b> <small class="dim">${e.w}</small></span>
+    this.feed.innerHTML = this.events.length ? this.events.map(e => `<div class="frow mv" data-s="${esc(e.s)}" data-m="${e.m}"><span>${LC.fav.btn(e.s, e.m)}<b>${esc(e.s.replace(/USDT$/,''))}</b> <small class="dim">${e.w}</small></span>
       <span class="num ${e.ch > 0 ? 'up' : 'down'}">${e.ch > 0 ? '급등' : '급락'} ${LC.fmtPct(e.ch)}</span><span class="num dim">${LC.fmtClock(e.T)}</span></div>`).join('')
       : '<div class="empty">아직 기준을 넘은 종목이 없어요. 켜 두면 여기 쌓여요.</div>';
   }

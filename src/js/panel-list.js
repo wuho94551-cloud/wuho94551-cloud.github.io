@@ -11,6 +11,7 @@ const P = LC.listP = {
     el.innerHTML = `<div class="ls-top"><div class="ls-tabs"><button data-top="fav">내 목록</button><button data-top="all">전체 종목</button></div><span class="ls-n num"></span><button class="ls-addsec" title="내 목록에 구역(그룹)을 만들어요. 종목을 꾹 눌러 끌어서 구역 사이로 옮기거나, 오른쪽 클릭으로 옮겨요">+ 구역</button></div>
       <div class="ls-cats"></div><div class="ls-subs"></div>
       <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><input id="q" placeholder="종목 찾기" autocomplete="off" aria-label="종목 찾기"></div>
+      <div class="ls-rec" hidden></div>
       <div class="lhead"></div>
       <div class="list"></div><div class="lgrip" title="끌어서 높이 조절"></div><div class="detail"></div>`;
     const det = el.querySelector('.detail'), grip = el.querySelector('.lgrip'); det.style.height = store.get('detailH', 300) + 'px';
@@ -24,6 +25,7 @@ const P = LC.listP = {
     el.querySelector('.ls-tabs').onclick = e => { const b = e.target.closest('[data-top]'); if(!b) return; this.top = b.dataset.top; store.set('lsTop', this.top); this.render() };
     el.querySelector('.ls-cats').onclick = e => { const b = e.target.closest('[data-cat]'); if(!b) return; this.cat = b.dataset.cat; store.set('lsCat', this.cat); this.fixMarket(); this.render() };
     el.querySelector('.ls-subs').onclick = e => { const b = e.target.closest('[data-sub]'); if(!b) return; this.sub[this.cat] = b.dataset.sub; store.set('lsSub', this.sub); this.fixMarket(); this.render() };
+    el.querySelector('.ls-rec').onclick = e => { if(e.target.closest('[data-clr]')){ store.set('srRecent', []); this.recent(); return } const b = e.target.closest('[data-s]'); if(b) app.openSymbol(b.dataset.s, b.dataset.m) };
     el.querySelector('#q').oninput = () => this.render();
     el.querySelector('.ls-addsec').onclick = () => this.secName('', nm => this.secAdd(nm));
     el.querySelector('.lhead').onclick = e => { if(e.target.closest('[data-col4]')){ this.col4 = this.col4 === 'spark' ? 'cap' : 'spark'; store.set('lsCol4', this.col4); this.render(); return }
@@ -39,8 +41,7 @@ const P = LC.listP = {
         if(e.target.closest('.wsec-m')){ const r = e.target.closest('.wsec-m').getBoundingClientRect(); return LC.ctxMenu(Math.max(8, r.right - 200), r.bottom + 4, this.secMenu(id)) }
         const C = store.get('lsSecCol', {}); if(C[id]) delete C[id]; else C[id] = 1; store.set('lsSecCol', C); this.render(); return }
       const st = e.target.closest('[data-star]');
-      if(st){ const r = st.closest('.wrow'), m = r.dataset.m, sy = r.dataset.s, f = this.favs(m); store.set('favs_'+m, f.includes(sy) ? f.filter(x => x !== sy) : [...f, sy]);
-        if(f.includes(sy)) ['futures','spot'].forEach(k => { const o = store.get('lsFavOrd_' + k, null); if(o && o.includes(m + '|' + sy)) store.set('lsFavOrd_' + k, o.filter(x => x !== m + '|' + sy)) }); this.render(); return }
+      if(st){ const r = st.closest('.wrow'), m = r.dataset.m; app.favToggle(r.dataset.s, m); return }
       const r = e.target.closest('.wrow'); if(r) app.openSymbol(r.dataset.s, r.dataset.m);
     };
     this.dragInit();
@@ -58,7 +59,11 @@ const P = LC.listP = {
   /* 주식·원자재는 바이낸스 선물에만 있어요 */
   fixMarket(){ if(this.top !== 'fav' && this.cat !== 'coin') LC.hlm.start(); if(this.top !== 'all') return; const want = this.cat === 'coin' ? this.subOf('coin') : 'futures'; if(want !== this.market) this.onMarket(want) },
   favs(m){ m = m || this.market; return store.get('favs_' + m, m === 'hl' ? [] : ['BTCUSDT','ETHUSDT','SOLUSDT','XRPUSDT','DOGEUSDT','BNBUSDT']) },
-  onSymbol(v){ if(v.market !== this.market && v.market !== 'hl') this.onMarket(v.market); else this.markSel(); if(v.market === 'hl') LC.hlm.start(); this.oi = null; this.loadOI(); this.detail() },
+  /* 최근 본 종목 단추 줄 (지금 보는 종목은 빼고). 글자를 치는 동안은 숨겨요 */
+  recent(){ const el = this.el && this.el.querySelector('.ls-rec'), v = this.app.v; if(!el || !v) return; const A = LC.assets, L = (this.el.querySelector('#q').value || '').trim() ? [] : store.get('srRecent', []).filter(x => x && x.s && !(x.s === v.sym && x.m === v.market)).slice(0, 10);
+    const h = L.length ? `<span>최근 본</span><div>${L.map(x => { const nm = ['kr', 'cmd', 'fx'].includes(A.group(x.s, x.m)) ? A.info(x.s, x.m)[0] : A.base(x.s); return `<button data-s="${esc(x.s)}" data-m="${esc(x.m)}" title="${esc(nm)} 차트 열기">${A.icon(x.s, x.m, 14)}${esc(nm)}${x.m === 'spot' ? '<small>현물</small>' : ''}</button>` }).join('')}</div><button data-clr title="최근 본 종목 지우기" aria-label="최근 본 종목 지우기">✕</button>` : '';
+    if(h !== this._rec){ this._rec = h; el.innerHTML = h; el.hidden = !h } },
+  onSymbol(v){ this.recent(); if(v.market !== this.market && v.market !== 'hl') this.onMarket(v.market); else this.markSel(); if(v.market === 'hl') LC.hlm.start(); this.oi = null; this.loadOI(); this.detail() },
   async loadOI(){ const v = this.app.v; if(!v || v.market !== 'futures' || this.el.hidden) return;
     try{ const d = await LC.getJSON(`${LC.EP.futures.rest}/openInterest?symbol=${v.sym}`); if(v.sym === d.symbol) this.oi = { sym:v.sym, q:+d.openInterest } }catch(e){} },
   /* 아래쪽 종목 상세 */
@@ -203,7 +208,7 @@ const P = LC.listP = {
     const s = this.syms(), favMode = this.top === 'fav' && !(el.querySelector('#q').value || '').trim(), sk = favMode ? this.favKey : this.sortKey, sd = favMode ? this.favDir : this.sortDir, ar = k => sk === k ? (sd > 0 ? ' ▲' : ' ▼') : '';
     const isCap = !all || this.cat === 'coin', mk = isCap && this.sortKey !== 'q' ? 'm' : 'q';
     el.querySelector('.lhead').innerHTML = `<div data-s="s" style="grid-column:1/3" title="${favMode ? '머리줄을 눌러 정렬 · 같은 칸을 세 번 누르면 내 순서로 · 종목을 꾹 눌러 끌면 순서를 바꿔요' : '이름순'}">종목${ar('s')}${favMode && !sk ? `<small class="dim"> · ${(store.get('lsFavOrd_' + this.market, null) || []).length ? '내 순서' : '담은 순서'}</small>` : ''}</div><div data-s="c">현재가${ar('c')}</div><div data-s="P" title="${LC.day.TIP}">일봉${ar('P')}</div>${this.col4 === 'spark' ? `<div class="col4" data-col4="1" title="눌러서 ${isCap ? '시총' : '거래대금'} 보기로 바꾸기">24시간 ▾</div>` : `<div class="col4"><span data-s="${isCap ? 'm' : 'q'}" title="${isCap ? '시가총액 (없으면 하루 거래대금)' : '하루 거래대금'}">${isCap ? '시총' : '거래대금'}${ar(isCap ? 'm' : 'q')}</span><span class="c4b" data-col4="1" title="24시간 흐름 보기로 바꾸기">▾</span></div>`}`;
-    el.querySelector('.ls-n').textContent = s.length + '개';
+    this.recent(); el.querySelector('.ls-n').textContent = s.length + '개';
     /* 주식·원자재 칸이 저장돼 있어 바로 열려도 하이퍼리퀴드 시세를 받기 시작해요 (안 하면 '불러오는 중'에서 멈춰요) */
     if(all && this.cat !== 'coin') LC.hlm.start();
     const loading = all && this.cat !== 'coin' && !LC.hlm.ready ? '<div class="ls-note">하이퍼리퀴드 종목도 불러오는 중…</div>' : '';

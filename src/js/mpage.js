@@ -47,7 +47,7 @@ const MP = {
   init(app){ if(this.app) return; this.app = app; const root = document.querySelector('.app'), main = document.querySelector('.main'); if(!root || !main) return;
     const top = this.top = document.createElement('div'); top.id = 'mtop';
     top.innerHTML = `<div class="mt-row"><button class="mt-sym" id="mtSym" title="눌러서 종목 찾기"><b></b><span class="mt-tag"></span><i class="mt-caret">▾</i><small class="mt-name"></small></button>
-        <span class="mt-act"><button data-a="fav" aria-label="관심 항목에 넣기">${SVG(STAR)}</button><button data-a="al" aria-label="알림">${SVG(BELL)}</button></span></div>
+        <span class="mt-act"><button data-a="fav" aria-label="즐겨찾기에 넣기">${SVG(STAR)}</button><button data-a="al" aria-label="알림">${SVG(BELL)}</button></span></div>
       <div class="mt-px"><div class="mt-l"><b class="mt-last num">-</b><div class="mt-sub num"></div><div class="mt-mark num"></div></div>
         <dl class="mt-r num"><dt>24시간 고가</dt><dd data-k="h">-</dd><dt>24시간 저가</dt><dd data-k="l">-</dd><dt>24시간 거래대금</dt><dd data-k="q">-</dd><dt data-k="fl">펀딩비</dt><dd data-k="f">-</dd><dt data-k="nl">다음 펀딩</dt><dd data-k="n">-</dd></dl></div>`;
     main.after(top);
@@ -194,7 +194,7 @@ const MP = {
     dd('fl').hidden = dd('f').hidden = dd('nl').hidden = dd('n').hidden = v.market !== 'futures';
     setH(dd('f'), rate == null ? '-' : `<span class="${cls(rate)}">${(rate * 100).toFixed(4)}%</span>`); setT(dd('n'), next > Date.now() ? hms(next - Date.now()) : '-');
     const fav = el.querySelector('[data-a=fav]'), on = A.favOf ? A.favOf(v.market).includes(v.sym) : false;
-    if(fav.classList.contains('on') !== on){ fav.classList.toggle('on', on); fav.setAttribute('aria-label', on ? '관심 항목에서 빼기' : '관심 항목에 넣기') } },
+    if(fav.classList.contains('on') !== on){ fav.classList.toggle('on', on); fav.setAttribute('aria-label', on ? '즐겨찾기에서 빼기' : '즐겨찾기에 넣기') } },
   /* 기간별 등락: 일봉을 한 번 받아 10분 보관 */
   async loadRet(v){ const key = v.market + '|' + v.sym; if(this.rcBusy === key) return; this.rcBusy = key;
     try{ let k;

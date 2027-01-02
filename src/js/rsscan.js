@@ -62,7 +62,7 @@ const P = {
   render(){
     if(!this.el || this.el.hidden) return; const head = this.el.querySelector('.tb-head'), feed = this.el.querySelector('.tb-feed'), V = R.now(), al = `<div class="tb-mk"><span class="${this.cfg.alert ? 'up' : 'dim'}">${this.cfg.alert ? '🔔 월요일 알림 켜짐' : '알림 꺼짐'}</span>`; if(V) this.at = V.at;
     if(!V){ head.innerHTML = '<div class="tb-sum"><b>상대강도 14종목</b> <span class="dim tb-st"></span></div>'; feed.innerHTML = `<div class="empty">${this.busy ? '40종목의 일봉을 받는 중이에요…' : '비트코인 일봉을 받지 못했어요. 새로고침을 눌러 주세요.'}</div>`; return this.status() }
-    const N = V.now, bt = N.W.get('BTC'), G = R.early(V) ? R.gone(V) : [], line = (b, tag, val, sub) => `<div class="frow tb ew-r" data-s="${esc(b)}"><span><b>${esc(R.nm(b))}</b></span><span>${tag}</span><span class="num">${val}</span><small class="dim tb-2">${sub}</small></div>`,
+    const N = V.now, bt = N.W.get('BTC'), G = R.early(V) ? R.gone(V) : [], line = (b, tag, val, sub) => `<div class="frow tb ew-r" data-s="${esc(b)}">${LC.fav.name(b + 'USDT', R.nm(b))}<span>${tag}</span><span class="num">${val}</span><small class="dim tb-2">${sub}</small></div>`,
       sec = (t, n, tip, body) => n ? `<div class="nw-g" title="${tip}">${t} <span>${n}</span></div>${body}` : '', tg = d => `<b class="tb-t ${d > 0 ? 'sig' : 'sgs'}">${d > 0 ? '▲ 롱' : '▼ 숏'}</b>`,
       out = sec(N.on ? '정리할 지난주 종목' : '지난주 목록 모두 정리', G.length, '지난주에는 있었는데 이번 주 같은 방향 목록에는 없는 코인이에요. 이미 손절됐으면 넘어가세요', G.map(([b, d]) => line(b, tg(d), '', '<span class="ew-l"><b>월요일 오전 9시에 시장가로 정리</b> (이미 손절됐으면 넘어가세요)</span>')).join('')),
       /* 순위에서 뺀 코인과 까닭 */

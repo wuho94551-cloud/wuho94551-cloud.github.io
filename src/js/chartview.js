@@ -43,7 +43,7 @@ class ChartView {
     this.candles = []; this.shown = []; this.inds = []; this.prec = 2; this.replay = null; this.log = false;
     const box = this.box = document.createElement('div'); box.className = 'cv';
     box.innerHTML = `<div class="cv-chart"></div>
-      <div class="lg"><div class="lg1"><b class="lg-t"></b><span class="lg-bs"><button type="button" class="lg-b" data-lg="info" title="코인 정보: 설명 · 시가총액 · 유통량 · 링크" aria-label="코인 정보"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.1"/></svg></button><button type="button" class="lg-b" data-lg="cmp" title="종목 비교: 다른 종목을 같은 차트에 겹쳐 보기" aria-label="종목 비교"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></span><span class="lg-mk"></span><span class="lg-o"></span><button type="button" class="lg-off" hidden>평소와 다름 <b></b></button></div><div class="lg-i"></div></div><div class="lg-p"></div>
+      <div class="lg"><div class="lg1"><b class="lg-t"></b><span class="lg-bs"><button type="button" class="lg-b lg-fv" data-lg="fav" aria-label="즐겨찾기" aria-pressed="false"></button><button type="button" class="lg-b" data-lg="info" title="코인 정보: 설명 · 시가총액 · 유통량 · 링크" aria-label="코인 정보"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.1"/></svg></button><button type="button" class="lg-b" data-lg="cmp" title="종목 비교: 다른 종목을 같은 차트에 겹쳐 보기" aria-label="종목 비교"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></span><span class="lg-mk"></span><span class="lg-o"></span><button type="button" class="lg-off" hidden>평소와 다름 <b></b></button></div><div class="lg-i"></div></div><div class="lg-p"></div>
       <div class="cv-cd num"></div><div class="cv-lat" hidden><i></i><span></span></div><div class="cv-load"><div class="cv-sk"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
       <div class="cv-replay" hidden><div class="rp-x" hidden></div><div class="rp-c"><span class="rp-t">리플레이</span><button data-r="back" title="한 봉 뒤로 (Shift+←)" aria-label="한 봉 뒤로">${RI('M18 5l-9 7 9 7zM6 5v14')}</button><button data-r="play" title="재생/멈춤" aria-label="재생">${RI_PLAY}</button><button data-r="step" title="한 봉 앞으로 (Shift+→)" aria-label="한 봉 앞으로">${RI('M6 5l9 7-9 7zM18 5v14')}</button>
         <select data-r="speed" aria-label="속도"><option value="1000">1x</option><option value="333">3x</option><option value="100">10x</option></select><span class="rp-time num"></span><button data-r="end" hidden>결과 보기</button><button data-r="exit">실시간으로</button></div></div>`;
@@ -77,7 +77,7 @@ class ChartView {
       if(e.target.closest('.lg-all')){ this.eyeAll(); return }
       /* 범례 옆 작은 단추: 코인 정보 · 종목 비교 (메뉴를 거치지 않고 바로) */
       if(e.target.closest('.lg-off')){ LC.norm && LC.norm.open(); return }
-      const lb = e.target.closest('.lg-b'); if(lb){ this.app && this.app.setActive && this.app.setActive(this); if(lb.dataset.lg === 'info'){ LC.oflow && LC.oflow.open('info') } else LC.compare && LC.compare.open(); return }
+      const lb = e.target.closest('.lg-b'); if(lb){ this.app && this.app.setActive && this.app.setActive(this); if(lb.dataset.lg === 'info'){ LC.oflow && LC.oflow.open('info') } else if(lb.dataset.lg === 'fav') this.app.favToggle(this.sym, this.market); else LC.compare && LC.compare.open(); return }
       if(e.target.closest('.lgr')) this.onLegendClick(e) });
     box.addEventListener('dblclick', e => { const row = e.target.closest('.lgr'); if(!row || e.target.closest('button')) return; const ind = this.inds.find(i => i.id === row.dataset.id); if(ind) this.editInd(ind) });
     /* 휴대폰은 처음에 지표 이름을 접어 둬요 (차트를 덜 가리게). 한 번 펼치거나 접으면 그대로 기억해요 */
@@ -666,7 +666,7 @@ class ChartView {
 
   /* 범례 */
   /* 범례 제목: 전체 (BTCUSDT.P · 4시간 · BINANCE) / 짧게 (BTC · 4시간) / 종목만 (BTCUSDT.P) — 차트 설정 → 상태줄 */
-  setTitle(){ const el = this.q('.lg-t'); if(!el) return; const f = (LC.chartStyle && LC.chartStyle.get().titleFmt) || 'full', tfn = (LC.TF.find(x=>x[0]===this.tf)||[,''])[1];
+  setTitle(){ const el = this.q('.lg-t'); if(!el) return; if(LC.fav) LC.fav.view(this); const f = (LC.chartStyle && LC.chartStyle.get().titleFmt) || 'full', tfn = (LC.TF.find(x=>x[0]===this.tf)||[,''])[1];
     const hl = this.market === 'hl', base = hl ? (this.sym.split(':')[1] || this.sym) : this.sym.replace(/USDT$/, ''), full = hl ? `${this.sym.split(':')[1] || this.sym} · ${tfn} · HYPERLIQUID ${(this.sym.split(':')[0] || '').toUpperCase()}` : `${this.sym}${this.market==='futures'?'.P':''} · ${tfn} · BINANCE`;
     el.textContent = f === 'short' ? `${base} · ${tfn}` : f === 'sym' ? (hl ? base : `${this.sym}${this.market==='futures'?'.P':''}`) : full }
   /* 가격 눈금 옆 + 단추: 십자선 높이에 붙어 다니고, 누르면 그 가격에 알림 선을 만들어요 (차트 설정 → 알림에서 끄기) */

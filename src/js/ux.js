@@ -87,7 +87,7 @@ const palette = {
       sel = Math.max(0, Math.min(sel, shown.length - 1));
       L.innerHTML = shown.map((it, i) => `<div class="pal-i ${i === sel ? 'on' : ''}" data-i="${i}"><em>${esc(it.kind)}</em><span>${esc(it.name)}</span><small>${esc(it.hint)}</small></div>`).join('') || `<div class="empty">"${esc(q.value)}"에 맞는 것이 없어요</div>`;
       const on = L.querySelector('.on'); if(on) on.scrollIntoView({ block:'nearest' }) };
-    const run = i => { const it = shown[i]; if(!it) return; close(); if(!it.sym) store.set('palRecent', [it.name, ...recent.filter(n => n !== it.name)].slice(0, 5)); else if(it.s) store.set('srRecent', [{ s: it.s, m: it.m }, ...store.get('srRecent', []).filter(x => !(x.s === it.s && x.m === it.m))].slice(0, 12)); try{ it.run() }catch(e){ console.error(e) } };
+    const run = i => { const it = shown[i]; if(!it) return; close(); if(!it.sym) store.set('palRecent', [it.name, ...recent.filter(n => n !== it.name)].slice(0, 5)); try{ it.run() }catch(e){ console.error(e) } };
     const onKey = e => { if(e.key === 'Escape'){ close(); e.stopPropagation(); e.preventDefault() } else if(e.key === 'ArrowDown'){ sel++; draw(); e.preventDefault() } else if(e.key === 'ArrowUp'){ sel--; draw(); e.preventDefault() } else if(e.key === 'Enter'){ run(sel); e.preventDefault() } };
     document.addEventListener('keydown', onKey, true); q.oninput = () => { sel = 0; draw() };
     bg.addEventListener('mousedown', e => { if(e.target === bg) close() }); L.onclick = e => { const r = e.target.closest('.pal-i'); if(r) run(+r.dataset.i) };

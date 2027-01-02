@@ -71,7 +71,7 @@ const P = {
       else if(k === 'quiet'){ tag = `<span class="tb-t rest">진입 금지</span>`; val = `<span class="dim">봉폭 ${s.atrp != null ? s.atrp.toFixed(2) : '-'}%</span>`; sub = `너무 조용해요 (기준 ${p.vol}% 넘어야 함)` }
       else { tag = `<span class="tb-t wait">신호 대기</span>`; val = `<span class="dim">봉폭 ${s.atrp != null ? s.atrp.toFixed(2) : '-'}%</span>`; sub = `지금 ${LC.fmtPx(s.close)}${s.watchB ? ' · B 스프링 감시 중' : ''}${s.done ? ` · 최근 ${s.done}거래 ${(s.sum >= 0 ? '+' : '−') + Math.abs(s.sum).toFixed(2)}R` : ''}` }
       sub += LC.scanUi.acts(this.item(r));
-      return `<div class="frow tb" data-s="${esc(r.s)}"><span><b>${esc(nm(r.s))}</b></span><span>${tag}</span><span class="num">${val}</span><small class="dim tb-2">${sub}</small></div>` }).join('');
+      return `<div class="frow tb" data-s="${esc(r.s)}">${LC.fav.name(r.s, nm(r.s))}<span>${tag}</span><span class="num">${val}</span><small class="dim tb-2">${sub}</small></div>` }).join('');
     this.status();
   }
 };

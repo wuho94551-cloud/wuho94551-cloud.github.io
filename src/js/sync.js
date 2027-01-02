@@ -141,7 +141,7 @@ Object.assign(S, { ready: false, dirty: false, err: null, _n: 0, _fails: 0, _mis
   lost(){ if(!this.code || this.dead) return; store.set('srvLost', this.code); LC.bar && LC.bar('syncBar', '연결 코드가 바뀌었거나 서버 자료가 지워져서 기기끼리 맞추기를 멈췄어요. 이 기기의 설정은 그대로예요', '내 서버 열기', () => this.open()) },
   /* 맞춘 결과를 열려 있는 화면에 반영 */
   refreshLocal(keys){ const A = LC.app; if(!A) return;
-    try{ if(keys.some(each)){ A.views.forEach(v => v.drawings && v.drawings.follow()); LC.journal && LC.journal.render() } if(keys.some(k => k.startsWith('lc_favs_'))){ const P = A.panels.find(p => p.id === 'list'); P && P.render && P.render() } }catch(e){ console.error(e) }
+    try{ if(keys.some(each)){ A.views.forEach(v => v.drawings && v.drawings.follow()); LC.journal && LC.journal.render() } if(keys.some(k => k.startsWith('lc_favs_'))){ const P = A.panels.find(p => p.id === 'list'); P && P.render && P.render(); LC.fav.sync() } }catch(e){ console.error(e) }
     if(keys.some(k => each(k) || k === 'lc_condAlerts')) this.pushAlerts() },
 
   /* 서버에 남은 지난 사본 (v2.7부터): 하루가 바뀌면 전날 마지막 것을, 통째로 올리기 전에는 그 직전 것을 남겨요 */

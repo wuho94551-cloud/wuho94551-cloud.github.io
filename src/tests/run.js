@@ -475,7 +475,7 @@ test('① 매매 관리 숏: 큰 하락장에서만 20봉 저점 이탈 숏이 �
   ok(r.sg[0] === 1 && r.sg[1][0] === '숏 신호 (시험):이대로 마감하면 오전 9시에 숏', '숏 신호 ' + JSON.stringify(r.sg)); ok(r.hd[0] === 2 && r.hd[1] === 0 && r.hd[2] === -1 && r.hd[3][0].startsWith('오늘 숏 진입:오늘 시가에 숏') && r.hd[4].some(x => x.startsWith('숏 진입 ')) && r.hd[4].some(x => x.startsWith('1차 익절 ')), '숏 보유 ' + JSON.stringify(r.hd));
   ok(r.al.length === 2 && /^시장 바뀜: 큰 하락장/.test(r.al[0]) && r.al[1] === '오늘 할 일 2개 | 일봉 마감 · 새로 담기 2 | [담기] SOL 숏 · 시가 96.000 · 손절 100.00 · 1차 익절 84.000 · 위험은 계좌의 0.125% | [담기] ETH 숏 · 시가 96.000 · 손절 100.00 · 1차 익절 84.000 · 위험은 계좌의 0.125%' && r.again === 0 && r.kinds2 === 'SOL+ETH,XRP,ADA', '스캐너 알림 ' + JSON.stringify([r.al, r.again, r.kinds2]));
   eq(r.wt, ['SOL 숏: 1차 익절가에 닿았어요 | 84.000 · 33%를 정리하고 손절을 진입가 96.000로 옮기세요', '오늘 할 일 2개 | 일봉 마감 · 정리 1 · 새로 담기 1 | [정리] ETH 숏 (+0.47R) | [담기] XRP 숏 · 시가 96.000 · 손절 100.00 · 1차 익절 84.000 · 위험은 계좌의 0.125%'], '숏 변화 알림');
-  ok(/큰 하락장: 숏만 \(시험\) · BTC가 100일 평균보다 −5\.0%, 365일 전보다 −10\.0%/.test(r.txt) && /오늘 할 일 3개 내 자리 2\/5/.test(r.txt) && /ETH 오늘 정리 \+0\.47R ☆ 큰 하락장이 끝났어요\. 아직 들고 있으면 지금 전부 정리하세요/.test(r.txt) && /XRP 오늘 숏 위험 0\.125% ☆ 오늘 시가 96\.000에 숏 · 손절 100\.00 · 1차 익절 84\.000/.test(r.txt) && /SOL 1차 익절 33% 정리/.test(r.txt) && /ADA 숏 후보 신호까지 −5\.3% ☆ 종가가 90\.000 아래로 마감하면 신호/.test(r.txt), '스캐너 표 ' + r.txt.slice(0, 900));
+  ok(/큰 하락장: 숏만 \(시험\) · BTC가 100일 평균보다 −5\.0%, 365일 전보다 −10\.0%/.test(r.txt) && /오늘 할 일 3개 내 자리 2\/5/.test(r.txt) && /ETH 오늘 정리 \+0\.47R 보유 큰 하락장이 끝났어요\. 아직 들고 있으면 지금 전부 정리하세요/.test(r.txt) && /XRP 오늘 숏 위험 0\.125% 보유 오늘 시가 96\.000에 숏 · 손절 100\.00 · 1차 익절 84\.000/.test(r.txt) && /SOL 1차 익절 33% 정리/.test(r.txt) && /ADA 숏 후보 신호까지 −5\.3% 보유 종가가 90\.000 아래로 마감하면 신호/.test(r.txt), '스캐너 표 ' + r.txt.slice(0, 900));
 });
 /* 4시간봉 스윕을 원본(tests/bs5ref.js)과 견줄 때 쓰는 지어낸 시세와 펀딩비를 페이지에 만들어 둬요. __b5 = { mk 시세, F 코인마다의 정산 기록, use() 그 기록을 사이트가 받아 둔 것처럼, back() 되돌리기 } */
 const BS5 = require('./bs5ref.js'), b5Page = async p => { await p.evaluate(BS5); await p.evaluate(() => { const fund = LC.IND.fund, H4 = 14400, T0 = 1704067200, N = 4000, rnd = s => () => (s = (s * 16807) % 2147483647) / 2147483647, keep = { R: fund.R, from: fund.from, at: fund.at, bad: fund.bad, pr: fund.pr, M: fund.M };
@@ -642,7 +642,7 @@ test('돌파 스캐너: 내 보유(★)를 표시하면 규칙 장부 대신 그
   const sym0 = await p.evaluate(() => LC.app.v.sym);
   await p.click('.pn[data-p=tb] .tb-my[data-m=ETHUSDT]'); await p.click('.pn[data-p=tb] .tb-my[data-m=SOLUSDT]'); await p.waitForTimeout(300);
   const b = await p.evaluate(() => ({ head: document.querySelector('.pn[data-p=tb] .tb-sum').innerText.replace(/\s+/g, ' '), saved: Object.keys(LC.store.get('tbMine', {})).sort(), on: document.querySelectorAll('.pn[data-p=tb] .tb-my.on').length, sym: LC.app.v.sym }));
-  ok(/내 보유 ★ 2\/5/.test(b.head), '표시한 뒤 머리줄 ' + b.head); eq(b.saved, ['ETHUSDT', 'SOLUSDT'], '저장'); eq(b.on, 2, '켜진 별'); eq(b.sym, sym0, '별을 눌러도 차트는 그대로');
+  ok(/내 보유 2\/5/.test(b.head), '표시한 뒤 머리줄 ' + b.head); eq(b.saved, ['ETHUSDT', 'SOLUSDT'], '저장'); eq(b.on, 2, '켜진 별'); eq(b.sym, sym0, '별을 눌러도 차트는 그대로');
   await p.evaluate(() => { const T = LC.tbScan; T.cfg.max = 2; T.render() }); ok(await p.evaluate(() => document.querySelector('.pn[data-p=tb] .tb-sum').classList.contains('full')), '내 보유 2개로 꽉 참');
   /* 알림: 지난번 상태를 꾸며 놓고 다시 견줘요. ETH는 오늘 1차 익절, SOL은 오늘 손절, XRP는 이대로 마감하면 정리, ADA는 진입가가 다른 거래, BNB는 어제 종가에 정리 */
   const al = await p.evaluate(() => { const T = LC.tbScan, got = [], old = LC.bigAlert, D = 86400, t = Math.floor(Date.now() / 864e5) * D, keep = { ...T.cfg }, out = {}; LC.bigAlert = o => got.push([o.title, o.sub, ...(o.list || [])].join(' | ')); const go = rows => { T.rows = rows; T.notify(); return got.splice(0) };
@@ -690,9 +690,9 @@ test('돌파 스캐너 자리: 먼저 들어간 순서로 자리를 세고, B급
   ok(!r.bad.length && r.big[0] > 20 && r.big[1] > 10, '하루씩 세는 계산과 같은 자리 ' + JSON.stringify([r.bad.slice(0, 2), r.big])); eq([r.edge, r.from], [['A|1|86400 E|1|432000', 2, 2, 0, 1], 'B|1|345600'], '정리한 다음 날 비고, 좁은 폭이 먼저 · 시작일부터'); eq(r.miss, ['A|1|86400 F|1|432000 F|1|864000', 1], '못 담은 신호는 잊고 다음 신호를 담아요'); eq(r.skips, '1000SHIB,TRX,1000PEPE', '뺄 코인 읽기');
   ok(/^오늘 할 일 없음 내 자리 2\/2 /.test(r.head) && r.full && /상승장: 롱 · BTC가 100일 평균보다 \+5\.0%, 365일 전보다 \+8\.0% 한 번 손절 A급 0\.5% · B급 0\.25% · 숏 0\.125%/.test(r.head) && /2020년 1월 1일부터 계좌 \+\d\.\d\d% 1건 끝남, 1건 이익 · 최대 낙폭 0% 위험 단계 0\.25% 다음 0\.5%: 30건 중 1건, 계좌 \+2\.2% \(5% 필요\)/.test(r.head) && /자리 성적 \(1,000일\) 1회 · 승률 100% · 합 \+8\.0R/.test(r.head), '머리 ' + r.head);
   eq([r.order, r.fold], ['ETH,SOL,ADA,BNB,XRP,LTC', '▾ 나머지 2개 건너뛸 신호 1 · 기다림 1'], '줄 순서: 내 자리, 다음 후보, 접어 둔 나머지');
-  ok(/^ETH 롱 보유 \+0\.49R ☆ 10일째 · 진입 100\.00 · 손절 90\.000 · 1차 익절 150\.00 종가가 95\.000 아래로 마감하면 전부 정리/.test(r.rows[0]) && /^BNB 롱 후보 신호까지 \+4\.8% ☆ 종가가 110\.00 위로 마감하면 신호 · 지금 105\.00$/.test(r.rows[1]) && /^XRP 롱 신호 건너뛰기 ☆ 빈자리가 없어요\. 손절 폭이 더 좁은 신호가 먼저예요$/.test(r.rows[2]) && /^ADA 롱 후보 신호까지 \+4\.8% ☆ 종가가 110\.00 위로 마감하면 신호/.test(r.rows[3]) && /^LTC 기다림 ☆ 손절 폭이 14\.0%로 넓어서, 지금 신호가 나와도 건너뛰어요$/.test(r.rows[4]), '줄 ' + JSON.stringify(r.rows));
-  eq(r.now2, 'ETH hold 1,SOL hold 1', '지금 탭: 자리가 차면 오늘 신호와 자리 밖은 빼요'); ok(r.nowM[0] === 'XRP soon 1,ADA hold 1' && /^SOL 롱 후보 .* 규칙으로는 \d+년 \d+월 \d+일부터 들고 있는 코인이에요\. 실제로 들고 있으면 ☆를 눌러 표시하세요$/.test(r.nowM[1]), '내 보유를 표시하면 그 코인만 내 자리 ' + JSON.stringify(r.nowM));
-  ok(/내 자리 2\/3 B급 2\/2/.test(r.b[0]) && /건너뛰기 ☆ B급은 2개까지만 담아요\. 남은 자리는 A급\(★\)용이에요$/.test(r.b[1]) && /내 자리 2\/3/.test(r.a[0]) && /^XRP 롱 신호 ★ 손절 폭 6\.0% ☆ 지금 가격으로 치면 손절 95\.000 · 1차 익절 155\.00 · 위험은 계좌의 0\.5% 이대로 일봉이 마감되면 오전 9시에 확정돼요$/.test(r.a[1]), 'B급 자리와 A급 신호 ' + JSON.stringify([r.b, r.a])); eq(r.shut, [5, '▸ 나머지 1개 기다림 1', 6, true], '접고 펴기');
+  ok(/^ETH 롱 보유 \+0\.49R 보유 10일째 · 진입 100\.00 · 손절 90\.000 · 1차 익절 150\.00 종가가 95\.000 아래로 마감하면 전부 정리/.test(r.rows[0]) && /^BNB 롱 후보 신호까지 \+4\.8% 보유 종가가 110\.00 위로 마감하면 신호 · 지금 105\.00$/.test(r.rows[1]) && /^XRP 롱 신호 건너뛰기 보유 빈자리가 없어요\. 손절 폭이 더 좁은 신호가 먼저예요$/.test(r.rows[2]) && /^ADA 롱 후보 신호까지 \+4\.8% 보유 종가가 110\.00 위로 마감하면 신호/.test(r.rows[3]) && /^LTC 기다림 보유 손절 폭이 14\.0%로 넓어서, 지금 신호가 나와도 건너뛰어요$/.test(r.rows[4]), '줄 ' + JSON.stringify(r.rows));
+  eq(r.now2, 'ETH hold 1,SOL hold 1', '지금 탭: 자리가 차면 오늘 신호와 자리 밖은 빼요'); ok(r.nowM[0] === 'XRP soon 1,ADA hold 1' && /^SOL 롱 후보 .* 규칙으로는 \d+년 \d+월 \d+일부터 들고 있는 코인이에요\. 실제로 들고 있으면 "보유"를 눌러 표시하세요$/.test(r.nowM[1]), '내 보유를 표시하면 그 코인만 내 자리 ' + JSON.stringify(r.nowM));
+  ok(/내 자리 2\/3 B급 2\/2/.test(r.b[0]) && /건너뛰기 보유 B급은 2개까지만 담아요\. 남은 자리는 A급\(★\)용이에요$/.test(r.b[1]) && /내 자리 2\/3/.test(r.a[0]) && /^XRP 롱 신호 ★ 손절 폭 6\.0% 보유 지금 가격으로 치면 손절 95\.000 · 1차 익절 155\.00 · 위험은 계좌의 0\.5% 이대로 일봉이 마감되면 오전 9시에 확정돼요$/.test(r.a[1]), 'B급 자리와 A급 신호 ' + JSON.stringify([r.b, r.a])); eq(r.shut, [5, '▸ 나머지 1개 기다림 1', 6, true], '접고 펴기');
   eq([r.al, r.again], [['XRP 추세 돌파 롱 신호 확정 ★ | 일봉 · 이번 봉 시가 100.00에 진입 · 손절 90.000 · 1차 익절 150.00 · 위험은 계좌의 0.5% · 자리 3/3 | 자리가 없어 건너뜀: ADA 롱, BNB 롱'], 0], '알림'); eq(r.qty, ['위험은 계좌의 0.5%', '수량 5개 (약 $500)', '수량 0.005개 (약 $1), 최소 주문 $5보다 작아요'], '수량');
   ok(r.wt.length === 1 && /^SOL 롱: 손절선에 닿았어요/.test(r.wt[0]), '자리 밖 손절은 조용히 ' + JSON.stringify(r.wt)); ok(r.mk0 === 0 && r.mk1.length === 1 && /^시장 바뀜: 큰 하락장 \| BTC 일봉이 100일 평균과 365일 전 가격보다 낮게 마감/.test(r.mk1[0]), '시장 바뀜은 마감된 일봉으로 ' + JSON.stringify([r.mk0, r.mk1]));
 });
@@ -2589,14 +2589,40 @@ test('스캘핑 차트: 이름이 긴 종목도 오른쪽 이름표가 잘리지
 test('스캘핑 차트 (휴대폰): 좁은 칸에서는 긴 이름을 줄여 이름표가 다 보인다', async p => { const { a, b } = await scalpTags(p);
   ok(a.n >= 6 && !a.over.length && !b.over.length && a.x1 === b.x1 && a.x1 > a.W * .45 && /…/.test(a.long), JSON.stringify([a, b])) }, { page: 'scalp.html', viewport: { width: 375, height: 812 }, pre: scalpRoute });
 
-test('종목 찾기: 검색어가 없으면 최근 검색 → 관심 항목 → 거래 많은 순, ☆로 바로 관심 등록', async p => {
+test('즐겨찾기 ☆: 스캐너 줄과 차트 머리줄에서 바로 넣고 빼고, 모든 ☆가 같이 바뀌어요', async p => {
+  await p.evaluate(() => { LC.store.set('favs_futures', ['BTCUSDT', 'ETHUSDT']); LC.fav.sync(); LC.app.openSymbol('BTCUSDT', 'futures'); LC.app.showPanel('tb') }); await p.waitForSelector('.pn[data-p=tb] .frow.tb .fv', { timeout: 20000 });
+  const st = () => p.evaluate(() => { const b = document.querySelector('.pn[data-p=tb] .fv[data-fv="futures|SOLUSDT"]'), h = document.getElementById('btnFav'); return { favs: LC.store.get('favs_futures', []).join(), row: b.classList.contains('on') ? '★' : '☆', on: b.classList.contains('on'), head: getComputedStyle(h, '::before').content.replace(/"/g, ''), hp: h.getAttribute('aria-pressed'), sym: LC.app.v.sym, mine: Object.keys(LC.store.get('tbMine', {})).length } });
+  const a = await st(); await p.click('.pn[data-p=tb] .fv[data-fv="futures|SOLUSDT"]', { timeout: 3000 }); const b = await st();
+  eq([a.row, a.head, a.hp, a.sym], ['☆', '★', 'true', 'BTCUSDT'], '처음'); eq([b.favs, b.row, b.on, b.sym, b.mine], ['BTCUSDT,ETHUSDT,SOLUSDT', '★', true, 'BTCUSDT', 0], '줄의 ☆: 즐겨찾기에만 들어가고 차트 · 보유 표시는 그대로');
+  /* 차트 머리줄의 ☆ → 줄의 ☆도 같이 */
+  await p.evaluate(() => LC.app.openSymbol('SOLUSDT', 'futures')); await p.waitForTimeout(300); const c = await st(); await p.click('#btnFav', { timeout: 3000 }); const d = await st();
+  eq([c.head, c.sym], ['★', 'SOLUSDT'], '종목을 바꾸면 머리줄 ☆도'); eq([d.head, d.row, d.favs], ['☆', '☆', 'BTCUSDT,ETHUSDT'], '머리줄에서 빼면 줄도');
+  /* 현물은 현물 목록에 따로 */
+  await p.evaluate(() => { LC.store.set('favs_spot', ['BTCUSDT']); LC.app.openSymbol('SOLUSDT', 'spot') }); await p.click('#btnFav', { timeout: 3000 }); eq(await p.evaluate(() => [LC.app.favOf('spot').includes('SOLUSDT'), LC.app.favOf('futures').includes('SOLUSDT')]), [true, false], '현물') });
+
+test('즐겨찾기 ☆: 휴대폰은 차트 안 제목 옆에서, PC는 화면을 나눴을 때 칸마다', async p => {
+  const see = () => p.evaluate(() => [...document.querySelectorAll('.lg-fv')].filter(b => b.offsetParent).map(b => getComputedStyle(b, '::before').content.replace(/"/g, '')).join('')); eq(await see(), '', 'PC 한 칸은 머리줄 ☆만');
+  await p.evaluate(() => { LC.store.set('favs_futures', ['BTCUSDT']); LC.app.applyLayout('2h'); LC.app.views[0].set('BTCUSDT'); LC.app.views[1].set('ETHUSDT') }); await p.waitForTimeout(1200); eq(await see(), '★☆', '두 칸');
+  await p.click('.cv:nth-child(2) .lg-fv', { timeout: 3000 }); eq([await see(), await p.evaluate(() => LC.app.favOf('futures').join())], ['★★', 'BTCUSDT,ETHUSDT'], '둘째 칸');
+  await p.evaluate(() => LC.app.applyLayout('1')); await p.setViewportSize({ width: 375, height: 760 }); await p.waitForTimeout(800); const sym = await p.evaluate(() => LC.app.v.sym); eq(await see(), '★', '휴대폰 ' + sym); await p.click('.lg-fv', { timeout: 3000 });
+  eq([await see(), await p.evaluate(s => LC.app.favOf('futures').includes(s), sym)], ['☆', false], '휴대폰에서 빼기') });
+
+test('최근 본 종목: 스캐너 · 목록에서 연 종목도 쌓이고, 목록 창 위에 보이고, 탭 바꾸기는 남기지 않아요', async p => {
+  await p.evaluate(() => { LC.app.openSymbol('BTCUSDT', 'futures', true); LC.store.set('srRecent', []); LC.app.showPanel('list'); LC.listP.recent(); LC.app.openSymbol('ETHUSDT', 'futures'); LC.app.openSymbol('SOLUSDT', 'futures'); LC.app.openSymbol('XRPUSDT', 'futures', true) }); await p.waitForTimeout(300);
+  const look = () => p.evaluate(() => ({ rec: LC.store.get('srRecent', []).map(x => x.s).join(), chips: [...document.querySelectorAll('.ls-rec [data-s]')].map(b => b.dataset.s).join(), hid: document.querySelector('.ls-rec').hidden, sym: LC.app.v.sym }));
+  const a = await look(); eq(a, { rec: 'SOLUSDT,ETHUSDT,BTCUSDT', chips: 'SOLUSDT,ETHUSDT,BTCUSDT', hid: false, sym: 'XRPUSDT' }, '쌓인 것');
+  await p.click('.ls-rec [data-s=ETHUSDT]', { timeout: 3000 }); const b = await look(); eq([b.sym, b.rec, b.chips], ['ETHUSDT', 'ETHUSDT,XRPUSDT,SOLUSDT,BTCUSDT', 'XRPUSDT,SOLUSDT,BTCUSDT'], '눌러서 열기, 지금 종목은 빼고');
+  await p.fill('.pn[data-p=list] #q', 'so'); eq((await look()).hid, true, '찾는 동안은 숨김'); await p.fill('.pn[data-p=list] #q', '');
+  await p.click('.ls-rec [data-clr]', { timeout: 3000 }); const c = await look(); eq([c.rec, c.hid], ['', true], '지우기') });
+
+test('종목 찾기: 검색어가 없으면 최근 본 종목 → 즐겨찾기 → 거래 많은 순, ☆로 바로 관심 등록', async p => {
   await p.evaluate(() => { LC.store.set('srRecent', []); LC.store.set('srCat', 'all'); LC.app.symSearch() }); await p.waitForTimeout(400);
   const a = await p.evaluate(() => { const secs = [...document.querySelectorAll('#srL .sr-sec span')].map(e => e.textContent); return { secs, n: document.querySelectorAll('#srL .sr-row').length, stars: document.querySelectorAll('#srL .sr-fav.on').length } });
-  /* ETH를 검색해서 고르면 최근 검색에 남아요 */
+  /* ETH를 검색해서 고르면 최근 본 종목에 남아요 */
   await p.fill('#srQ', 'ETH'); await p.waitForTimeout(200); await p.keyboard.press('Enter'); await p.waitForTimeout(600);
   await p.evaluate(() => LC.app.symSearch()); await p.waitForTimeout(400);
   const b = await p.evaluate(() => { const secs = [...document.querySelectorAll('#srL .sr-sec span')].map(e => e.textContent), first = document.querySelector('#srL .sr-row b'); return { secs, first: first && first.textContent, rec: LC.store.get('srRecent', []).map(x => x.s) } });
-  /* 관심 항목이 아닌 종목의 ☆를 누르면 내 목록에 들어가요 */
+  /* 즐겨찾기이 아닌 종목의 ☆를 누르면 내 목록에 들어가요 */
   const c = await p.evaluate(() => { const LP = LC.panels.find(x => x.id === 'list'), keep = LC.store.get('favs_futures', null), before = LP.favs('futures').slice(), btn = document.querySelector('#srL .sr-fav.on'); if(!btn) return { none: true };
     const sym = btn.closest('.sr-row').querySelector('b').textContent; btn.click(); const mid = LP.favs('futures').length;
     const back = [...document.querySelectorAll('#srL .sr-row')].find(r => r.querySelector('b').textContent === sym && !r.querySelector('.sr-fav.on')); back && back.querySelector('.sr-fav').click();
@@ -2604,8 +2630,8 @@ test('종목 찾기: 검색어가 없으면 최근 검색 → 관심 항목 → 
     if(keep) LC.store.set('favs_futures', keep); else localStorage.removeItem('lc_favs_futures'); return { added: mid === before.length - 1 && after === before.length, on, still: !!document.querySelector('#srQ') } });
   const cl = await p.evaluate(() => { const x = document.querySelector('#srL [data-clr]'); x && x.click(); return LC.store.get('srRecent', []).length });
   await p.evaluate(() => { const x = document.querySelector('.modal-bg .x'); x && x.click() });
-  ok(a.secs[0] === '관심 항목' && a.stars >= 1 && a.n >= 6, '처음 ' + JSON.stringify(a));
-  ok(b.secs[0] === '최근 검색' && b.secs.includes('관심 항목') && b.rec[0] === 'ETHUSDT' && /ETH/.test(b.first), '최근 검색 ' + JSON.stringify(b));
+  ok(a.secs[0] === '즐겨찾기' && a.stars >= 1 && a.n >= 6, '처음 ' + JSON.stringify(a));
+  ok(b.secs[0] === '최근 본 종목' && b.secs.includes('즐겨찾기') && b.rec[0] === 'ETHUSDT' && /ETH/.test(b.first), '최근 본 종목 ' + JSON.stringify(b));
   ok(c.added && c.on && c.still && cl === 0, '☆ 관심 등록 · 지우기 ' + JSON.stringify({ c, cl }));
 });
 

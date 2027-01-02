@@ -136,8 +136,13 @@ const app = LC.app = {
     this.syncHeader(); if(this.asideReady) this.panels.forEach(p => p.onSymbol && p.onSymbol(v));
   },
   onViewLoaded(v){ if(v === this.active && this.asideReady){ this.syncHeader(); this.panels.forEach(p => p.onSymbol && p.onSymbol(v)) } this.loadFunding(); LC.paper && LC.paper.lines(); if(v === this.active && LC.walls) setTimeout(() => LC.walls.poll(), 300) },
-  openSymbol(sym, market){
+  /* 최근 본 종목: 찾기 창뿐 아니라 스캐너 · 목록 · 알림에서 연 것도 남겨요. 처음 쌓일 때는 보고 있던 종목도 같이 */
+  seen(sym, m){ const v = this.active, same = (a, b) => a.s === b.s && a.m === b.m, n = { s: sym, m }, p = v && v.sym ? { s: v.sym, m: v.market } : n, L = store.get('srRecent', []).filter(x => x && x.s && !same(x, n));
+    if(!same(p, n) && !L.some(x => same(x, p))) L.unshift(p); store.set('srRecent', [n, ...L].slice(0, 12)) },
+  /* keep: 최근 본 종목에 남기지 않아요 (차트 탭 바꾸기, 목록을 밀어서 넘기기) */
+  openSymbol(sym, market, keep){
     const v = this.active; if(!v) return;
+    if(!keep && sym) this.seen(sym, market || v.market);
     if(market && market !== v.market) v.market = market;
     if(this.symLink && this.views.length > 1) this.views.forEach(o => { if(o === v) return; if(market) o.market = market; if(o.sym !== sym) o.set(sym) });
     v.set(sym); this.syncHeader(); this.panels.forEach(p => p.onSymbol && p.onSymbol(v));
@@ -185,7 +190,7 @@ const app = LC.app = {
     $('laySel').onchange = e => this.applyLayout(e.target.value);
     this.symLink = store.get('symLink', false); $('btnSymLink').classList.toggle('on', this.symLink);
     $('btnSymLink').onclick = () => { this.symLink = !this.symLink; store.set('symLink', this.symLink); $('btnSymLink').classList.toggle('on', this.symLink);
-      LC.toast(this.symLink ? '한 칸에서 종목을 바꾸면 다른 칸도 같은 종목으로 바뀌어요 (시간 단위는 칸마다 그대로)' : '칸마다 따로 종목을 골라요', '', 3500); if(this.symLink && this.v) this.openSymbol(this.v.sym, this.v.market) };
+      LC.toast(this.symLink ? '한 칸에서 종목을 바꾸면 다른 칸도 같은 종목으로 바뀌어요 (시간 단위는 칸마다 그대로)' : '칸마다 따로 종목을 골라요', '', 3500); if(this.symLink && this.v) this.openSymbol(this.v.sym, this.v.market, true) };
     this.syncOn = store.get('syncOn', true); $('btnSync').classList.toggle('on', this.syncOn);
     $('btnSync').onclick = () => { this.syncOn = !this.syncOn; store.set('syncOn', this.syncOn); $('btnSync').classList.toggle('on', this.syncOn); LC.toast(this.syncOn ? '분할 화면 십자선·시간 범위를 같이 움직여요' : '분할 화면 연동을 껐어요') };
     $('mkt').onclick = e => { const b = e.target.closest('button'); if(!b || !this.v || b.dataset.m === this.v.market) return; if(this.v.market === 'hl') return LC.toast('하이퍼리퀴드 종목은 무기한 선물만 있어요');
@@ -206,6 +211,7 @@ const app = LC.app = {
     $('btnBt').onclick = $('btnBt2').onclick = () => LC.bt && LC.bt.open();
 
     $('btnSym').onclick = () => this.symSearch();
+    $('btnFav').onclick = () => { const v = this.v; if(v) this.favToggle(v.sym, v.market) };
     $('ranges').innerHTML = RANGES.map(([n,tf]) => `<button data-tf="${tf}" title="${n} 보기 (${tf} 봉)">${n}</button>`).join('');
     $('ranges').onclick = e => { const b = e.target.closest('button'); if(b && this.v){ this.v.setTf(b.dataset.tf); this.syncHeader() } };
     $('tabAdd2').onclick = () => $('ctabAdd').click();
@@ -221,7 +227,7 @@ const app = LC.app = {
   saveTabs(){ store.set('ctabs', this.ctabs); store.set('ctabOn', this.ctabOn); this.renderTabs() },
   renderTabs(){ const ap = document.querySelector('.app'), on = this.ctabs.length > 1; if(ap.classList.contains('tabs-on') !== on){ ap.classList.toggle('tabs-on', on); window.dispatchEvent(new Event('resize')) } $('ctabs').innerHTML = this.ctabs.map((t, i) => `<div class="ctab ${i === this.ctabOn ? 'on' : ''}" data-i="${i}"><b>${esc(LC.assets.base(t.sym))}</b><span class="dim">${t.market === 'futures' ? '선물' : t.market === 'hl' ? 'HL' : '현물'} · ${esc(t.tf)}</span>${this.ctabs.length > 1 ? '<span class="x" title="탭 닫기">✕</span>' : ''}</div>`).join('') },
   goTab(i){ const t = this.ctabs[i], v = this.v; if(!t || !v) return; if(v._rv) LC.review.drop(v); this.ctabOn = i; this.saveTabs();
-    if(v.tf !== t.tf){ v.tf = t.tf; v.inds.forEach(x => v.applyIndStyle(x)); v.renderLegendInds() } this.openSymbol(t.sym, t.market) },
+    if(v.tf !== t.tf){ v.tf = t.tf; v.inds.forEach(x => v.applyIndStyle(x)); v.renderLegendInds() } this.openSymbol(t.sym, t.market, true) },
   tabSync(){ const t = this.ctabs[this.ctabOn], v = this.v; if(!t || !v || v._rv) return; if(t.sym !== v.sym || t.market !== v.market || t.tf !== v.tf){ Object.assign(t, { sym:v.sym, market:v.market, tf:v.tf }); this.saveTabs() } },
   /* 종목 찾기 창 */
   /* 종목과 분봉을 한 번에 (찾기에서 "eth 15"처럼 쳤을 때) */
@@ -261,24 +267,24 @@ const app = LC.app = {
           all.push({ s, m, sc, q:(T[s] || {}).q || 0 }) });
         push('futures', this.tickers.futures); push('hl', this.tickers.hl); push('spot', this.tickers.spot);
         rows = all.sort((x, y) => y.sc - x.sc || y.q - x.q).slice(0, 80);
-        /* 검색어가 없으면: 최근 검색 → 관심 항목(내 목록 별표) → 거래 많은 순 */
+        /* 검색어가 없으면: 최근 본 종목 → 즐겨찾기(내 목록 별표) → 거래 많은 순 */
         if(!k){ const catOf = (sy, m) => { const g = A.group(sy, m); return m === 'spot' ? 'spot' : g === 'coin' ? 'coin' : (g === 'cmd' || g === 'fx') ? 'cmd' : 'stock' }, okc = (sy, m) => cat === 'all' || catOf(sy, m) === cat;
           const seen = new Set(), take = (L, sec) => L.filter(x => x && x.s && okc(x.s, x.m) && !seen.has(x.m + '|' + x.s)).map(x => { seen.add(x.m + '|' + x.s); return { s: x.s, m: x.m, sec } });
-          const rec = take(store.get('srRecent', []).slice(0, 8), '최근 검색'), fav = take((cat === 'spot' ? ['spot'] : ['futures', 'hl'].concat(store.get('favs_spot', null) ? ['spot'] : [])).flatMap(m => favOf(m).map(sy => ({ s: sy, m }))), '관심 항목');
+          const rec = take(store.get('srRecent', []).slice(0, 8), '최근 본 종목'), fav = take((cat === 'spot' ? ['spot'] : ['futures', 'hl'].concat(store.get('favs_spot', null) ? ['spot'] : [])).flatMap(m => favOf(m).map(sy => ({ s: sy, m }))), '즐겨찾기');
           if((rec.concat(fav)).some(x => x.m === 'spot')) loadSpot();
           rows = rec.concat(fav, rows.filter(x => !seen.has(x.m + '|' + x.s)).slice(0, 60).map(x => ({ ...x, sec: rec.length || fav.length ? '거래 많은 순' : '' }))) }
         sel = Math.min(sel, Math.max(0, rows.length - 1));
         L.innerHTML = rows.map((r, i) => { const t = (this.tickers[r.m] || {})[r.s] || {}, [nm] = A.info(r.s, r.m), g = A.group(r.s, r.m), fv = favOf(r.m).includes(r.s);
           const ex = r.m === 'hl' ? LC.hlm.label(r.s) : r.m === 'spot' ? 'BINANCE 현물' : 'BINANCE 무기한';
-          const head = r.sec && (i === 0 || rows[i - 1].sec !== r.sec) ? `<div class="sr-sec"><span>${r.sec}</span>${r.sec === '최근 검색' ? '<button data-clr title="최근 검색 기록 지우기">지우기</button>' : ''}</div>` : '';
+          const head = r.sec && (i === 0 || rows[i - 1].sec !== r.sec) ? `<div class="sr-sec"><span>${r.sec}</span>${r.sec === '최근 본 종목' ? '<button data-clr title="최근 본 종목 지우기">지우기</button>' : ''}</div>` : '';
           return `${head}<div class="sr-row ${i === sel ? 'on' : ''}" data-i="${i}">${A.icon(r.s, r.m, 22)}<div class="sr-nm"><b>${esc(g === 'kr' || g === 'cmd' || g === 'fx' ? nm : A.base(r.s))}</b><small>${esc(g === 'kr' || g === 'cmd' || g === 'fx' ? A.base(r.s) : (/[가-힣]/.test(k) && A.ko(r.s) ? A.ko(r.s).split(' ')[0] + ' · ' : '') + nm)} · ${ex}${wantTf && k ? ' · ' + LC.TF.find(x => x[0] === wantTf)[1] + '봉으로' : ''}</small></div>
-          <span class="num">${t.c ? LC.fmtPx(t.c) : '-'}</span>${LC.day.cell(r.m, r.s)}<span class="num dim">${t.q ? LC.fmtBig(t.q) : ''}</span><button class="sr-fav ${fv ? 'on' : ''}" data-f="${i}" title="${fv ? '관심 항목에서 빼기' : '관심 항목(내 목록)에 넣기'}" aria-label="관심 항목">${fv ? '★' : '☆'}</button></div>` }).join('')
+          <span class="num">${t.c ? LC.fmtPx(t.c) : '-'}</span>${LC.day.cell(r.m, r.s)}<span class="num dim">${t.q ? LC.fmtBig(t.q) : ''}</span><button class="sr-fav ${fv ? 'on' : ''}" data-f="${i}" title="${fv ? '즐겨찾기에서 빼기' : '즐겨찾기(내 목록)에 넣기'}" aria-label="즐겨찾기">${fv ? '★' : '☆'}</button></div>` }).join('')
           || (k ? '<div class="empty">찾는 종목이 없어요</div>' : LC.skel(8));
         const on = L.querySelector('.sr-row.on'); on && on.scrollIntoView({ block:'nearest' }) };
-      const pick = r => { store.set('srRecent', [{ s: r.s, m: r.m }, ...store.get('srRecent', []).filter(x => !(x.s === r.s && x.m === r.m))].slice(0, 12)); close(); if(wantTf) this.openSymTf(r.s, r.m, wantTf); else this.openSymbol(r.s, r.m) };
+      const pick = r => { close(); if(wantTf) this.openSymTf(r.s, r.m, wantTf); else this.openSymbol(r.s, r.m) };
       q.oninput = () => { sel = 0; draw() };
       q.onkeydown = e => { if(e.key === 'ArrowDown'){ sel = Math.min(sel + 1, rows.length - 1); draw(); e.preventDefault() } else if(e.key === 'ArrowUp'){ sel = Math.max(sel - 1, 0); draw(); e.preventDefault() } else if(e.key === 'Enter' && rows[sel]) pick(rows[sel]) };
-      L.onclick = e => { if(e.target.closest('[data-clr]')){ store.set('srRecent', []); draw(); q.focus(); return }
+      L.onclick = e => { if(e.target.closest('[data-clr]')){ store.set('srRecent', []); LC.listP.recent(); draw(); q.focus(); return }
         const f = e.target.closest('[data-f]'); if(f){ const r = rows[+f.dataset.f]; if(r) toggleFav(r.s, r.m); draw(); return }
         const r = e.target.closest('[data-i]'); if(r) pick(rows[+r.dataset.i]) };
       mb.querySelector('#srM').onclick = e => { const b = e.target.closest('button'); if(b){ cat = b.dataset.c; store.set('srCat', cat); sel = 0; if(cat === 'spot') loadSpot(); draw(); q.focus() } };
@@ -297,7 +303,7 @@ const app = LC.app = {
     const v = this.v; if(!v) return;
     $('hSym').textContent = v.market === 'hl' ? (v.sym.split(':')[1] || v.sym) + ' · ' + LC.hlm.label(v.sym) : v.sym + (v.market === 'futures' ? '.P' : '');
     if(v.market === 'hl') LC.hlm.start();
-    $('hMk').innerHTML = LC.session.badge(v.sym, v.market);
+    LC.fav.head(); $('hMk').innerHTML = LC.session.badge(v.sym, v.market);
     this.drawTfs();
     [...$('ranges').children].forEach(b => b.classList.toggle('on', b.dataset.tf === v.tf));
     this.tabSync();
@@ -592,11 +598,11 @@ const app = LC.app = {
     addEventListener('beforeinstallprompt', e => { e.preventDefault(); this._bip = e });
     store.set('visits', store.get('visits', 0) + 1); setTimeout(() => this.installHint(), 25000);
   },
-  /* 관심 항목(내 목록) 넣기·빼기: 종목 찾기의 ☆와 휴대폰 세로 화면 위 가격 칸의 ☆가 같이 써요 */
+  /* 즐겨찾기(내 목록) 넣기·빼기: 종목 찾기의 ☆와 휴대폰 세로 화면 위 가격 칸의 ☆가 같이 써요 */
   favOf(m){ const LP = this.panels.find(p => p.id === 'list'); return LP && LP.favs ? LP.favs(m) : store.get('favs_' + m, []) },
   favToggle(sy, m){ const A = LC.assets, LP = this.panels.find(p => p.id === 'list'), f = this.favOf(m), had = f.includes(sy); store.set('favs_' + m, had ? f.filter(x => x !== sy) : [...f, sy]);
     if(had) ['futures', 'spot'].forEach(k => { const o = store.get('lsFavOrd_' + k, null); if(o && o.includes(m + '|' + sy)) store.set('lsFavOrd_' + k, o.filter(x => x !== m + '|' + sy)) });
-    LC.toast && LC.toast(had ? `관심 항목에서 뺐어요 · ${A.base(sy)}` : `관심 항목(내 목록)에 넣었어요 · ${A.base(sy)}`, '', 1800); try{ LP && LP.render && LP.render() }catch(e){} return !had },
+    LC.toast && LC.toast(had ? `즐겨찾기에서 뺐어요 · ${A.base(sy)}` : `즐겨찾기(내 목록)에 넣었어요 · ${A.base(sy)}`, '', 1800); try{ LP && LP.render && LP.render() }catch(e){} LC.fav.sync(); return !had },
   /* 휴대폰 아래 줄 종목 칸: 이름 · 지금 가격 · 오늘 등락 */
   mSymSync(){ const el = this.isPhone && $('mSym'), v = this.v; if(!el || !v) return;
     const nm = v.market === 'hl' ? (v.sym.split(':')[1] || v.sym) : LC.assets.base(v.sym), t = (this.tickers[v.market] || {})[v.sym], px = v.last && v.loadedSym === v.sym ? v.last.close : t && t.c;
@@ -612,7 +618,7 @@ const app = LC.app = {
     const R = P.favRows(v.market === 'hl' ? 'futures' : v.market); if(!R.length) return LC.toast('내 목록이 비어 있어요. 목록에서 ☆을 눌러 담아요');
     const n = this.mSymNext(d); if(!n) return;
     [$('mSym')].forEach(el => { if(el){ el.classList.remove('sw-up', 'sw-dn'); void el.offsetWidth; el.classList.add(d > 0 ? 'sw-up' : 'sw-dn') } });
-    this.openSymbol(n[0], n[1]); this.mSymSync() },
+    this.openSymbol(n[0], n[1], true); this.mSymSync() },
   /* 휴대폰 브라우저로 두 번째 이상 들어왔을 때 한 번만: 홈 화면에 추가하면 주소창 없이 전체 화면으로 써요 */
   installHint(force){
     const solo = matchMedia('(display-mode: standalone)').matches || navigator.standalone; if(solo){ if(force) LC.toast('이미 앱으로 열려 있어요'); return }
